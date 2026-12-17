@@ -7,14 +7,24 @@ extends Node
 ## leaderboard_data_enabled is local-only and is never synced to the server.
 ## Offline-safe: queues the sync and retries on the next successful connection.
 
-const SAVE_PATH := "user://player_identity.cfg"
-const DEVICE_ID_PATH := "user://device_id.txt"
+const DEFAULT_SAVE_PATH := "user://player_identity.cfg"
+const DEFAULT_DEVICE_ID_PATH := "user://device_id.txt"
 
 ## REST base URL derived from the signaling server (wss:// → https://).
+## Single source of truth shared with LeaderboardManager and LeaderboardScreen.
 const REST_BASE_URL := "https://carom-signaling-dae9dadjh0h9aqgb.westus3-01.azurewebsites.net"
 
 ## Maximum display name length enforced on client and server.
 const MAX_DISPLAY_NAME_LENGTH := 20
+
+## Overridable storage paths so unit tests can isolate persistence from user://.
+var save_path: String = DEFAULT_SAVE_PATH
+var device_id_path: String = DEFAULT_DEVICE_ID_PATH
+
+## Optional sync transport override for tests:
+## func(url: String, headers: PackedStringArray, body: String) -> Error.
+## When unset (invalid Callable), profile sync uses the internal HTTPRequest node.
+var sync_requester: Callable = Callable()
 
 ## Unique device identifier, generated once and persisted across launches.
 var device_id: String = ""
@@ -73,6 +83,16 @@ func complete_setup(new_display_name: String, visible: bool) -> void:
 	sync_profile()
 
 
+## Returns true when this device has a complete profile and score submission is enabled.
+func can_submit_scores() -> bool:
+	return (
+		leaderboard_data_enabled
+		and is_setup_complete
+		and not device_id.is_empty()
+		and not display_name.is_empty()
+	)
+
+
 ## Sync the current profile to the server.
 ## Safe to call at any time — queues for retry if offline or a request is already in flight.
 func sync_profile() -> void:
@@ -80,12 +100,17 @@ func sync_profile() -> void:
 		return
 	_local_version += 1
 	_retry_attempt = 0
-	_retry_timer.stop()
+	if _retry_timer != null:
+		_retry_timer.stop()
 	_pending_sync = true
 	_save()
-	if _http == null or _sync_in_flight:
+	if not _can_send_sync() or _sync_in_flight:
 		return
 	_send_sync_request()
+
+
+func _can_send_sync() -> bool:
+	return sync_requester.is_valid() or _http != null
 
 
 func _send_sync_request() -> void:
@@ -97,10 +122,18 @@ func _send_sync_request() -> void:
 		"visible": leaderboard_visible,
 	})
 	var headers := PackedStringArray(["Content-Type: application/json"])
-	var err := _http.request(REST_BASE_URL + "/profile", headers, HTTPClient.METHOD_PUT, body)
+	var err := _dispatch_sync_request(REST_BASE_URL + "/profile", headers, body)
 	if err != OK:
 		_sync_in_flight = false
 		_schedule_retry()
+
+
+func _dispatch_sync_request(url: String, headers: PackedStringArray, body: String) -> Error:
+	if sync_requester.is_valid():
+		return sync_requester.call(url, headers, body)
+	if _http == null:
+		return ERR_UNAVAILABLE
+	return _http.request(url, headers, HTTPClient.METHOD_PUT, body)
 
 
 func _on_sync_completed(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
@@ -123,7 +156,8 @@ func _on_sync_completed(result: int, response_code: int, _headers: PackedStringA
 func _schedule_retry() -> void:
 	var delay := minf(_RETRY_BASE_DELAY * pow(2.0, _retry_attempt), _RETRY_MAX_DELAY)
 	_retry_attempt += 1
-	_retry_timer.start(delay)
+	if _retry_timer != null and _retry_timer.is_inside_tree():
+		_retry_timer.start(delay)
 
 
 func _on_retry_timeout() -> void:
@@ -133,8 +167,8 @@ func _on_retry_timeout() -> void:
 
 func _load() -> void:
 	# Load or generate the device UUID.
-	if FileAccess.file_exists(DEVICE_ID_PATH):
-		var file := FileAccess.open(DEVICE_ID_PATH, FileAccess.READ)
+	if FileAccess.file_exists(device_id_path):
+		var file := FileAccess.open(device_id_path, FileAccess.READ)
 		if file:
 			device_id = file.get_as_text().strip_edges()
 	if device_id.is_empty():
@@ -143,7 +177,7 @@ func _load() -> void:
 
 	# Load identity settings.
 	var config := ConfigFile.new()
-	if config.load(SAVE_PATH) != OK:
+	if config.load(save_path) != OK:
 		return
 	display_name = config.get_value("profile", "display_name", "")
 	leaderboard_visible = config.get_value("profile", "visible", true)
@@ -154,13 +188,13 @@ func _load() -> void:
 
 func _save() -> void:
 	var config := ConfigFile.new()
-	config.load(SAVE_PATH)
+	config.load(save_path)
 	config.set_value("profile", "display_name", display_name)
 	config.set_value("profile", "visible", leaderboard_visible)
 	config.set_value("profile", "data_enabled", leaderboard_data_enabled)
 	config.set_value("profile", "setup_complete", is_setup_complete)
 	config.set_value("profile", "pending_sync", _pending_sync)
-	config.save(SAVE_PATH)
+	config.save(save_path)
 
 
 ## Persists local-only settings (e.g. leaderboard_data_enabled) without triggering
@@ -195,7 +229,7 @@ func delete_all_scores(stop_tracking: bool, callback: Callable) -> void:
 
 
 func _save_device_id() -> void:
-	var file := FileAccess.open(DEVICE_ID_PATH, FileAccess.WRITE)
+	var file := FileAccess.open(device_id_path, FileAccess.WRITE)
 	if file:
 		file.store_string(device_id)
 

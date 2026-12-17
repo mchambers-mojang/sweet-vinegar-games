@@ -5,7 +5,6 @@ extends PanelContainer
 ## Navigated from a Game Menu via SceneTransition.navigate() with a setup callback.
 
 const TimeFormat := preload("res://scripts/utils/time_format.gd")
-const REST_BASE_URL := "https://carom-signaling-dae9dadjh0h9aqgb.westus3-01.azurewebsites.net"
 const CACHE_TTL := 30.0
 
 var _game_id: String = ""
@@ -107,7 +106,7 @@ func _fetch() -> void:
 
 	var device_id: String = PlayerIdentity.device_id
 	var url := "%s/leaderboard?game=%s&mode=%s&device_id=%s" % [
-		REST_BASE_URL, _game_id, _current_mode, device_id,
+		PlayerIdentity.REST_BASE_URL, _game_id, _current_mode, device_id,
 	]
 	if _http.request(url) != OK:
 		_show_error("Network error")
