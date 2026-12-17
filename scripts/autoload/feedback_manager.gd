@@ -109,6 +109,10 @@ func _play_tone(frequency: float, duration: float, volume_db: float) -> void:
 
 const THROTTLE_MS := 50
 
+## Optional seams for deterministic testing; default to engine APIs when unset.
+var vibrate_handler: Callable = Callable()
+var clock_msec_provider: Callable = Callable()
+
 # Initialised to -THROTTLE_MS so the very first vibrate call is never suppressed.
 var _last_vibrate_msec: int = -THROTTLE_MS
 
@@ -149,12 +153,25 @@ func vibrate_success() -> void:
 ## Intentionally skips the haptic_enabled check — stopping must always work
 ## to prevent a stuck vibration even if the setting is toggled mid-session.
 func stop() -> void:
-	Input.vibrate_handheld(0)
+	_invoke_vibrate(0)
 
 
 func _do_vibrate(duration_ms: int) -> void:
-	var now := Time.get_ticks_msec()
+	var now := _now_msec()
 	if now - _last_vibrate_msec < THROTTLE_MS:
 		return  # Suppress rapid-fire calls to prevent vibration stacking
 	_last_vibrate_msec = now
+	_invoke_vibrate(duration_ms)
+
+
+func _now_msec() -> int:
+	if clock_msec_provider.is_valid():
+		return int(clock_msec_provider.call())
+	return Time.get_ticks_msec()
+
+
+func _invoke_vibrate(duration_ms: int) -> void:
+	if vibrate_handler.is_valid():
+		vibrate_handler.call(duration_ms)
+		return
 	Input.vibrate_handheld(duration_ms)
