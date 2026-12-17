@@ -31,17 +31,22 @@ env:
 
 jobs:
   build-ios:
-    runs-on: macos-latest
+    runs-on: xcode-27
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Select latest Xcode
         run: |
-          XCODE_PATH=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
+          XCODE_PATH=$(ls -d /Applications/Xcode*.app 2>/dev/null | grep -viE 'beta|release_candidate' | sort -V | tail -1 || true)
+          if [ -z "$XCODE_PATH" ]; then
+            XCODE_PATH=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1 || true)
+          fi
           if [ -n "$XCODE_PATH" ]; then
+            echo "Selecting Xcode: $XCODE_PATH"
             sudo xcode-select -s "$XCODE_PATH"
           fi
           xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
 
       - name: Install Godot
         run: |
@@ -257,7 +262,7 @@ jobs:
             -authenticationKeyIssuerID "$API_ISSUER_ID"
 
       - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ios-ipa
           path: build/ios/export/*.ipa

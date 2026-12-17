@@ -24,7 +24,7 @@ jobs:
       version: ${{ steps.check.outputs.version }}
       changelog: ${{ steps.changelog.outputs.notes }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -118,7 +118,7 @@ jobs:
     container:
       image: barichello/godot-ci:4.6.3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup export templates
         run: |
@@ -180,7 +180,7 @@ jobs:
           godot --headless --export-debug "Android" build/android/${EXPORT_NAME}.apk 2>&1
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-apk
           path: build/android/${{ env.EXPORT_NAME }}.apk
@@ -188,7 +188,7 @@ jobs:
 
       - name: Create GitHub Release
         if: needs.tag.outputs.tagged == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.tag.outputs.version }}
           name: "${{ env.EXPORT_NAME }} v${{ needs.tag.outputs.version }}"
@@ -204,7 +204,7 @@ jobs:
     container:
       image: barichello/godot-ci:4.6.3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup export templates
         run: |
@@ -232,14 +232,14 @@ jobs:
           zip -r $GITHUB_WORKSPACE/build/${EXPORT_NAME}-Windows.zip .
 
       - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-exe
           path: build/${{ env.EXPORT_NAME }}-Windows.zip
           retention-days: 30
 
       - name: Attach to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.tag.outputs.version }}
           files: build/${{ env.EXPORT_NAME }}-Windows.zip
