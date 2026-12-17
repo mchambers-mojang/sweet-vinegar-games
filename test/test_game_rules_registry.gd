@@ -5,6 +5,9 @@ extends GutTest
 
 const PlatformSettingsScript := preload("res://scripts/autoload/platform_settings.gd")
 const RulesRegistryScript := preload("res://scripts/autoload/game_rules_registry.gd")
+const SudokuMenuConfig := preload("res://assets/menu/sudoku_menu.tres")
+const BlockudokuMenuConfig := preload("res://assets/menu/blockudoku_menu.tres")
+const NumberPathMenuConfig := preload("res://assets/menu/number_path_menu.tres")
 
 const TEST_SETTINGS_PATH := "user://test_game_rules_registry.cfg"
 
@@ -110,3 +113,136 @@ func test_save_preserves_other_platform_settings_sections() -> void:
 	reloaded_store.load_settings()
 	assert_false(reloaded_store.show_timer)
 	assert_true(reloaded_store.get_section_value("crown_grid", "auto_mark", false))
+
+
+# --- Rule schema registration & scene resolution ---
+
+func test_register_rule_schema_extracts_defaults_and_returns_defensive_copy() -> void:
+	var store := _make_store()
+	var registry := _make_registry(store)
+
+	var descriptors: Array[Dictionary] = [
+		{
+			"key": "assist_mode",
+			"label": "Assist Mode",
+			"type": "bool",
+			"default": true,
+		},
+		{
+			"key": "style",
+			"label": "Visual Style",
+			"type": "enum",
+			"default": "vivid",
+			"options": ["Classic", "Vivid"],
+			"values": ["classic", "vivid"],
+		},
+		{
+			"key": "speed",
+			"label": "Speed",
+			"type": "enum",
+			"default": 2,
+			"options": ["Slow", "Normal", "Fast"],
+		},
+	]
+	var scenes: Array[String] = ["res://scenes/custom_menu.tscn", "res://scenes/custom_game.tscn"]
+	registry.register_rule_schema("custom_game", "Custom Game", descriptors, scenes)
+
+	assert_true(registry.get_rule("custom_game", "assist_mode"))
+	assert_eq(registry.get_rule("custom_game", "style"), "vivid")
+	assert_eq(registry.get_rule("custom_game", "speed"), 2)
+
+	var schema: Dictionary = registry.get_rule_schema("custom_game")
+	assert_eq(schema.get("section_title"), "Custom Game")
+	var returned_descriptors: Array = schema.get("descriptors", [])
+	assert_eq(returned_descriptors.size(), 3)
+	assert_eq(returned_descriptors[0]["key"], "assist_mode")
+	assert_eq(returned_descriptors[1]["values"], ["classic", "vivid"])
+	assert_false(returned_descriptors[2].has("values"))
+
+	# Mutating the returned copy must not corrupt registry state
+	returned_descriptors[0]["label"] = "Mutated"
+	var fresh_schema: Dictionary = registry.get_rule_schema("custom_game")
+	assert_eq(fresh_schema["descriptors"][0]["label"], "Assist Mode")
+
+	assert_eq(registry.get_rule_schema("unknown_game"), {})
+
+
+func test_register_rule_schema_persisted_values_take_precedence_over_defaults() -> void:
+	var store := _make_store()
+	store.write_section("custom_game", {"assist_mode": false})
+
+	var registry := _make_registry(store)
+	var descriptors: Array[Dictionary] = [
+		{"key": "assist_mode", "label": "Assist Mode", "type": "bool", "default": true},
+		{"key": "speed", "label": "Speed", "type": "enum", "default": 1, "options": ["Slow", "Normal", "Fast"]},
+	]
+	registry.register_rule_schema("custom_game", "Custom Game", descriptors)
+
+	assert_false(registry.get_rule("custom_game", "assist_mode"))
+	assert_eq(registry.get_rule("custom_game", "speed"), 1)
+
+
+func test_resolve_game_id_for_scene_and_reregistration_clears_stale_scenes() -> void:
+	var store := _make_store()
+	var registry := _make_registry(store)
+
+	var descriptors: Array[Dictionary] = [
+		{"key": "flag", "label": "Flag", "type": "bool", "default": false},
+	]
+	var initial_scenes: Array[String] = ["res://scenes/alpha_menu.tscn", "res://scenes/alpha_game.tscn"]
+	registry.register_rule_schema("alpha", "Alpha", descriptors, initial_scenes)
+
+	assert_eq(registry.resolve_game_id_for_scene("res://scenes/alpha_menu.tscn"), "alpha")
+	assert_eq(registry.resolve_game_id_for_scene("res://scenes/alpha_game.tscn"), "alpha")
+	assert_eq(registry.resolve_game_id_for_scene("res://scenes/unknown.tscn"), "")
+
+	var updated_scenes: Array[String] = ["res://scenes/alpha_v2.tscn"]
+	registry.register_rule_schema("alpha", "Alpha V2", descriptors, updated_scenes)
+
+	assert_eq(registry.resolve_game_id_for_scene("res://scenes/alpha_menu.tscn"), "")
+	assert_eq(registry.resolve_game_id_for_scene("res://scenes/alpha_v2.tscn"), "alpha")
+
+
+func test_builtin_schemas_register_sudoku_blockudoku_and_number_path() -> void:
+	var store := _make_store()
+	var registry := _make_registry(store)
+
+	# Scene resolution
+	assert_eq(registry.resolve_game_id_for_scene(Scenes.SUDOKU_MENU), "sudoku")
+	assert_eq(registry.resolve_game_id_for_scene(Scenes.SUDOKU_GAME), "sudoku")
+	assert_eq(registry.resolve_game_id_for_scene(Scenes.BLOCKUDOKU_MENU), "blockudoku")
+	assert_eq(registry.resolve_game_id_for_scene(Scenes.BLOCKUDOKU_GAME), "blockudoku")
+	assert_eq(registry.resolve_game_id_for_scene(Scenes.NUMBER_PATH_MENU), "number_path")
+	assert_eq(registry.resolve_game_id_for_scene(Scenes.NUMBER_PATH_GAME), "number_path")
+	assert_eq(registry.resolve_game_id_for_scene(Scenes.GAME_PICKER), "")
+
+	# Sudoku schema & defaults match SudokuMenuConfig
+	var sudoku_schema: Dictionary = registry.get_rule_schema("sudoku")
+	assert_eq(sudoku_schema["section_title"], "Sudoku")
+	assert_eq(sudoku_schema["descriptors"].size(), 4)
+	for key in SudokuMenuConfig.game_rules.keys():
+		assert_eq(registry.get_rule("sudoku", key), SudokuMenuConfig.game_rules[key],
+			"Sudoku default mismatch for key '%s'" % key)
+
+	# Blockudoku schema & defaults match BlockudokuMenuConfig
+	var blockudoku_schema: Dictionary = registry.get_rule_schema("blockudoku")
+	assert_eq(blockudoku_schema["section_title"], "Blockudoku Shapes")
+	assert_eq(blockudoku_schema["descriptors"].size(), 10)
+	for key in BlockudokuMenuConfig.game_rules.keys():
+		assert_eq(registry.get_rule("blockudoku", key), BlockudokuMenuConfig.game_rules[key],
+			"Blockudoku default mismatch for key '%s'" % key)
+
+	# Number Path schema & defaults match NumberPathBoard and NumberPathMenuConfig
+	var np_schema: Dictionary = registry.get_rule_schema(NumberPathBoard.GAME_ID)
+	assert_eq(np_schema["section_title"], "Number Path")
+	assert_eq(np_schema["descriptors"].size(), 2)
+	assert_eq(np_schema["descriptors"][0]["key"], NumberPathBoard.RULE_CHECKPOINT_STYLE)
+	assert_eq(np_schema["descriptors"][0]["values"], Array(NumberPathBoard.CHECKPOINT_STYLES))
+	assert_eq(np_schema["descriptors"][1]["key"], NumberPathBoard.RULE_NUMBER_SIZE)
+	assert_eq(np_schema["descriptors"][1]["values"], Array(NumberPathBoard.NUMBER_SIZES))
+	for key in NumberPathBoard.DEFAULT_RULES.keys():
+		assert_eq(registry.get_rule(NumberPathBoard.GAME_ID, key), NumberPathBoard.DEFAULT_RULES[key],
+			"Number Path default mismatch for key '%s'" % key)
+	for key in NumberPathMenuConfig.game_rules.keys():
+		assert_eq(registry.get_rule(NumberPathBoard.GAME_ID, key), NumberPathMenuConfig.game_rules[key],
+			"Number Path menu config default mismatch for key '%s'" % key)

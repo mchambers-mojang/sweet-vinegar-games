@@ -18,149 +18,25 @@ func _ready() -> void:
 	)
 	_build_settings_ui()
 	_apply_theme()
-	AppTheme.theme_changed.connect(func(_d: bool) -> void: _apply_theme())
+	AppTheme.theme_changed.connect(_on_theme_changed)
+
+
+func _exit_tree() -> void:
+	if AppTheme.theme_changed.is_connected(_on_theme_changed):
+		AppTheme.theme_changed.disconnect(_on_theme_changed)
+
+
+func _on_theme_changed(_is_dark: bool) -> void:
+	_apply_theme()
 
 
 func _build_settings_ui() -> void:
 	for child in settings_list.get_children():
 		child.queue_free()
 
-	var is_sudoku := return_scene in [Scenes.SUDOKU_MENU, Scenes.SUDOKU_GAME]
-
-	# --- Sudoku-specific settings ---
-	if is_sudoku:
-		_add_header("Sudoku")
-
-		# Input mode
-		_add_option_button("Input Mode", ["Cell First", "Number First"],
-			0 if GameRulesRegistry.get_rule("sudoku", "input_mode") == "cell_first" else 1,
-			func(idx: int) -> void:
-				GameRulesRegistry.set_rule("sudoku", "input_mode", "cell_first" if idx == 0 else "number_first")
-				GameRulesRegistry.save()
-		)
-
-		# Error mode
-		_add_option_button("Error Mode", ["Strict (3 Strikes)", "Free"],
-			0 if GameRulesRegistry.get_rule("sudoku", "error_mode") == "strict" else 1,
-			func(idx: int) -> void:
-				GameRulesRegistry.set_rule("sudoku", "error_mode", "strict" if idx == 0 else "free")
-				GameRulesRegistry.save()
-		)
-
-		# Highlight row/col/box
-		_add_toggle("Highlight Row/Column/Box", GameRulesRegistry.get_rule("sudoku", "highlight_row_col_box"),
-			func(value: bool) -> void:
-				GameRulesRegistry.set_rule("sudoku", "highlight_row_col_box", value)
-				GameRulesRegistry.save()
-		)
-
-		# Auto-remove pencil marks
-		_add_toggle("Auto-Remove Pencil Marks", GameRulesRegistry.get_rule("sudoku", "auto_remove_pencil_marks"),
-			func(value: bool) -> void:
-				GameRulesRegistry.set_rule("sudoku", "auto_remove_pencil_marks", value)
-				GameRulesRegistry.save()
-		)
-
-		_add_separator()
-
-	var is_blockudoku := return_scene in [Scenes.BLOCKUDOKU_MENU, Scenes.BLOCKUDOKU_GAME]
-
-	# --- Blockudoku-specific settings ---
-	if is_blockudoku:
-		_add_header("Blockudoku Shapes")
-
-		_add_toggle("Pentominoes (5-cell standard)", GameRulesRegistry.get_rule("blockudoku", "pentominoes"),
-			func(value: bool) -> void:
-				GameRulesRegistry.set_rule("blockudoku", "pentominoes", value)
-				GameRulesRegistry.save()
-		)
-
-		_add_toggle("P-Pentomino (2×2 + tail)", GameRulesRegistry.get_rule("blockudoku", "p_pentomino"),
-			func(value: bool) -> void:
-				GameRulesRegistry.set_rule("blockudoku", "p_pentomino", value)
-				GameRulesRegistry.save()
-		)
-
-		_add_toggle("W-Pentomino (stair-step)", GameRulesRegistry.get_rule("blockudoku", "w_pentomino"),
-			func(value: bool) -> void:
-				GameRulesRegistry.set_rule("blockudoku", "w_pentomino", value)
-				GameRulesRegistry.save()
-		)
-
-		_add_toggle("Y-Pentomino (4-long + branch)", GameRulesRegistry.get_rule("blockudoku", "y_pentomino"),
-			func(value: bool) -> void:
-				GameRulesRegistry.set_rule("blockudoku", "y_pentomino", value)
-				GameRulesRegistry.save()
-		)
-
-		_add_toggle("F-Pentomino (asymmetric)", GameRulesRegistry.get_rule("blockudoku", "f_pentomino"),
-			func(value: bool) -> void:
-				GameRulesRegistry.set_rule("blockudoku", "f_pentomino", value)
-				GameRulesRegistry.save()
-		)
-
-		_add_toggle("N-Pentomino (zigzag)", GameRulesRegistry.get_rule("blockudoku", "n_pentomino"),
-			func(value: bool) -> void:
-				GameRulesRegistry.set_rule("blockudoku", "n_pentomino", value)
-				GameRulesRegistry.save()
-		)
-
-		_add_toggle("Hexominoes (6-cell)", GameRulesRegistry.get_rule("blockudoku", "hexominoes"),
-			func(value: bool) -> void:
-				GameRulesRegistry.set_rule("blockudoku", "hexominoes", value)
-				GameRulesRegistry.save()
-		)
-
-		_add_toggle("Diagonals", GameRulesRegistry.get_rule("blockudoku", "diagonals"),
-			func(value: bool) -> void:
-				GameRulesRegistry.set_rule("blockudoku", "diagonals", value)
-				GameRulesRegistry.save()
-		)
-
-		_add_option_button("Drag Offset", ["None", "Small", "Medium", "Large"], GameRulesRegistry.get_rule("blockudoku", "drag_offset"),
-			func(idx: int) -> void:
-				GameRulesRegistry.set_rule("blockudoku", "drag_offset", idx)
-				GameRulesRegistry.save()
-		)
-
-		_add_toggle("Rotation Mode (tap to rotate)", GameRulesRegistry.get_rule("blockudoku", "rotation_mode"),
-			func(value: bool) -> void:
-				GameRulesRegistry.set_rule("blockudoku", "rotation_mode", value)
-				GameRulesRegistry.save()
-		)
-
-		_add_separator()
-
-	var is_number_path := return_scene in [Scenes.NUMBER_PATH_MENU, Scenes.NUMBER_PATH_GAME]
-
-	# --- Number Path-specific settings ---
-	if is_number_path:
-		GameRulesRegistry.register_rules(NumberPathBoard.GAME_ID, NumberPathBoard.DEFAULT_RULES)
-		_add_header("Number Path")
-
-		var current_style := str(GameRulesRegistry.get_rule(
-			NumberPathBoard.GAME_ID, NumberPathBoard.RULE_CHECKPOINT_STYLE, "auto"
-		))
-		var style_idx := maxi(0, NumberPathBoard.CHECKPOINT_STYLES.find(current_style))
-		_add_option_button("Checkpoint Style", ["Auto (Theme)", "High Contrast", "Dark Core", "Solid Fill"], style_idx,
-			func(idx: int) -> void:
-				var chosen: String = NumberPathBoard.CHECKPOINT_STYLES[clampi(idx, 0, NumberPathBoard.CHECKPOINT_STYLES.size() - 1)]
-				GameRulesRegistry.set_rule(NumberPathBoard.GAME_ID, NumberPathBoard.RULE_CHECKPOINT_STYLE, chosen)
-				GameRulesRegistry.save()
-		)
-
-		var current_size := str(GameRulesRegistry.get_rule(
-			NumberPathBoard.GAME_ID, NumberPathBoard.RULE_NUMBER_SIZE, "normal"
-		))
-		var size_idx := maxi(0, NumberPathBoard.NUMBER_SIZES.find(current_size))
-		_add_option_button("Number Size", ["Normal", "Large"], size_idx,
-			func(idx: int) -> void:
-				var chosen: String = NumberPathBoard.NUMBER_SIZES[clampi(idx, 0, NumberPathBoard.NUMBER_SIZES.size() - 1)]
-				GameRulesRegistry.set_rule(NumberPathBoard.GAME_ID, NumberPathBoard.RULE_NUMBER_SIZE, chosen)
-				GameRulesRegistry.save()
-		)
-
-		_add_separator()
+	var game_id := GameRulesRegistry.resolve_game_id_for_scene(return_scene)
+	if not game_id.is_empty():
+		_build_game_rules_section(game_id)
 
 	# --- General settings ---
 	_add_header("General")
@@ -268,6 +144,74 @@ func _build_settings_ui() -> void:
 	_add_button("Delete All Leaderboard Data...", func() -> void:
 		_show_delete_confirm_dialog()
 	)
+
+
+func _build_game_rules_section(game_id: String) -> void:
+	var schema: Dictionary = GameRulesRegistry.get_rule_schema(game_id)
+	if schema.is_empty():
+		return
+
+	var descriptors: Array = schema.get("descriptors", [])
+	if descriptors.is_empty():
+		return
+
+	var section_title: String = str(schema.get("section_title", ""))
+	if not section_title.is_empty():
+		_add_header(section_title)
+
+	for desc in descriptors:
+		if not (desc is Dictionary):
+			continue
+		var key: String = str(desc.get("key", ""))
+		var label: String = str(desc.get("label", ""))
+		var rule_type: String = str(desc.get("type", ""))
+		var default_value: Variant = desc.get("default")
+		if key.is_empty():
+			continue
+
+		match rule_type:
+			"bool":
+				var current_bool := bool(GameRulesRegistry.get_rule(game_id, key, default_value))
+				_add_toggle(label, current_bool,
+					func(value: bool) -> void:
+						GameRulesRegistry.set_rule(game_id, key, value)
+						GameRulesRegistry.save()
+				)
+			"enum":
+				var raw_options: Variant = desc.get("options", [])
+				var options: Array = Array(raw_options) if (raw_options is Array or raw_options is PackedStringArray) else []
+				if options.is_empty():
+					continue
+				var values: Array = _resolve_enum_values(desc, options)
+				var current_value: Variant = GameRulesRegistry.get_rule(game_id, key, default_value)
+				var selected_idx := _find_enum_index(values, current_value, options.size())
+				_add_option_button(label, options, selected_idx,
+					func(idx: int) -> void:
+						var clamped := clampi(idx, 0, values.size() - 1)
+						GameRulesRegistry.set_rule(game_id, key, values[clamped])
+						GameRulesRegistry.save()
+				)
+			_:
+				push_warning("SettingsScreen: unsupported rule descriptor type '%s' for %s.%s" % [rule_type, game_id, key])
+
+	_add_separator()
+
+
+func _resolve_enum_values(desc: Dictionary, options: Array) -> Array:
+	var raw_values: Variant = desc.get("values")
+	if raw_values is Array and not (raw_values as Array).is_empty():
+		return (raw_values as Array).duplicate()
+	if raw_values is PackedStringArray and not (raw_values as PackedStringArray).is_empty():
+		return Array(raw_values)
+	var indices: Array = []
+	for i in range(options.size()):
+		indices.append(i)
+	return indices
+
+
+func _find_enum_index(values: Array, current_value: Variant, option_count: int) -> int:
+	var idx := values.find(current_value)
+	return clampi(maxi(0, idx), 0, maxi(0, option_count - 1))
 
 
 func _add_toggle(label_text: String, initial: bool, callback: Callable) -> void:
