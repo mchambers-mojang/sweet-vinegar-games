@@ -391,10 +391,7 @@ func _on_hint() -> void:
 
 
 func _on_pause() -> void:
-	_is_paused = not _is_paused
-	pause_button.text = "Resume" if _is_paused else "Pause"
-	board.visible = not _is_paused
-	_crash.register_user_action("crown_grid_pause_toggled", {"is_paused": _is_paused})
+	_is_paused = toggle_pause_ui(_is_paused, pause_button, board, "crown_grid_pause_toggled")
 
 
 func _on_back() -> void:
@@ -424,12 +421,15 @@ func _handle_win() -> void:
 		"hints_used": logic.hints_used,
 	}, TIER_KEYS.get(_tier, "easy"), elapsed_time)
 
-	var is_new_best := _is_new_best_time()
-	_record_crown_grid_completion(_tier, elapsed_time)
-	_stats.increment_counter("general", "games_won")
-	_stats.increment_counter("general", "current_win_streak")
-	_stats.increment_counter("crown_grid", "games_won")
-	_achievements.check_stats()
+	var is_new_best := record_timed_win(
+		"best_t%d" % _tier,
+		"completed_t%d" % _tier,
+		{
+			"type": "completion",
+			"tier": _tier,
+			"time": elapsed_time,
+		}
+	)
 	_analytics.log_event("game_over", {
 		"game": "crown_grid",
 		"won": true,
@@ -439,36 +439,12 @@ func _handle_win() -> void:
 		"hints_used": logic.hints_used,
 	})
 
-	_sound.play_win()
-	_haptic.vibrate_success()
-
-	if is_new_best:
-		_show_new_best_indicator()
-
-	if AppTheme.is_neon:
-		var cs := board._get_cell_size()
-		var origin := board._get_grid_origin()
-		var center := origin + Vector2(cs * logic.size * 0.5, cs * logic.size * 0.5)
-		EffectFactory.neon_ring(board, center, Color(1.5, 1.2, 0.0), cs * 7.0, 0.5, 1.2)
-		AppTheme.screen_shake(6.0, 0.2)
-
-	board.flash_all(Color(1.2, 1.1, 0.8), 0.4)
-	var t := get_tree().create_timer(0.5)
-	t.timeout.connect(_show_win_dialog)
-
-
-func _is_new_best_time() -> bool:
-	var best_ms: int = _stats.get_counter("crown_grid", "best_t%d" % _tier)
-	return best_ms == 0 or elapsed_time < (float(best_ms) / 1000.0)
-
-
-func _show_new_best_indicator() -> void:
 	var cs := board._get_cell_size()
 	var origin := board._get_grid_origin()
 	var center := origin + Vector2(cs * logic.size * 0.5, cs * logic.size * 0.5)
-	var color := Color(0.0, 2.0, 1.5) if AppTheme.is_neon else Color(0.2, 0.75, 1.0)
-	ComboLabel.create(board, center, "NEW BEST!", color)
-	_haptic.vibrate_medium()
+	play_board_win_celebration(board, center, is_new_best, Color(1.5, 1.2, 0.0), cs * 7.0)
+	var t := get_tree().create_timer(0.5)
+	t.timeout.connect(_show_win_dialog)
 
 
 func _show_win_dialog() -> void:
@@ -484,28 +460,6 @@ func _restart_same_tier() -> void:
 	SceneTransition.navigate(Scenes.CROWN_GRID_GAME, func(scene: Node) -> void:
 		scene.start_new_game(t)
 	)
-
-
-# ---------------------------------------------------------------------------
-# Stats recording
-# ---------------------------------------------------------------------------
-
-func _record_crown_grid_completion(tier: int, time: float) -> void:
-	_stats.record("crown_grid", {
-		"type": "completion",
-		"tier": tier,
-		"time": time,
-	})
-	_stats.increment_counter("crown_grid", "completed_t%d" % tier)
-	var best_ms: int = _stats.get_counter("crown_grid", "best_t%d" % tier)
-	var time_ms := int(time * 1000)
-	if best_ms == 0 or time_ms < best_ms:
-		_stats.set_counter("crown_grid", "best_t%d" % tier, time_ms)
-	var streak: int = _stats.get_counter("crown_grid", "current_streak") + 1
-	_stats.set_counter("crown_grid", "current_streak", streak)
-	var best_streak: int = _stats.get_counter("crown_grid", "best_streak")
-	if streak > best_streak:
-		_stats.set_counter("crown_grid", "best_streak", streak)
 
 
 # ---------------------------------------------------------------------------

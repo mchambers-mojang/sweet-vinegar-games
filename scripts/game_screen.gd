@@ -350,6 +350,84 @@ func show_completion_dialog(
 	return dialog
 
 
+# --- Timed puzzle helpers ---
+
+## Toggle pause state and synchronize pause button text, board visibility, and
+## optional crash action metadata. Returns the updated pause state.
+func toggle_pause_ui(
+	currently_paused: bool,
+	pause_button: Button,
+	board_control: Control,
+	crash_action: String = ""
+) -> bool:
+	var next_paused := not currently_paused
+	if pause_button != null:
+		pause_button.text = "Resume" if next_paused else "Pause"
+	if board_control != null:
+		board_control.visible = not next_paused
+	if not crash_action.is_empty():
+		_crash.register_user_action(crash_action, {"is_paused": next_paused})
+	return next_paused
+
+
+## Record completion stats, best time, streaks, win counters, optional extra
+## game-specific counters, and evaluate achievements for a timed puzzle win.
+## Returns true when elapsed_time sets or beats best_counter.
+func record_timed_win(
+	best_counter: String,
+	completed_counter: String,
+	history_entry: Dictionary,
+	extra_counters: Array[String] = []
+) -> bool:
+	var game_id := _get_game_id()
+	var prev_best_ms: int = _stats.get_counter(game_id, best_counter)
+	var is_new_best: bool = prev_best_ms == 0 or elapsed_time < (float(prev_best_ms) / 1000.0)
+	_stats.record(game_id, history_entry)
+	_stats.increment_counter(game_id, completed_counter)
+	var time_ms := int(elapsed_time * 1000)
+	if prev_best_ms == 0 or time_ms < prev_best_ms:
+		_stats.set_counter(game_id, best_counter, time_ms)
+	var streak: int = _stats.get_counter(game_id, "current_streak") + 1
+	_stats.set_counter(game_id, "current_streak", streak)
+	var best_streak: int = _stats.get_counter(game_id, "best_streak")
+	if streak > best_streak:
+		_stats.set_counter(game_id, "best_streak", streak)
+	_stats.increment_counter("general", "games_won")
+	_stats.increment_counter("general", "current_win_streak")
+	_stats.increment_counter(game_id, "games_won")
+	for counter in extra_counters:
+		_stats.increment_counter(game_id, counter)
+	_achievements.check_stats()
+	return is_new_best
+
+
+## Play the shared board-win celebration: win sound, success haptic, optional
+## "NEW BEST!" floating label, neon shockwave/screen-shake, and board flash.
+func play_board_win_celebration(
+	board_control: Control,
+	center: Vector2,
+	is_new_best: bool,
+	ring_color: Color,
+	ring_radius: float,
+	vibrate_new_best: bool = true
+) -> void:
+	if _sound.has_method("play_win"):
+		_sound.play_win()
+	_haptic.vibrate_success()
+	if is_new_best:
+		if board_control != null:
+			var label_color := Color(0.0, 2.0, 1.5) if AppTheme.is_neon else Color(0.2, 0.75, 1.0)
+			ComboLabel.create(board_control, center, "NEW BEST!", label_color)
+		if vibrate_new_best:
+			_haptic.vibrate_medium()
+	if board_control != null:
+		if AppTheme.is_neon:
+			EffectFactory.neon_ring(board_control, center, ring_color, ring_radius, 0.5, 1.2)
+			AppTheme.screen_shake(6.0, 0.2)
+		if board_control.has_method("flash_all"):
+			board_control.flash_all(Color(1.2, 1.1, 0.8), 0.4)
+
+
 # --- Save / Resume ---
 
 func save_progress() -> void:

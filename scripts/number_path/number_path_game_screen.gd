@@ -376,10 +376,7 @@ func _on_hint() -> void:
 
 
 func _on_pause() -> void:
-	is_paused = not is_paused
-	pause_button.text = "Resume" if is_paused else "Pause"
-	board.visible = not is_paused
-	_crash.register_user_action("number_path_pause_toggled", {"is_paused": is_paused})
+	is_paused = toggle_pause_ui(is_paused, pause_button, board, "number_path_pause_toggled")
 
 
 func _on_back() -> void:
@@ -405,12 +402,15 @@ func _handle_win() -> void:
 		"tier": _tier,
 		"hints_used": logic.hints_used,
 	}, tier_key, elapsed_time)
-	var is_new_best := _is_new_best_time()
-	_record_completion(_tier, elapsed_time)
-	_stats.increment_counter("general", "games_won")
-	_stats.increment_counter("general", "current_win_streak")
-	_stats.increment_counter("number_path", "games_won")
-	_achievements.check_stats()
+	var is_new_best := record_timed_win(
+		"best_%s" % tier_key,
+		"completed_%s" % tier_key,
+		{
+			"type": "completion",
+			"tier": _tier,
+			"time": elapsed_time,
+		}
+	)
 	_analytics.log_event("game_over", {
 		"game": "number_path",
 		"won": true,
@@ -418,40 +418,15 @@ func _handle_win() -> void:
 		"elapsed_time": elapsed_time,
 		"hints_used": logic.hints_used,
 	})
-	_sound.play_win()
-	_haptic.vibrate_success()
-	if is_new_best:
-		_show_new_best_indicator()
-	if AppTheme.is_neon:
-		var cell_size := board._get_cell_size()
-		var origin := board._get_grid_origin()
-		var center := origin + Vector2(
-			(board.grid_width / 2.0) * cell_size,
-			(board.grid_height / 2.0) * cell_size
-		)
-		EffectFactory.neon_ring(board, center, Color(0.0, 2.0, 1.5), cell_size * 6.0, 0.5, 1.2)
-		AppTheme.screen_shake(6.0, 0.2)
-	board.flash_all(Color(1.2, 1.1, 0.8), 0.4)
-	var t := get_tree().create_timer(0.5)
-	t.timeout.connect(_show_win_dialog)
-
-
-func _is_new_best_time() -> bool:
-	var tier_key: String = TIER_KEYS.get(_tier, "easy")
-	var best_ms: int = _stats.get_counter("number_path", "best_%s" % tier_key)
-	return best_ms == 0 or elapsed_time < float(best_ms) / 1000.0
-
-
-func _show_new_best_indicator() -> void:
 	var cell_size := board._get_cell_size()
 	var origin := board._get_grid_origin()
 	var center := origin + Vector2(
 		(board.grid_width / 2.0) * cell_size,
 		(board.grid_height / 2.0) * cell_size
 	)
-	var color := Color(0.0, 2.0, 1.5) if AppTheme.is_neon else Color(0.2, 0.75, 1.0)
-	ComboLabel.create(board, center, "NEW BEST!", color)
-	_haptic.vibrate_medium()
+	play_board_win_celebration(board, center, is_new_best, Color(0.0, 2.0, 1.5), cell_size * 6.0)
+	var t := get_tree().create_timer(0.5)
+	t.timeout.connect(_show_win_dialog)
 
 
 func _show_win_dialog() -> void:
@@ -480,25 +455,6 @@ func _update_button_states() -> void:
 func _set_spinner_visible(vis: bool) -> void:
 	if spinner:
 		spinner.visible = vis
-
-
-func _record_completion(t: int, time: float) -> void:
-	var tier_key: String = TIER_KEYS.get(t, "easy")
-	_stats.record("number_path", {
-		"type": "completion",
-		"tier": t,
-		"time": time,
-	})
-	_stats.increment_counter("number_path", "completed_%s" % tier_key)
-	var best_ms: int = _stats.get_counter("number_path", "best_%s" % tier_key)
-	var time_ms := int(time * 1000)
-	if best_ms == 0 or time_ms < best_ms:
-		_stats.set_counter("number_path", "best_%s" % tier_key, time_ms)
-	var streak: int = _stats.get_counter("number_path", "current_streak") + 1
-	_stats.set_counter("number_path", "current_streak", streak)
-	var best_streak: int = _stats.get_counter("number_path", "best_streak")
-	if streak > best_streak:
-		_stats.set_counter("number_path", "best_streak", streak)
 
 
 func _exit_tree() -> void:

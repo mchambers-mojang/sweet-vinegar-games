@@ -288,9 +288,7 @@ func _on_assist_toggle() -> void:
 
 
 func _on_pause() -> void:
-	is_paused = not is_paused
-	pause_button.text = "Resume" if is_paused else "Pause"
-	board.visible = not is_paused
+	is_paused = toggle_pause_ui(is_paused, pause_button, board)
 
 
 func _on_back() -> void:
@@ -313,12 +311,11 @@ func _handle_win() -> void:
 		"size": grid_size,
 		"hints_used": logic.hints_used,
 	}, lb_mode, elapsed_time)
-	var is_new_best := _is_new_best_time()
-	_record_completion(grid_size, elapsed_time)
-	_stats.increment_counter("general", "games_won")
-	_stats.increment_counter("general", "current_win_streak")
-	_stats.increment_counter("eclipse_grid", "games_won")
-	_achievements.check_stats()
+	var is_new_best := record_timed_win(
+		"best_s%d" % grid_size,
+		"completed_s%d" % grid_size,
+		{"type": "completion", "size": grid_size, "time": elapsed_time}
+	)
 	_analytics.log_event("game_over", {
 		"game": "eclipse_grid",
 		"won": true,
@@ -326,33 +323,12 @@ func _handle_win() -> void:
 		"elapsed_time": elapsed_time,
 		"hints_used": logic.hints_used,
 	})
-	if _sound.has_method("play_win"):
-		_sound.play_win()
-	_haptic.vibrate_success()
-	if is_new_best:
-		_show_new_best()
-	if AppTheme.is_neon:
-		var cs := board._get_cell_size()
-		var orig := board._get_grid_origin()
-		var center := orig + Vector2(cs * grid_size * 0.5, cs * grid_size * 0.5)
-		EffectFactory.neon_ring(board, center, Color(0.0, 2.0, 1.5), cs * 6.0, 0.5, 1.2)
-		AppTheme.screen_shake(6.0, 0.2)
-	board.flash_all(Color(1.2, 1.1, 0.8), 0.4)
-	var t := get_tree().create_timer(0.5)
-	t.timeout.connect(_show_win_dialog)
-
-
-func _is_new_best_time() -> bool:
-	var best_ms: int = _stats.get_counter("eclipse_grid", "best_s%d" % grid_size)
-	return best_ms == 0 or elapsed_time < (float(best_ms) / 1000.0)
-
-
-func _show_new_best() -> void:
 	var cs := board._get_cell_size()
 	var orig := board._get_grid_origin()
 	var center := orig + Vector2(cs * grid_size * 0.5, cs * grid_size * 0.5)
-	var color := Color(0.0, 2.0, 1.5) if AppTheme.is_neon else Color(0.2, 0.75, 1.0)
-	ComboLabel.create(board, center, "NEW BEST!", color)
+	play_board_win_celebration(board, center, is_new_best, Color(0.0, 2.0, 1.5), cs * 6.0, false)
+	var t := get_tree().create_timer(0.5)
+	t.timeout.connect(_show_win_dialog)
 
 
 func _show_win_dialog() -> void:
@@ -394,17 +370,3 @@ func _update_button_states() -> void:
 	hint_button.disabled = logic.is_completed
 	var assist_labels := ["Assist: Off", "Assist: Free", "Assist: Strict"]
 	assist_button.text = assist_labels[logic.assistance_mode]
-
-
-func _record_completion(size: int, t: float) -> void:
-	_stats.record("eclipse_grid", {"type": "completion", "size": size, "time": t})
-	_stats.increment_counter("eclipse_grid", "completed_s%d" % size)
-	var best_ms: int = _stats.get_counter("eclipse_grid", "best_s%d" % size)
-	var t_ms := int(t * 1000)
-	if best_ms == 0 or t_ms < best_ms:
-		_stats.set_counter("eclipse_grid", "best_s%d" % size, t_ms)
-	var streak: int = _stats.get_counter("eclipse_grid", "current_streak") + 1
-	_stats.set_counter("eclipse_grid", "current_streak", streak)
-	var best_streak: int = _stats.get_counter("eclipse_grid", "best_streak")
-	if streak > best_streak:
-		_stats.set_counter("eclipse_grid", "best_streak", streak)

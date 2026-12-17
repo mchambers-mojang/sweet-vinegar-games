@@ -580,6 +580,9 @@ func test_show_completion_dialog_bookmark_action_updates_text() -> void:
 func test_all_game_screen_scripts_compile() -> void:
 	var paths := [
 		"res://scripts/blockudoku/blockudoku_game_screen.gd",
+		"res://scripts/crown_grid/crown_grid_game_screen.gd",
+		"res://scripts/eclipse_grid/eclipse_grid_game_screen.gd",
+		"res://scripts/number_path/number_path_game_screen.gd",
 		"res://scripts/shikaku/shikaku_game_screen.gd",
 		"res://scripts/sudoku/sudoku_game_screen.gd",
 		"res://carom/scripts/carom_arena.gd",
@@ -1087,3 +1090,191 @@ func test_eclipse_grid_back_during_generation_does_not_save_invalid_state() -> v
 	# Clean up the SceneTransition fade started by navigate().
 	SceneTransition.cancel_transition()
 	s.free()
+
+
+# ---------------------------------------------------------------------------
+# Timed puzzle helpers: toggle_pause_ui, record_timed_win, play_board_win_celebration
+# ---------------------------------------------------------------------------
+
+class OrderSpyAchievements:
+	var stats_ref: MockStats
+	var observed_extra_on_check: Array[int] = []
+
+	func _init(p_stats: MockStats) -> void:
+		stats_ref = p_stats
+
+	func track(_event_key: String, _value: int = 1) -> void:
+		pass
+
+	func check_stats() -> void:
+		observed_extra_on_check.append(stats_ref.get_counter("test_game", "wins_under_60s"))
+
+
+class MockCelebrationBoard extends Control:
+	var flash_calls: Array = []
+
+	func flash_all(color: Color, duration: float) -> void:
+		flash_calls.append({"color": color, "duration": duration})
+
+
+func test_toggle_pause_ui_pauses_and_resumes_with_crash_action() -> void:
+	var pause_btn := Button.new()
+	pause_btn.text = "Pause"
+	var board_ctrl := Control.new()
+	board_ctrl.visible = true
+
+	var paused := screen.toggle_pause_ui(false, pause_btn, board_ctrl, "test_pause_toggled")
+	assert_true(paused)
+	assert_eq(pause_btn.text, "Resume")
+	assert_false(board_ctrl.visible)
+	assert_eq(crash.user_actions.size(), 1)
+	assert_eq(crash.user_actions[0], {"action": "test_pause_toggled", "meta": {"is_paused": true}})
+
+	var resumed := screen.toggle_pause_ui(paused, pause_btn, board_ctrl, "test_pause_toggled")
+	assert_false(resumed)
+	assert_eq(pause_btn.text, "Pause")
+	assert_true(board_ctrl.visible)
+	assert_eq(crash.user_actions.size(), 2)
+	assert_eq(crash.user_actions[1], {"action": "test_pause_toggled", "meta": {"is_paused": false}})
+
+	pause_btn.free()
+	board_ctrl.free()
+
+
+func test_toggle_pause_ui_omits_crash_action_when_empty_and_handles_nulls() -> void:
+	var paused := screen.toggle_pause_ui(false, null, null)
+	assert_true(paused)
+	assert_true(crash.user_actions.is_empty(),
+			"toggle_pause_ui must not register a crash action when crash_action is empty")
+
+
+func test_record_timed_win_first_win_sets_best_streaks_and_checks_achievements() -> void:
+	screen.elapsed_time = 45.25
+	var entry := {"type": "completion", "tier": 0, "time": 45.25}
+
+	var is_new_best := screen.record_timed_win("best_t0", "completed_t0", entry)
+
+	assert_true(is_new_best, "First win with no prior best must be a new best")
+	assert_eq(stats.records.size(), 1)
+	assert_eq(stats.records[0], {"game": "test_game", "entry": entry})
+	assert_eq(stats.get_counter("test_game", "completed_t0"), 1)
+	assert_eq(stats.get_counter("test_game", "best_t0"), 45250)
+	assert_eq(stats.get_counter("test_game", "current_streak"), 1)
+	assert_eq(stats.get_counter("test_game", "best_streak"), 1)
+	assert_eq(stats.get_counter("general", "games_won"), 1)
+	assert_eq(stats.get_counter("general", "current_win_streak"), 1)
+	assert_eq(stats.get_counter("test_game", "games_won"), 1)
+	assert_eq(achievements.calls, [["check_stats"]])
+
+
+func test_record_timed_win_faster_win_replaces_best_and_advances_streak() -> void:
+	stats.set_counter("test_game", "best_t0", 60000)
+	stats.set_counter("test_game", "current_streak", 2)
+	stats.set_counter("test_game", "best_streak", 2)
+	screen.elapsed_time = 30.5
+
+	var is_new_best := screen.record_timed_win("best_t0", "completed_t0", {"type": "completion", "time": 30.5})
+
+	assert_true(is_new_best, "Faster win must return true for is_new_best")
+	assert_eq(stats.get_counter("test_game", "best_t0"), 30500)
+	assert_eq(stats.get_counter("test_game", "current_streak"), 3)
+	assert_eq(stats.get_counter("test_game", "best_streak"), 3)
+
+
+func test_record_timed_win_slower_win_preserves_best_and_best_streak() -> void:
+	stats.set_counter("test_game", "best_t0", 30000)
+	stats.set_counter("test_game", "current_streak", 1)
+	stats.set_counter("test_game", "best_streak", 5)
+	screen.elapsed_time = 45.0
+
+	var is_new_best := screen.record_timed_win("best_t0", "completed_t0", {"type": "completion", "time": 45.0})
+
+	assert_false(is_new_best, "Slower win must return false for is_new_best")
+	assert_eq(stats.get_counter("test_game", "best_t0"), 30000,
+			"Slower win must not overwrite existing best time")
+	assert_eq(stats.get_counter("test_game", "current_streak"), 2)
+	assert_eq(stats.get_counter("test_game", "best_streak"), 5,
+			"Current streak below best_streak must not lower best_streak")
+
+
+func test_record_timed_win_increments_extra_counters_before_checking_achievements() -> void:
+	var spy := OrderSpyAchievements.new(stats)
+	screen._achievements = spy
+	screen.elapsed_time = 25.0
+
+	screen.record_timed_win(
+		"best_s5",
+		"completed_s5",
+		{"type": "completion", "grid_size": 5, "time": 25.0},
+		["wins_under_60s", "bonus_flag"]
+	)
+
+	assert_eq(stats.get_counter("test_game", "wins_under_60s"), 1)
+	assert_eq(stats.get_counter("test_game", "bonus_flag"), 1)
+	assert_eq(spy.observed_extra_on_check, [1],
+			"extra_counters must be incremented before _achievements.check_stats() runs")
+
+
+func test_play_board_win_celebration_new_best_spawns_label_and_flashes() -> void:
+	var prev_neon := AppTheme.is_neon
+	AppTheme.is_neon = false
+	var board := MockCelebrationBoard.new()
+	add_child_autofree(board)
+
+	screen.play_board_win_celebration(board, Vector2(120, 120), true, Color(1.5, 1.2, 0.0), 200.0)
+	AppTheme.is_neon = prev_neon
+
+	assert_eq(sound.calls, ["play_win"])
+	assert_eq(haptic.calls, ["vibrate_success", "vibrate_medium"])
+	assert_eq(board.flash_calls.size(), 1)
+	assert_eq(board.flash_calls[0]["color"], Color(1.2, 1.1, 0.8))
+	assert_almost_eq(float(board.flash_calls[0]["duration"]), 0.4, 0.001)
+
+	var combo_labels := board.get_children().filter(func(c: Node) -> bool: return c is ComboLabel)
+	assert_eq(combo_labels.size(), 1, "New best celebration must spawn one ComboLabel")
+	assert_eq((combo_labels[0] as Label).text, "NEW BEST!")
+
+
+func test_play_board_win_celebration_respects_non_best_and_vibrate_flag() -> void:
+	var prev_neon := AppTheme.is_neon
+	AppTheme.is_neon = false
+	var board := MockCelebrationBoard.new()
+	add_child_autofree(board)
+
+	# Non-best win: no ComboLabel, no medium vibration
+	screen.play_board_win_celebration(board, Vector2(80, 80), false, Color(0.0, 2.0, 1.5), 160.0)
+	assert_eq(sound.calls, ["play_win"])
+	assert_eq(haptic.calls, ["vibrate_success"])
+	assert_eq(board.get_children().filter(func(c: Node) -> bool: return c is ComboLabel).size(), 0)
+	assert_eq(board.flash_calls.size(), 1)
+
+	# New best with vibrate_new_best = false (Eclipse Grid behavior): ComboLabel spawned, no medium vibration
+	sound.calls.clear()
+	haptic.calls.clear()
+	board.flash_calls.clear()
+	screen.play_board_win_celebration(board, Vector2(80, 80), true, Color(0.0, 2.0, 1.5), 160.0, false)
+	AppTheme.is_neon = prev_neon
+
+	assert_eq(sound.calls, ["play_win"])
+	assert_eq(haptic.calls, ["vibrate_success"],
+			"vibrate_new_best = false must skip vibrate_medium")
+	assert_eq(board.get_children().filter(func(c: Node) -> bool: return c is ComboLabel).size(), 1)
+	assert_eq(board.flash_calls.size(), 1)
+
+
+func test_play_board_win_celebration_neon_spawns_shockwave() -> void:
+	var prev_neon := AppTheme.is_neon
+	var prev_shockwave := PlatformSettings.shockwave_enabled
+	AppTheme.is_neon = true
+	PlatformSettings.shockwave_enabled = true
+	var board := MockCelebrationBoard.new()
+	add_child_autofree(board)
+
+	screen.play_board_win_celebration(board, Vector2(100, 100), false, Color(1.5, 1.2, 0.0), 180.0)
+	AppTheme.clear_screen_shake()
+	AppTheme.is_neon = prev_neon
+	PlatformSettings.shockwave_enabled = prev_shockwave
+
+	var rings := board.get_children().filter(func(c: Node) -> bool: return c is NeonRing)
+	assert_eq(rings.size(), 1, "Neon mode celebration must spawn a NeonRing shockwave")
+
