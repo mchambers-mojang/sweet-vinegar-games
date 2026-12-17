@@ -5,6 +5,9 @@ extends GameScreen
 # Pure game-rule logic — no UI, no autoloads
 var logic: SudokuLogic = null
 
+# Pure interaction state machine — no UI, no autoloads
+var interaction: SudokuInteraction = SudokuInteraction.new()
+
 ## Variant-rule constraints forwarded to SudokuLogic on each new game.
 ## Set before launch() / start_new_game() to enable variant rules.
 ## An empty array (default) produces standard Sudoku behaviour.
@@ -15,7 +18,12 @@ var difficulty: int = 0
 var rule_set: int = 0   # 0 = Standard, 1 = Anti-Knight, 2 = Anti-King, 3 = Killer, 4 = Mini
 var _can_continue_after_failure: bool = false
 var is_paused: bool = false
-var notes_mode: bool = false
+
+var notes_mode: bool:
+	get:
+		return interaction.notes_mode
+	set(value):
+		interaction.notes_mode = value
 
 # Rule set constants (must match LaunchParams.rule_set and SudokuMainMenu values)
 const RULE_SET_STANDARD := 0
@@ -54,43 +62,18 @@ const CHEAT_INTERVAL := 0.5
 @onready var back_button: Button = %BackButton
 @onready var settings_button: Button = %SettingsButton
 
-# Color palette for cell coloring
-const CELL_COLORS: Array[Color] = [
-	Color.TRANSPARENT,          # Clear
-	Color(1.0, 0.85, 0.85),    # Light red
-	Color(1.0, 0.93, 0.8),     # Light orange
-	Color(1.0, 1.0, 0.8),      # Light yellow
-	Color(0.85, 1.0, 0.85),    # Light green
-	Color(0.85, 0.93, 1.0),    # Light blue
-	Color(0.93, 0.85, 1.0),    # Light purple
-]
-
-# Darker palette for neon mode — avoids bloom washing out distinctions
-const NEON_CELL_COLORS: Array[Color] = [
-	Color.TRANSPARENT,          # Clear
-	Color(0.4, 0.1, 0.1),      # Dark red
-	Color(0.4, 0.25, 0.08),    # Dark orange
-	Color(0.35, 0.35, 0.08),   # Dark yellow
-	Color(0.1, 0.35, 0.1),     # Dark green
-	Color(0.1, 0.2, 0.4),      # Dark blue
-	Color(0.25, 0.1, 0.4),     # Dark purple
-]
+# Color palettes for cell coloring (canonical definitions live in SudokuInteraction)
+const CELL_COLORS: Array[Color] = SudokuInteraction.CELL_COLORS
+const NEON_CELL_COLORS: Array[Color] = SudokuInteraction.NEON_CELL_COLORS
 
 const DIFFICULTY_NAMES := ["Easy", "Medium", "Hard", "Expert", "Evil"]
 const LEGACY_SEED_HASH_INITIAL := 17
 const LEGACY_SEED_HASH_MULTIPLIER := 31
+const CONSTRAINT_CONFLICT_FLASH_DURATION := 0.6
 
 var _number_buttons: Array[Button] = []
 var _strike_indicators: Array[Control] = []
 var _color_buttons: Array[Button] = []
-var _last_color_press_time: float = 0.0
-var _last_color_pressed: Color = Color.TRANSPARENT
-const DOUBLE_CLICK_TIME := 0.4
-const CONSTRAINT_CONFLICT_FLASH_DURATION := 0.6
-var _multi_selected_color: Color = Color.TRANSPARENT  # Active multi-selection color
-var _last_cell_press_time: float = 0.0
-var _last_cell_pressed: int = -1
-var _selected_number: int = 0  # For number-first mode
 
 
 # --- GameScreen overrides ---
@@ -178,7 +161,7 @@ func start_new_game(diff: int) -> void:
 	difficulty = diff
 	_can_continue_after_failure = false
 	is_paused = false
-	notes_mode = false
+	interaction.reset()
 	begin_session()
 
 
@@ -191,7 +174,7 @@ func launch(params: LaunchParams) -> void:
 		difficulty = params.option_value
 		_can_continue_after_failure = false
 		is_paused = false
-		notes_mode = false
+		interaction.reset()
 		_start_killer_generation()
 	else:
 		start_new_game(params.option_value)
@@ -202,7 +185,7 @@ func resume_game(data: Dictionary) -> void:
 	is_killer = data.get("is_killer", false)
 	_can_continue_after_failure = data.get("can_continue_after_failure", false)
 	is_paused = false
-	notes_mode = false
+	interaction.reset()
 	begin_session(data)
 
 func _exit_tree() -> void:
@@ -298,6 +281,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 	var auto_remove: bool = GameRulesRegistry.get_rule("sudoku", "auto_remove_pencil_marks")
 	logic = SudokuLogic.new(strict_mode, auto_remove)
 	_killer_constraint = null
+	interaction.reset()
 
 	if is_killer and saved_data.is_empty():
 		# New Killer game — initialise from pre-generated thread data
@@ -359,6 +343,8 @@ func _setup_game(saved_data: Dictionary) -> void:
 				# Re-show the fail dialog for failed saves so players can choose Continue/Menu.
 				call_deferred("_show_fail_dialog")
 	_update_number_buttons()
+	_sync_notes_button_ui()
+	_sync_number_button_selection()
 	_update_strikes_display()
 	_update_button_states()
 	_update_number_completion()
@@ -410,6 +396,8 @@ func _cheat_place_one() -> void:
 		_cheat_active = false
 		return
 
+	interaction.clear_multi_selection()
+	interaction.set_selected_index(index)
 	board.select_cell(index)
 
 	var result := logic.apply_cheat_place(index)
@@ -423,7 +411,7 @@ func _cheat_place_one() -> void:
 		board.cells[item["index"]].set_pencil_mark(item["number"], false)
 	_apply_unit_completion_effects(result.units_completed)
 	_update_number_completion()
-	board._update_highlighting()
+	_sync_board_interaction_state()
 	if result.game_won:
 		_cheat_active = false
 		_handle_win()
@@ -431,134 +419,30 @@ func _cheat_place_one() -> void:
 
 
 func _on_cell_selected(index: int) -> void:
-	if _is_board_locked():
-		return
-	_recorder.record_input(elapsed_time, "cell_selected", {"index": index})
-
-	var now := Time.get_ticks_msec() / 1000.0
-	var cell := board.cells[index]
-
-	# Double-click detection
-	if index == _last_cell_pressed and (now - _last_cell_press_time) < DOUBLE_CLICK_TIME:
-		if cell.cell_color != Color.TRANSPARENT:
-			# Double-click on colored cell: multi-select all cells with same color
-			_fill_colored_cells(cell.cell_color)
-		else:
-			# Double-click on non-colored cell: toggle row/col/box highlighting
-			board.show_row_col_box = GameRulesRegistry.get_rule("sudoku", "highlight_row_col_box")
-			board._update_highlighting()
-		_last_cell_pressed = -1
-		return
-
-	_last_cell_press_time = now
-	_last_cell_pressed = index
-
-	# Single click: clear row/col/box highlighting and filters
-	board.show_row_col_box = false
-	board.filter_number = 0
-	board.filter_color = Color.TRANSPARENT
-
-	# Clear multi-selection when tapping a different cell
-	if _multi_selected_color != Color.TRANSPARENT:
-		_clear_multi_selection()
-
-	board._update_highlighting()
-
-	if GameRulesRegistry.get_rule("sudoku", "input_mode") == "number_first":
-		_handle_number_first_cell_tap(index)
-	_update_number_completion()
-
-
-func _handle_number_first_cell_tap(index: int) -> void:
-	if _selected_number == 0:
-		return
-	var cell := board.cells[index]
-	if cell.is_given:
-		return
-	# Place the pre-selected number into this cell
-	GameEvents.move_made.emit("sudoku", {
-		"elapsed_time": elapsed_time,
-		"event_type": "number_input",
-		"number": _selected_number,
-		"cell_index": index,
-		"notes_mode": notes_mode,
-	})
-	if notes_mode:
-		var pr := logic.toggle_pencil_mark(index, _selected_number)
-		if pr.valid:
-			cell.set_pencil_marks(logic.pencil_marks[index])
-			_sound.play_pencil()
-			_haptic.vibrate_light()
-	else:
-		var result := logic.place_number(index, _selected_number)
-		if _apply_single_place_result(result, cell, false):
-			_save_current_state()
-			return
-
-	_save_current_state()
+	var res := interaction.on_cell_selected(
+		logic,
+		index,
+		Time.get_ticks_msec() / 1000.0,
+		GameRulesRegistry.get_rule("sudoku", "input_mode"),
+		GameRulesRegistry.get_rule("sudoku", "highlight_row_col_box"),
+		_is_board_locked()
+	)
+	_apply_interaction_result(res)
 
 
 func _on_number_pressed(number: int) -> void:
-	if _is_board_locked():
-		return
-	_recorder.record_input(elapsed_time, "number_button", {
-		"number": number,
-		"notes_mode": notes_mode,
-		"input_mode": GameRulesRegistry.get_rule("sudoku", "input_mode"),
-	})
-
-	# If multi-selection is active, apply to all selected cells
-	if _multi_selected_color != Color.TRANSPARENT:
-		_apply_number_to_multi_selection(number)
-		return
-
-	if GameRulesRegistry.get_rule("sudoku", "input_mode") == "cell_first":
-		_place_or_note_number(number)
-	else:
-		# Number-first mode: just select the number, wait for cell tap
-		_select_number_button(number)
-
-
-func _place_or_note_number(number: int) -> void:
-	var index := board.selected_index
-	if index < 0:
-		if notes_mode:
-			# No cell selected: toggle number filter highlighting
-			board.filter_number = number if board.filter_number != number else 0
-			board.filter_color = Color.TRANSPARENT
-			board._update_highlighting()
-		return
-	var cell := board.cells[index]
-	if cell.is_given:
-		return
-	GameEvents.move_made.emit("sudoku", {
-		"elapsed_time": elapsed_time,
-		"event_type": "number_input",
-		"number": number,
-		"cell_index": index,
-		"notes_mode": notes_mode,
-	})
-	if notes_mode:
-		var pr := logic.toggle_pencil_mark(index, number)
-		if pr.valid:
-			cell.set_pencil_marks(logic.pencil_marks[index])
-			_sound.play_pencil()
-			_haptic.vibrate_light()
-	else:
-		var result := logic.place_number(index, number)
-		if _apply_single_place_result(result, cell, true):
-			_save_current_state()
-			return
-
-
-	_save_current_state()
+	var res := interaction.on_number_pressed(
+		logic,
+		number,
+		GameRulesRegistry.get_rule("sudoku", "input_mode"),
+		_is_board_locked()
+	)
+	_apply_interaction_result(res)
 
 
 func _on_notes_pressed() -> void:
-	notes_mode = not notes_mode
-	notes_button.text = "Notes: ON" if notes_mode else "Notes"
-	color_container.modulate = Color(1, 1, 1, 1) if notes_mode else Color(1, 1, 1, 0)
-	color_container.mouse_filter = Control.MOUSE_FILTER_STOP if notes_mode else Control.MOUSE_FILTER_IGNORE
+	interaction.toggle_notes_mode()
+	_sync_notes_button_ui()
 	_update_button_states()
 
 
@@ -571,12 +455,14 @@ func _on_hint_pressed() -> void:
 	if not result.success:
 		return
 
-	board.selected_index = result.cell_index
+	interaction.clear_multi_selection()
+	interaction.set_selected_index(result.cell_index)
 	_recorder.record_input(elapsed_time, "hint_pressed", {"index": result.cell_index, "value": result.number})
 
 	var cell := board.cells[result.cell_index]
 	cell.set_value(result.number)
 	cell.set_error(false)
+	cell.set_cell_color(Color.TRANSPARENT)
 	hint_button.disabled = true
 
 	for item in result.pencil_marks_removed:
@@ -584,7 +470,7 @@ func _on_hint_pressed() -> void:
 	_apply_unit_completion_effects(result.units_completed)
 	_refresh_constraint_errors()
 	_update_number_completion()
-	board._update_highlighting()
+	_sync_board_interaction_state()
 
 	if result.game_won:
 		_handle_win()
@@ -593,28 +479,8 @@ func _on_hint_pressed() -> void:
 
 
 func _on_erase_pressed() -> void:
-	if _is_board_locked():
-		return
-	var index := board.selected_index
-	if index < 0:
-		return
-	var cell := board.cells[index]
-	if cell.is_given:
-		return
-	_recorder.record_input(elapsed_time, "erase_pressed", {"index": index})
-
-	var result := logic.erase_cell(index)
-	if not result.success:
-		return
-	cell.value = 0
-	cell.is_error = false
-	cell.set_pencil_marks([])
-	_sound.play_erase()
-	_haptic.vibrate_light()
-	_update_number_completion()
-	board._update_highlighting()
-	_refresh_constraint_errors()
-	_save_current_state()
+	var res := interaction.on_erase_pressed(logic, _is_board_locked())
+	_apply_interaction_result(res)
 
 
 func _on_pause_pressed() -> void:
@@ -656,9 +522,10 @@ func _on_undo_pressed() -> void:
 	var result := logic.undo()
 	if result.success:
 		_sync_cell_display(result.cell_index)
+	interaction.clear_multi_selection()
 	_update_button_states()
 	_update_number_completion()
-	board._update_highlighting()
+	_sync_board_interaction_state()
 	_refresh_constraint_errors()
 	_save_current_state()
 
@@ -672,9 +539,10 @@ func _on_redo_pressed() -> void:
 	var result := logic.redo()
 	if result.success:
 		_sync_cell_display(result.cell_index)
+	interaction.clear_multi_selection()
 	_update_button_states()
 	_update_number_completion()
-	board._update_highlighting()
+	_sync_board_interaction_state()
 	_refresh_constraint_errors()
 	_save_current_state()
 
@@ -766,70 +634,137 @@ func _load_board_from_logic() -> void:
 		cell.cell_color = logic.colors[i]
 		cell.is_error = false
 		cell.queue_redraw()
-	board.selected_index = -1
-	board._update_highlighting()
+	interaction.set_selected_index(-1)
+	interaction.clear_multi_selection()
+	_sync_board_interaction_state()
 	_refresh_constraint_errors()
 
 
-## Applies the visual side-effects of a logic.place_number() result to the given cell node.
-## Handles error flashing, revert animation, neon effects, success display, and win/fail
-## dialogs. Calls _update_number_completion() and board._update_highlighting() internally.
-## play_success_sounds: whether to play placement sound + light haptic on a correct placement.
-## Returns true when the caller should stop further processing (invalid or error), false on success.
-## The caller is always responsible for calling _save_current_state() after this returns.
-func _apply_single_place_result(result: SudokuLogic.PlaceResult, cell_node: SudokuCell, play_success_sounds: bool) -> bool:
-	if not result.valid:
-		return true
+## Dispatches all UI, audio, haptic, replay, and lifecycle side effects described
+## by a SudokuInteraction.ActionResult.
+func _apply_interaction_result(res: SudokuInteraction.ActionResult) -> void:
+	if not res.handled:
+		return
 
-	if result.strikes_added > 0:
-		_update_strikes_display()
-		_play_error_feedback()
-		cell_node.set_value(result.number)
-		cell_node.set_error(true)
-		if AppTheme.is_neon:
-			var error_cell_rect := board.get_cell_rect(result.cell_index)
+	for ev: Dictionary in res.replay_inputs:
+		_recorder.record_input(elapsed_time, str(ev["type"]), ev["payload"])
+
+	for move: Dictionary in res.move_events:
+		var move_data := move.duplicate()
+		move_data["elapsed_time"] = elapsed_time
+		GameEvents.move_made.emit("sudoku", move_data)
+
+	for item: Dictionary in res.color_updated_cells:
+		board.cells[int(item["index"])].set_cell_color(item["color"])
+
+	for idx: int in res.pencil_updated_cells:
+		board.cells[idx].set_pencil_marks(logic.pencil_marks[idx])
+
+	for idx: int in res.erased_cells:
+		var cell := board.cells[idx]
+		cell.value = 0
+		cell.is_error = false
+		cell.set_pencil_marks([])
+
+	for item: Dictionary in res.strike_cells:
+		var idx: int = int(item["index"])
+		var cell := board.cells[idx]
+		cell.set_value(int(item["number"]))
+		cell.set_error(true)
+		if bool(item.get("play_neon_shatter", false)) and AppTheme.is_neon:
+			var error_cell_rect := board.get_cell_rect(idx)
 			EffectFactory.glass_shatter(board, error_cell_rect, Color(2.0, 0.0, 0.2), 10)
 			var err_center := error_cell_rect.position + error_cell_rect.size / 2.0
 			EffectFactory.neon_ring(board, err_center, Color(2.0, 0.0, 0.2), error_cell_rect.size.x * 2.5, 0.2, 0.4)
 			AppTheme.screen_shake(5.0, 0.15)
+		var revert_cell := cell
 		var revert_tween := create_tween()
 		revert_tween.tween_interval(0.4)
 		revert_tween.tween_callback(func() -> void:
-			cell_node.value = 0
-			cell_node.is_error = false
-			cell_node.queue_redraw()
+			revert_cell.value = 0
+			revert_cell.is_error = false
+			revert_cell.queue_redraw()
 		)
-		if result.game_failed:
-			_can_continue_after_failure = false
-			_update_button_states()
-			_stats.set_counter("general", "current_win_streak", 0)
-			_achievements.check_stats()
-			_log_game_over_analytics(false)
-			_show_fail_dialog()
-	elif result.placed:
-		cell_node.set_value(result.number)
-		cell_node.set_error(false)
-		cell_node.set_cell_color(Color.TRANSPARENT)
-		if play_success_sounds:
-			_sound.play_place()
-			_haptic.vibrate_light()
-		if AppTheme.is_neon:
-			var placed_cell_rect := board.get_cell_rect(result.cell_index)
+
+	for item: Dictionary in res.placed_cells:
+		var idx: int = int(item["index"])
+		var cell := board.cells[idx]
+		cell.set_value(int(item["number"]))
+		cell.set_error(false)
+		cell.set_cell_color(Color.TRANSPARENT)
+		if bool(item.get("play_neon_burst", false)) and AppTheme.is_neon:
+			var placed_cell_rect := board.get_cell_rect(idx)
 			var center := placed_cell_rect.position + placed_cell_rect.size / 2.0
 			EffectFactory.neon_burst(board, center, Color(0.0, 2.0, 1.6), 10, 0.8)
-		for item in result.pencil_marks_removed:
-			board.cells[item["index"]].set_pencil_mark(item["number"], false)
-		_apply_unit_completion_effects(result.units_completed)
-		# Highlight constraint conflicts briefly on placement.
-		if result.constraint_conflicts.size() > 0:
-			_flash_constraint_conflicts(result.constraint_conflicts)
-		_refresh_constraint_errors()
-		if result.game_won:
-			_handle_win()
 
-	_update_number_completion()
+	for item: Dictionary in res.pencil_marks_removed:
+		board.cells[int(item["index"])].set_pencil_mark(int(item["number"]), false)
+
+	if not res.units_completed.is_empty():
+		_apply_unit_completion_effects(res.units_completed)
+
+	if not res.constraint_conflicts.is_empty():
+		_flash_constraint_conflicts(res.constraint_conflicts)
+
+	if res.play_place_sound:
+		_sound.play_place()
+	if res.play_pencil_sound:
+		_sound.play_pencil()
+	if res.play_erase_sound:
+		_sound.play_erase()
+	if res.vibrate_light:
+		_haptic.vibrate_light()
+	if res.play_error_feedback:
+		_play_error_feedback()
+	if res.update_strikes_display:
+		_update_strikes_display()
+	if res.update_number_buttons:
+		_sync_number_button_selection()
+	if res.sync_board_state:
+		_sync_board_interaction_state()
+	if res.refresh_constraint_errors:
+		_refresh_constraint_errors()
+	if res.update_number_completion:
+		_update_number_completion()
+	if res.update_button_states:
+		_update_button_states()
+
+	if res.game_failed:
+		_can_continue_after_failure = false
+		_update_button_states()
+		_stats.set_counter("general", "current_win_streak", 0)
+		_achievements.check_stats()
+		_log_game_over_analytics(false)
+		_show_fail_dialog()
+
+	if res.game_won:
+		_handle_win()
+
+	if res.should_save:
+		_save_current_state()
+
+
+func _sync_board_interaction_state() -> void:
+	if board == null:
+		return
+	board.selected_index = interaction.selected_index
+	board.show_row_col_box = interaction.show_row_col_box
+	board.filter_number = interaction.filter_number
+	board.filter_color = interaction.filter_color
+	var multi_set: Dictionary = {}
+	for idx: int in interaction.multi_selected_cells:
+		multi_set[idx] = true
+	for cell in board.cells:
+		cell.set_multi_selected(multi_set.has(cell.index))
 	board._update_highlighting()
-	return result.strikes_added > 0
+
+
+func _sync_notes_button_ui() -> void:
+	if notes_button == null or color_container == null:
+		return
+	notes_button.text = "Notes: ON" if notes_mode else "Notes"
+	color_container.modulate = Color(1, 1, 1, 1) if notes_mode else Color(1, 1, 1, 0)
+	color_container.mouse_filter = Control.MOUSE_FILTER_STOP if notes_mode else Control.MOUSE_FILTER_IGNORE
 
 
 func _apply_unit_completion_effects(units: Array) -> void:
@@ -933,17 +868,11 @@ func _update_button_states() -> void:
 	hint_button.disabled = board_locked or logic.hints_used >= 1
 
 
-func _select_number_button(number: int) -> void:
-	# Toggle: if same number pressed again, deselect
-	if _selected_number == number:
-		_selected_number = 0
-	else:
-		_selected_number = number
-	# Update visual state of all number buttons
+func _sync_number_button_selection() -> void:
 	for i in range(_number_buttons.size()):
 		var btn := _number_buttons[i]
 		var num := i + 1
-		if num == _selected_number:
+		if num == interaction.selected_number:
 			btn.add_theme_color_override("font_color", AppTheme.get_color("cell_selected"))
 		else:
 			btn.remove_theme_color_override("font_color")
@@ -1073,7 +1002,7 @@ func _setup_color_buttons() -> void:
 	color_container.modulate = Color(1, 1, 1, 0)
 	color_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	var palette := NEON_CELL_COLORS if AppTheme.is_neon else CELL_COLORS
+	var palette := SudokuInteraction.get_color_palette(AppTheme.is_neon)
 	for i in range(palette.size()):
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(36, 36)
@@ -1100,118 +1029,13 @@ func _setup_color_buttons() -> void:
 
 
 func _on_color_pressed(color: Color) -> void:
-	if _is_board_locked():
-		return
-	_recorder.record_input(elapsed_time, "color_pressed", {
-		"color": color.to_html(),
-		"selected_index": board.selected_index,
-	})
-	var now := Time.get_ticks_msec() / 1000.0
-
-	# Double-click detection: apply number to all cells with this color
-	if color == _last_color_pressed and color != Color.TRANSPARENT and (now - _last_color_press_time) < DOUBLE_CLICK_TIME:
-		_fill_colored_cells(color)
-		_last_color_pressed = Color.TRANSPARENT
-		return
-
-	_last_color_press_time = now
-	_last_color_pressed = color
-
-	# Single click: apply color to selected cell
-	var index := board.selected_index
-	if index < 0:
-		# No cell selected: toggle color filter highlighting
-		if color != Color.TRANSPARENT:
-			board.filter_color = color if board.filter_color != color else Color.TRANSPARENT
-			board.filter_number = 0
-			board._update_highlighting()
-		return
-	var cell := board.cells[index]
-	logic.set_cell_color(index, color)
-	cell.set_cell_color(color)
-	board._update_highlighting()
-	_save_current_state()
-
-
-func _fill_colored_cells(color: Color) -> void:
-	# Select all cells with this color visually
-	_multi_selected_color = color
-	var count := 0
-	for cell in board.cells:
-		var match := cell.cell_color == color and cell.cell_color != Color.TRANSPARENT and not cell.is_given
-		cell.set_multi_selected(match)
-		if match:
-			count += 1
-	if count == 0:
-		_multi_selected_color = Color.TRANSPARENT
-
-
-func _apply_number_to_multi_selection(number: int) -> void:
-	# Apply number (or pencil mark) to all multi-selected cells
-	var had_error := false
-	var any_won := false
-	for cell in board.cells:
-		if not cell.is_multi_selected:
-			continue
-		if cell.is_given:
-			continue
-		var idx: int = cell.index
-		if notes_mode:
-			var pr := logic.toggle_pencil_mark(idx, number)
-			if pr.valid:
-				cell.set_pencil_marks(logic.pencil_marks[idx])
-		else:
-			var result := logic.place_number(idx, number)
-			if not result.valid:
-				continue
-			if result.strikes_added > 0:
-				had_error = true
-				cell.set_value(number)
-				cell.set_error(true)
-				var revert_cell := cell
-				var revert_tween := create_tween()
-				revert_tween.tween_interval(0.4)
-				revert_tween.tween_callback(func() -> void:
-					revert_cell.value = 0
-					revert_cell.is_error = false
-					revert_cell.queue_redraw()
-				)
-				if result.game_failed:
-					_can_continue_after_failure = false
-					_stats.set_counter("general", "current_win_streak", 0)
-					_achievements.check_stats()
-					_update_button_states()
-					_log_game_over_analytics(false)
-					_show_fail_dialog()
-			elif result.placed:
-				cell.set_value(result.number)
-				cell.set_error(false)
-				cell.set_cell_color(Color.TRANSPARENT)
-				for item in result.pencil_marks_removed:
-					board.cells[item["index"]].set_pencil_mark(item["number"], false)
-				_apply_unit_completion_effects(result.units_completed)
-				if result.constraint_conflicts.size() > 0:
-					_flash_constraint_conflicts(result.constraint_conflicts)
-				if result.game_won:
-					any_won = true
-
-	if had_error:
-		_play_error_feedback()
-		_update_strikes_display()
-
-	_clear_multi_selection()
-	_update_number_completion()
-	board._update_highlighting()
-	_refresh_constraint_errors()
-	if any_won:
-		_handle_win()
-	_save_current_state()
-
-
-func _clear_multi_selection() -> void:
-	_multi_selected_color = Color.TRANSPARENT
-	for cell in board.cells:
-		cell.set_multi_selected(false)
+	var res := interaction.on_color_pressed(
+		logic,
+		color,
+		Time.get_ticks_msec() / 1000.0,
+		_is_board_locked()
+	)
+	_apply_interaction_result(res)
 
 
 func _setup_strike_indicators() -> void:
@@ -1297,59 +1121,24 @@ func _make_constraint() -> SudokuConstraint:
 	return null
 
 
-## Refreshes the is_error state of all non-given cells based on active constraints.
+## Refreshes the is_error state of cells based on active constraints or Killer cages.
 ## Called in free mode after any board change when constraints are active.
 func _refresh_constraint_errors() -> void:
 	if logic == null:
 		return
-	if GameRulesRegistry.get_rule("sudoku", "error_mode") == "strict":
+	var error_mode: String = GameRulesRegistry.get_rule("sudoku", "error_mode")
+	if error_mode == "strict":
 		return
-	if is_killer:
-		_refresh_killer_errors()
-		return
-	if logic.constraints.is_empty():
+	if not is_killer and logic.constraints.is_empty():
 		return
 	var error_set: Dictionary = {}
-	for idx in logic.get_constraint_errors():
+	for idx: int in SudokuInteraction.compute_constraint_error_cells(logic, error_mode, _killer_constraint):
 		error_set[idx] = true
 	for i in logic.grid_cells:
 		var cell := board.cells[i]
-		if cell.is_given:
+		if not is_killer and cell.is_given:
 			continue
 		cell.set_error(error_set.has(i))
-
-
-## Refreshes cage error highlighting for Killer Sudoku.
-## A cage is highlighted in full when it contains duplicate digits OR when all
-## cells are filled but the total does not match the cage sum.  Both conditions
-## flag the entire cage so wrong-sum cages are not silently missed.
-func _refresh_killer_errors() -> void:
-	if _killer_constraint == null or logic == null:
-		return
-	# Build per-cell error set from cage validation
-	var error_cells: Dictionary = {}
-	for cage in _killer_constraint.get_cages():
-		var cells: Array = cage["cells"]
-		var target_sum: int = cage["sum"]
-		var seen_digits: Dictionary = {}
-		var cage_sum := 0
-		var empty_count := 0
-		var has_duplicate := false
-		for idx in cells:
-			var digit := int(logic.current_grid[idx])
-			if digit == 0:
-				empty_count += 1
-				continue
-			cage_sum += digit
-			if seen_digits.has(digit):
-				has_duplicate = true
-			seen_digits[digit] = true
-		var wrong_sum := empty_count == 0 and cage_sum != target_sum
-		if has_duplicate or wrong_sum:
-			for idx in cells:
-				error_cells[idx] = true
-	for i in logic.grid_cells:
-		board.cells[i].set_error(error_cells.has(i))
 
 
 func _apply_theme() -> void:
