@@ -1,6 +1,6 @@
 FROM node:20-alpine AS builder
 WORKDIR /app
-COPY package*.json tsconfig.json server.ts db.ts ./
+COPY package*.json tsconfig.json server.ts db.ts signaling.ts leaderboard.ts turn.ts ./
 RUN npm ci && npm run build
 
 FROM node:20-alpine

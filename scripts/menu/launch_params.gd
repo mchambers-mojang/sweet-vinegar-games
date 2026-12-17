@@ -19,6 +19,10 @@ extends Resource
 ## Replaces the "carom_online" metadata key.
 @export var online: bool = false
 
+## Optional automated AI multiplayer configuration for Carom bot sessions.
+## Non-exported because CaromBotConfig extends RefCounted (runtime-only).
+var bot_config: CaromBotConfig = null
+
 ## Rule-set index for games that support variant rules (e.g. Sudoku Anti-Knight/Anti-King).
 ## 0 = standard rules; non-zero values are game-defined.
 ## Defaults to 0 so existing callers that do not set it get standard behaviour.

@@ -20,6 +20,17 @@ var _touch_taps: Dictionary = {}
 
 
 func _ready() -> void:
+	# CLI bot launch skips first-boot name prompt and Hub directly into CaromArena.
+	var bot_cfg := CaromBotConfig.from_cmdline()
+	if bot_cfg.enabled:
+		var params := LaunchParams.new()
+		params.online = true
+		params.bot_config = bot_cfg
+		SceneTransition.navigate(Scenes.CAROM_ARENA, func(arena_scene: Node) -> void:
+			arena_scene.launch(params)
+		)
+		return
+
 	# Redirect to first-boot name prompt before showing the Hub.
 	if not PlayerIdentity.is_setup_complete:
 		SceneTransition.navigate(Scenes.NAME_PROMPT)

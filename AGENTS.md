@@ -15,3 +15,7 @@ Single-context layout — one CONTEXT.md at the repo root. See `docs/agents/doma
 ### Visual verification
 
 Real GPU-rendered screenshot capture (with `WorldEnvironment` neon glow/ACES active), WCAG contrast checks, monochrome simulation, and before/after visual diffing live in `tools/visual_verify/`. See `docs/visual-verification.md`.
+
+### Carom multiplayer bot & remote routing
+
+Reusable watchable/headless `CaromAI` netcode bot (`tools/start_carom_bot.ps1`, `--carom-bot` CLI flags, in-app Bot Tools, `-ForceRelay` ICE filtering, and `server/signaling/` TURN/matchmaking notes). See `docs/carom-multiplayer-bot.md`.

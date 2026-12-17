@@ -4,14 +4,18 @@ extends Node
 ## Match controller for online 1v1 Carom matches.
 ##
 ## Differences from CaromMatchController (single-player):
-## - Both turrets are human-controlled (remote uses CaromNetworkInput)
+## - Remote turret uses CaromNetworkInput; local turret uses human input by default
+##   or CaromAI when configured as an automated multiplayer bot (bot_difficulty_level >= 0)
 ## - Sim ticking driven by CaromMultiplayerController (not autonomous)
-## - No AI, no difficulty settings
 ## - Match flow: connect → sync → countdown → play → results
 
 @export var score_limit: int = 5
 
 signal connection_status_changed(status: String, message: String)
+signal room_created(code: String)
+signal room_expired(code: String)
+signal routing_info_updated(info: Dictionary)
+signal peer_disconnected
 signal match_ended(won: bool, your_score: int, their_score: int, forfeit: bool)
 signal rematch_agreed  ## Both peers agreed to rematch
 
@@ -21,6 +25,11 @@ var phase: Phase = Phase.IDLE
 var _is_host: bool = false
 var _local_wants_rematch: bool = false
 var _remote_wants_rematch: bool = false
+
+## When >= 0, drives the local turret with CaromAI at that difficulty preset (0..3)
+## while still sending all inputs through the real multiplayer netcode stack.
+var bot_difficulty_level: int = -1
+var force_relay: bool = false
 
 @onready var arena: CaromArena = get_parent() as CaromArena
 @onready var actors: Node3D = arena.get_node("Actors") as Node3D
@@ -49,6 +58,7 @@ var _timer_accum: float = 0.0
 
 ## Disconnect handling.
 const DISCONNECT_TIMEOUT: float = 10.0
+const BOT_DISCONNECT_TIMEOUT: float = 4.0
 const SOFT_DISCONNECT_TIMEOUT: float = 3.0
 var _disconnect_timer: float = 0.0
 var _no_input_timer: float = 0.0
@@ -64,9 +74,43 @@ func _ready() -> void:
 	hud.camera_mode_changed.connect(_on_camera_mode_changed)
 
 
+## Configure the local turret to be driven by CaromAI over the multiplayer netcode stack.
+func configure_bot(difficulty_level: int, p_force_relay: bool = false) -> void:
+	bot_difficulty_level = clampi(difficulty_level, 0, 3)
+	force_relay = p_force_relay
+
+
+func is_bot_controlled() -> bool:
+	return bot_difficulty_level >= 0
+
+
+func set_force_relay(enabled: bool) -> void:
+	force_relay = enabled
+	if _multiplayer_ctrl:
+		_multiplayer_ctrl.set_force_relay(enabled)
+
+
+func get_routing_info() -> Dictionary:
+	if _multiplayer_ctrl:
+		return _multiplayer_ctrl.get_routing_info()
+	return {}
+
+
+func supports_keepalive() -> bool:
+	if _multiplayer_ctrl:
+		return _multiplayer_ctrl.supports_keepalive()
+	return false
+
+
+func get_local_turret() -> CaromTurret:
+	return _local_turret
+
+
 ## Start hosting an online match.
 func host(signaling_url: String) -> void:
 	_is_host = true
+	_use_local_network = false
+	_is_matchmaking = false
 	phase = Phase.CONNECTING
 	connection_status_changed.emit("connecting", "Connecting to server...")
 	_setup_match()
@@ -76,6 +120,8 @@ func host(signaling_url: String) -> void:
 ## Join an existing online match.
 func join(code: String, signaling_url: String) -> void:
 	_is_host = false
+	_use_local_network = false
+	_is_matchmaking = false
 	phase = Phase.CONNECTING
 	connection_status_changed.emit("connecting", "Connecting to server...")
 	_setup_match()
@@ -85,6 +131,7 @@ func join(code: String, signaling_url: String) -> void:
 ## Enter matchmaking queue — server pairs us with another player.
 func matchmake(signaling_url: String) -> void:
 	_is_host = false  # Will be assigned by server after matching
+	_use_local_network = false
 	phase = Phase.CONNECTING
 	connection_status_changed.emit("connecting", "Finding opponent...")
 	# Don't call _setup_match() yet — we don't know our role.
@@ -96,6 +143,7 @@ func matchmake(signaling_url: String) -> void:
 func host_local() -> void:
 	_is_host = true
 	_use_local_network = true
+	_is_matchmaking = false
 	phase = Phase.CONNECTING
 	connection_status_changed.emit("connecting", "Waiting for player...")
 	_setup_match()
@@ -106,6 +154,7 @@ func host_local() -> void:
 func join_local() -> void:
 	_is_host = false
 	_use_local_network = true
+	_is_matchmaking = false
 	phase = Phase.CONNECTING
 	connection_status_changed.emit("connecting", "Connecting...")
 	_setup_match()
@@ -135,14 +184,17 @@ func _setup_match_deferred(signaling_url: String) -> void:
 	arena.add_child(_multiplayer_ctrl)
 	# Setup with no bridge/turrets yet — just the network
 	_multiplayer_ctrl.setup(null, null, null, null)
+	_multiplayer_ctrl.set_force_relay(force_relay)
 	_multiplayer_ctrl.match_connected.connect(_on_match_connected)
 	_multiplayer_ctrl.match_started.connect(_on_match_started)
 	_multiplayer_ctrl.match_disconnected.connect(_on_match_disconnected)
 	_multiplayer_ctrl.room_created.connect(_on_room_created)
+	_multiplayer_ctrl.room_expired.connect(_on_room_expired)
 	_multiplayer_ctrl.connection_failed.connect(_on_connection_failed)
 	_multiplayer_ctrl.matchmake_queued.connect(_on_matchmake_queued)
 	_multiplayer_ctrl.rematch_requested.connect(_on_remote_rematch_requested)
 	_multiplayer_ctrl.rematch_accepted.connect(_on_remote_rematch_accepted)
+	_multiplayer_ctrl.routing_info_updated.connect(_on_routing_info_updated)
 	_multiplayer_ctrl.matchmake(signaling_url)
 
 func _setup_match() -> void:
@@ -161,7 +213,7 @@ func _setup_match() -> void:
 	_bridge.puck_zone_entered.connect(_on_bridge_puck_zone_entered)
 	_bridge.projectile_zone_entered.connect(_on_bridge_projectile_zone_entered)
 
-	# Spawn entities — both turrets configured as HUMAN
+	# Spawn entities — local turret uses CaromAI in bot mode, human input otherwise
 	_spawn_multiplayer_entities()
 
 	# Apply perspective normalization: isometric for online, top-down for local
@@ -184,6 +236,7 @@ func _setup_match() -> void:
 	arena.add_child(_multiplayer_ctrl)
 	var net_override: Node = CaromLocalNetwork.new() if _use_local_network else null
 	_multiplayer_ctrl.setup(_bridge, _local_turret, _remote_turret, net_override)
+	_multiplayer_ctrl.set_force_relay(force_relay)
 	_multiplayer_ctrl.is_host_side = _is_host
 	_multiplayer_ctrl.lockstep = true
 
@@ -192,21 +245,17 @@ func _setup_match() -> void:
 	_multiplayer_ctrl.match_started.connect(_on_match_started)
 	_multiplayer_ctrl.match_disconnected.connect(_on_match_disconnected)
 	_multiplayer_ctrl.room_created.connect(_on_room_created)
+	_multiplayer_ctrl.room_expired.connect(_on_room_expired)
 	_multiplayer_ctrl.connection_failed.connect(_on_connection_failed)
 	_multiplayer_ctrl.rematch_requested.connect(_on_remote_rematch_requested)
 	_multiplayer_ctrl.rematch_accepted.connect(_on_remote_rematch_accepted)
+	_multiplayer_ctrl.routing_info_updated.connect(_on_routing_info_updated)
 
 	# Set up effects
 	_setup_effects()
 
 	# Wire HUD
-	_local_turret.ammo_changed.connect(func(ammo: int, max_a: int) -> void:
-		hud.update_player_ammo(ammo, max_a, _local_turret.is_reloading))
-	_local_turret.reload_state_changed.connect(func(_r: bool) -> void:
-		hud.update_player_ammo(_local_turret.current_ammo, _local_turret.clip_size, _local_turret.is_reloading))
-	hud.reload_requested.connect(func() -> void:
-		if _local_turret and _local_turret.is_active:
-			_local_turret.start_reload())
+	_wire_local_turret_hud()
 
 
 func _spawn_multiplayer_entities() -> void:
@@ -269,10 +318,33 @@ func _spawn_multiplayer_entities() -> void:
 		p.configure(goal_targets, spawn_positions[i])
 		setup.pucks.append(p)
 
-	# Set aim projection distance for local player
+	# Set aim projection distance for local player (hidden for AI bot turrets)
 	var arena_length := absf(arena.north_goal.global_position.z - arena.south_goal.global_position.z)
-	_local_turret.set_aim_projection_distance(arena_length * 0.15)
+	if is_bot_controlled():
+		var midfield_z := arena.get_puck_spawn_position().z
+		var own_goal_z := arena.get_turret_spawn_position(local_side).z
+		var ai_difficulty := CaromAIDifficulty.get_preset(bot_difficulty_level)
+		var target_puck: CaromPuck = setup.pucks[0] if setup.pucks.size() > 0 else null
+		_local_turret.control_mode = CaromTurret.ControlMode.AI
+		_local_turret.setup_ai(ai_difficulty, target_puck, _remote_turret, midfield_z, own_goal_z)
+		_local_turret.set_aim_projection_distance(0.0)
+	else:
+		_local_turret.set_aim_projection_distance(arena_length * 0.15)
 	_remote_turret.set_aim_projection_distance(0.0)
+
+
+func _wire_local_turret_hud() -> void:
+	_local_turret.ammo_changed.connect(func(ammo: int, max_a: int) -> void:
+		hud.update_player_ammo(ammo, max_a, _local_turret.is_reloading))
+	_local_turret.reload_state_changed.connect(func(_r: bool) -> void:
+		hud.update_player_ammo(_local_turret.current_ammo, _local_turret.clip_size, _local_turret.is_reloading))
+	if not hud.reload_requested.is_connected(_on_hud_reload_requested):
+		hud.reload_requested.connect(_on_hud_reload_requested)
+
+
+func _on_hud_reload_requested() -> void:
+	if _local_turret and _local_turret.is_active and not is_bot_controlled():
+		_local_turret.start_reload()
 
 
 # ---------------------------------------------------------------------------
@@ -280,7 +352,19 @@ func _spawn_multiplayer_entities() -> void:
 # ---------------------------------------------------------------------------
 
 func _on_room_created(code: String) -> void:
+	room_created.emit(code)
 	connection_status_changed.emit("waiting", "Room: %s\nWaiting for opponent..." % code)
+
+
+func _on_room_expired(code: String) -> void:
+	phase = Phase.IDLE
+	set_process(false)
+	room_expired.emit(code)
+	connection_status_changed.emit("error", "Room %s expired" % code)
+
+
+func _on_routing_info_updated(info: Dictionary) -> void:
+	routing_info_updated.emit(info)
 
 
 func _on_matchmake_queued() -> void:
@@ -332,20 +416,9 @@ func _finish_matchmake_setup() -> void:
 	_multiplayer_ctrl.is_host_side = _is_host
 	_multiplayer_ctrl.lockstep = true
 
-	# Aim projection — short line like Hard difficulty
-	var arena_length := absf(arena.north_goal.global_position.z - arena.south_goal.global_position.z)
-	_local_turret.set_aim_projection_distance(arena_length * 0.15)
-	_remote_turret.set_aim_projection_distance(0.0)
-
 	# Effects + HUD
 	_setup_effects()
-	_local_turret.ammo_changed.connect(func(ammo: int, max_a: int) -> void:
-		hud.update_player_ammo(ammo, max_a, _local_turret.is_reloading))
-	_local_turret.reload_state_changed.connect(func(_r: bool) -> void:
-		hud.update_player_ammo(_local_turret.current_ammo, _local_turret.clip_size, _local_turret.is_reloading))
-	hud.reload_requested.connect(func() -> void:
-		if _local_turret and _local_turret.is_active:
-			_local_turret.start_reload())
+	_wire_local_turret_hud()
 
 
 func _on_match_started() -> void:
@@ -355,6 +428,7 @@ func _on_match_started() -> void:
 
 
 func _on_match_disconnected() -> void:
+	peer_disconnected.emit()
 	if phase == Phase.PLAYING:
 		# Opponent disconnected mid-match — pause and start countdown
 		_enter_disconnect_state("Opponent disconnected")
@@ -367,7 +441,7 @@ func _on_match_disconnected() -> void:
 
 func _enter_disconnect_state(message: String) -> void:
 	phase = Phase.DISCONNECTED
-	_disconnect_timer = DISCONNECT_TIMEOUT
+	_disconnect_timer = BOT_DISCONNECT_TIMEOUT if is_bot_controlled() else DISCONNECT_TIMEOUT
 	hud.show_disconnect_overlay(message)
 	hud.update_disconnect_countdown(ceili(_disconnect_timer))
 
@@ -395,9 +469,19 @@ func _begin_play() -> void:
 	_timer_sim = SimWorld.new()
 	_timer_accum = 0.0
 	_tick_accum = 0.0
+	_no_input_timer = 0.0
+	_disconnect_timer = 0.0
+	hud.hide_disconnect_overlay()
 	hud.update_scores(_player_score, _opponent_score)
 	hud.update_player_ammo(_local_turret.current_ammo, _local_turret.clip_size, false)
 	set_process(true)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key_event := event as InputEventKey
+		if key_event.keycode == KEY_F3 and _local_turret != null and _local_turret.ai_controller != null:
+			hud.toggle_debug_overlay()
 
 
 # ---------------------------------------------------------------------------
@@ -411,6 +495,15 @@ func _process(delta: float) -> void:
 
 	if phase != Phase.PLAYING:
 		return
+
+	if _local_turret != null and _local_turret.ai_controller != null:
+		hud.update_debug_overlay({
+			"ai": _local_turret.ai_controller.get_debug_info(),
+			"aim_offset": _local_turret.aim_offset_degrees,
+			"ammo_current": _local_turret.current_ammo,
+			"ammo_max": _local_turret.clip_size,
+			"is_reloading": _local_turret.is_reloading,
+		})
 
 	# Soft-disconnect detection: if lockstep is stuck for too long, opponent is gone
 	if _multiplayer_ctrl and _multiplayer_ctrl._lockstep_pending_send:
@@ -584,6 +677,13 @@ func _setup_effects() -> void:
 
 func shutdown() -> void:
 	set_process(false)
+	phase = Phase.IDLE
+	_local_wants_rematch = false
+	_remote_wants_rematch = false
+	_no_input_timer = 0.0
+	_disconnect_timer = 0.0
+	if hud:
+		hud.hide_disconnect_overlay()
 	if _multiplayer_ctrl:
 		_multiplayer_ctrl.shutdown()
 

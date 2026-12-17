@@ -151,6 +151,31 @@ After receiving `room_joined`, the joiner creates a WebRTC answer and sends it:
 
 The server forwards the candidate to the other peer in the room.
 
+### Keep a waiting room alive (Client → Server)
+
+```json
+{ "type": "keepalive", "code": "ABCD" }
+```
+
+Resets the 60-second expiry timer while waiting for a joiner and responds with `{ "type": "keepalive_ack", "code": "ABCD" }`.
+
+### Matchmaking (Client → Server)
+
+```json
+{ "type": "matchmake" }
+```
+
+Adds the client to the matchmaking queue and replies `{ "type": "queued" }`. When two clients are queued, both receive `{ "type": "matched", "code": "ABCD", "role": "host" | "joiner", "iceServers": [...] }`. The host then sends `{ "type": "offer", "code": "ABCD", "sdp": "<offer SDP>" }`, which is forwarded to the joiner as `room_joined`. Send `{ "type": "cancel_matchmake" }` to leave the queue.
+
+### HTTP endpoints
+
+- `GET /health` — returns `{ status, clients, rooms, queue, turn_configured }`.
+- `GET /ice-servers` — returns `{ iceServers, capabilities: { keepalive, matchmake } }` so manual room hosts can obtain Cloudflare TURN credentials before creating an SDP offer.
+
+### Cloudflare TURN configuration
+
+Set `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_API_TOKEN` environment variables to enable ephemeral Cloudflare TURN credentials (cached for 12 hours, 24-hour TTL). When unset, clients fall back to STUN.
+
 ### Error (Server → Client)
 
 ```json
@@ -160,6 +185,6 @@ The server forwards the candidate to the other peer in the room.
 ## Room Code Behaviour
 
 - 4 uppercase alphanumeric characters; ambiguous characters (0/O, 1/I/L) are excluded.
-- Rooms expire after **60 seconds** if no second peer joins.
+- Rooms expire after **60 seconds** if no second peer joins (unless refreshed via `keepalive`), sending `{ "type": "room_expired", "code": "ABCD" }` to the creator.
 - The room persists after SDP exchange to allow ICE candidate relay and is cleaned up when either peer disconnects.
 - Maximum **100** active rooms; attempts beyond this return an error.

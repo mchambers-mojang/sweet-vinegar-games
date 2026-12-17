@@ -13,37 +13,54 @@ const CONNECTED_DISPLAY_DURATION: float = 1.2
 const OVERLAY_LAYER_PATH := "HUD/OverlayLayer"
 
 signal flow_completed  ## Emitted when the player returns to menu
+signal room_created(code: String)
 
 var _match_ctrl: CaromOnlineMatchController = null
 var _signaling_url: String = SIGNALING_URL_DEFAULT
 var _overlay: CaromConnectionOverlay = null
 var _connected_started_at_usec: int = -1
 var _pending_hide_request_id: int = 0
+var _spawned_bot_pid: int = -1
 
 
 ## Start hosting a new online match. Call after this node is in the tree
 ## under a CaromArena.
-func start_host(signaling_url: String = "") -> void:
+func start_host(signaling_url: String = "", force_relay: bool = false) -> void:
 	_resolve_signaling_url(signaling_url)
 	_ensure_overlay()
 	_ensure_match_controller()
+	_match_ctrl.set_force_relay(force_relay)
 	_match_ctrl.host(_signaling_url)
 
 
 ## Join an existing match by room code.
-func start_join(code: String, signaling_url: String = "") -> void:
+func start_join(code: String, signaling_url: String = "", force_relay: bool = false) -> void:
 	_resolve_signaling_url(signaling_url)
 	_ensure_overlay()
 	_ensure_match_controller()
+	_match_ctrl.set_force_relay(force_relay)
 	_match_ctrl.join(code, _signaling_url)
 
 
 ## Start matchmaking: connect to server, enter queue, get auto-paired.
-func start_matchmake() -> void:
+func start_matchmake(force_relay: bool = false) -> void:
 	_resolve_signaling_url("")
 	_ensure_overlay()
 	_ensure_match_controller()
+	_match_ctrl.set_force_relay(force_relay)
 	_match_ctrl.matchmake(_signaling_url)
+
+
+## Explicitly host a local TCP match (used when spawning a side-by-side local bot joiner).
+func start_host_local() -> void:
+	_ensure_overlay()
+	_ensure_match_controller()
+	_match_ctrl.host_local()
+
+
+## Track a child bot process spawned alongside this session so it cleans up on exit.
+func track_spawned_bot_pid(pid: int) -> void:
+	_spawned_bot_pid = pid
 
 
 ## Local play: try to host on TCP; if port is taken, join as client.
@@ -78,6 +95,7 @@ func _ensure_match_controller() -> void:
 	_match_ctrl.name = "OnlineMatchController"
 	get_parent().add_child(_match_ctrl)
 	_match_ctrl.connection_status_changed.connect(_on_connection_status)
+	_match_ctrl.room_created.connect(func(code: String) -> void: room_created.emit(code))
 	_match_ctrl.match_ended.connect(_on_match_ended)
 
 
@@ -186,6 +204,10 @@ func _on_back_requested() -> void:
 func shutdown() -> void:
 	if _match_ctrl:
 		_match_ctrl.shutdown()
+	if _spawned_bot_pid > 0:
+		if OS.is_process_running(_spawned_bot_pid):
+			OS.kill(_spawned_bot_pid)
+		_spawned_bot_pid = -1
 
 
 func _exit_tree() -> void:

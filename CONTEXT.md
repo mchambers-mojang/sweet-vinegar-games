@@ -98,6 +98,9 @@ A lightweight WebSocket service that introduces two peers by exchanging connecti
 **Room Code**:
 A short alphanumeric code (4 characters) that identifies a pending match. One player creates a room, shares the code out-of-band, the other player joins with it.
 
+**Multiplayer Bot Session**:
+An automated test peer (`CaromBotSession`) that drives a local Turret with `CaromAI` over the real multiplayer netcode and WebRTC/local TCP transports for watchable PC-vs-PC, PC-vs-phone, or headless testing. See `docs/carom-multiplayer-bot.md`.
+
 ## Theme Colors
 
 **text_primary**:

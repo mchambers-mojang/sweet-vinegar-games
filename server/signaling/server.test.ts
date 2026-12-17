@@ -1,7 +1,8 @@
 import * as http from 'http';
 import WebSocket, { WebSocketServer } from 'ws';
 import Database from 'better-sqlite3';
-import { createServer } from './server';
+import { createServer, CreateServerOptions, createTurnProvider, IceServer } from './server';
+import { normalizeIceServers } from './turn';
 import { openDb } from './db';
 
 const messageQueues = new WeakMap<WebSocket, {
@@ -75,7 +76,7 @@ interface ServerHandle {
   db: Database.Database;
 }
 
-async function makeServer(options?: { roomExpiryMs?: number }): Promise<ServerHandle> {
+async function makeServer(options?: Omit<CreateServerOptions, 'db'>): Promise<ServerHandle> {
   return new Promise((resolve) => {
     const db = openDb(':memory:');
     const { wss, httpServer } = createServer(0, { ...options, db });
@@ -322,6 +323,272 @@ describe('Signaling Server', () => {
 
     creator.close();
     joiner.close();
+  });
+
+  test('room expiry notifies creator with room_expired', async () => {
+    const { wss: expWss, httpServer: expHttpServer, port: expPort } = await makeServer({ roomExpiryMs: 80 });
+    try {
+      const creator = await connect(expPort);
+      creator.send(JSON.stringify({ type: 'create', sdp: 'offer-sdp' }));
+      const roomCreated = await nextMessage(creator);
+      const expired = await nextMessage(creator);
+      expect(expired.type).toBe('room_expired');
+      expect(expired.code).toBe(roomCreated.code);
+      creator.close();
+    } finally {
+      await new Promise<void>((resolve) => expWss.close(() => expHttpServer.close(() => resolve())));
+    }
+  });
+
+  test('keepalive extends waiting room expiry and replies keepalive_ack', async () => {
+    const { wss: expWss, httpServer: expHttpServer, port: expPort } = await makeServer({ roomExpiryMs: 120 });
+    try {
+      const creator = await connect(expPort);
+      creator.send(JSON.stringify({ type: 'create', sdp: 'offer-sdp' }));
+      const { code } = await nextMessage(creator) as { code: string };
+
+      await new Promise((resolve) => setTimeout(resolve, 70));
+      creator.send(JSON.stringify({ type: 'keepalive', code }));
+      const ack = await nextMessage(creator);
+      expect(ack.type).toBe('keepalive_ack');
+      expect(ack.code).toBe(code);
+
+      // Past original 120ms expiry, room should still exist because keepalive reset it
+      await new Promise((resolve) => setTimeout(resolve, 70));
+      const joiner = await connect(expPort);
+      joiner.send(JSON.stringify({ type: 'join', code: code.toLowerCase() }));
+      const joined = await nextMessage(joiner);
+      expect(joined.type).toBe('room_joined');
+      expect(joined.sdp).toBe('offer-sdp');
+
+      creator.close();
+      joiner.close();
+    } finally {
+      await new Promise<void>((resolve) => expWss.close(() => expHttpServer.close(() => resolve())));
+    }
+  });
+
+  test('matchmake pairs two clients, distributes TURN iceServers, and relays offer/answer/ICE', async () => {
+    const fakeIce: IceServer[] = [
+      { urls: ['stun:stun.cloudflare.com:3478', 'turn:turn.cloudflare.com:3478'], username: 'u', credential: 'p' },
+    ];
+    const { wss: mmWss, httpServer: mmHttp, port: mmPort } = await makeServer({
+      turnProvider: {
+        isConfigured: () => true,
+        getIceServers: async () => fakeIce,
+      },
+    });
+
+    try {
+      const p1 = await connect(mmPort);
+      const p2 = await connect(mmPort);
+
+      p1.send(JSON.stringify({ type: 'matchmake' }));
+      expect((await nextMessage(p1)).type).toBe('queued');
+
+      p2.send(JSON.stringify({ type: 'matchmake' }));
+      expect((await nextMessage(p2)).type).toBe('queued');
+
+      const [m1, m2] = await Promise.all([nextMessage(p1), nextMessage(p2)]);
+      expect(m1.type).toBe('matched');
+      expect(m2.type).toBe('matched');
+      expect(m1.code).toBe(m2.code);
+      expect(m1.role).toBe('host');
+      expect(m2.role).toBe('joiner');
+      expect(m1.iceServers).toEqual(fakeIce);
+      expect(m2.iceServers).toEqual(fakeIce);
+
+      const code = m1.code as string;
+
+      // Host sends ICE before offer, then sends offer — joiner should receive offer first then buffered ICE
+      p1.send(JSON.stringify({ type: 'ice', code, candidate: { candidate: 'host-relay-1' } }));
+      p1.send(JSON.stringify({ type: 'offer', code, sdp: 'matchmake-offer' }));
+
+      const joined = await nextMessage(p2);
+      expect(joined.type).toBe('room_joined');
+      expect(joined.sdp).toBe('matchmake-offer');
+
+      const bufferedIce = await nextMessage(p2);
+      expect(bufferedIce.type).toBe('ice');
+      expect((bufferedIce.candidate as Record<string, unknown>).candidate).toBe('host-relay-1');
+
+      // Joiner sends answer and ICE -> host receives both
+      p2.send(JSON.stringify({ type: 'answer', code, sdp: 'matchmake-answer' }));
+      const peerJoined = await nextMessage(p1);
+      expect(peerJoined.type).toBe('peer_joined');
+      expect(peerJoined.sdp).toBe('matchmake-answer');
+
+      p2.send(JSON.stringify({ type: 'ice', code, candidate: { candidate: 'joiner-relay-1' } }));
+      const joinerIce = await nextMessage(p1);
+      expect(joinerIce.type).toBe('ice');
+      expect((joinerIce.candidate as Record<string, unknown>).candidate).toBe('joiner-relay-1');
+
+      p1.close();
+      p2.close();
+    } finally {
+      await new Promise<void>((resolve) => mmWss.close(() => mmHttp.close(() => resolve())));
+    }
+  });
+
+  test('cancel_matchmake removes client from queue and skips disconnected clients', async () => {
+    const p1 = await connect(port);
+    const p2 = await connect(port);
+    const p3 = await connect(port);
+
+    p1.send(JSON.stringify({ type: 'matchmake' }));
+    expect((await nextMessage(p1)).type).toBe('queued');
+    p1.send(JSON.stringify({ type: 'cancel_matchmake' }));
+    expect((await nextMessage(p1)).type).toBe('matchmake_cancelled');
+
+    p2.send(JSON.stringify({ type: 'matchmake' }));
+    expect((await nextMessage(p2)).type).toBe('queued');
+    p3.send(JSON.stringify({ type: 'matchmake' }));
+    expect((await nextMessage(p3)).type).toBe('queued');
+
+    const [m2, m3] = await Promise.all([nextMessage(p2), nextMessage(p3)]);
+    expect(m2.type).toBe('matched');
+    expect(m3.type).toBe('matched');
+    expect(m2.code).toBe(m3.code);
+
+    p1.close();
+    p2.close();
+    p3.close();
+  });
+
+  test('stale matchmake queue entry times out with error', async () => {
+    const { wss: mmWss, httpServer: mmHttp, port: mmPort } = await makeServer({ matchQueueTimeoutMs: 100 });
+    try {
+      const p1 = await connect(mmPort);
+      p1.send(JSON.stringify({ type: 'matchmake' }));
+      expect((await nextMessage(p1)).type).toBe('queued');
+
+      const timeoutMsg = await nextMessage(p1);
+      expect(timeoutMsg.type).toBe('error');
+      expect(timeoutMsg.message).toBe('Matchmaking timed out');
+      p1.close();
+    } finally {
+      await new Promise<void>((resolve) => mmWss.close(() => mmHttp.close(() => resolve())));
+    }
+  });
+
+  test('GET /health, GET /ice-servers, and join room_joined expose TURN config', async () => {
+    const fakeIce: IceServer[] = [
+      { urls: ['turn:turn.cloudflare.com:3478?transport=udp'], username: 'u', credential: 'c' },
+    ];
+    const { wss: tWss, httpServer: tHttp, port: tPort } = await makeServer({
+      turnProvider: {
+        isConfigured: () => true,
+        getIceServers: async () => fakeIce,
+      },
+    });
+
+    try {
+      const health = await httpRequest({ method: 'GET', port: tPort, path: '/health' });
+      expect(health.status).toBe(200);
+      expect((health.body as Record<string, unknown>).status).toBe('ok');
+      expect((health.body as Record<string, unknown>).turn_configured).toBe(true);
+
+      const iceRes = await httpRequest({ method: 'GET', port: tPort, path: '/ice-servers' });
+      expect(iceRes.status).toBe(200);
+      const iceBody = iceRes.body as Record<string, unknown>;
+      expect(iceBody.iceServers).toEqual(fakeIce);
+      expect((iceBody.capabilities as Record<string, unknown>).keepalive).toBe(true);
+      expect((iceBody.capabilities as Record<string, unknown>).matchmake).toBe(true);
+
+      const creator = await connect(tPort);
+      const joiner = await connect(tPort);
+      creator.send(JSON.stringify({ type: 'create', sdp: 'offer-sdp' }));
+      const { code } = await nextMessage(creator) as { code: string };
+      joiner.send(JSON.stringify({ type: 'join', code }));
+      const joined = await nextMessage(joiner);
+      expect(joined.type).toBe('room_joined');
+      expect(joined.iceServers).toEqual(fakeIce);
+
+      creator.close();
+      joiner.close();
+    } finally {
+      await new Promise<void>((resolve) => tWss.close(() => tHttp.close(() => resolve())));
+    }
+  });
+});
+
+describe('Cloudflare TURN provider', () => {
+  test('normalizeIceServers accepts both Cloudflare object and array formats', () => {
+    const obj = { urls: ['turn:turn.cloudflare.com:3478'], username: 'u', credential: 'p' };
+    expect(normalizeIceServers(obj)).toEqual([obj]);
+    expect(normalizeIceServers([obj])).toEqual([obj]);
+    expect(normalizeIceServers([])).toBeNull();
+    expect(normalizeIceServers(null)).toBeNull();
+  });
+
+  test('returns null when credentials are not configured', async () => {
+    const provider = createTurnProvider({ keyId: '', apiToken: '' });
+    expect(provider.isConfigured()).toBe(false);
+    expect(await provider.getIceServers()).toBeNull();
+  });
+
+  test('caches credentials until TTL expires and falls back to stale cache on error', async () => {
+    let clock = 1_000;
+    let calls = 0;
+    let shouldFail = false;
+
+    const fakeFetch = (async () => {
+      calls += 1;
+      if (shouldFail) {
+        return { ok: false, status: 500, statusText: 'Server Error' } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => ({
+          iceServers: {
+            urls: ['turn:turn.cloudflare.com:3478'],
+            username: `user-${calls}`,
+            credential: `pass-${calls}`,
+          },
+        }),
+      } as Response;
+    }) as typeof fetch;
+
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const provider = createTurnProvider({
+        keyId: 'test-key',
+        apiToken: 'test-token',
+        cacheTtlMs: 1_000,
+        fetchImpl: fakeFetch,
+        now: () => clock,
+      });
+
+      const first = await provider.getIceServers();
+      expect(first).toHaveLength(1);
+      expect(first![0].username).toBe('user-1');
+      expect(calls).toBe(1);
+
+      // Cached within TTL
+      clock += 500;
+      const second = await provider.getIceServers();
+      expect(second![0].username).toBe('user-1');
+      expect(calls).toBe(1);
+
+      // Refresh after TTL expires; error falls back to stale cache
+      clock += 600;
+      shouldFail = true;
+      const stale = await provider.getIceServers();
+      expect(stale![0].username).toBe('user-1');
+      expect(calls).toBe(2);
+
+      // Succeeds when Cloudflare recovers
+      shouldFail = false;
+      const refreshed = await provider.getIceServers();
+      expect(refreshed![0].username).toBe('user-3');
+      expect(calls).toBe(3);
+    } finally {
+      errorSpy.mockRestore();
+      logSpy.mockRestore();
+    }
   });
 });
 

@@ -20,7 +20,7 @@ Rectangle-partitioning puzzle with multiple grid sizes and timed play.
 Block-placement puzzle combining Sudoku grid logic with Tetris-style pieces. Line and region clears with combo scoring.
 
 ### Carom
-A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into the opponent's goal. Features AI opponents (4 difficulty tiers), replays, and online multiplayer via WebRTC.
+A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into the opponent's goal. Features AI opponents (4 difficulty tiers), replays, and online multiplayer via WebRTC. For local or PC-vs-phone multiplayer testing with a watchable AI bot, see [docs/carom-multiplayer-bot.md](docs/carom-multiplayer-bot.md).
 
 ## Platform Features
 
