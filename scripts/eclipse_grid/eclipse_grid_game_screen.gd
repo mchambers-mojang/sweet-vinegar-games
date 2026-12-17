@@ -14,11 +14,8 @@ var logic: EclipseGridLogic = EclipseGridLogic.new()
 var is_paused: bool = false
 
 # Background generation
-var _gen_thread: Thread = null
-var _gen_mutex: Mutex = Mutex.new()
-var _gen_cancelled: bool = false
+var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 var _pending_data: Dictionary = {}
-var _spinner_tween: Tween = null
 
 # Node references
 @onready var board: EclipseGridBoard = %EclipseGridBoard
@@ -118,12 +115,6 @@ func _get_settings_snapshot() -> Dictionary:
 
 func _setup_game(saved_data: Dictionary) -> void:
 	if saved_data.is_empty():
-		# Restore the generation seed: begin_session() overwrites random_seed with
-		# _create_session_seed() before calling _setup_game(), so we must recover
-		# the actual gen_seed from _pending_data here.
-		var gen_seed: int = int(_pending_data.get("random_seed", 0))
-		if gen_seed != 0:
-			random_seed = gen_seed
 		logic.init_new_game(grid_size, random_seed, _pending_data)
 		_pending_data = {}
 	else:
@@ -163,10 +154,17 @@ func launch(params: LaunchParams) -> void:
 	# background and then be overwritten when begin_session() is called from
 	# _on_generation_complete().
 	_suppress_auto_resume = true
-	_gen_cancelled = false
-	_show_spinner(true)
-	_gen_thread = Thread.new()
-	_gen_thread.start(_run_generation)
+	if settings_button:
+		settings_button.disabled = true
+	_async_gen.animate_label(self, size_label, "Generating")
+	var sz := grid_size
+	var gen_seed := _create_session_seed()
+	_async_gen.start(
+		func(is_cancelled: Callable) -> Dictionary:
+			return _generate_puzzle(sz, gen_seed, is_cancelled),
+		func(result: Variant) -> void:
+			_on_generation_complete(result if result is Dictionary else {}, gen_seed)
+	)
 
 
 func start_new_game(sz: int) -> void:
@@ -183,73 +181,27 @@ func resume_game(data: Dictionary) -> void:
 # Background generation
 # ---------------------------------------------------------------------------
 
-func _run_generation() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-	var gen_seed := int(Time.get_ticks_usec()) ^ rng.randi()
-	var result: Dictionary = EclipseGridGenerator.generate(
-			grid_size, gen_seed, func() -> bool: return _get_gen_cancelled())
-	_pending_data = result
-	_pending_data["random_seed"] = gen_seed
-	if not _get_gen_cancelled():
-		call_deferred("_on_generation_complete")
+func _generate_puzzle(sz: int, gen_seed: int, is_cancelled: Callable) -> Dictionary:
+	return EclipseGridGenerator.generate(sz, gen_seed, is_cancelled)
 
 
-func _on_generation_complete() -> void:
-	if _get_gen_cancelled():
+func _on_generation_complete(result: Dictionary, gen_seed: int) -> void:
+	if _async_gen.is_cancelled():
 		return
-	if _gen_thread != null:
-		_gen_thread.wait_to_finish()
-		_gen_thread = null
-	_show_spinner(false)
-	if _pending_data.is_empty() or not _pending_data.has("givens"):
+	if settings_button:
+		settings_button.disabled = false
+	if result.is_empty() or not result.has("givens"):
 		push_error("EclipseGridGameScreen: generation failed")
 		_suppress_auto_resume = true
 		return
-	# random_seed is restored inside _setup_game() from _pending_data["random_seed"]
-	begin_session()
+	_pending_data = result
+	begin_session({}, gen_seed)
 
 
 func _cancel_generation() -> void:
-	_set_gen_cancelled()
-	if _gen_thread != null:
-		_gen_thread.wait_to_finish()
-		_gen_thread = null
-	_show_spinner(false)
-
-
-func _set_gen_cancelled() -> void:
-	_gen_mutex.lock()
-	_gen_cancelled = true
-	_gen_mutex.unlock()
-
-
-func _get_gen_cancelled() -> bool:
-	_gen_mutex.lock()
-	var val := _gen_cancelled
-	_gen_mutex.unlock()
-	return val
-
-
-func _show_spinner(visible: bool) -> void:
-	if _spinner_tween != null:
-		_spinner_tween.kill()
-		_spinner_tween = null
-	if not size_label:
-		return
+	_async_gen.cancel()
 	if settings_button:
-		settings_button.disabled = visible
-	size_label.text = "Generating" if visible else ""
-	if visible:
-		size_label.set_meta("spinner_frame", 0)
-		_spinner_tween = create_tween().set_loops()
-		_spinner_tween.tween_callback(func() -> void:
-			if is_instance_valid(size_label):
-				var frame: int = size_label.get_meta("spinner_frame", 0)
-				frame = (frame + 1) % 4
-				size_label.set_meta("spinner_frame", frame)
-				size_label.text = "Generating" + ".".repeat(frame)
-		).set_delay(0.4)
+		settings_button.disabled = false
 
 
 # ---------------------------------------------------------------------------

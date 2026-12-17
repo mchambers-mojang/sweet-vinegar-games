@@ -17,10 +17,10 @@ func test_each_tier_launch_produces_a_playable_board() -> void:
 
 		screen.start_new_game(tier, FAST_LAUNCH_SEED)
 		var deadline := Time.get_ticks_msec() + 10_000
-		while screen._gen_thread != null and Time.get_ticks_msec() < deadline:
+		while screen._async_gen.is_running() and Time.get_ticks_msec() < deadline:
 			await wait_process_frames(1)
 
-		assert_null(screen._gen_thread,
+		assert_false(screen._async_gen.is_running(),
 			"Tier %d generation must finish within 10 seconds" % tier)
 		assert_false(screen.logic.checkpoints.is_empty(),
 			"Tier %d must populate the board with checkpoints" % tier)
@@ -40,10 +40,10 @@ func test_slow_expert_seed_falls_back_to_playable_board() -> void:
 
 	screen.start_new_game(NumberPathLogic.TIER_EXPERT, 42, 1)
 	var deadline := Time.get_ticks_msec() + 12_000
-	while screen._gen_thread != null and Time.get_ticks_msec() < deadline:
+	while screen._async_gen.is_running() and Time.get_ticks_msec() < deadline:
 		await wait_process_frames(1)
 
-	assert_null(screen._gen_thread, "Slow Expert generation must finish via fallback")
+	assert_false(screen._async_gen.is_running(), "Slow Expert generation must finish via fallback")
 	assert_eq(screen.logic.random_seed, screen.FALLBACK_GENERATION_SEED)
 	assert_false(screen.logic.checkpoints.is_empty())
 	assert_true(screen.logic.can_hint())

@@ -26,14 +26,8 @@ var _is_paused: bool = false
 # Logic
 var logic: CrownGridLogic = CrownGridLogic.new()
 
-# Generation thread
-var _gen_thread: Thread = null
-var _gen_pending_result: Dictionary = {}
-var _gen_mutex: Mutex = Mutex.new()
-var _gen_cancelled: bool = false
-## Seed created just before launching the generation thread; forwarded to
-## begin_session() via _setup_game() so replay headers record the correct seed.
-var _pending_gen_seed: int = 0
+# Background puzzle generator
+var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 
 # Node refs
 @onready var board: CrownGridBoard = %CrownGridBoard
@@ -156,10 +150,6 @@ func _get_settings_snapshot() -> Dictionary:
 
 func _setup_game(saved_data: Dictionary) -> void:
 	if saved_data.is_empty():
-		# Logic was already initialised by _on_generation_done() before begin_session() was
-		# called. Overwrite the throwaway seed that begin_session() created with the real
-		# generation seed so replay headers record the correct value.
-		random_seed = _pending_gen_seed
 		_apply_board_from_logic()
 	else:
 		_load_from_save(saved_data)
@@ -184,38 +174,26 @@ func _start_generation() -> void:
 	board.visible = false
 	_update_button_states()
 
-	_set_gen_cancelled(false)
-	_gen_pending_result = {}
-
-	_pending_gen_seed = _create_session_seed()
-	_gen_thread = Thread.new()
-	_gen_thread.start(_run_generation.bind(_tier, _pending_gen_seed))
-
-
-func _run_generation(tier: int, seed: int) -> void:
-	var result := CrownGridGenerator.generate(tier, seed, func() -> bool: return _get_gen_cancelled())
-	_gen_pending_result = result
-	if not _get_gen_cancelled():
-		call_deferred("_on_generation_done")
+	var tier := _tier
+	var gen_seed := _create_session_seed()
+	_async_gen.start(
+		func(is_cancelled: Callable) -> Dictionary:
+			return CrownGridGenerator.generate(tier, gen_seed, is_cancelled),
+		func(result: Variant) -> void:
+			_on_generation_done(result if result is Dictionary else {}, gen_seed)
+	)
 
 
-func _on_generation_done() -> void:
-	if _gen_thread and _gen_thread.is_started():
-		_gen_thread.wait_to_finish()
-	_gen_thread = null
-
-	if _get_gen_cancelled():
+func _on_generation_done(result: Dictionary, gen_seed: int) -> void:
+	if _async_gen.is_cancelled():
 		return
 
 	if spinner:
 		spinner.visible = false
 
-	var result := _gen_pending_result
-	_gen_pending_result = {}
-
 	if result.is_empty():
 		_suppress_auto_resume = true
-		push_warning("CrownGridGameScreen: generation failed for tier %d seed %d" % [_tier, _pending_gen_seed])
+		push_warning("CrownGridGameScreen: generation failed for tier %d seed %d" % [_tier, gen_seed])
 		_show_generation_failed_dialog()
 		return
 
@@ -231,7 +209,7 @@ func _on_generation_done() -> void:
 	_tier_size = p_size
 
 	# Now run the full session ceremony: replay setup, stats, achievements, initial save.
-	begin_session()
+	begin_session({}, gen_seed)
 
 
 func _load_from_save(data: Dictionary) -> void:
@@ -420,7 +398,7 @@ func _on_pause() -> void:
 
 
 func _on_back() -> void:
-	_cancel_generation()
+	_async_gen.cancel()
 	var completed: Dictionary = _recorder.finish_session("abandoned", 0, elapsed_time, {
 		"tier": _tier,
 		"size": _tier_size,
@@ -577,26 +555,6 @@ func _apply_panel_theme() -> void:
 # Teardown / cancellation
 # ---------------------------------------------------------------------------
 
-func _cancel_generation() -> void:
-	_set_gen_cancelled(true)
-	if _gen_thread and _gen_thread.is_started():
-		_gen_thread.wait_to_finish()
-	_gen_thread = null
-
-
 func _exit_tree() -> void:
-	_cancel_generation()
+	_async_gen.cancel()
 	super._exit_tree()
-
-
-func _set_gen_cancelled(value: bool) -> void:
-	_gen_mutex.lock()
-	_gen_cancelled = value
-	_gen_mutex.unlock()
-
-
-func _get_gen_cancelled() -> bool:
-	_gen_mutex.lock()
-	var val := _gen_cancelled
-	_gen_mutex.unlock()
-	return val

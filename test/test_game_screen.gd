@@ -335,6 +335,22 @@ func test_begin_session_new_saves_progress() -> void:
 	assert_true(saves.data.has("test_game"))
 
 
+func test_begin_session_new_uses_preset_seed() -> void:
+	screen.begin_session({}, 77742)
+	assert_eq(screen.random_seed, 77742,
+			"begin_session({}, preset_seed) must preserve preset_seed in random_seed")
+	assert_eq(recorder.last_seed, 77742,
+			"begin_session({}, preset_seed) must pass preset_seed to _recorder.start_session()")
+
+
+func test_begin_session_resume_ignores_preset_seed() -> void:
+	var saved_data := {"random_seed": 12345, "elapsed_time": 12.0, "replay_id": "old-id"}
+	screen.begin_session(saved_data, 99999)
+	assert_eq(screen.random_seed, 12345,
+			"resume must restore saved random_seed instead of preset_seed")
+	assert_eq(recorder.last_seed, 12345)
+
+
 func test_begin_session_stops_when_setup_does_not_initialize() -> void:
 	screen.initialized = false
 
@@ -776,8 +792,10 @@ func test_exit_tree_joins_killer_generation_thread_and_sets_cancelled() -> void:
 	var s = _create_thread_lifecycle_sudoku_screen()
 	add_child(s)
 	s._save_adapter = null
-	s._killer_gen_thread = Thread.new()
-	s._killer_gen_thread.start(s._run_killer_generation)
+	# Flush the scene-instantiation frame so create_timer() below measures real
+	# wait time instead of expiring immediately on the large initial frame delta.
+	await wait_process_frames(1)
+	s._start_killer_generation()
 
 	# Wait for the thread to be scheduled and reach the solver loops before
 	# triggering teardown.
@@ -787,10 +805,10 @@ func test_exit_tree_joins_killer_generation_thread_and_sets_cancelled() -> void:
 	remove_child(s)  # Triggers the real _exit_tree() notification path.
 	var elapsed_ms := Time.get_ticks_msec() - start_ms
 
-	assert_true(s._generation_cancelled,
+	assert_true(s._async_gen.is_cancelled(),
 			"_exit_tree must set the cancellation flag")
-	assert_null(s._killer_gen_thread,
-			"_exit_tree must join and clear the thread reference")
+	assert_false(s._async_gen.is_running(),
+			"_exit_tree must join and clear the worker thread")
 	assert_lt(elapsed_ms, MAX_COOPERATIVE_TEARDOWN_MS,
 			"teardown must not block for the full generation budget (cooperative cancellation in solver loops)")
 	s.free()
@@ -800,16 +818,16 @@ func test_exit_tree_sets_cancelled_flag_when_no_thread_running() -> void:
 	# Removing the node from the tree must set the cancellation flag even when
 	# no generation thread is active.
 	var s = _create_thread_lifecycle_sudoku_screen()
-	assert_false(s._generation_cancelled, "flag must start false")
-	assert_null(s._killer_gen_thread, "thread must start null")
+	assert_false(s._async_gen.is_cancelled(), "flag must start false")
+	assert_false(s._async_gen.is_running(), "worker must start idle")
 	add_child(s)
 	s._save_adapter = null
 
 	remove_child(s)  # Triggers the real _exit_tree() notification path.
 
-	assert_true(s._generation_cancelled,
+	assert_true(s._async_gen.is_cancelled(),
 			"_exit_tree must set the cancellation flag when there is no thread")
-	assert_null(s._killer_gen_thread, "thread reference must remain null")
+	assert_false(s._async_gen.is_running(), "worker must remain idle")
 	s.free()
 
 
@@ -821,12 +839,11 @@ func test_killer_generation_complete_is_noop_when_cancelled() -> void:
 		MockRecorder.new(), MockStorage.new(), MockCrash.new(), MockAnalytics.new(),
 		MockAchievements.new(), MockSaves.new(), MockStats.new(), MockSound.new(), MockHaptic.new()
 	)
-	s._generation_cancelled = true
-	# An empty pending_killer_data dict means no 81-cell puzzle array is present.
-	# The normal (non-cancelled) path checks puzzle size and calls _abort_generation_failure.
-	s._pending_killer_data = {}
+	s._async_gen.cancel()
 
-	s._on_killer_generation_complete()
+	# An empty result dict means no 81-cell puzzle array is present.
+	# The normal (non-cancelled) path checks puzzle size and calls _abort_generation_failure.
+	s._on_killer_generation_complete({}, 0)
 
 	assert_false(s.abort_called,
 			"_abort_generation_failure must not run when generation is cancelled")
@@ -837,15 +854,16 @@ func test_killer_generation_complete_is_noop_when_cancelled() -> void:
 # Eclipse Grid: launch() suppresses deferred auto-resume
 # ---------------------------------------------------------------------------
 
-## EclipseGridGameScreen subclass that overrides _run_generation to a noop,
+## EclipseGridGameScreen subclass that overrides _generate_puzzle to a noop,
 ## preventing actual puzzle generation and allowing synchronous test teardown.
 class TestEclipseGridScreen extends "res://scripts/eclipse_grid/eclipse_grid_game_screen.gd":
 	var gen_started := false
 
-	func _run_generation() -> void:
+	func _generate_puzzle(_sz: int, _gen_seed: int, _is_cancelled: Callable) -> Dictionary:
 		# Noop: prevents real EclipseGridGenerator from running in tests.
 		# _suppress_auto_resume is verified before the thread finishes.
 		gen_started = true
+		return {}
 
 
 func test_eclipse_grid_launch_suppresses_auto_resume() -> void:
@@ -888,9 +906,7 @@ func test_eclipse_grid_launch_suppresses_auto_resume() -> void:
 			"_try_auto_resume must not resume saved game when _suppress_auto_resume is true")
 
 	# Clean up: cancel and join the generation thread.
-	s._set_gen_cancelled()
-	if s._gen_thread != null:
-		s._gen_thread.wait_to_finish()
+	s._async_gen.cancel()
 	s.free()
 
 

@@ -24,10 +24,8 @@ var _tier: int = NumberPathLogic.TIER_EASY
 var is_paused: bool = false
 var logic: NumberPathLogic = NumberPathLogic.new()
 
-# Generation thread (new games only)
-var _gen_thread: Thread = null
-var _gen_mutex: Mutex = Mutex.new()
-var _gen_cancelled: bool = false
+# Background puzzle generator (new games only)
+var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 var _pending_gen_data: Dictionary = {}
 # Optional fixed generation seed (>= 0). Used by tests to launch a deterministic,
 # fast-to-generate puzzle; production always uses a random seed (-1).
@@ -118,12 +116,19 @@ func start_new_game(
 	_forced_gen_seed = forced_seed
 	_forced_gen_budget_msec = forced_budget_msec
 	# Generation runs in a background thread.
-	# Show spinner and start thread; begin_session() is called from _on_generation_done().
-	_set_gen_cancelled(false)
+	# Show spinner and start worker; begin_session() is called from _on_generation_done().
 	_pending_gen_data = {}
 	_set_spinner_visible(true)
-	_gen_thread = Thread.new()
-	_gen_thread.start(_run_generation)
+
+	var tier_val := _tier
+	var seed_val := _forced_gen_seed if _forced_gen_seed >= 0 else _create_session_seed()
+	var primary_budget := GENERATION_BUDGET_MSEC \
+			if _forced_gen_budget_msec < 0 else _forced_gen_budget_msec
+	_async_gen.start(
+		func(is_cancelled: Callable) -> Dictionary:
+			return _generate_puzzle(tier_val, seed_val, primary_budget, is_cancelled),
+		_on_generation_done
+	)
 
 
 func launch(params: LaunchParams) -> void:
@@ -137,53 +142,47 @@ func resume_game(data: Dictionary) -> void:
 
 # --- Generation thread ---
 
-func _run_generation() -> void:
-	var tier_val := _tier
-	var seed_val: int
-	if _forced_gen_seed >= 0:
-		seed_val = _forced_gen_seed
-	else:
-		var rng := RandomNumberGenerator.new()
-		rng.randomize()
-		seed_val = int(Time.get_ticks_usec()) ^ rng.randi()
-	var primary_budget := GENERATION_BUDGET_MSEC \
-			if _forced_gen_budget_msec < 0 else _forced_gen_budget_msec
-	var result := _generate_with_budget(tier_val, seed_val, primary_budget)
-	if result.is_empty() and not _get_gen_cancelled() \
-			and seed_val != FALLBACK_GENERATION_SEED:
-		seed_val = FALLBACK_GENERATION_SEED
-		result = _generate_with_budget(tier_val, seed_val, GENERATION_BUDGET_MSEC)
+func _generate_puzzle(
+		tier_val: int,
+		seed_val: int,
+		primary_budget: int,
+		is_cancelled: Callable) -> Dictionary:
+	var used_seed := seed_val
+	var result := _generate_with_budget(tier_val, used_seed, primary_budget, is_cancelled)
+	if result.is_empty() and not is_cancelled.call() \
+			and used_seed != FALLBACK_GENERATION_SEED:
+		used_seed = FALLBACK_GENERATION_SEED
+		result = _generate_with_budget(tier_val, used_seed, GENERATION_BUDGET_MSEC, is_cancelled)
 	if not result.is_empty():
-		result["_used_seed"] = seed_val
-	_pending_gen_data = result
-	if not _get_gen_cancelled():
-		call_deferred("_on_generation_done")
+		result["_used_seed"] = used_seed
+	return result
 
 
 func _generate_with_budget(
 		tier_val: int,
 		seed_val: int,
-		budget_msec: int) -> Dictionary:
+		budget_msec: int,
+		is_cancelled: Callable) -> Dictionary:
 	var deadline := Time.get_ticks_msec() + budget_msec
 	return NumberPathGenerator.generate(tier_val, seed_val, func() -> bool:
-		return _get_gen_cancelled() or Time.get_ticks_msec() >= deadline
+		return is_cancelled.call() or Time.get_ticks_msec() >= deadline
 	)
 
 
-func _on_generation_done() -> void:
-	if _get_gen_cancelled():
+func _on_generation_done(result: Variant) -> void:
+	if _async_gen.is_cancelled():
 		return
-	if _gen_thread:
-		_gen_thread.wait_to_finish()
-		_gen_thread = null
 	_set_spinner_visible(false)
-	if _pending_gen_data.is_empty() or not _pending_gen_data.has("width"):
+	var data: Dictionary = result if result is Dictionary else {}
+	if data.is_empty() or not data.has("width"):
 		push_error("NumberPathGameScreen: generation failed")
 		_suppress_auto_resume = true
 		_pending_gen_data = {}
 		_show_generation_failed_dialog()
 		return
-	begin_session()
+	var used_seed := int(data.get("_used_seed", 0))
+	_pending_gen_data = data
+	begin_session({}, used_seed)
 
 
 func _show_generation_failed_dialog() -> void:
@@ -222,10 +221,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 			push_error("NumberPathGameScreen: _setup_game called without generation data")
 			return
 		var size: int = data.get("width", 5)
-		var used_seed := int(data.get("_used_seed", random_seed))
-		logic.init_new_game(size, size, _tier, used_seed, data)
-		# Use the actual generation seed for the replay session
-		random_seed = used_seed
+		logic.init_new_game(size, size, _tier, random_seed, data)
 
 	board.setup(logic.grid_width, logic.grid_height, logic.checkpoints, logic.barriers)
 	board.set_path(logic.current_path)
@@ -387,7 +383,7 @@ func _on_pause() -> void:
 
 
 func _on_back() -> void:
-	_cancel_generation()
+	_async_gen.cancel()
 	var completed: Dictionary = _recorder.finish_session("abandoned", logic.current_path.size(), elapsed_time, {
 		"tier": _tier,
 	})
@@ -530,26 +526,6 @@ func _record_completion(t: int, time: float) -> void:
 		_stats.set_counter("number_path", "best_streak", streak)
 
 
-func _cancel_generation() -> void:
-	_set_gen_cancelled(true)
-	if _gen_thread:
-		_gen_thread.wait_to_finish()
-		_gen_thread = null
-
-
-func _set_gen_cancelled(val: bool) -> void:
-	_gen_mutex.lock()
-	_gen_cancelled = val
-	_gen_mutex.unlock()
-
-
-func _get_gen_cancelled() -> bool:
-	_gen_mutex.lock()
-	var val := _gen_cancelled
-	_gen_mutex.unlock()
-	return val
-
-
 func _exit_tree() -> void:
-	_cancel_generation()
+	_async_gen.cancel()
 	super._exit_tree()

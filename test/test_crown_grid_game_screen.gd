@@ -193,11 +193,8 @@ func test_generation_done_starts_session_ceremony() -> void:
 
 	screen._tier = CrownGridGenerator.TIER_EASY
 	screen._tier_size = 6
-	screen._pending_gen_seed = 12345
-	screen._gen_pending_result = _minimal_gen_result()
-	screen._gen_thread = null  # no background thread to join
 
-	screen._on_generation_done()
+	screen._on_generation_done(_minimal_gen_result(), 12345)
 
 	assert_true(recorder.started,
 			"begin_session() must be called after generation — recorder must be started")
@@ -205,6 +202,8 @@ func test_generation_done_starts_session_ceremony() -> void:
 			"Replay must be started with game_mode 'crown_grid'")
 	assert_eq(screen.random_seed, 12345,
 			"random_seed must match the generation seed")
+	assert_eq(recorder.last_seed, 12345,
+			"recorder must receive the generation seed via preset_seed")
 	assert_eq(stats.counters.get("crown_grid.games_started", 0), 1,
 			"_increment_stats() must increment crown_grid.games_started for a new game")
 	assert_eq(stats.counters.get("general.games_played", 0), 1,
@@ -217,11 +216,9 @@ func test_generation_done_cancelled_skips_ceremony() -> void:
 	var stats := MockStats.new()
 	var screen := _make_screen(recorder, stats)
 
-	screen._set_gen_cancelled(true)
-	screen._gen_pending_result = _minimal_gen_result()
-	screen._gen_thread = null
+	screen._async_gen.cancel()
 
-	screen._on_generation_done()
+	screen._on_generation_done(_minimal_gen_result(), 12345)
 
 	assert_false(recorder.started,
 			"A cancelled generation must not start a session ceremony")
@@ -322,10 +319,7 @@ func test_on_hint_records_and_replays_correctly() -> void:
 	var gen := _minimal_gen_result()
 	screen._tier = CrownGridGenerator.TIER_EASY
 	screen._tier_size = 6
-	screen._pending_gen_seed = 42
-	screen._gen_pending_result = gen
-	screen._gen_thread = null
-	screen._on_generation_done()
+	screen._on_generation_done(gen, 42)
 
 	# Re-init logic WITHOUT auto_mark so setup Crowns do not pre-exclude cells.
 	var sz: int = gen["size"]

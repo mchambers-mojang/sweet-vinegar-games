@@ -249,7 +249,10 @@ func _process(delta: float) -> void:
 ## start_new_game() and resume_game() after setting their game-specific variables.
 ## Pass an empty dictionary (the default) for a new game, or the full save
 ## dictionary for a resume.
-func begin_session(saved_data: Dictionary = {}) -> void:
+## For async-generated puzzles where a non-zero seed was chosen before calling
+## begin_session(), pass that seed as preset_seed so random_seed and the replay
+## header record it directly instead of creating a throwaway seed.
+func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
 	var is_resuming := not saved_data.is_empty()
 	var game_id := _get_game_id()
 
@@ -261,7 +264,7 @@ func begin_session(saved_data: Dictionary = {}) -> void:
 				game_id + "_resume_game",
 				_get_resume_crash_params(saved_data))
 	else:
-		random_seed = _create_session_seed()
+		random_seed = preset_seed if preset_seed != 0 else _create_session_seed()
 		elapsed_time = 0.0
 		replay_id = ""
 		_crash.register_user_action(

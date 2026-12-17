@@ -27,19 +27,12 @@ const RULE_SET_MINI := 4
 # Killer Sudoku state
 ## True when the current game is a Killer Sudoku.
 var is_killer: bool = false
-## Pre-generated killer data, set by the generation thread, consumed by _setup_game().
+## Pre-generated killer data, set by the generation callback, consumed by _setup_game().
 var _pending_killer_data: Dictionary = {}
-## Background generation thread for Killer puzzles.
-var _killer_gen_thread: Thread = null
-## Mutex protecting _generation_cancelled from concurrent main-thread/worker-thread access.
-var _generation_mutex: Mutex = Mutex.new()
-## Set to true before joining the thread during teardown so the deferred
-## completion callback is a no-op if it fires after the screen exits the tree.
-var _generation_cancelled: bool = false
+## Background puzzle generator for Killer puzzles.
+var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 ## Cage constraint checker (nil for standard/AK/AKing Sudoku).
 var _killer_constraint: KillerConstraint = null
-## Tween that drives the generating spinner animation.
-var _spinner_tween: Tween = null
 
 # Cheat auto-solve
 var _cheat_active: bool = false
@@ -193,14 +186,13 @@ func launch(params: LaunchParams) -> void:
 	rule_set = params.rule_set
 	if rule_set == RULE_SET_KILLER:
 		# Killer Sudoku — generate in background thread then begin session
+		_suppress_auto_resume = true
 		is_killer = true
 		difficulty = params.option_value
 		_can_continue_after_failure = false
 		is_paused = false
 		notes_mode = false
-		_show_generating_spinner(true)
-		_killer_gen_thread = Thread.new()
-		_killer_gen_thread.start(_run_killer_generation)
+		_start_killer_generation()
 	else:
 		start_new_game(params.option_value)
 
@@ -214,116 +206,56 @@ func resume_game(data: Dictionary) -> void:
 	begin_session(data)
 
 func _exit_tree() -> void:
-	# Set the cancellation flag under the mutex, then release the mutex before
-	# joining so the worker thread can still acquire it for its cancel_check polls.
-	_set_generation_cancelled()
-	if _killer_gen_thread != null:
-		_killer_gen_thread.wait_to_finish()
-		_killer_gen_thread = null
-	if _spinner_tween != null:
-		_spinner_tween.kill()
-		_spinner_tween = null
+	_async_gen.cancel()
 	super._exit_tree()
-
-
-## Mutex-protected write: sets _generation_cancelled to true.
-## Call this from the main thread before joining the worker thread.
-func _set_generation_cancelled() -> void:
-	_generation_mutex.lock()
-	_generation_cancelled = true
-	_generation_mutex.unlock()
-
-
-## Mutex-protected read: returns the current value of _generation_cancelled.
-## Safe to call from any thread.
-func _get_generation_cancelled() -> bool:
-	_generation_mutex.lock()
-	var val := _generation_cancelled
-	_generation_mutex.unlock()
-	return val
 
 
 # ---------------------------------------------------------------------------
 # Killer generation (background thread)
 # ---------------------------------------------------------------------------
 
+func _start_killer_generation() -> void:
+	_async_gen.show_overlay(self, "Generating Killer puzzle")
+	var diff := difficulty
+	var gen_seed := _create_session_seed()
+	_async_gen.start(
+		func(is_cancelled: Callable) -> Dictionary:
+			return _generate_killer_puzzle(diff, gen_seed, is_cancelled),
+		func(result: Variant) -> void:
+			_on_killer_generation_complete(result if result is Dictionary else {}, gen_seed)
+	)
+
+
 ## Runs in a background thread: generate a complete Killer Sudoku puzzle with cages.
 ## Uses KillerSudokuGenerator which prefers zero-given puzzles and falls back to
 ## minimal givens when cage constraints alone cannot ensure uniqueness.
-func _run_killer_generation() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-	var gen_seed := int(Time.get_ticks_usec()) ^ rng.randi()
+func _generate_killer_puzzle(diff: int, gen_seed: int, is_cancelled: Callable) -> Dictionary:
 	var gen := KillerSudokuGenerator.new()
-	var result: Dictionary = gen.generate(difficulty, gen_seed, func() -> bool: return _get_generation_cancelled())
-	_pending_killer_data = {
+	var result: Dictionary = gen.generate(diff, gen_seed, is_cancelled)
+	return {
 		"puzzle":      result.get("puzzle", []),
 		"solution":    result.get("solution", []),
 		"cages":       result.get("cages", []),
-		"difficulty":  result.get("difficulty", difficulty),
+		"difficulty":  result.get("difficulty", diff),
 		"random_seed": gen_seed,
 	}
-	if not _get_generation_cancelled():
-		call_deferred("_on_killer_generation_complete")
 
 
 ## Called on the main thread after killer generation finishes.
-func _on_killer_generation_complete() -> void:
-	if _get_generation_cancelled():
+func _on_killer_generation_complete(result: Dictionary, gen_seed: int) -> void:
+	if _async_gen.is_cancelled():
 		return
-	if _killer_gen_thread:
-		_killer_gen_thread.wait_to_finish()
-		_killer_gen_thread = null
-	_show_generating_spinner(false)
-	var puzzle = _pending_killer_data.get("puzzle", [])
+	var puzzle = result.get("puzzle", [])
 	if (puzzle as Array).size() != 81:
 		# Generator exhausted all attempts and returned {} — .get() above yields an
 		# empty array, so the size check catches any invalid or missing puzzle.
 		# Treat as a standard generation failure: discard state and navigate back to menu.
 		_pending_killer_data = {}
 		_suppress_auto_resume = true
-		if SceneTransition.is_transitioning:
-			SceneTransition.transition_completed.connect(
-					_abort_generation_failure, CONNECT_ONE_SHOT | CONNECT_DEFERRED)
-		else:
-			_abort_generation_failure()
+		AsyncPuzzleGenerator.run_after_transition(_abort_generation_failure)
 		return
-	begin_session()
-
-
-## Show or hide the "Generating…" overlay label with animated cycling dots.
-## Creates the label on first use so the game scene needs no extra node.
-func _show_generating_spinner(visible: bool) -> void:
-	var overlay := get_node_or_null("_GeneratingOverlay")
-	if overlay == null:
-		if not visible:
-			return
-		var lbl := Label.new()
-		lbl.name = "_GeneratingOverlay"
-		lbl.text = "Generating Killer puzzle"
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		lbl.z_index = 10
-		var style := StyleBoxFlat.new()
-		style.bg_color = AppTheme.get_color("background")
-		style.bg_color.a = 0.85
-		lbl.add_theme_stylebox_override("panel", style)
-		add_child(lbl)
-		overlay = lbl
-		lbl.set_meta("dot_frame", 0)
-		_spinner_tween = create_tween().set_loops()
-		_spinner_tween.tween_callback(func() -> void:
-			if is_instance_valid(lbl) and lbl.visible:
-				var frame: int = lbl.get_meta("dot_frame", 0)
-				frame = (frame + 1) % 4
-				lbl.set_meta("dot_frame", frame)
-				lbl.text = "Generating Killer puzzle" + ".".repeat(frame)
-		).set_delay(0.4)
-	overlay.visible = visible
-	if not visible and _spinner_tween != null:
-		_spinner_tween.kill()
-		_spinner_tween = null
+	_pending_killer_data = result
+	begin_session({}, gen_seed)
 
 
 # --- Session ceremony hooks ---
@@ -408,18 +340,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 				# failed state, then queue a navigate-back once the active fade
 				# transition completes (or immediately when no transition is running).
 				_suppress_auto_resume = true
-				if SceneTransition.is_transitioning:
-					# CONNECT_DEFERRED is required here: transition_completed fires
-					# from inside the _fade_in() tween callback, and calling
-					# navigate() synchronously from within that callback prevents
-					# the new redirect tween from being processed by Godot.
-					# Deferring ensures _abort_generation_failure runs in the next
-					# idle step — after the tween callback returns — so navigate()
-					# creates the redirect tween in a normal game-loop context.
-					SceneTransition.transition_completed.connect(
-							_abort_generation_failure, CONNECT_ONE_SHOT | CONNECT_DEFERRED)
-				else:
-					_abort_generation_failure()
+				AsyncPuzzleGenerator.run_after_transition(_abort_generation_failure)
 				return
 			difficulty = logic.difficulty
 			difficulty_label.text = _difficulty_label_text(logic.difficulty)
@@ -705,6 +626,7 @@ func _on_pause_pressed() -> void:
 
 
 func _on_back_pressed() -> void:
+	_async_gen.cancel()
 	var completed: Dictionary = _recorder.finish_session("abandoned", logic.count_filled_cells(), elapsed_time, {
 		"difficulty": difficulty,
 		"strikes": logic.strikes,
