@@ -19,3 +19,6 @@ Thumbs.db
 # VS Code
 .vscode/
 addons/webrtc/lib/~*
+
+# Visual verification outputs
+visual_verify_out/

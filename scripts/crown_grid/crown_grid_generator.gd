@@ -46,8 +46,10 @@ const TIER_MAX_RANK := {
 	TIER_EXPERT: CrownGridSolver.RANK_CHAIN,  # chain steps are valid on 9×9
 }
 
-const MAX_OUTER_ATTEMPTS := 500
+const MAX_OUTER_ATTEMPTS := 150
 const MAX_REGION_ATTEMPTS := 50
+const MAX_REFINE_STEPS := 25
+const MAX_MOVES_PER_REFINE_STEP := 14
 
 
 ## Generate a puzzle for the given tier and seed.
@@ -55,55 +57,400 @@ const MAX_REGION_ATTEMPTS := 50
 ## Returns {} on cancellation or exhaustion.
 static func generate(tier: int, seed: int, cancel_check: Callable = Callable()) -> Dictionary:
 	var size: int = TIER_SIZES.get(tier, 6)
+	var min_rank: int = TIER_MIN_RANK.get(tier, CrownGridSolver.RANK_SINGLE)
+	var max_rank: int = TIER_MAX_RANK.get(tier, CrownGridSolver.RANK_CHAIN)
 	var rng := RandomNumberGenerator.new()
 	# Incorporate tier into the RNG seed so each tier explores a distinct board
 	# space for the same user-visible seed.  TIER_EASY (0) is unchanged; each
 	# higher tier is offset by a multiple of 2^32 within the 64-bit seed space.
 	rng.seed = int(seed) + int(tier) * 4294967296
 
-	for attempt in range(MAX_OUTER_ATTEMPTS):
+	var pref_min_reg := 1 if min_rank <= CrownGridSolver.RANK_SINGLE else 2
+
+	for _attempt in range(MAX_OUTER_ATTEMPTS):
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
 
-		# 1. Generate a valid crown solution (no diagonal adjacency conflicts)
+		# 1. Generate a valid planted crown solution (no diagonal adjacency conflicts)
 		var crown_cols := _gen_crown_solution(size, rng)
 		if crown_cols.is_empty():
 			continue
 
-		# 2. Build regions around each crown
+		# 2. Build connected regions seeded around each planted crown
 		var regions := _gen_regions(size, crown_cols, rng)
 		if regions.is_empty():
 			continue
 
-		# 3. Verify unique solution
+		# 3. Conflict-driven repair: eliminate alternate solutions while preserving
+		#    connectivity and the planted solution.
+		if not _repair_to_unique(size, regions, crown_cols, rng, pref_min_reg, -1, cancel_check):
+			if cancel_check.is_valid() and cancel_check.call():
+				return {}
+			continue
+
+		# 4. Analyze difficulty and refine region boundaries toward [min_rank, max_rank]
+		var info := CrownGridSolver.analyze_difficulty_detailed(size, regions, max_rank, cancel_check)
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
-		var solution_count := CrownGridSolver.count_solutions(size, regions, {}, cancel_check)
-		if solution_count != 1:
+
+		var cur_rank: int = int(info["rank"])
+		if cur_rank >= min_rank and cur_rank <= max_rank:
+			var verified := _finalize_puzzle(size, regions, crown_cols, seed, cur_rank, cancel_check)
+			if not verified.is_empty():
+				return verified
+			if cancel_check.is_valid() and cancel_check.call():
+				return {}
 			continue
 
-		# 4. Analyze difficulty rank
+		var refined := _refine_to_rank(
+				size, regions, crown_cols, rng, info, min_rank, max_rank, cancel_check)
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
-		var rank := CrownGridSolver.analyze_difficulty(size, regions, cancel_check)
-		if rank == CrownGridSolver.RANK_NONE:
-			continue
-
-		# 5. Check tier rank constraints
-		var min_rank: int = TIER_MIN_RANK.get(tier, CrownGridSolver.RANK_SINGLE)
-		var max_rank: int = TIER_MAX_RANK.get(tier, CrownGridSolver.RANK_CHAIN)
-		if rank < min_rank or rank > max_rank:
-			continue
-
-		return {
-			"size": size,
-			"regions": regions,
-			"solution": crown_cols,
-			"seed": seed,
-			"rank": rank,
-		}
+		if not refined.is_empty():
+			var verified := _finalize_puzzle(
+					size, refined["regions"], crown_cols, seed, int(refined["rank"]), cancel_check)
+			if not verified.is_empty():
+				return verified
 
 	return {}
+
+
+## Final safety check ensuring connectivity, uniqueness, and solution validity.
+static func _finalize_puzzle(
+		size: int,
+		regions: PackedInt32Array,
+		crown_cols: Array[int],
+		seed: int,
+		rank: int,
+		cancel_check: Callable) -> Dictionary:
+
+	if cancel_check.is_valid() and cancel_check.call():
+		return {}
+	if not _verify_connectivity(size, regions):
+		return {}
+	if not CrownGridSolver.validate_solution(size, regions, crown_cols):
+		return {}
+	if CrownGridSolver.count_solutions(size, regions, {}, cancel_check) != 1:
+		return {}
+	return {
+		"size": size,
+		"regions": regions,
+		"solution": crown_cols,
+		"seed": seed,
+		"rank": rank,
+	}
+
+
+## Iteratively eliminate alternate solutions by reassigning non-crown boundary
+## cells from `alt \ planted_sol` to an adjacent region while keeping every
+## region orthogonally connected.
+static func _repair_to_unique(
+		size: int,
+		regions: PackedInt32Array,
+		planted_sol: Array[int],
+		rng: RandomNumberGenerator,
+		min_reg_size: int = 1,
+		max_steps: int = -1,
+		cancel_check: Callable = Callable()) -> bool:
+
+	if max_steps < 0:
+		max_steps = size * size * 2
+
+	for _step in range(max_steps):
+		if cancel_check.is_valid() and cancel_check.call():
+			return false
+		var alt := CrownGridSolver.find_alternate_solution(size, regions, planted_sol, cancel_check)
+		if cancel_check.is_valid() and cancel_check.call():
+			return false
+		if alt.is_empty():
+			return true
+
+		var diff_cells: Array[Vector2i] = []
+		for r in range(size):
+			if alt[r] != planted_sol[r]:
+				diff_cells.append(Vector2i(alt[r], r))
+		_shuffle_array(diff_cells, rng)
+
+		var reg_sizes := PackedInt32Array()
+		reg_sizes.resize(size)
+		for v in regions:
+			reg_sizes[v] += 1
+
+		var moved := false
+		# Pass 0 prefers keeping regions >= min_reg_size; Pass 1 allows shrinking to 1.
+		for pass_idx in range(2):
+			var req_min := min_reg_size if pass_idx == 0 else 1
+			for cell in diff_cells:
+				var idx := cell.y * size + cell.x
+				var old_reg: int = regions[idx]
+				if reg_sizes[old_reg] - 1 < req_min:
+					continue
+				var adj_regs := _adjacent_other_regions(cell, old_reg, size, regions)
+				if adj_regs.is_empty():
+					continue
+				if not _is_region_connected_without(size, regions, old_reg, idx):
+					continue
+				regions[idx] = adj_regs[rng.randi_range(0, adj_regs.size() - 1)]
+				moved = true
+				break
+			if moved:
+				break
+
+		if not moved:
+			# Fallback: carve any non-crown boundary cell from a region involved in diff_cells.
+			var target_regs: Dictionary = {}
+			for cell in diff_cells:
+				target_regs[regions[cell.y * size + cell.x]] = true
+			var candidates: Array = []
+			for r in range(size):
+				for c in range(size):
+					if planted_sol[r] == c:
+						continue
+					var idx := r * size + c
+					var reg: int = regions[idx]
+					if not target_regs.has(reg):
+						continue
+					for nr in _adjacent_other_regions(Vector2i(c, r), reg, size, regions):
+						candidates.append([idx, reg, nr])
+			_shuffle_array(candidates, rng)
+			for cand in candidates:
+				if _is_region_connected_without(size, regions, int(cand[1]), int(cand[0])):
+					regions[int(cand[0])] = int(cand[2])
+					moved = true
+					break
+
+		if not moved:
+			return false
+
+	if cancel_check.is_valid() and cancel_check.call():
+		return false
+	return CrownGridSolver.find_alternate_solution(size, regions, planted_sol, cancel_check).is_empty()
+
+
+## Hill-climb region boundaries while preserving uniqueness until solver rank
+## falls within [min_rank, max_rank].  Returns {"regions", "rank"} or {}.
+static func _refine_to_rank(
+		size: int,
+		initial_regions: PackedInt32Array,
+		planted_sol: Array[int],
+		rng: RandomNumberGenerator,
+		initial_info: Dictionary,
+		min_rank: int,
+		max_rank: int,
+		cancel_check: Callable) -> Dictionary:
+
+	var regions := initial_regions.duplicate()
+	var info := initial_info
+	var cur_rank: int = int(info["rank"])
+
+	for _mut in range(MAX_REFINE_STEPS):
+		if cancel_check.is_valid() and cancel_check.call():
+			return {}
+
+		var moves := _collect_boundary_moves(size, regions, planted_sol)
+		if moves.is_empty():
+			break
+		_shuffle_array(moves, rng)
+
+		var reg_sizes := PackedInt32Array()
+		reg_sizes.resize(size)
+		for v in regions:
+			reg_sizes[v] += 1
+
+		var prioritized: Array = []
+		if cur_rank == CrownGridSolver.RANK_NONE or cur_rank > max_rank:
+			# Too hard: shrink regions involved at the stall/excess point to tighten constraints.
+			var focus: Dictionary = (
+				info["stuck_cands"] if cur_rank == CrownGridSolver.RANK_NONE
+				else info["excess_cands"])
+			var focus_regs: Dictionary = {}
+			for cell in focus.keys():
+				var v := cell as Vector2i
+				focus_regs[regions[v.y * size + v.x]] = true
+			for mv in moves:
+				var cell_idx: int = int(mv[0])
+				if focus.has(Vector2i(cell_idx % size, cell_idx / size)):
+					prioritized.append(mv)
+			for mv in moves:
+				if focus_regs.has(int(mv[1])) and not prioritized.has(mv):
+					prioritized.append(mv)
+		else:
+			# Too easy (1 <= cur_rank < min_rank): grow smaller regions to remove giveaways.
+			for mv in moves:
+				if reg_sizes[int(mv[2])] <= 3 and reg_sizes[int(mv[1])] >= 3:
+					prioritized.append(mv)
+			for mv in moves:
+				if reg_sizes[int(mv[2])] < reg_sizes[int(mv[1])] and not prioritized.has(mv):
+					prioritized.append(mv)
+			for mv in moves:
+				if not prioritized.has(mv):
+					prioritized.append(mv)
+
+		var improved := false
+		var tried := 0
+		for mv in prioritized:
+			if tried >= MAX_MOVES_PER_REFINE_STEP:
+				break
+			if cancel_check.is_valid() and cancel_check.call():
+				return {}
+
+			var idx: int = int(mv[0])
+			var old_reg: int = int(mv[1])
+			var new_reg: int = int(mv[2])
+			if not _is_region_connected_without(size, regions, old_reg, idx):
+				continue
+			tried += 1
+
+			var backup := regions.duplicate()
+			regions[idx] = new_reg
+			var is_uniq := CrownGridSolver.find_alternate_solution(
+					size, regions, planted_sol, cancel_check).is_empty()
+			if cancel_check.is_valid() and cancel_check.call():
+				return {}
+
+			if not is_uniq and cur_rank > CrownGridSolver.RANK_NONE and cur_rank < min_rank:
+				# Allow a short micro-repair so relaxing a small region can discover
+				# harder unique configurations nearby.
+				is_uniq = _repair_to_unique(size, regions, planted_sol, rng, 2, 3, cancel_check)
+				if cancel_check.is_valid() and cancel_check.call():
+					return {}
+
+			if not is_uniq:
+				regions = backup
+				continue
+
+			var ninfo := CrownGridSolver.analyze_difficulty_detailed(size, regions, max_rank, cancel_check)
+			if cancel_check.is_valid() and cancel_check.call():
+				return {}
+			var nrk: int = int(ninfo["rank"])
+			if nrk >= min_rank and nrk <= max_rank:
+				return {"regions": regions, "rank": nrk}
+
+			var accept := false
+			if cur_rank == CrownGridSolver.RANK_NONE:
+				if nrk == CrownGridSolver.RANK_NONE and (ninfo["stuck_cands"] as Dictionary).size() < (info["stuck_cands"] as Dictionary).size():
+					accept = true
+				elif nrk > max_rank:
+					accept = true
+			elif cur_rank > max_rank:
+				if nrk > CrownGridSolver.RANK_NONE and nrk < cur_rank and nrk >= min_rank:
+					accept = true
+			else:
+				# cur_rank < min_rank: move toward harder boards (including overshooting to
+				# RANK_NONE on Hard/Expert, from which tightening drops into Rank 3/4).
+				if nrk > cur_rank and nrk <= max_rank:
+					accept = true
+				elif nrk == CrownGridSolver.RANK_NONE and min_rank >= CrownGridSolver.RANK_LOCKED:
+					accept = true
+				elif nrk == cur_rank and reg_sizes[new_reg] < reg_sizes[old_reg]:
+					accept = true
+
+			if accept:
+				info = ninfo
+				cur_rank = nrk
+				improved = true
+				break
+			else:
+				regions = backup
+
+		if not improved:
+			break
+
+	return {}
+
+
+## Collect all non-crown boundary transfer moves [cell_idx, old_reg, new_reg].
+static func _collect_boundary_moves(size: int, regions: PackedInt32Array, planted_sol: Array[int]) -> Array:
+	var moves: Array = []
+	for r in range(size):
+		for c in range(size):
+			if planted_sol[r] == c:
+				continue
+			var idx := r * size + c
+			var reg := regions[idx]
+			for nr in _adjacent_other_regions(Vector2i(c, r), reg, size, regions):
+				moves.append([idx, reg, nr])
+	return moves
+
+
+static func _adjacent_other_regions(cell: Vector2i, own_reg: int, size: int, regions: PackedInt32Array) -> Array[int]:
+	var result: Array[int] = []
+	var seen_mask := 0
+	var idx := cell.y * size + cell.x
+	if cell.y > 0:
+		var nr := regions[idx - size]
+		if nr != own_reg and (seen_mask & (1 << nr)) == 0:
+			seen_mask |= (1 << nr)
+			result.append(nr)
+	if cell.y + 1 < size:
+		var nr := regions[idx + size]
+		if nr != own_reg and (seen_mask & (1 << nr)) == 0:
+			seen_mask |= (1 << nr)
+			result.append(nr)
+	if cell.x > 0:
+		var nr := regions[idx - 1]
+		if nr != own_reg and (seen_mask & (1 << nr)) == 0:
+			seen_mask |= (1 << nr)
+			result.append(nr)
+	if cell.x + 1 < size:
+		var nr := regions[idx + 1]
+		if nr != own_reg and (seen_mask & (1 << nr)) == 0:
+			seen_mask |= (1 << nr)
+			result.append(nr)
+	return result
+
+
+## Return true if `reg` remains non-empty and 4-connected after removing `exclude_idx`.
+static func _is_region_connected_without(size: int, regions: PackedInt32Array, reg: int, exclude_idx: int) -> bool:
+	var total := size * size
+	var count := 0
+	var start := -1
+	for i in range(total):
+		if i != exclude_idx and regions[i] == reg:
+			count += 1
+			if start < 0:
+				start = i
+	if count == 0:
+		return false
+	if count == 1:
+		return true
+
+	var visited := PackedByteArray()
+	visited.resize(total)
+	var queue: Array[int] = [start]
+	visited[start] = 1
+	var seen := 1
+	var q_idx := 0
+	while q_idx < queue.size():
+		var idx: int = queue[q_idx]
+		q_idx += 1
+		var r := idx / size
+		var c := idx % size
+		if r > 0:
+			var ni := idx - size
+			if ni != exclude_idx and regions[ni] == reg and visited[ni] == 0:
+				visited[ni] = 1
+				seen += 1
+				queue.append(ni)
+		if r + 1 < size:
+			var ni := idx + size
+			if ni != exclude_idx and regions[ni] == reg and visited[ni] == 0:
+				visited[ni] = 1
+				seen += 1
+				queue.append(ni)
+		if c > 0:
+			var ni := idx - 1
+			if ni != exclude_idx and regions[ni] == reg and visited[ni] == 0:
+				visited[ni] = 1
+				seen += 1
+				queue.append(ni)
+		if c + 1 < size:
+			var ni := idx + 1
+			if ni != exclude_idx and regions[ni] == reg and visited[ni] == 0:
+				visited[ni] = 1
+				seen += 1
+				queue.append(ni)
+	return seen == count
 
 
 ## Generate a valid crown solution: one crown per row and column,
