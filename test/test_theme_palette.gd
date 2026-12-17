@@ -4,10 +4,17 @@ extends GutTest
 ## Covers colour derivation (build_custom), mode switching, and CRUD operations.
 
 const PaletteScript := preload("res://scripts/theme/theme_palette.gd")
+const PlatformSettingsScript := preload("res://scripts/autoload/platform_settings.gd")
+const TEST_SETTINGS_PATH := "user://test_theme_palette_settings.cfg"
 
 
-func _make_palette() -> ThemePalette:
-	return PaletteScript.new()
+func after_each() -> void:
+	if FileAccess.file_exists(TEST_SETTINGS_PATH):
+		DirAccess.remove_absolute(TEST_SETTINGS_PATH)
+
+
+func _make_palette(settings_store: Object = null) -> ThemePalette:
+	return PaletteScript.new(settings_store)
 
 
 func _contrast_ratio(foreground: Color, background: Color) -> float:
@@ -324,3 +331,40 @@ func test_default_palette_colors_returns_neon_defaults() -> void:
 	assert_true(d.has("error"))
 	# Accent should be HDR
 	assert_true(d["accent"].g > 1.0 or d["accent"].r > 1.0 or d["accent"].b > 1.0)
+
+
+# ---------------------------------------------------------------------------
+# Persistence via PlatformSettings (isolated temporary file)
+# ---------------------------------------------------------------------------
+
+func test_save_and_load_round_trip_via_platform_settings_preserves_display_settings() -> void:
+	var store: Node = PlatformSettingsScript.new()
+	autofree(store)
+	store.save_path = TEST_SETTINGS_PATH
+	store.show_timer = false
+	store.save_settings()
+
+	var pal := _make_palette(store)
+	var idx := pal.add_custom_palette(
+		"Synth",
+		Color(0.05, 0.02, 0.12),
+		Color(0.0, 1.5, 1.5),
+		Color(2.0, 0.3, 1.8),
+		Color(2.0, 0.0, 0.2)
+	)
+	pal.active_custom_palette_index = idx
+	pal.set_mode("custom")
+	pal.save()
+
+	var loaded := _make_palette(store)
+	loaded.load()
+	assert_eq(loaded.get_mode(), "custom")
+	assert_eq(loaded.active_custom_palette_index, idx)
+	assert_eq(loaded.custom_palettes.size(), 1)
+	assert_eq(loaded.get_custom_palette(0)["name"], "Synth")
+
+	var reloaded_store: Node = PlatformSettingsScript.new()
+	autofree(reloaded_store)
+	reloaded_store.save_path = TEST_SETTINGS_PATH
+	reloaded_store.load_settings()
+	assert_false(reloaded_store.show_timer)

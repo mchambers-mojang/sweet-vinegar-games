@@ -1,19 +1,23 @@
 extends GutTest
 
-## Unit tests for ReplayRecorder — in-memory session lifecycle and crash recovery.
+## Unit tests for ReplaySystem (recording section) — in-memory session lifecycle and crash recovery.
 
-const RecorderScript := preload("res://scripts/replays/replay_recorder.gd")
-const TEST_ACTIVE_REPLAY_PATH := "user://test_replay_recorder_active.json"
+const ReplaySystemScript := preload("res://scripts/autoload/replay_system.gd")
+const TEST_ROOT := "user://test_replay_recorder/"
 
 var recorder: Node
 
 
 func before_each() -> void:
+	_remove_test_data()
 	recorder = Node.new()
-	recorder.set_script(RecorderScript)
-	recorder.active_replay_path = TEST_ACTIVE_REPLAY_PATH
+	recorder.set_script(ReplaySystemScript)
+	recorder.active_replay_path = TEST_ROOT + "active_replay.json"
+	recorder.replays_dir = TEST_ROOT + "replays"
+	recorder.index_path = TEST_ROOT + "replays_index.json"
+	recorder.legacy_replays_path = TEST_ROOT + "replays.json"
 	add_child_autofree(recorder)
-	# Override internal state after _ready (avoids filesystem side-effects)
+	# Reset internal state after _ready
 	recorder._active_replay = {}
 	recorder._id_rng = RandomNumberGenerator.new()
 	recorder._active_sequence = 0
@@ -22,8 +26,22 @@ func before_each() -> void:
 
 
 func after_each() -> void:
-	if FileAccess.file_exists(TEST_ACTIVE_REPLAY_PATH):
-		DirAccess.remove_absolute(TEST_ACTIVE_REPLAY_PATH)
+	_remove_test_data()
+
+
+func _remove_test_data() -> void:
+	if not DirAccess.dir_exists_absolute(TEST_ROOT):
+		return
+	var dir := DirAccess.open(TEST_ROOT)
+	for file in dir.get_files():
+		DirAccess.remove_absolute(TEST_ROOT + file)
+	for child_dir in dir.get_directories():
+		var child_path := TEST_ROOT + child_dir + "/"
+		var child := DirAccess.open(child_path)
+		for file in child.get_files():
+			DirAccess.remove_absolute(child_path + file)
+		DirAccess.remove_absolute(child_path)
+	DirAccess.remove_absolute(TEST_ROOT)
 
 
 func test_start_session_creates_active() -> void:

@@ -4,7 +4,8 @@ extends Node
 
 signal rule_changed(game_id: String, key: String)
 
-const SAVE_PATH := "user://settings.cfg"
+## Optional override for unit-test isolation; defaults to the PlatformSettings autoload.
+var settings_store: Object = null
 
 # _rules[game_id][key] = value
 var _rules: Dictionary = {}
@@ -18,13 +19,14 @@ func register_rules(game_id: String, defaults: Dictionary) -> void:
 	if _registered.get(game_id, false):
 		return
 	_registered[game_id] = true
+	var store := _get_settings_store()
+	if store == null:
+		_rules[game_id] = defaults.duplicate()
+		return
+	var persisted: Dictionary = store.read_section(game_id, defaults)
 	var stored: Dictionary = {}
-	var config := ConfigFile.new()
-	if config.load(SAVE_PATH) == OK:
-		for key in defaults.keys():
-			stored[key] = config.get_value(game_id, key, defaults[key])
-	else:
-		stored = defaults.duplicate()
+	for key in defaults.keys():
+		stored[key] = persisted.get(key, defaults[key])
 	_rules[game_id] = stored
 
 
@@ -44,10 +46,14 @@ func set_rule(game_id: String, key: String, value: Variant) -> void:
 
 
 func save() -> void:
-	var config := ConfigFile.new()
-	config.load(SAVE_PATH)
+	var store := _get_settings_store()
+	if store == null:
+		return
 	for game_id in _rules.keys():
-		var game_rules: Dictionary = _rules[game_id]
-		for key in game_rules.keys():
-			config.set_value(game_id, key, game_rules[key])
-	config.save(SAVE_PATH)
+		store.write_section(str(game_id), _rules[game_id])
+
+
+func _get_settings_store() -> Object:
+	if settings_store != null:
+		return settings_store
+	return PlatformSettings

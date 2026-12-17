@@ -9,7 +9,7 @@ const AnalyticsScript := preload("res://scripts/autoload/analytics_manager.gd")
 const CollectorScript := preload("res://scripts/autoload/crash_collector.gd")
 const EventsScript := preload("res://scripts/autoload/game_events.gd")
 const StatsScript := preload("res://scripts/autoload/game_stats_manager.gd")
-const RecorderScript := preload("res://scripts/replays/replay_recorder.gd")
+const ReplaySystemScript := preload("res://scripts/autoload/replay_system.gd")
 
 
 func _make_events() -> Node:
@@ -201,17 +201,21 @@ func test_stats_game_ended_handler_increments_game_over_outcome() -> void:
 
 
 # ============================================================
-# ReplayRecorder — GameEvents handler methods
+# ReplaySystem — GameEvents handler methods
 # ============================================================
 
 var recorder: Node
-const TEST_ACTIVE_REPLAY_PATH := "user://test_game_events_replay_active.json"
+const TEST_REPLAY_ROOT := "user://test_game_events_replay/"
 
 
 func _setup_recorder() -> void:
+	_remove_test_replay_data()
 	recorder = Node.new()
-	recorder.set_script(RecorderScript)
-	recorder.active_replay_path = TEST_ACTIVE_REPLAY_PATH
+	recorder.set_script(ReplaySystemScript)
+	recorder.active_replay_path = TEST_REPLAY_ROOT + "active_replay.json"
+	recorder.replays_dir = TEST_REPLAY_ROOT + "replays"
+	recorder.index_path = TEST_REPLAY_ROOT + "replays_index.json"
+	recorder.legacy_replays_path = TEST_REPLAY_ROOT + "replays.json"
 	add_child_autofree(recorder)
 	recorder._active_replay = {}
 	recorder._id_rng = RandomNumberGenerator.new()
@@ -221,10 +225,24 @@ func _setup_recorder() -> void:
 
 
 func after_each() -> void:
-	if FileAccess.file_exists(TEST_ACTIVE_REPLAY_PATH):
-		DirAccess.remove_absolute(TEST_ACTIVE_REPLAY_PATH)
+	_remove_test_replay_data()
 	if FileAccess.file_exists(TEST_STATS_PATH):
 		DirAccess.remove_absolute(TEST_STATS_PATH)
+
+
+func _remove_test_replay_data() -> void:
+	if not DirAccess.dir_exists_absolute(TEST_REPLAY_ROOT):
+		return
+	var dir := DirAccess.open(TEST_REPLAY_ROOT)
+	for file in dir.get_files():
+		DirAccess.remove_absolute(TEST_REPLAY_ROOT + file)
+	for child_dir in dir.get_directories():
+		var child_path := TEST_REPLAY_ROOT + child_dir + "/"
+		var child := DirAccess.open(child_path)
+		for file in child.get_files():
+			DirAccess.remove_absolute(child_path + file)
+		DirAccess.remove_absolute(child_path)
+	DirAccess.remove_absolute(TEST_REPLAY_ROOT)
 
 
 func test_recorder_move_made_handler_records_input() -> void:

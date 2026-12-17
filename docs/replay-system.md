@@ -1,6 +1,6 @@
 # Replay system (input recording)
 
-This implementation provides deterministic input capture, crash reproduction, and visual playback using a two-module architecture with a `GameReplayAdapter` seam.
+This implementation provides deterministic input capture, crash reproduction, and visual playback using `ReplaySystem`, `ReplayPlayer`, and a `GameReplayAdapter` seam.
 
 ## What is recorded
 
@@ -25,7 +25,7 @@ Each replay is stored as:
 
 ### ReplaySystem (unified autoload)
 
-`scripts/autoload/replay_system.gd` is the single autoload that owns both the recording lifecycle and file I/O. It merges the formerly separate `ReplayRecorder` and `ReplayStorage` modules. Internal seams are preserved in clearly delimited sections for unit testing.
+`scripts/autoload/replay_system.gd` is the single autoload and implementation that owns both the recording lifecycle and file I/O. Recorder and storage logic live in clearly delimited sections inside the module.
 
 **Recorder section** (session lifecycle):
 
@@ -34,7 +34,7 @@ Each replay is stored as:
 - `record_input(elapsed_time, event_type, payload)` — append a frame
 - `finish_session(outcome, final_score, duration, final_state)` → `Dictionary` — finalize and return the completed replay; caller must persist it via `save_replay()`
 - `flush_active_replay()` — immediately flush the in-progress snapshot to disk
-- `get_crash_recovery_payload()` — crash reporter hook; returns the active in-progress replay
+- `get_crash_recovery_payload()` — crash reporter hook; returns the active in-progress replay, latest completed replay, and exported replay code
 
 The active (in-progress) replay is snapshotted to `user://active_replay.json` for crash recovery.
 
@@ -48,9 +48,9 @@ The active (in-progress) replay is snapshotted to `user://active_replay.json` fo
 - `export_replay_code(replay_id)` / `import_replay_code(code)` — compact base64 payloads
 - `set_pending_playback(replay)` / `get_pending_playback()` — pass a replay between screens
 
-**Internal seams for unit testing:**
+**Unit-test isolation:**
 
-The standalone scripts `scripts/replays/replay_recorder.gd` and `scripts/replays/replay_storage.gd` are retained (not as autoloads) so that unit tests can preload and instantiate them independently without scene-tree or filesystem side effects.
+`ReplaySystem` exposes configurable path properties (`active_replay_path`, `replays_dir`, `index_path`, `legacy_replays_path`) so unit tests preload and instantiate `res://scripts/autoload/replay_system.gd` directly with temporary paths without touching live user data.
 
 ### ReplayPlayer (playback engine)
 
@@ -65,11 +65,14 @@ The standalone scripts `scripts/replays/replay_recorder.gd` and `scripts/replays
 
 `scripts/replays/game_replay_adapter.gd` is a `RefCounted` base class. Each game provides one concrete adapter:
 
-| Game       | Adapter file                             |
-|------------|------------------------------------------|
-| Blockudoku | `blockudoku_replay_adapter.gd`           |
-| Shikaku    | `shikaku_replay_adapter.gd`              |
-| Sudoku     | `sudoku_replay_adapter.gd`               |
+| Game         | Adapter file                                          |
+|--------------|-------------------------------------------------------|
+| Blockudoku   | `scripts/replays/blockudoku_replay_adapter.gd`        |
+| Crown Grid   | `scripts/replays/crown_grid_replay_adapter.gd`        |
+| Eclipse Grid | `scripts/eclipse_grid/eclipse_grid_replay_adapter.gd` |
+| Number Path  | `scripts/number_path/number_path_replay_adapter.gd`   |
+| Shikaku      | `scripts/replays/shikaku_replay_adapter.gd`           |
+| Sudoku       | `scripts/replays/sudoku_replay_adapter.gd`            |
 
 The adapter interface:
 

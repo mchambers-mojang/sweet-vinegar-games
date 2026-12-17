@@ -1,8 +1,8 @@
 extends GutTest
 
-## Unit tests for ReplayStorage — persistence, indexing, import/export, and pending playback.
+## Unit tests for ReplaySystem (storage section) — persistence, indexing, import/export, and pending playback.
 
-const StorageScript := preload("res://scripts/replays/replay_storage.gd")
+const ReplaySystemScript := preload("res://scripts/autoload/replay_system.gd")
 const TEST_ROOT := "user://test_replay_storage/"
 
 var storage: Node
@@ -11,9 +11,10 @@ var storage: Node
 func before_each() -> void:
 	_remove_test_data()
 	storage = Node.new()
-	storage.set_script(StorageScript)
-	storage.replays_dir = TEST_ROOT + "replays/"
-	storage.replays_index_path = TEST_ROOT + "replays_index.json"
+	storage.set_script(ReplaySystemScript)
+	storage.active_replay_path = TEST_ROOT + "active_replay.json"
+	storage.replays_dir = TEST_ROOT + "replays"
+	storage.index_path = TEST_ROOT + "replays_index.json"
 	storage.legacy_replays_path = TEST_ROOT + "replays.json"
 	add_child_autofree(storage)
 	storage._replay_index = [] as Array[Dictionary]
@@ -148,3 +149,32 @@ func test_crash_recovery_payload_has_latest() -> void:
 	assert_eq(latest["id"], "cr2")
 	var code: String = payload["replay_code"]
 	assert_true(code.begins_with("SVG1_"))
+
+
+func test_bookmarked_replay_survives_rolling_eviction() -> void:
+	storage.save_replay(_make_replay("keep_me", "sudoku"))
+	assert_true(storage.bookmark_replay("keep_me"))
+	var limit: int = storage.MAX_AUTO_REPLAYS
+	for i in range(limit + 3):
+		storage.save_replay(_make_replay("auto_%d" % i, "shikaku"))
+	assert_false(storage.get_replay_by_id("keep_me").is_empty())
+
+
+func test_finish_and_save_end_to_end_without_tree() -> void:
+	var standalone: Node = ReplaySystemScript.new()
+	autofree(standalone)
+	standalone.active_replay_path = TEST_ROOT + "standalone_active.json"
+	standalone.replays_dir = TEST_ROOT + "standalone_replays"
+	standalone.index_path = TEST_ROOT + "standalone_index.json"
+	standalone.legacy_replays_path = TEST_ROOT + "standalone_legacy.json"
+
+	var replay_id: String = standalone.start_session("sudoku", 7, {"grid": []})
+	standalone.record_input(1.25, "number_input", {"index": 0, "value": 5})
+	var completed: Dictionary = standalone.finish_session("win", 500, 12.5)
+	var saved_id: String = standalone.save_replay(completed)
+
+	assert_eq(saved_id, replay_id)
+	assert_false(standalone.has_active_session())
+	var loaded: Dictionary = standalone.get_replay_by_id(saved_id)
+	assert_eq(loaded["id"], replay_id)
+	assert_eq(loaded["frames"].size(), 1)
