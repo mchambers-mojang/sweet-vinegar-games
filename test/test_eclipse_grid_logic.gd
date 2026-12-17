@@ -1052,3 +1052,52 @@ func test_rejected_cells_cleared_when_mode_changes() -> void:
 		"Cycle must restart from EMPTY → PLUS after _rejected_cells cleared on mode change")
 	assert_eq(l2.cells[0], PLUS,
 		"Cell accepts PLUS in free mode after cleared rejected state")
+
+
+# ---------------------------------------------------------------------------
+# Board relation clue layout and clearance
+# ---------------------------------------------------------------------------
+
+func test_board_relation_badge_scales_and_clears_cell_glyphs_all_sizes() -> void:
+	## Relation badges must remain legible at 10×10 while leaving clear space
+	## around adjacent +/− cell glyphs and neighboring perpendicular badges.
+	var board := EclipseGridBoard.new()
+	add_child_autofree(board)
+	board.size = Vector2(366.0, 366.0)
+
+	for sz in [4, 6, 8, 10]:
+		board.grid_size = sz
+		var cs := board._get_cell_size()
+		var radius := board._get_relation_badge_radius(cs)
+		var inner_w := cs * (1.0 - EclipseGridBoard.CELL_PAD_FRAC * 2.0)
+		var glyph_arm := inner_w * EclipseGridBoard.GLYPH_ARM_FRAC
+
+		assert_gte(radius, 8.0, "Relation badge must stay legible at %dx%d" % [sz, sz])
+		assert_lt(glyph_arm + radius, cs * 0.5,
+			"Relation badge must not overlap +/− arms at %dx%d" % [sz, sz])
+		assert_lt(radius * 2.0, cs * sqrt(0.5),
+			"Adjacent horizontal and vertical badges must not overlap at %dx%d" % [sz, sz])
+
+
+func test_board_relation_centers_sit_on_shared_cell_edges() -> void:
+	var board := EclipseGridBoard.new()
+	add_child_autofree(board)
+	board.grid_size = 6
+	board.size = Vector2(366.0, 366.0)
+	var origin := board._get_grid_origin()
+	var cs := board._get_cell_size()
+
+	var h_center := board._get_relation_center(origin, cs, Vector2i(2, 3), true)
+	var left_rect := board.get_cell_rect(2, 3)
+	var right_rect := board.get_cell_rect(3, 3)
+	assert_almost_eq(h_center.x, left_rect.end.x, 0.001)
+	assert_almost_eq(h_center.x, right_rect.position.x, 0.001)
+	assert_almost_eq(h_center.y, left_rect.get_center().y, 0.001)
+
+	var v_center := board._get_relation_center(origin, cs, Vector2i(2, 3), false)
+	var top_rect := board.get_cell_rect(2, 3)
+	var bot_rect := board.get_cell_rect(2, 4)
+	assert_almost_eq(v_center.x, top_rect.get_center().x, 0.001)
+	assert_almost_eq(v_center.y, top_rect.end.y, 0.001)
+	assert_almost_eq(v_center.y, bot_rect.position.y, 0.001)
+
