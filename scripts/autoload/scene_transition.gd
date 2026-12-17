@@ -2,8 +2,8 @@ extends CanvasLayer
 
 ## Fade-to-black scene transition overlay.
 ## Usage:
-##   SceneTransition.navigate("res://scenes/main_menu.tscn")
-##   SceneTransition.navigate("res://scenes/game.tscn", func(s): s.start_new_game())
+##   SceneTransition.navigate("res://scenes/sudoku_menu.tscn")
+##   SceneTransition.navigate("res://scenes/sudoku_game.tscn", func(s): s.start_new_game())
 ##   SceneTransition.push("res://scenes/settings.tscn")  # caller stays on stack
 ##   SceneTransition.pop()                               # restores previous scene
 

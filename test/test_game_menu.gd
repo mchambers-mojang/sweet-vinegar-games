@@ -160,16 +160,16 @@ func test_game_menu_config_get_menu_scene_path() -> void:
 func test_game_menu_config_get_game_scene_path() -> void:
 	var menu := GameMenuScript.new()
 	menu.config = MenuConfigScript.new()
-	menu.config.game_scene_path = "res://scenes/game.tscn"
-	assert_eq(menu._get_game_scene_path(), "res://scenes/game.tscn")
+	menu.config.game_scene_path = "res://scenes/sudoku_game.tscn"
+	assert_eq(menu._get_game_scene_path(), "res://scenes/sudoku_game.tscn")
 	menu.free()
 
 
 func test_game_menu_config_get_stats_scene_path() -> void:
 	var menu := GameMenuScript.new()
 	menu.config = MenuConfigScript.new()
-	menu.config.stats_scene_path = "res://scenes/stats.tscn"
-	assert_eq(menu._get_stats_scene_path(), "res://scenes/stats.tscn")
+	menu.config.stats_scene_path = "res://scenes/sudoku_stats.tscn"
+	assert_eq(menu._get_stats_scene_path(), "res://scenes/sudoku_stats.tscn")
 	menu.free()
 
 
@@ -422,8 +422,8 @@ func test_blockudoku_config_leaderboard_modes() -> void:
 	assert_false(cfg.leaderboard_is_time_based)
 
 
-func test_sudoku_main_menu_script_loads() -> void:
-	var menu_script := load("res://scripts/sudoku/sudoku_main_menu.gd")
+func test_sudoku_menu_script_loads() -> void:
+	var menu_script := load("res://scripts/sudoku/sudoku_menu.gd")
 	assert_not_null(menu_script, "Sudoku Game Menu script must parse and load")
 
 
@@ -564,7 +564,7 @@ func test_blockudoku_menu_resolves_blockudoku_save_adapter() -> void:
 
 func test_all_puzzle_menus_resolve_matching_save_adapter() -> void:
 	var menu_scripts := [
-		"res://scripts/sudoku/sudoku_main_menu.gd",
+		"res://scripts/sudoku/sudoku_menu.gd",
 		"res://scripts/shikaku/shikaku_menu.gd",
 		"res://scripts/blockudoku/blockudoku_menu.gd",
 		"res://scripts/crown_grid/crown_grid_menu.gd",
@@ -632,7 +632,7 @@ func test_shikaku_menu_leaderboard_entries_include_shapes_modes() -> void:
 
 
 func test_sudoku_menu_leaderboard_entries_include_variants_and_mini() -> void:
-	var menu = load("res://scripts/sudoku/sudoku_main_menu.gd").new()
+	var menu = load("res://scripts/sudoku/sudoku_menu.gd").new()
 	menu._rule_set_index = menu.RULE_SET_STANDARD
 	var std_entries: Dictionary = menu._get_leaderboard_entries()
 	assert_eq(std_entries["modes"].size(), 18)

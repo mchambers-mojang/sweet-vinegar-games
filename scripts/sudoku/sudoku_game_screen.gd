@@ -25,7 +25,7 @@ var notes_mode: bool:
 	set(value):
 		interaction.notes_mode = value
 
-# Rule set constants (must match LaunchParams.rule_set and SudokuMainMenu values)
+# Rule set constants (must match LaunchParams.rule_set and SudokuMenu values)
 const RULE_SET_STANDARD := 0
 const RULE_SET_ANTI_KNIGHT := 1
 const RULE_SET_ANTI_KING := 2

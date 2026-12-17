@@ -8,7 +8,7 @@
 script = ExtResource("1_sudoku")
 id = "sudoku"
 title = "Sudoku"
-menu_scene_path = "res://scenes/main_menu.tscn"
+menu_scene_path = "res://scenes/sudoku_menu.tscn"
 icon = ""
 save_adapter_script = ExtResource("2_save")
 replay_adapter_script = ExtResource("3_replay")

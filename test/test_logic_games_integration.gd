@@ -137,12 +137,27 @@ func test_all_puzzle_game_screens_resolve_matching_save_adapter() -> void:
 
 func test_scene_constants_point_to_existing_scenes() -> void:
 	var paths := [
+		Scenes.SUDOKU_MENU, Scenes.SUDOKU_GAME, Scenes.SUDOKU_STATS,
+		Scenes.BLOCKUDOKU_MENU, Scenes.BLOCKUDOKU_GAME, Scenes.BLOCKUDOKU_STATS,
+		Scenes.SHIKAKU_MENU, Scenes.SHIKAKU_GAME, Scenes.SHIKAKU_STATS,
 		Scenes.CROWN_GRID_MENU, Scenes.CROWN_GRID_GAME, Scenes.CROWN_GRID_STATS,
 		Scenes.ECLIPSE_GRID_MENU, Scenes.ECLIPSE_GRID_GAME, Scenes.ECLIPSE_GRID_STATS,
 		Scenes.NUMBER_PATH_MENU, Scenes.NUMBER_PATH_GAME, Scenes.NUMBER_PATH_STATS,
 	]
 	for path: String in paths:
 		assert_true(ResourceLoader.exists(path), "Scene constant path must exist: %s" % path)
+
+
+func test_sudoku_scenes_load_and_instantiate_cleanly() -> void:
+	assert_eq(Scenes.SUDOKU_MENU, "res://scenes/sudoku_menu.tscn")
+	assert_eq(Scenes.SUDOKU_GAME, "res://scenes/sudoku_game.tscn")
+	assert_eq(Scenes.SUDOKU_STATS, "res://scenes/sudoku_stats.tscn")
+	for path: String in [Scenes.SUDOKU_MENU, Scenes.SUDOKU_GAME, Scenes.SUDOKU_STATS]:
+		var packed := ResourceLoader.load(path) as PackedScene
+		assert_not_null(packed, "Sudoku scene must load as PackedScene: %s" % path)
+		var inst := packed.instantiate()
+		assert_not_null(inst, "Sudoku scene must instantiate cleanly: %s" % path)
+		inst.free()
 
 
 # ---------------------------------------------------------------------------
@@ -385,7 +400,7 @@ func test_sudoku_mini_is_a_mode_not_a_hub_game() -> void:
 	for entry: GameEntry in GameRegistry.ENTRIES:
 		assert_ne(entry.id, "mini", "Mini Sudoku must not be a separate Hub Game")
 		assert_ne(entry.id, "sudoku_mini", "Mini Sudoku must not be a separate Hub Game")
-	var menu = load("res://scripts/sudoku/sudoku_main_menu.gd").new()
+	var menu = load("res://scripts/sudoku/sudoku_menu.gd").new()
 	menu._rule_set_index = menu.RULE_SET_MINI
 	var params: LaunchParams = menu._build_launch_params(4)
 	assert_eq(params.rule_set, menu.RULE_SET_MINI)
@@ -413,7 +428,7 @@ func test_shikaku_shapes_is_a_mode_not_a_hub_game() -> void:
 
 
 func test_legacy_sudoku_and_shikaku_launch_defaults_remain_standard() -> void:
-	var sudoku = load("res://scripts/sudoku/sudoku_main_menu.gd").new()
+	var sudoku = load("res://scripts/sudoku/sudoku_menu.gd").new()
 	var sudoku_params: LaunchParams = sudoku._build_launch_params(3)
 	assert_eq(sudoku_params.rule_set, sudoku.RULE_SET_STANDARD)
 	assert_eq(sudoku_params.option_value, 3)

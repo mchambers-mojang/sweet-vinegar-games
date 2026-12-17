@@ -11,9 +11,9 @@ const REPLAY_VIEWER := "res://scenes/replay_viewer.tscn"
 const LEADERBOARD := "res://scenes/leaderboard_screen.tscn"
 
 # Sudoku
-const SUDOKU_MENU := "res://scenes/main_menu.tscn"
-const SUDOKU_GAME := "res://scenes/game.tscn"
-const SUDOKU_STATS := "res://scenes/stats.tscn"
+const SUDOKU_MENU := "res://scenes/sudoku_menu.tscn"
+const SUDOKU_GAME := "res://scenes/sudoku_game.tscn"
+const SUDOKU_STATS := "res://scenes/sudoku_stats.tscn"
 
 # Blockudoku
 const BLOCKUDOKU_MENU := "res://scenes/blockudoku_menu.tscn"
