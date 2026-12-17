@@ -16,8 +16,6 @@ const TIER_KEYS := {
 	NumberPathLogic.TIER_EXPERT: "expert",
 }
 
-const _SCENE_MENU := "res://scenes/number_path_menu.tscn"
-const _SCENE_GAME := "res://scenes/number_path_game.tscn"
 const GENERATION_BUDGET_MSEC := 5000
 const FALLBACK_GENERATION_SEED := 100
 
@@ -54,7 +52,7 @@ func _get_game_id() -> String:
 
 
 func _get_scene_path() -> String:
-	return _SCENE_GAME
+	return Scenes.NUMBER_PATH_GAME
 
 
 func _is_initialized() -> bool:
@@ -203,7 +201,7 @@ func _show_generation_failed_dialog() -> void:
 	dialog.custom_action.connect(func(action: StringName) -> void:
 		if action == "menu":
 			dialog.queue_free()
-			SceneTransition.navigate(_SCENE_MENU)
+			SceneTransition.navigate(Scenes.NUMBER_PATH_MENU)
 	)
 
 
@@ -399,7 +397,7 @@ func _on_back() -> void:
 		_stats.set_counter("general", "current_win_streak", 0)
 		_achievements.check_stats()
 	_save_current_state()
-	SceneTransition.navigate(_SCENE_MENU)
+	SceneTransition.navigate(Scenes.NUMBER_PATH_MENU)
 
 
 # --- Win ---
@@ -486,7 +484,7 @@ func _show_win_dialog() -> void:
 	dialog.custom_action.connect(func(action: StringName) -> void:
 		if action == "menu":
 			dialog.queue_free()
-			SceneTransition.navigate(_SCENE_MENU)
+			SceneTransition.navigate(Scenes.NUMBER_PATH_MENU)
 		elif action == "bookmark":
 			var success: bool = _storage.bookmark_latest_replay()
 			dialog.dialog_text += "\n\n%s" % ("✓ Replay bookmarked!" if success else "✗ No replay to bookmark")
@@ -495,7 +493,7 @@ func _show_win_dialog() -> void:
 
 func _restart_same_game() -> void:
 	var t := _tier
-	SceneTransition.navigate(_SCENE_GAME, func(scene: Node) -> void:
+	SceneTransition.navigate(Scenes.NUMBER_PATH_GAME, func(scene: Node) -> void:
 		scene.start_new_game(t)
 	)
 

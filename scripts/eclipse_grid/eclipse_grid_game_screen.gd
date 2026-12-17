@@ -6,10 +6,6 @@ extends GameScreen
 ## slow for size 10).  Cancellation is polled at each generation checkpoint so
 ## teardown always joins promptly.
 
-# Scene paths kept local until Eclipse Grid is registered in the shared collection.
-const SCENE_GAME := "res://scenes/eclipse_grid_game.tscn"
-const SCENE_MENU := "res://scenes/eclipse_grid_menu.tscn"
-
 const SIZE_LABELS: Dictionary = {4: "Easy 4×4", 6: "Medium 6×6", 8: "Hard 8×8", 10: "Expert 10×10"}
 
 # Game state
@@ -45,7 +41,7 @@ func _get_game_id() -> String:
 
 
 func _get_scene_path() -> String:
-	return SCENE_GAME
+	return Scenes.ECLIPSE_GRID_GAME
 
 
 func _is_initialized() -> bool:
@@ -351,7 +347,7 @@ func _on_back() -> void:
 		_stats.set_counter("general", "current_win_streak", 0)
 	if _is_initialized():
 		_save_current_state()
-	SceneTransition.navigate(SCENE_MENU)
+	SceneTransition.navigate(Scenes.ECLIPSE_GRID_MENU)
 
 
 # ---------------------------------------------------------------------------
@@ -433,7 +429,7 @@ func _show_win_dialog() -> void:
 	dialog.custom_action.connect(func(action: StringName) -> void:
 		if action == "menu":
 			dialog.queue_free()
-			SceneTransition.navigate(SCENE_MENU)
+			SceneTransition.navigate(Scenes.ECLIPSE_GRID_MENU)
 		elif action == "bookmark":
 			var ok: bool = _storage.bookmark_latest_replay()
 			dialog.dialog_text += "\n\n%s" % ("✓ Replay bookmarked!" if ok else "✗ No replay to bookmark")
@@ -442,7 +438,7 @@ func _show_win_dialog() -> void:
 
 func _restart_same_game() -> void:
 	var sz := grid_size
-	SceneTransition.navigate(SCENE_GAME, func(scene: Node) -> void:
+	SceneTransition.navigate(Scenes.ECLIPSE_GRID_GAME, func(scene: Node) -> void:
 		var p := LaunchParams.new()
 		p.option_value = sz
 		scene.launch(p)

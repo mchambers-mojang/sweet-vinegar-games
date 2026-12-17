@@ -18,9 +18,6 @@ const TIER_KEYS := {
 	CrownGridGenerator.TIER_EXPERT: "expert",
 }
 
-const CROWN_GRID_MENU_SCENE := "res://scenes/crown_grid_menu.tscn"
-const CROWN_GRID_GAME_SCENE := "res://scenes/crown_grid_game.tscn"
-
 # Launch params
 var _tier: int = CrownGridGenerator.TIER_EASY
 var _tier_size: int = 6
@@ -59,7 +56,7 @@ func _get_game_id() -> String:
 
 
 func _get_scene_path() -> String:
-	return CROWN_GRID_GAME_SCENE
+	return Scenes.CROWN_GRID_GAME
 
 
 func _is_initialized() -> bool:
@@ -265,7 +262,7 @@ func _show_generation_failed_dialog() -> void:
 	dialog.popup_centered()
 	dialog.confirmed.connect(func() -> void:
 		dialog.queue_free()
-		SceneTransition.navigate(CROWN_GRID_MENU_SCENE)
+		SceneTransition.navigate(Scenes.CROWN_GRID_MENU)
 	)
 
 
@@ -434,7 +431,7 @@ func _on_back() -> void:
 		_stats.set_counter("general", "current_win_streak", 0)
 		_achievements.check_stats()
 	_save_current_state()
-	SceneTransition.navigate(CROWN_GRID_MENU_SCENE)
+	SceneTransition.navigate(Scenes.CROWN_GRID_MENU)
 
 
 # ---------------------------------------------------------------------------
@@ -524,7 +521,7 @@ func _show_win_dialog() -> void:
 	dialog.custom_action.connect(func(action: StringName) -> void:
 		if action == "menu":
 			dialog.queue_free()
-			SceneTransition.navigate(CROWN_GRID_MENU_SCENE)
+			SceneTransition.navigate(Scenes.CROWN_GRID_MENU)
 		elif action == "bookmark":
 			var ok: bool = _storage.bookmark_latest_replay()
 			dialog.dialog_text += "\n\n" + ("✓ Replay bookmarked!" if ok else "✗ No replay to bookmark")
@@ -533,7 +530,7 @@ func _show_win_dialog() -> void:
 
 func _restart_same_tier() -> void:
 	var t := _tier
-	SceneTransition.navigate(CROWN_GRID_GAME_SCENE, func(scene: Node) -> void:
+	SceneTransition.navigate(Scenes.CROWN_GRID_GAME, func(scene: Node) -> void:
 		scene.start_new_game(t)
 	)
 
