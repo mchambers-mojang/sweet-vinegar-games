@@ -1,0 +1,81 @@
+# Visual Verification & Screenshot Comparison
+
+Sweet Vinegar Games uses Godot's mobile renderer with a `WorldEnvironment` (ACES tonemapping + additive HDR glow at `glow_hdr_threshold = 0.8`) whenever `AppTheme.is_neon` is true. Because `--headless` disables GPU rendering and viewport capture, visual/contrast bugs caused by bloom or tonemapping **cannot** be caught by headless unit tests alone.
+
+`tools/visual_verify/` provides an automated, repeatable, zero-dependency visual verification loop that captures real GPU-rendered screenshots, measures pixel-level WCAG contrast and bloom washout, simulates monochrome output, and generates before/after visual diff sheets.
+
+## Quick Start
+
+### Capture and Assert (Windows PowerShell)
+
+```powershell
+.\tools\visual_verify\verify.ps1 -Themes neon,dark,light,custom -Mono -Crops -Assert
+```
+
+### Capture and Assert (macOS / Linux)
+
+```bash
+./tools/visual_verify/verify.sh --themes=neon,dark,light,custom --mono --crops --assert
+```
+
+### Direct Godot Invocation
+
+```powershell
+C:\Godot\Godot_v4.6.3-stable_win64_console.exe `
+  --path . --windowed --resolution 390x844 --audio-driver Dummy `
+  res://tools/visual_verify/capture_runner.tscn -- `
+  --scenario=number_path --preset=showcase --themes=neon,dark,light,custom `
+  --out=visual_verify_out --mono --crops --assert
+```
+
+`capture_runner.tscn` automatically backs up and restores `user://settings.cfg` before quitting, cancels `SceneTransition`'s initial fade overlay so the first frame is captured at full brightness, and exits with code `0` on pass or `1` when `--assert` detects a legibility failure.
+
+## Before / After Comparison Workflow (Autopilot Loop)
+
+1. **Capture baseline ("before")** before editing rendering code:
+   ```powershell
+   .\tools\visual_verify\verify.ps1 -OutDir visual_verify_out\before -Prefix before_ -Themes neon,dark,light,custom -Mono -Crops
+   ```
+2. **Apply the fix**, then **capture + compare + assert ("after")**:
+   ```powershell
+   .\tools\visual_verify\verify.ps1 -OutDir visual_verify_out\after -Prefix after_ -Themes neon,dark,light,custom -Mono -Crops -Assert -CompareBefore visual_verify_out\before
+   ```
+3. **Inspect outputs**:
+   - `visual_verify_out\after\after_summary.json` and per-capture `*.report.json`: exact WCAG 2.1 contrast ratios (`fg_bg_contrast`), stroke edge sharpness (`edge_p95`), bloom washout ratios (`clipped_white_ratio`), monochrome contrast (`mono_contrast`), and per-ROI pass/fail status.
+   - `visual_verify_out\after\compare\compare_<name>.png`: side-by-side `[BEFORE | AFTER | DIFF]` sheet with 4× nearest-neighbor zoomed crops of checkpoints underneath.
+   - `*.mono.png`: Rec. 709 grayscale render for verifying non-color accessibility.
+
+### Standalone Headless Diff Tool
+
+To compare any two PNG screenshots directly (works with `--headless`):
+
+```powershell
+C:\Godot\Godot_v4.6.3-stable_win64_console.exe --headless --path . `
+  -s res://tools/visual_verify/compare_screenshots.gd -- `
+  --before=path\before.png --after=path\after.png `
+  --meta=path\after.meta.json `
+  --before-report=path\before.report.json --after-report=path\after.report.json `
+  --out-diff=path\diff.png --out-sheet=path\compare.png --out-report=path\compare.json
+```
+
+## Supported Capture Flags
+
+| Flag | Default | Description |
+|---|---|---|
+| `--scenario=<name>` | `number_path` | Named deterministic scenario in `capture_runner.gd` |
+| `--scene=res://...` | _(empty)_ | Capture any arbitrary `.tscn` directly |
+| `--preset=<name>` | `showcase` | For `number_path`: `showcase` (7×7 with barriers, visited/head/unvisited, 1–12), or real generated `easy`, `medium`, `hard`, `expert` |
+| `--themes=<csv>` | `neon` | Comma-separated subset of `neon,dark,light,custom` |
+| `--number-style=<id>` | _(settings default)_ | Override Number Path checkpoint style (`auto`, `high_contrast`, `dark_core`, `solid_fill`) |
+| `--number-size=<id>` | _(settings default)_ | Override Number Path number size (`normal`, `large`) |
+| `--out=<dir>` | `visual_verify_out` | Output directory for PNGs and JSON reports |
+| `--prefix=<str>` | _(empty)_ | Optional filename prefix (e.g., `before_`, `after_`) |
+| `--mono` | `false` | Emit Rec. 709 monochrome `.mono.png` screenshots |
+| `--crops` | `false` | Emit 4× zoomed ROI crop strip `.crops.png` |
+| `--min-contrast=<n>` | `4.5` | Minimum WCAG 2.1 contrast ratio required per ROI |
+| `--assert` | `false` | Exit with code `1` if any ROI fails legibility assertions |
+
+## Extending to Other Games
+
+- Add a new `_setup_<game>_scenario()` + `_collect_<game>_rois()` branch in `tools/visual_verify/capture_runner.gd` that instantiates the game screen, populates deterministic board state, and returns circular/labeled ROIs (`{label, cx, cy, radius}`).
+- Reuse `tools/visual_verify/visual_metrics.gd` (`analyze_badge_legibility`, `contrast_ratio`, `to_monochrome`, `compare_images`, `build_comparison_sheet`) — unit-tested in `test/test_visual_metrics.gd`.

@@ -131,6 +131,37 @@ func _build_settings_ui() -> void:
 
 		_add_separator()
 
+	var is_number_path := return_scene in [Scenes.NUMBER_PATH_MENU, Scenes.NUMBER_PATH_GAME]
+
+	# --- Number Path-specific settings ---
+	if is_number_path:
+		GameRulesRegistry.register_rules(NumberPathBoard.GAME_ID, NumberPathBoard.DEFAULT_RULES)
+		_add_header("Number Path")
+
+		var current_style := str(GameRulesRegistry.get_rule(
+			NumberPathBoard.GAME_ID, NumberPathBoard.RULE_CHECKPOINT_STYLE, "auto"
+		))
+		var style_idx := maxi(0, NumberPathBoard.CHECKPOINT_STYLES.find(current_style))
+		_add_option_button("Checkpoint Style", ["Auto (Theme)", "High Contrast", "Dark Core", "Solid Fill"], style_idx,
+			func(idx: int) -> void:
+				var chosen: String = NumberPathBoard.CHECKPOINT_STYLES[clampi(idx, 0, NumberPathBoard.CHECKPOINT_STYLES.size() - 1)]
+				GameRulesRegistry.set_rule(NumberPathBoard.GAME_ID, NumberPathBoard.RULE_CHECKPOINT_STYLE, chosen)
+				GameRulesRegistry.save()
+		)
+
+		var current_size := str(GameRulesRegistry.get_rule(
+			NumberPathBoard.GAME_ID, NumberPathBoard.RULE_NUMBER_SIZE, "normal"
+		))
+		var size_idx := maxi(0, NumberPathBoard.NUMBER_SIZES.find(current_size))
+		_add_option_button("Number Size", ["Normal", "Large"], size_idx,
+			func(idx: int) -> void:
+				var chosen: String = NumberPathBoard.NUMBER_SIZES[clampi(idx, 0, NumberPathBoard.NUMBER_SIZES.size() - 1)]
+				GameRulesRegistry.set_rule(NumberPathBoard.GAME_ID, NumberPathBoard.RULE_NUMBER_SIZE, chosen)
+				GameRulesRegistry.save()
+		)
+
+		_add_separator()
+
 	# --- General settings ---
 	_add_header("General")
 
