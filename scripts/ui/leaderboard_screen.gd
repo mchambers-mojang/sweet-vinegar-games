@@ -29,15 +29,10 @@ var _stats: Object = GameStatsManager
 
 
 func _ready() -> void:
-	theme = AppTheme.get_theme_resource()
 	_http.request_completed.connect(_on_request_completed)
 	_back_button.pressed.connect(_on_back_pressed)
 	_mode_dropdown.item_selected.connect(_on_mode_selected)
-	_apply_theme()
-	AppTheme.theme_changed.connect(func(_d: bool) -> void:
-		theme = AppTheme.get_theme_resource()
-		_apply_theme()
-	)
+	AppTheme.bind_theme_changed(self, _apply_theme)
 	if not _game_id.is_empty():
 		_apply_setup()
 
@@ -235,6 +230,7 @@ func _format_value(value: float) -> String:
 
 
 func _apply_theme() -> void:
+	theme = AppTheme.get_theme_resource()
 	var style := StyleBoxFlat.new()
 	style.bg_color = AppTheme.get_color("background")
 	add_theme_stylebox_override("panel", style)

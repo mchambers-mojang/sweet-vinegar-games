@@ -13,8 +13,7 @@ func _ready() -> void:
 		SceneTransition.navigate(Scenes.GAME_PICKER)
 	)
 	_build_ui()
-	_apply_theme()
-	AppTheme.theme_changed.connect(func(_d: bool) -> void: _apply_theme())
+	AppTheme.bind_theme_changed(self, _apply_theme)
 
 
 func _build_ui() -> void:

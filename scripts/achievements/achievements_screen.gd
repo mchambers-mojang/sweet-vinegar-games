@@ -12,18 +12,16 @@ func _ready() -> void:
 	)
 	_build_ui()
 	_apply_theme()
-	AppTheme.theme_changed.connect(_on_theme_changed)
+	AppTheme.bind_theme_changed(self, _refresh_theme, false)
 	AchievementEngine.achievement_unlocked.connect(_on_achievement_unlocked)
 
 
 func _exit_tree() -> void:
-	if AppTheme.theme_changed.is_connected(_on_theme_changed):
-		AppTheme.theme_changed.disconnect(_on_theme_changed)
 	if AchievementEngine.achievement_unlocked.is_connected(_on_achievement_unlocked):
 		AchievementEngine.achievement_unlocked.disconnect(_on_achievement_unlocked)
 
 
-func _on_theme_changed(_dark: bool) -> void:
+func _refresh_theme() -> void:
 	_build_ui()
 	_apply_theme()
 

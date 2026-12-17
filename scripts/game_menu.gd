@@ -280,8 +280,7 @@ func _ready() -> void:
 		settings_btn.get_parent().move_child(btn, settings_btn.get_index())
 
 	# Theme
-	_apply_theme_internal()
-	AppTheme.theme_changed.connect(func(_d: bool) -> void: _apply_theme_internal())
+	AppTheme.bind_theme_changed(self, _apply_theme_internal)
 
 	_on_menu_ready()
 

@@ -17,17 +17,7 @@ func _ready() -> void:
 		SceneTransition.pop()
 	)
 	_build_settings_ui()
-	_apply_theme()
-	AppTheme.theme_changed.connect(_on_theme_changed)
-
-
-func _exit_tree() -> void:
-	if AppTheme.theme_changed.is_connected(_on_theme_changed):
-		AppTheme.theme_changed.disconnect(_on_theme_changed)
-
-
-func _on_theme_changed(_is_dark: bool) -> void:
-	_apply_theme()
+	AppTheme.bind_theme_changed(self, _apply_theme)
 
 
 func _build_settings_ui() -> void:

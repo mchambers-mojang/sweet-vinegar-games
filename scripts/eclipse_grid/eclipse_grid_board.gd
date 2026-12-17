@@ -41,17 +41,8 @@ const REL_BADGE_MAX_RADIUS := 18.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	if AppTheme and not AppTheme.theme_changed.is_connected(_on_theme_changed):
-		AppTheme.theme_changed.connect(_on_theme_changed)
-
-
-func _exit_tree() -> void:
-	if AppTheme and AppTheme.theme_changed.is_connected(_on_theme_changed):
-		AppTheme.theme_changed.disconnect(_on_theme_changed)
-
-
-func _on_theme_changed(_is_dark: bool) -> void:
-	queue_redraw()
+	if AppTheme:
+		AppTheme.bind_theme_changed(self, queue_redraw, false)
 
 
 func setup(sz: int, gv: Array[int], cr: Array[int], hr: Dictionary, vr: Dictionary) -> void:

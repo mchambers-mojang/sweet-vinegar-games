@@ -29,8 +29,7 @@ func _ready() -> void:
 	_build_ui()
 	_ensure_default_palette()
 	_reload_palette_list()
-	_apply_theme()
-	AppTheme.theme_changed.connect(func(_d: bool) -> void: _apply_theme())
+	AppTheme.bind_theme_changed(self, _apply_theme)
 	CrashCollector.register_state_provider(_get_crash_state)
 
 

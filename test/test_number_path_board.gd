@@ -215,8 +215,20 @@ func test_large_number_size_increases_badge_radius() -> void:
 
 
 func test_board_connects_to_theme_and_rule_change_signals() -> void:
-	assert_true(AppTheme.theme_changed.is_connected(board._on_visual_setting_changed),
-		"NumberPathBoard must redraw when AppTheme.theme_changed fires")
 	assert_true(GameRulesRegistry.rule_changed.is_connected(board._on_rule_changed),
 		"NumberPathBoard must redraw when Number Path rules change")
+	var baseline := AppTheme.theme_changed.get_connections().size()
+	var second_board := Control.new()
+	second_board.set_script(BoardScript)
+	add_child(second_board)
+	assert_eq(AppTheme.theme_changed.get_connections().size(), baseline + 1,
+		"NumberPathBoard must bind to AppTheme.theme_changed while in tree")
+	remove_child(second_board)
+	assert_eq(AppTheme.theme_changed.get_connections().size(), baseline,
+		"NumberPathBoard must disconnect from AppTheme.theme_changed on exit")
+	add_child(second_board)
+	assert_eq(AppTheme.theme_changed.get_connections().size(), baseline + 1,
+		"NumberPathBoard must reconnect to AppTheme.theme_changed when re-entering tree")
+	remove_child(second_board)
+	second_board.free()
 

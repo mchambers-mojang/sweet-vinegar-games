@@ -55,13 +55,7 @@ func _ready() -> void:
 	if title_label and not _get_display_name().is_empty():
 		title_label.text = "%s Statistics" % _get_display_name()
 	_build_stats_ui()
-	_apply_theme()
-	AppTheme.theme_changed.connect(_on_theme_changed)
-
-
-func _exit_tree() -> void:
-	if AppTheme.theme_changed.is_connected(_on_theme_changed):
-		AppTheme.theme_changed.disconnect(_on_theme_changed)
+	AppTheme.bind_theme_changed(self, _apply_theme)
 
 
 func _build_stats_ui() -> void:
@@ -221,10 +215,6 @@ func _apply_theme() -> void:
 	var style := StyleBoxFlat.new()
 	style.bg_color = AppTheme.get_color("background")
 	add_theme_stylebox_override("panel", style)
-
-
-func _on_theme_changed(_dark: bool) -> void:
-	_apply_theme()
 
 
 func _on_back_pressed() -> void:

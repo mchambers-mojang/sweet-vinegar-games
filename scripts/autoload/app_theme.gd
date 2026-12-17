@@ -3,7 +3,7 @@ extends Node
 ## Unified theme module. Owns the Godot Theme resource and icon set.
 ## Palette data model (color derivation, persistence, CRUD) is delegated to
 ## ThemePalette, which is owned here and exposed as `palette`.
-## Exposes get_color(), get_icon(), apply_icon(), and the theme_changed signal.
+## Exposes get_color(), get_icon(), apply_icon(), bind_theme_changed(), and the theme_changed signal.
 ## Icons are applied reactively via the node_added signal — no tree-scanning.
 
 signal theme_changed(is_dark: bool)
@@ -177,6 +177,88 @@ func get_color(key: String) -> Color:
 
 func get_theme_resource() -> Theme:
 	return ui_theme
+
+
+const _THEME_BINDINGS_META := &"_app_theme_bindings"
+
+
+## Lifecycle-safe binding helper for AppTheme.theme_changed.
+## Automatically disconnects when target leaves the scene tree (including on
+## queue_free() or SceneTransition.push()) and reconnects + re-applies when
+## target re-enters the tree (e.g. SceneTransition.pop() after a theme change).
+func bind_theme_changed(target: Node, apply_fn: Callable, invoke_immediately: bool = true) -> void:
+	if target == null or not is_instance_valid(target) or not apply_fn.is_valid():
+		return
+	var bindings: Array = target.get_meta(_THEME_BINDINGS_META, [])
+	var binding := _find_existing_binding(bindings, apply_fn)
+	if binding == null:
+		binding = _ThemeBinding.new(self, target, apply_fn)
+		bindings.append(binding)
+		target.set_meta(_THEME_BINDINGS_META, bindings)
+		target.tree_entered.connect(binding.on_tree_entered)
+		target.tree_exiting.connect(binding.on_tree_exiting)
+	if target.is_inside_tree():
+		binding.connect_to_theme()
+	if invoke_immediately:
+		apply_fn.call()
+
+
+func _find_existing_binding(bindings: Array, apply_fn: Callable) -> _ThemeBinding:
+	for item in bindings:
+		if item is _ThemeBinding:
+			var existing := item as _ThemeBinding
+			if existing.matches(self, apply_fn):
+				return existing
+	return null
+
+
+class _ThemeBinding extends RefCounted:
+	var _theme_ref: WeakRef
+	var _target_ref: WeakRef
+	var _apply_fn: Callable
+
+	func _init(theme_node: Node, target: Node, apply_fn: Callable) -> void:
+		_theme_ref = weakref(theme_node)
+		_target_ref = weakref(target)
+		_apply_fn = apply_fn
+
+	func matches(theme_node: Node, apply_fn: Callable) -> bool:
+		return _theme_ref.get_ref() == theme_node and _apply_fn == apply_fn
+
+	func _on_theme_changed(_is_dark: bool) -> void:
+		var target_obj: Variant = _target_ref.get_ref()
+		if target_obj is Node and is_instance_valid(target_obj):
+			var target := target_obj as Node
+			if target.is_inside_tree() and not target.is_queued_for_deletion() and _apply_fn.is_valid():
+				_apply_fn.call()
+
+	func connect_to_theme() -> void:
+		var theme_obj: Variant = _theme_ref.get_ref()
+		if theme_obj is Node and is_instance_valid(theme_obj):
+			var theme_node := theme_obj as Node
+			if not theme_node.is_connected(&"theme_changed", _on_theme_changed):
+				theme_node.connect(&"theme_changed", _on_theme_changed)
+
+	func disconnect_from_theme() -> void:
+		var theme_obj: Variant = _theme_ref.get_ref()
+		if theme_obj is Node and is_instance_valid(theme_obj):
+			var theme_node := theme_obj as Node
+			if theme_node.is_connected(&"theme_changed", _on_theme_changed):
+				theme_node.disconnect(&"theme_changed", _on_theme_changed)
+
+	func on_tree_entered() -> void:
+		var target_obj: Variant = _target_ref.get_ref()
+		if not (target_obj is Node and is_instance_valid(target_obj)):
+			return
+		var target := target_obj as Node
+		if target.is_queued_for_deletion():
+			return
+		connect_to_theme()
+		if _apply_fn.is_valid():
+			_apply_fn.call()
+
+	func on_tree_exiting() -> void:
+		disconnect_from_theme()
 
 
 func _rebuild_ui_theme() -> void:

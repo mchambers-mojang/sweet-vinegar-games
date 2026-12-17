@@ -218,8 +218,7 @@ func _ready() -> void:
 	_setup_help_button()
 
 	# Theme
-	_apply_game_theme()
-	AppTheme.theme_changed.connect(func(_d: bool) -> void: _apply_game_theme())
+	AppTheme.bind_theme_changed(self, _apply_game_theme)
 
 	# Let subclass do its own setup
 	_on_game_screen_ready()
