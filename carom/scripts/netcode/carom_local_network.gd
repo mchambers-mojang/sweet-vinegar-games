@@ -11,6 +11,8 @@ signal connected
 signal disconnected
 signal connection_failed(reason: String)
 signal sync_received
+signal rematch_requested
+signal rematch_accepted
 
 const DEFAULT_PORT: int = 8081
 const ROOM_CODE := "LOCAL"
@@ -18,6 +20,8 @@ const ROOM_CODE := "LOCAL"
 ## Packet type markers
 const PKT_INPUT: int = 0x01
 const PKT_SYNC: int = 0x02
+const PKT_REMATCH_REQUEST: int = 0x03
+const PKT_REMATCH_ACCEPT: int = 0x04
 
 enum State { IDLE, LISTENING, CONNECTING, CONNECTED, DISCONNECTED }
 
@@ -37,6 +41,30 @@ func _ready() -> void:
 ## Unused — kept for API compatibility with CaromNetwork.
 func set_signaling_url(_url: String) -> void:
 	pass
+
+
+func set_force_relay(_enabled: bool) -> void:
+	pass
+
+
+func supports_keepalive() -> bool:
+	return true
+
+
+func get_routing_info() -> Dictionary:
+	return {
+		"transport": "local_tcp",
+		"signaling_url": "127.0.0.1:%d" % _port,
+		"ice_mode": "tcp",
+		"has_turn": false,
+		"force_relay": false,
+		"keepalive_supported": true,
+		"local_candidates": {},
+		"remote_candidates": {},
+		"dropped_local_candidates": 0,
+		"dropped_remote_candidates": 0,
+		"route_summary": "Local TCP (127.0.0.1:%d)" % _port,
+	}
 
 
 func set_input_callback(cb: Callable) -> void:
@@ -95,6 +123,24 @@ func send_sync() -> void:
 	var pkt := PackedByteArray()
 	pkt.resize(1)
 	pkt[0] = PKT_SYNC
+	_peer.put_data(pkt)
+
+
+func send_rematch_request() -> void:
+	if _peer == null or _state != State.CONNECTED:
+		return
+	var pkt := PackedByteArray()
+	pkt.resize(1)
+	pkt[0] = PKT_REMATCH_REQUEST
+	_peer.put_data(pkt)
+
+
+func send_rematch_accept() -> void:
+	if _peer == null or _state != State.CONNECTED:
+		return
+	var pkt := PackedByteArray()
+	pkt.resize(1)
+	pkt[0] = PKT_REMATCH_ACCEPT
 	_peer.put_data(pkt)
 
 
@@ -203,6 +249,12 @@ func _poll_data() -> void:
 			PKT_SYNC:
 				_recv_buffer = _recv_buffer.slice(1)
 				sync_received.emit()
+			PKT_REMATCH_REQUEST:
+				_recv_buffer = _recv_buffer.slice(1)
+				rematch_requested.emit()
+			PKT_REMATCH_ACCEPT:
+				_recv_buffer = _recv_buffer.slice(1)
+				rematch_accepted.emit()
 			_:
 				# Unknown — discard one byte and try again
 				_recv_buffer = _recv_buffer.slice(1)

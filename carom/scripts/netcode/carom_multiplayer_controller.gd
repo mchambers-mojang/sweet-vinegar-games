@@ -14,11 +14,13 @@ extends Node
 signal match_connected
 signal match_disconnected
 signal room_created(code: String)
+signal room_expired(code: String)
 signal match_started  ## Emitted when frame sync is complete and play begins
 signal connection_failed(reason: String)
 signal matchmake_queued  ## Server confirmed we're in the matchmaking queue
 signal rematch_requested  ## Remote peer wants a rematch
 signal rematch_accepted  ## Remote peer agreed to rematch
+signal routing_info_updated(info: Dictionary)
 
 var _network: Node = null  # CaromNetwork or CaromLocalNetwork
 var _rollback: RollbackManager = null
@@ -95,6 +97,27 @@ func setup(bridge: CaromSimBridge, local_turret: CaromTurret = null, remote_turr
 		_network.rematch_requested.connect(func() -> void: rematch_requested.emit())
 	if _network.has_signal("rematch_accepted"):
 		_network.rematch_accepted.connect(func() -> void: rematch_accepted.emit())
+	if _network.has_signal("room_expired"):
+		_network.room_expired.connect(func(code: String) -> void: room_expired.emit(code))
+	if _network.has_signal("routing_info_updated"):
+		_network.routing_info_updated.connect(func(info: Dictionary) -> void: routing_info_updated.emit(info))
+
+
+func set_force_relay(enabled: bool) -> void:
+	if _network != null and _network.has_method("set_force_relay"):
+		_network.set_force_relay(enabled)
+
+
+func get_routing_info() -> Dictionary:
+	if _network != null and _network.has_method("get_routing_info"):
+		return _network.get_routing_info()
+	return {}
+
+
+func supports_keepalive() -> bool:
+	if _network != null and _network.has_method("supports_keepalive"):
+		return _network.supports_keepalive()
+	return false
 
 
 ## Late-bind the bridge and turrets after matchmaking resolves roles.
@@ -305,11 +328,13 @@ func _on_connected() -> void:
 	# Re-initialize rollback so _current_frame resets for new match
 	if _rollback != null and _bridge != null:
 		_rollback.initialize(_bridge._sim)
+	# Notify match controller BEFORE sync completion so late-bound matchmake
+	# setup finishes creating turrets/bridge before match_started can fire.
+	match_connected.emit()
 	# Send sync over the reliable channel — guaranteed delivery
 	_network.send_sync()
 	_sync_sent = true
 	_check_sync_complete()
-	match_connected.emit()
 
 
 func _on_sync_received() -> void:

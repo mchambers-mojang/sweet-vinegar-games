@@ -28,6 +28,7 @@ var _goal_locked: bool = false
 var _perspective_flipped: bool = false
 var _camera_mode_tween: Tween = null
 var _current_camera_mode: String = ""
+var _launched: bool = false
 
 @onready var south_goal: Area3D = $SouthGoal
 @onready var north_goal: Area3D = $NorthGoal
@@ -44,13 +45,17 @@ func _ready() -> void:
 	set_camera_mode(CaromSettings.camera_mode, false)
 	_apply_camera_safe_area()
 	get_tree().root.size_changed.connect(_apply_camera_safe_area)
+	_check_direct_cli_bot_launch.call_deferred()
 
 
 ## Start a new Carom match from a LaunchParams value.
 ## Called by CaromMenu (and CaromMenu._on_online_pressed) after the arena is
 ## added to the scene tree.  Replaces the carom_difficulty and carom_online metas.
 func launch(params: LaunchParams) -> void:
-	if params.online:
+	_launched = true
+	if params.bot_config != null and params.bot_config.enabled:
+		_switch_to_bot_mode(params.bot_config)
+	elif params.online:
 		_switch_to_online_mode()
 	else:
 		var match_ctrl := get_node_or_null("MatchController") as CaromMatchController
@@ -58,6 +63,15 @@ func launch(params: LaunchParams) -> void:
 			match_ctrl.start_match(params.option_value)
 		else:
 			push_warning("CaromArena.launch(): MatchController node not found — match will not start.")
+
+
+func _check_direct_cli_bot_launch() -> void:
+	if _launched:
+		return
+	var bot_cfg := CaromBotConfig.from_cmdline()
+	if bot_cfg.enabled:
+		_launched = true
+		_switch_to_bot_mode(bot_cfg)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -223,7 +237,101 @@ func _switch_to_online_mode() -> void:
 		menu.queue_free()
 		flow.start_local()
 	)
+	menu.bot_host_requested.connect(func(difficulty: int, force_relay: bool) -> void:
+		menu.queue_free()
+		flow.queue_free()
+		var bot_cfg := CaromBotConfig.new()
+		bot_cfg.enabled = true
+		bot_cfg.mode = CaromBotConfig.MODE_HOST
+		bot_cfg.difficulty = difficulty
+		bot_cfg.force_relay = force_relay
+		_switch_to_bot_mode(bot_cfg)
+	)
+	menu.bot_matchmake_requested.connect(func(difficulty: int, force_relay: bool) -> void:
+		menu.queue_free()
+		flow.queue_free()
+		var bot_cfg := CaromBotConfig.new()
+		bot_cfg.enabled = true
+		bot_cfg.mode = CaromBotConfig.MODE_MATCHMAKE
+		bot_cfg.difficulty = difficulty
+		bot_cfg.force_relay = force_relay
+		_switch_to_bot_mode(bot_cfg)
+	)
+	menu.play_vs_remote_bot_requested.connect(func(difficulty: int, force_relay: bool) -> void:
+		menu.queue_free()
+		flow.room_created.connect(func(code: String) -> void:
+			var bot_cfg := CaromBotConfig.new()
+			bot_cfg.enabled = true
+			bot_cfg.mode = CaromBotConfig.MODE_JOIN
+			bot_cfg.room_code = code
+			bot_cfg.difficulty = difficulty
+			bot_cfg.force_relay = force_relay
+			bot_cfg.exit_on_disconnect = true
+			if DebugFlags.signaling_url_override != "":
+				bot_cfg.signaling_url = DebugFlags.signaling_url_override
+			var pid := _spawn_side_by_side_bot(bot_cfg)
+			if pid > 0:
+				flow.track_spawned_bot_pid(pid)
+		, CONNECT_ONE_SHOT)
+		flow.start_host("", force_relay)
+	)
+	menu.play_vs_local_bot_requested.connect(func(difficulty: int) -> void:
+		menu.queue_free()
+		flow.start_host_local()
+		var bot_cfg := CaromBotConfig.new()
+		bot_cfg.enabled = true
+		bot_cfg.mode = CaromBotConfig.MODE_LOCAL_JOIN
+		bot_cfg.difficulty = difficulty
+		bot_cfg.exit_on_disconnect = true
+		var pid := _spawn_side_by_side_bot(bot_cfg)
+		if pid > 0:
+			flow.track_spawned_bot_pid(pid)
+	)
 	menu.cancelled.connect(func() -> void:
 		menu.queue_free()
 		SceneTransition.navigate(Scenes.CAROM_MENU)
 	)
+
+
+## Replace the single-player MatchController with a watchable multiplayer AI bot session.
+func _switch_to_bot_mode(config: CaromBotConfig) -> void:
+	var match_ctrl := get_node_or_null("MatchController")
+	if match_ctrl:
+		match_ctrl.queue_free()
+
+	var session := CaromBotSession.new()
+	session.name = "BotSession"
+	add_child(session)
+	session.start(config)
+
+
+## Spawn a visible side-by-side desktop Godot window running Carom in bot mode.
+func _spawn_side_by_side_bot(config: CaromBotConfig) -> int:
+	var args := PackedStringArray()
+	var project_dir := ProjectSettings.globalize_path("res://")
+	if not OS.has_feature("standalone") and DirAccess.dir_exists_absolute(project_dir):
+		args.append("--path")
+		args.append(project_dir)
+
+	if DisplayServer.get_name() != "headless":
+		var screen_idx := DisplayServer.window_get_current_screen()
+		var usable := DisplayServer.screen_get_usable_rect(screen_idx)
+		var win_pos := DisplayServer.window_get_position()
+		var win_size := DisplayServer.window_get_size()
+		var target_x := win_pos.x + win_size.x + 24
+		if target_x + win_size.x > usable.position.x + usable.size.x:
+			target_x = maxi(usable.position.x, win_pos.x - win_size.x - 24)
+		var target_y := clampi(win_pos.y, usable.position.y, usable.position.y + maxi(0, usable.size.y - win_size.y))
+		args.append("--position")
+		args.append("%d,%d" % [target_x, target_y])
+
+	args.append("--")
+	for bot_arg in config.to_cmdline_args():
+		args.append(bot_arg)
+
+	var pid := OS.create_process(OS.get_executable_path(), args)
+	if pid <= 0:
+		push_warning("CaromArena: failed to spawn side-by-side bot process")
+	else:
+		print("[CaromArena] Spawned side-by-side bot process (pid=%d, mode=%s)" % [pid, config.mode])
+	return pid

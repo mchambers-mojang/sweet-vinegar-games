@@ -14,6 +14,10 @@ signal room_create_requested
 signal room_join_requested(code: String)
 signal local_play_requested
 signal matchmake_requested
+signal bot_host_requested(difficulty: int, force_relay: bool)
+signal bot_matchmake_requested(difficulty: int, force_relay: bool)
+signal play_vs_remote_bot_requested(difficulty: int, force_relay: bool)
+signal play_vs_local_bot_requested(difficulty: int)
 signal cancelled
 
 ## Valid characters for room codes (unambiguous subset of alphanumerics).
@@ -33,9 +37,12 @@ const CODE_COLOR    := Color(1.0, 0.9, 0.3)
 var _lobby_view: Control = null
 var _create_view: Control = null
 var _join_view: Control = null
+var _bot_view: Control = null
 
 var _room_code_label: Label = null
 var _code_input: LineEdit = null
+var _bot_difficulty: OptionButton = null
+var _bot_force_relay: CheckButton = null
 
 
 func _ready() -> void:
@@ -99,10 +106,12 @@ func _build_ui() -> void:
 	_lobby_view = _build_lobby_view()
 	_create_view = _build_create_view()
 	_join_view   = _build_join_view()
+	_bot_view    = _build_bot_view()
 
 	root_vbox.add_child(_lobby_view)
 	root_vbox.add_child(_create_view)
 	root_vbox.add_child(_join_view)
+	root_vbox.add_child(_bot_view)
 
 	_show_lobby()
 
@@ -111,7 +120,7 @@ func _build_ui() -> void:
 
 func _build_lobby_view() -> Control:
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 20)
+	vbox.add_theme_constant_override("separation", 16)
 
 	var title := _make_title("Online Play")
 	vbox.add_child(title)
@@ -135,11 +144,94 @@ func _build_lobby_view() -> Control:
 	local_btn.pressed.connect(func() -> void: local_play_requested.emit())
 	vbox.add_child(local_btn)
 
+	if OS.has_feature("pc") or OS.is_debug_build():
+		var bot_btn := _make_secondary_button("Bot Tools")
+		bot_btn.pressed.connect(_show_bot)
+		vbox.add_child(bot_btn)
+
 	var cancel_btn := _make_cancel_button()
 	cancel_btn.pressed.connect(_on_cancelled)
 	vbox.add_child(cancel_btn)
 
 	return vbox
+
+
+# --- Bot tools view ---
+
+func _build_bot_view() -> Control:
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 14)
+
+	var title := _make_title("Multiplayer Bot")
+	vbox.add_child(title)
+
+	var sep := _make_separator()
+	vbox.add_child(sep)
+
+	var diff_row := HBoxContainer.new()
+	diff_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(diff_row)
+
+	var diff_label := Label.new()
+	diff_label.text = "AI Tier"
+	diff_label.add_theme_color_override("font_color", DIM_COLOR)
+	diff_label.add_theme_font_size_override("font_size", 14)
+	diff_row.add_child(diff_label)
+
+	_bot_difficulty = OptionButton.new()
+	_bot_difficulty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bot_difficulty.add_item("Easy", 0)
+	_bot_difficulty.add_item("Medium", 1)
+	_bot_difficulty.add_item("Hard", 2)
+	_bot_difficulty.add_item("Brutal", 3)
+	_bot_difficulty.select(1)
+	diff_row.add_child(_bot_difficulty)
+
+	_bot_force_relay = CheckButton.new()
+	_bot_force_relay.text = "Force Remote Relay (skip LAN)"
+	_bot_force_relay.add_theme_font_size_override("font_size", 13)
+	vbox.add_child(_bot_force_relay)
+
+	if OS.has_feature("pc"):
+		var vs_remote_btn := _make_primary_button("Play vs Remote Bot")
+		vs_remote_btn.pressed.connect(func() -> void:
+			play_vs_remote_bot_requested.emit(_selected_bot_difficulty(), _is_bot_force_relay())
+		)
+		vbox.add_child(vs_remote_btn)
+
+	var host_phone_btn := _make_secondary_button("Host Remote Bot (Phone)")
+	host_phone_btn.pressed.connect(func() -> void:
+		bot_host_requested.emit(_selected_bot_difficulty(), _is_bot_force_relay())
+	)
+	vbox.add_child(host_phone_btn)
+
+	var queue_phone_btn := _make_secondary_button("Queue Remote Bot (Matchmake)")
+	queue_phone_btn.pressed.connect(func() -> void:
+		bot_matchmake_requested.emit(_selected_bot_difficulty(), _is_bot_force_relay())
+	)
+	vbox.add_child(queue_phone_btn)
+
+	if OS.has_feature("pc"):
+		var vs_local_btn := _make_secondary_button("Play vs Local Bot")
+		vs_local_btn.pressed.connect(func() -> void:
+			play_vs_local_bot_requested.emit(_selected_bot_difficulty())
+		)
+		vbox.add_child(vs_local_btn)
+
+	var back_btn := _make_cancel_button()
+	back_btn.text = "Back"
+	back_btn.pressed.connect(_show_lobby)
+	vbox.add_child(back_btn)
+
+	return vbox
+
+
+func _selected_bot_difficulty() -> int:
+	return clampi(_bot_difficulty.selected if _bot_difficulty else 1, 0, 3)
+
+
+func _is_bot_force_relay() -> bool:
+	return _bot_force_relay.button_pressed if _bot_force_relay else false
 
 
 # --- Create Room (waiting) view ---
@@ -330,12 +422,14 @@ func _show_lobby() -> void:
 	_lobby_view.visible = true
 	_create_view.visible = false
 	_join_view.visible   = false
+	_bot_view.visible    = false
 
 
 func _show_create() -> void:
 	_lobby_view.visible = false
 	_create_view.visible = true
 	_join_view.visible   = false
+	_bot_view.visible    = false
 	# Reset placeholder until code is delivered externally.
 	if _room_code_label:
 		_room_code_label.text = CODE_PLACEHOLDER
@@ -345,9 +439,17 @@ func _show_join() -> void:
 	_lobby_view.visible = false
 	_create_view.visible = false
 	_join_view.visible   = true
+	_bot_view.visible    = false
 	if _code_input:
 		_code_input.text = ""
 		_code_input.call_deferred("grab_focus")
+
+
+func _show_bot() -> void:
+	_lobby_view.visible = false
+	_create_view.visible = false
+	_join_view.visible   = false
+	_bot_view.visible    = true
 
 
 # ---------------------------------------------------------------------------
