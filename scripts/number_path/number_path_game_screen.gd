@@ -96,6 +96,8 @@ func _apply_game_theme() -> void:
 	var style := StyleBoxFlat.new()
 	style.bg_color = AppTheme.get_color("background")
 	add_theme_stylebox_override("panel", style)
+	if board:
+		board.queue_redraw()
 
 
 func _on_game_screen_ready() -> void:
