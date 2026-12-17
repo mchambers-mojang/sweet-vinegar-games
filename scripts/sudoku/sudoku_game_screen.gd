@@ -683,12 +683,16 @@ func _on_redo_pressed() -> void:
 
 func _handle_win() -> void:
 	var won := not logic.is_failed
-	var completed: Dictionary = _recorder.finish_session("win" if won else "completed_after_failure", logic.count_filled_cells(), elapsed_time, {
+	var final_state := {
 		"difficulty": difficulty,
 		"strikes": logic.strikes,
 		"hints_used": logic.hints_used,
-	})
-	_storage.save_replay(completed)
+	}
+	if won:
+		complete_session("win", logic.count_filled_cells(), final_state, _get_leaderboard_mode(), elapsed_time)
+	else:
+		var completed: Dictionary = _recorder.finish_session("completed_after_failure", logic.count_filled_cells(), elapsed_time, final_state)
+		_storage.save_replay(completed)
 	var previous_best: float = _get_best_time(difficulty)
 	_record_sudoku_completion(difficulty, elapsed_time, GameRulesRegistry.get_rule("sudoku", "error_mode") == "strict", won)
 	if won:
@@ -704,8 +708,11 @@ func _handle_win() -> void:
 	else:
 		_stats.set_counter("general", "current_win_streak", 0)
 	_achievements.check_stats()
-	_log_game_over_analytics(won)
-	clear_save()
+	if won:
+		_record_game_over_analytics_event(true)
+	else:
+		_log_game_over_analytics(false)
+		clear_save()
 	_play_win_celebration()
 	if previous_best < 0.0 or elapsed_time < previous_best:
 		_show_new_best_indicator()
@@ -990,38 +997,16 @@ func _show_fail_dialog() -> void:
 
 
 func _show_win_dialog() -> void:
-	var dialog := AcceptDialog.new()
-	dialog.title = "Congratulations!"
 	var time_text := TimeFormat.format_time(elapsed_time, true)
 	var puzzle_label: String
 	if rule_set == RULE_SET_MINI:
 		puzzle_label = "Mini 6×6"
 	else:
 		puzzle_label = DIFFICULTY_NAMES[difficulty]
-	dialog.dialog_text = "You solved the %s puzzle in %s!" % [puzzle_label, time_text]
+	var body_text := "You solved the %s puzzle in %s!" % [puzzle_label, time_text]
 	if logic.hints_used > 0:
-		dialog.dialog_text += "\nHints used: %d" % logic.hints_used
-	dialog.ok_button_text = "Play Again"
-	dialog.add_button("Menu", true, "menu")
-	dialog.add_button("Save Replay", true, "bookmark")
-	dialog.max_size = Vector2i(int(get_viewport_rect().size.x * 0.9), 600)
-	add_child(dialog)
-	dialog.popup_centered()
-	dialog.confirmed.connect(func() -> void:
-		dialog.queue_free()
-		_restart_same_game()
-	)
-	dialog.custom_action.connect(func(action: StringName) -> void:
-		if action == "menu":
-			dialog.queue_free()
-			SceneTransition.navigate(Scenes.SUDOKU_MENU)
-		elif action == "bookmark":
-			var success: bool = _storage.bookmark_latest_replay()
-			if success:
-				dialog.dialog_text += "\n\n✓ Replay bookmarked!"
-			else:
-				dialog.dialog_text += "\n\n✗ No replay to bookmark"
-	)
+		body_text += "\nHints used: %d" % logic.hints_used
+	show_completion_dialog("Congratulations!", body_text, Scenes.SUDOKU_MENU, _restart_same_game)
 
 
 func _restart_same_game() -> void:
@@ -1248,30 +1233,26 @@ func _is_board_locked() -> bool:
 	return logic.is_completed or (logic.is_failed and not _can_continue_after_failure)
 
 
-func _log_game_over_analytics(won: bool) -> void:
-	GameEvents.game_ended.emit("sudoku", "win" if won else "game_over", elapsed_time)
+func _get_leaderboard_mode() -> String:
 	# Leaderboard: submit for easy/medium/hard/expert (all rule sets), Evil (standard only),
 	# and Mini 6×6. Modes that don't match any supported leaderboard category are skipped.
-	if won:
-		var mode: String
-		if rule_set == RULE_SET_MINI:
-			mode = "mini"
-		elif difficulty <= SudokuSolver.Difficulty.EXPERT:
-			var diff_mode: String = DIFFICULTY_NAMES[difficulty].to_lower()
-			if rule_set == RULE_SET_ANTI_KNIGHT:
-				mode = "antiknight_" + diff_mode
-			elif rule_set == RULE_SET_ANTI_KING:
-				mode = "antiking_" + diff_mode
-			elif rule_set == RULE_SET_KILLER:
-				mode = "killer_" + diff_mode
-			else:
-				mode = diff_mode
-		elif rule_set == RULE_SET_STANDARD and difficulty == SudokuSolver.Difficulty.EVIL:
-			mode = DIFFICULTY_NAMES[difficulty].to_lower()
-		else:
-			mode = ""
-		if mode != "":
-			GameEvents.leaderboard_score_ready.emit("sudoku", mode, elapsed_time)
+	if rule_set == RULE_SET_MINI:
+		return "mini"
+	elif difficulty <= SudokuSolver.Difficulty.EXPERT:
+		var diff_mode: String = DIFFICULTY_NAMES[difficulty].to_lower()
+		if rule_set == RULE_SET_ANTI_KNIGHT:
+			return "antiknight_" + diff_mode
+		elif rule_set == RULE_SET_ANTI_KING:
+			return "antiking_" + diff_mode
+		elif rule_set == RULE_SET_KILLER:
+			return "killer_" + diff_mode
+		return diff_mode
+	elif rule_set == RULE_SET_STANDARD and difficulty == SudokuSolver.Difficulty.EVIL:
+		return DIFFICULTY_NAMES[difficulty].to_lower()
+	return ""
+
+
+func _record_game_over_analytics_event(won: bool) -> void:
 	_analytics.log_event("game_over", {
 		"game": "sudoku",
 		"won": won,
@@ -1281,6 +1262,15 @@ func _log_game_over_analytics(won: bool) -> void:
 		"strikes": logic.strikes,
 		"hints_used": logic.hints_used,
 	})
+
+
+func _log_game_over_analytics(won: bool) -> void:
+	GameEvents.game_ended.emit("sudoku", "win" if won else "game_over", elapsed_time)
+	if won:
+		var mode := _get_leaderboard_mode()
+		if mode != "":
+			GameEvents.leaderboard_score_ready.emit("sudoku", mode, elapsed_time)
+	_record_game_over_analytics_event(won)
 
 
 ## Returns the display label for the current difficulty (prepends rule set name when active).

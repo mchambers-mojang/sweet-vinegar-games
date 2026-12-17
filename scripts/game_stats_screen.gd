@@ -15,6 +15,7 @@ const _TimeHistoryGraph := preload("res://scripts/ui/time_history_graph.gd")
 var _stats: Object
 
 @onready var back_button: Button = get_node_or_null("%BackButton") as Button
+@onready var title_label: Label = get_node_or_null("%Title") as Label
 @onready var stats_list: VBoxContainer = get_node_or_null("%StatsList") as VBoxContainer
 
 
@@ -51,6 +52,8 @@ func _populate_stats() -> void:
 func _ready() -> void:
 	if back_button:
 		back_button.pressed.connect(_on_back_pressed)
+	if title_label and not _get_display_name().is_empty():
+		title_label.text = "%s Statistics" % _get_display_name()
 	_build_stats_ui()
 	_apply_theme()
 	AppTheme.theme_changed.connect(_on_theme_changed)

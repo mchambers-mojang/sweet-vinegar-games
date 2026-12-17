@@ -5,6 +5,3 @@
 
 [node name="ShikakuStats" instance=ExtResource("1")]
 script = ExtResource("2")
-
-[node name="MarginContainer/VBoxContainer/TopBar/Title" parent="." index=1]
-text = "Shikaku Statistics"

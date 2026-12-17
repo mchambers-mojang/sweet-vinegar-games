@@ -12,6 +12,10 @@ Default label vocabulary (needs-triage, needs-info, ready-for-agent, ready-for-h
 
 Single-context layout — one CONTEXT.md at the repo root. See `docs/agents/domain.md`.
 
+### Codebase architecture
+
+High-level repo layout, authoritative Platform seams, "Adding a new Game" checklist, and headless GUT test commands live in `docs/architecture.md`.
+
 ### Visual verification
 
 Real GPU-rendered screenshot capture (with `WorldEnvironment` neon glow/ACES active), WCAG contrast checks, monochrome simulation, and before/after visual diffing live in `tools/visual_verify/`. See `docs/visual-verification.md`.

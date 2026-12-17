@@ -479,3 +479,25 @@ func test_sudoku_stats_screen_renders_with_mock_stats() -> void:
 	var rows := _collect_stat_rows(screen.stats_list)
 	assert_eq(_find_row_value(rows, "Strict W/L"), "3 / 1")
 	assert_eq(_find_row_value(rows, "Completed"), "2")
+
+
+func test_all_packed_stats_scenes_set_title_label_from_display_name() -> void:
+	var expected := {
+		Scenes.SUDOKU_STATS: "Sudoku Statistics",
+		Scenes.BLOCKUDOKU_STATS: "Blockudoku Statistics",
+		Scenes.SHIKAKU_STATS: "Shikaku Statistics",
+		Scenes.CROWN_GRID_STATS: "Crown Grid Statistics",
+		Scenes.ECLIPSE_GRID_STATS: "Eclipse Grid Statistics",
+		Scenes.NUMBER_PATH_STATS: "Number Path Statistics",
+	}
+	for scene_path in expected.keys():
+		var packed := load(scene_path) as PackedScene
+		assert_not_null(packed, "%s must load as PackedScene" % scene_path)
+		var inst := packed.instantiate() as GameStatsScreen
+		assert_not_null(inst, "%s must instantiate as GameStatsScreen" % scene_path)
+		inst._stats = MockStatsStore.new()
+		add_child_autofree(inst)
+		var title := inst.get_node_or_null("%Title") as Label
+		assert_not_null(title, "%s must expose %%Title Label" % scene_path)
+		assert_eq(title.text, expected[scene_path],
+				"%s %%Title.text must be set from _get_display_name()" % scene_path)

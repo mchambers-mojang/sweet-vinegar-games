@@ -307,15 +307,12 @@ func _on_back() -> void:
 # ---------------------------------------------------------------------------
 
 func _handle_win() -> void:
-	GameEvents.game_ended.emit("eclipse_grid", "win", elapsed_time)
-	if grid_size in [4, 6, 8, 10]:
-		GameEvents.leaderboard_score_ready.emit("eclipse_grid", str(grid_size), elapsed_time)
 	_recorder.record_input(elapsed_time, "game_completed", {"size": grid_size})
-	var completed: Dictionary = _recorder.finish_session("win", logic.hints_used, elapsed_time, {
+	var lb_mode := str(grid_size) if grid_size in [4, 6, 8, 10] else ""
+	complete_session("win", logic.hints_used, {
 		"size": grid_size,
 		"hints_used": logic.hints_used,
-	})
-	_storage.save_replay(completed)
+	}, lb_mode, elapsed_time)
 	var is_new_best := _is_new_best_time()
 	_record_completion(grid_size, elapsed_time)
 	_stats.increment_counter("general", "games_won")
@@ -329,7 +326,6 @@ func _handle_win() -> void:
 		"elapsed_time": elapsed_time,
 		"hints_used": logic.hints_used,
 	})
-	clear_save()
 	if _sound.has_method("play_win"):
 		_sound.play_win()
 	_haptic.vibrate_success()
@@ -360,32 +356,11 @@ func _show_new_best() -> void:
 
 
 func _show_win_dialog() -> void:
-	var dialog := AcceptDialog.new()
-	dialog.title = "Puzzle Solved!"
-	dialog.dialog_text = "You solved the %s puzzle\nin %s!" % [
+	var body_text := "You solved the %s puzzle\nin %s!" % [
 		SIZE_LABELS.get(grid_size, ""), TimeFormat.format_time(elapsed_time, true)]
 	if logic.hints_used > 0:
-		dialog.dialog_text += "\nHints used: %d" % logic.hints_used
-	dialog.ok_button_text = "Play Again"
-	dialog.add_button("Menu", true, "menu")
-	dialog.add_button("Save Replay", true, "bookmark")
-	dialog.min_size = Vector2i(300, 0)
-	dialog.max_size = Vector2i(int(get_viewport_rect().size.x * 0.9), 600)
-	add_child(dialog)
-	dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dialog.popup_centered()
-	dialog.confirmed.connect(func() -> void:
-		dialog.queue_free()
-		_restart_same_game()
-	)
-	dialog.custom_action.connect(func(action: StringName) -> void:
-		if action == "menu":
-			dialog.queue_free()
-			SceneTransition.navigate(Scenes.ECLIPSE_GRID_MENU)
-		elif action == "bookmark":
-			var ok: bool = _storage.bookmark_latest_replay()
-			dialog.dialog_text += "\n\n%s" % ("✓ Replay bookmarked!" if ok else "✗ No replay to bookmark")
-	)
+		body_text += "\nHints used: %d" % logic.hints_used
+	show_completion_dialog("Puzzle Solved!", body_text, Scenes.ECLIPSE_GRID_MENU, _restart_same_game)
 
 
 func _restart_same_game() -> void:

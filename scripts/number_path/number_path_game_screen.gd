@@ -399,15 +399,12 @@ func _on_back() -> void:
 # --- Win ---
 
 func _handle_win() -> void:
-	GameEvents.game_ended.emit("number_path", "win", elapsed_time)
-	var tier_key: String = TIER_KEYS.get(_tier, "easy")
-	GameEvents.leaderboard_score_ready.emit("number_path", tier_key, elapsed_time)
 	_recorder.record_input(elapsed_time, "game_completed", {})
-	var completed: Dictionary = _recorder.finish_session("win", logic.current_path.size(), elapsed_time, {
+	var tier_key: String = TIER_KEYS.get(_tier, "easy")
+	complete_session("win", logic.current_path.size(), {
 		"tier": _tier,
 		"hints_used": logic.hints_used,
-	})
-	_storage.save_replay(completed)
+	}, tier_key, elapsed_time)
 	var is_new_best := _is_new_best_time()
 	_record_completion(_tier, elapsed_time)
 	_stats.increment_counter("general", "games_won")
@@ -421,7 +418,6 @@ func _handle_win() -> void:
 		"elapsed_time": elapsed_time,
 		"hints_used": logic.hints_used,
 	})
-	clear_save()
 	_sound.play_win()
 	_haptic.vibrate_success()
 	if is_new_best:
@@ -460,31 +456,10 @@ func _show_new_best_indicator() -> void:
 
 func _show_win_dialog() -> void:
 	var tier_name: String = TIER_NAMES.get(_tier, "")
-	var dialog := AcceptDialog.new()
-	dialog.title = "Congratulations!"
-	dialog.dialog_text = "You solved the %s puzzle\nin %s!" % [tier_name, TimeFormat.format_time(elapsed_time, true)]
+	var body_text := "You solved the %s puzzle\nin %s!" % [tier_name, TimeFormat.format_time(elapsed_time, true)]
 	if logic.hints_used > 0:
-		dialog.dialog_text += "\nHints used: %d" % logic.hints_used
-	dialog.ok_button_text = "Play Again"
-	dialog.add_button("Menu", true, "menu")
-	dialog.add_button("Save Replay", true, "bookmark")
-	dialog.min_size = Vector2i(300, 0)
-	dialog.max_size = Vector2i(int(get_viewport_rect().size.x * 0.9), 600)
-	add_child(dialog)
-	dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dialog.popup_centered()
-	dialog.confirmed.connect(func() -> void:
-		dialog.queue_free()
-		_restart_same_game()
-	)
-	dialog.custom_action.connect(func(action: StringName) -> void:
-		if action == "menu":
-			dialog.queue_free()
-			SceneTransition.navigate(Scenes.NUMBER_PATH_MENU)
-		elif action == "bookmark":
-			var success: bool = _storage.bookmark_latest_replay()
-			dialog.dialog_text += "\n\n%s" % ("✓ Replay bookmarked!" if success else "✗ No replay to bookmark")
-	)
+		body_text += "\nHints used: %d" % logic.hints_used
+	show_completion_dialog("Congratulations!", body_text, Scenes.NUMBER_PATH_MENU, _restart_same_game)
 
 
 func _restart_same_game() -> void:

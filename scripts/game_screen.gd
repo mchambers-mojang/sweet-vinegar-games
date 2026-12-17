@@ -72,7 +72,7 @@ var _save_adapter: GameSaveAdapter = null
 ## Typically set in _setup_game() when generation fails.
 var _suppress_auto_resume: bool = false
 
-@onready var timer_label: Label = %TimerLabel
+@onready var timer_label: Label = get_node_or_null("%TimerLabel") as Label
 
 
 # --- Virtual methods (lifecycle / serialisation) ---
@@ -290,6 +290,64 @@ func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
 	_achievements.track("general.game_started.%s" % game_id)
 	_achievements.check_stats()
 	_save_current_state()
+
+
+## Orchestrates the end-of-session ceremony: emits domain events, finalises and
+## persists the active replay, and clears the in-progress save.
+## Pass a non-empty leaderboard_mode to also emit leaderboard_score_ready.
+func complete_session(
+	outcome: String,
+	final_score: int,
+	final_state: Dictionary = {},
+	leaderboard_mode: String = "",
+	leaderboard_value: float = 0.0
+) -> void:
+	var game_id := _get_game_id()
+	GameEvents.game_ended.emit(game_id, outcome, elapsed_time)
+	if not leaderboard_mode.is_empty():
+		GameEvents.leaderboard_score_ready.emit(game_id, leaderboard_mode, leaderboard_value)
+	var completed: Dictionary = _recorder.finish_session(outcome, final_score, elapsed_time, final_state)
+	_storage.save_replay(completed)
+	clear_save()
+
+
+## Build, attach, and display the standard completion AcceptDialog with
+## Play Again (ok_text), Menu, and Save Replay actions.
+func show_completion_dialog(
+	title: String,
+	body_text: String,
+	menu_scene: String,
+	on_play_again: Callable,
+	ok_text: String = "Play Again"
+) -> AcceptDialog:
+	var dialog := AcceptDialog.new()
+	dialog.title = title
+	dialog.dialog_text = body_text
+	dialog.ok_button_text = ok_text
+	dialog.add_button("Menu", true, "menu")
+	dialog.add_button("Save Replay", true, "bookmark")
+	dialog.min_size = Vector2i(300, 0)
+	if is_inside_tree():
+		var max_w := maxi(300, int(get_viewport_rect().size.x * 0.9))
+		dialog.max_size = Vector2i(max_w, 600)
+	add_child(dialog)
+	dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if is_inside_tree():
+		dialog.popup_centered()
+	dialog.confirmed.connect(func() -> void:
+		dialog.queue_free()
+		if on_play_again.is_valid():
+			on_play_again.call()
+	)
+	dialog.custom_action.connect(func(action: StringName) -> void:
+		if action == "menu":
+			dialog.queue_free()
+			navigate_to_menu(menu_scene)
+		elif action == "bookmark":
+			var ok: bool = _storage.bookmark_latest_replay()
+			dialog.dialog_text += "\n\n" + ("✓ Replay bookmarked!" if ok else "✗ No replay to bookmark")
+	)
+	return dialog
 
 
 # --- Save / Resume ---
