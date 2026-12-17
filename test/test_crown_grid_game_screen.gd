@@ -171,11 +171,11 @@ func _minimal_gen_result() -> Dictionary:
 
 
 func _make_screen(rec: MockRecorder, sta: MockStats) -> TestCrownGridScreen:
-	return TestCrownGridScreen.new(
+	return autofree(TestCrownGridScreen.new(
 		rec, MockStorage.new(), MockCrash.new(),
 		MockAnalytics.new(), MockAchievements.new(),
 		MockSaves.new(), sta, MockSound.new(), MockHaptic.new()
-	)
+	))
 
 
 # ---------------------------------------------------------------------------
@@ -350,7 +350,6 @@ func test_on_hint_records_and_replays_correctly() -> void:
 	assert_false(hint_events.is_empty(),
 			"_on_hint() must record a hint_applied event")
 	if hint_events.is_empty():
-		screen.free()
 		return
 	var hint_payload: Dictionary = hint_events[0]["payload"]
 	assert_eq(hint_payload.get("col", -1), 0,
@@ -364,7 +363,7 @@ func test_on_hint_records_and_replays_correctly() -> void:
 			"Crown hint with auto_mark=true must also record an exclusions_painted event")
 
 	# --- Verify replay faithfully reproduces the hint ---
-	var board := CrownGridBoard.new()
+	var board: CrownGridBoard = autofree(CrownGridBoard.new())
 	board.setup(sz, regions)
 
 	var adapter := CrownGridReplayAdapter.new()
@@ -380,6 +379,3 @@ func test_on_hint_records_and_replays_correctly() -> void:
 	for r in range(1, sz):
 		assert_eq(int(board.cell_states[r * sz + 0]), CrownGridLogic.CELL_EXCLUDED,
 				"Column-0 cell in row %d must be CELL_EXCLUDED after auto-mark replay" % r)
-
-	board.free()
-	screen.free()

@@ -1,8 +1,9 @@
 import * as http from 'http';
-import WebSocket, { WebSocketServer } from 'ws';
+import WebSocket from 'ws';
 import Database from 'better-sqlite3';
-import { createServer, CreateServerOptions, createTurnProvider, IceServer } from './server';
+import { createServer, CreateServerOptions, createTurnProvider, IceServer, ServerBundle } from './server';
 import { normalizeIceServers } from './turn';
+import * as dbModule from './db';
 import { openDb } from './db';
 
 const messageQueues = new WeakMap<WebSocket, {
@@ -69,20 +70,16 @@ function httpRequest(
   });
 }
 
-interface ServerHandle {
-  wss: WebSocketServer;
-  httpServer: http.Server;
+interface ServerHandle extends ServerBundle {
   port: number;
-  db: Database.Database;
 }
 
 async function makeServer(options?: Omit<CreateServerOptions, 'db'>): Promise<ServerHandle> {
   return new Promise((resolve) => {
-    const db = openDb(':memory:');
-    const { wss, httpServer } = createServer(0, { ...options, db });
-    httpServer.on('listening', () => {
-      const addr = httpServer.address() as { port: number };
-      resolve({ wss, httpServer, port: addr.port, db });
+    const server = createServer(0, { dbPath: ':memory:', ...options });
+    server.httpServer.on('listening', () => {
+      const addr = server.httpServer.address() as { port: number };
+      resolve({ ...server, port: addr.port });
     });
   });
 }
@@ -99,16 +96,16 @@ async function seedSudokuEasyScores(port: number): Promise<void> {
 }
 
 describe('Signaling Server', () => {
-  let wss: WebSocketServer;
-  let httpServer: http.Server;
+  let server: ServerHandle;
   let port: number;
 
   beforeEach(async () => {
-    ({ wss, httpServer, port } = await makeServer());
+    server = await makeServer();
+    port = server.port;
   });
 
-  afterEach((done) => {
-    wss.close(() => httpServer.close(done));
+  afterEach(async () => {
+    await server.close();
   });
 
   test('create → join → both receive correct SDPs', async () => {
@@ -235,10 +232,10 @@ describe('Signaling Server', () => {
 
   test('room expires after timeout', async () => {
     // Use a short expiry for this test — create a dedicated server
-    const { wss: expWss, httpServer: expHttpServer, port: expPort } = await makeServer({ roomExpiryMs: 100 });
+    const expServer = await makeServer({ roomExpiryMs: 100 });
 
     try {
-      const creator = await connect(expPort);
+      const creator = await connect(expServer.port);
       creator.send(JSON.stringify({ type: 'create', sdp: 'offer-sdp' }));
       const roomCreated = await nextMessage(creator);
       expect(roomCreated.type).toBe('room_created');
@@ -246,7 +243,7 @@ describe('Signaling Server', () => {
       // Wait for expiry
       await new Promise((resolve) => setTimeout(resolve, 200));
 
-      const joiner = await connect(expPort);
+      const joiner = await connect(expServer.port);
       joiner.send(JSON.stringify({ type: 'join', code: roomCreated.code, sdp: 'answer-sdp' }));
       const msg = await nextMessage(joiner);
 
@@ -256,7 +253,7 @@ describe('Signaling Server', () => {
       creator.close();
       joiner.close();
     } finally {
-      await new Promise<void>((resolve) => expWss.close(() => expHttpServer.close(() => resolve())));
+      await expServer.close();
     }
   });
 
@@ -326,9 +323,9 @@ describe('Signaling Server', () => {
   });
 
   test('room expiry notifies creator with room_expired', async () => {
-    const { wss: expWss, httpServer: expHttpServer, port: expPort } = await makeServer({ roomExpiryMs: 80 });
+    const expServer = await makeServer({ roomExpiryMs: 80 });
     try {
-      const creator = await connect(expPort);
+      const creator = await connect(expServer.port);
       creator.send(JSON.stringify({ type: 'create', sdp: 'offer-sdp' }));
       const roomCreated = await nextMessage(creator);
       const expired = await nextMessage(creator);
@@ -336,14 +333,14 @@ describe('Signaling Server', () => {
       expect(expired.code).toBe(roomCreated.code);
       creator.close();
     } finally {
-      await new Promise<void>((resolve) => expWss.close(() => expHttpServer.close(() => resolve())));
+      await expServer.close();
     }
   });
 
   test('keepalive extends waiting room expiry and replies keepalive_ack', async () => {
-    const { wss: expWss, httpServer: expHttpServer, port: expPort } = await makeServer({ roomExpiryMs: 120 });
+    const expServer = await makeServer({ roomExpiryMs: 120 });
     try {
-      const creator = await connect(expPort);
+      const creator = await connect(expServer.port);
       creator.send(JSON.stringify({ type: 'create', sdp: 'offer-sdp' }));
       const { code } = await nextMessage(creator) as { code: string };
 
@@ -355,7 +352,7 @@ describe('Signaling Server', () => {
 
       // Past original 120ms expiry, room should still exist because keepalive reset it
       await new Promise((resolve) => setTimeout(resolve, 70));
-      const joiner = await connect(expPort);
+      const joiner = await connect(expServer.port);
       joiner.send(JSON.stringify({ type: 'join', code: code.toLowerCase() }));
       const joined = await nextMessage(joiner);
       expect(joined.type).toBe('room_joined');
@@ -364,7 +361,7 @@ describe('Signaling Server', () => {
       creator.close();
       joiner.close();
     } finally {
-      await new Promise<void>((resolve) => expWss.close(() => expHttpServer.close(() => resolve())));
+      await expServer.close();
     }
   });
 
@@ -372,7 +369,7 @@ describe('Signaling Server', () => {
     const fakeIce: IceServer[] = [
       { urls: ['stun:stun.cloudflare.com:3478', 'turn:turn.cloudflare.com:3478'], username: 'u', credential: 'p' },
     ];
-    const { wss: mmWss, httpServer: mmHttp, port: mmPort } = await makeServer({
+    const mmServer = await makeServer({
       turnProvider: {
         isConfigured: () => true,
         getIceServers: async () => fakeIce,
@@ -380,8 +377,8 @@ describe('Signaling Server', () => {
     });
 
     try {
-      const p1 = await connect(mmPort);
-      const p2 = await connect(mmPort);
+      const p1 = await connect(mmServer.port);
+      const p2 = await connect(mmServer.port);
 
       p1.send(JSON.stringify({ type: 'matchmake' }));
       expect((await nextMessage(p1)).type).toBe('queued');
@@ -426,7 +423,7 @@ describe('Signaling Server', () => {
       p1.close();
       p2.close();
     } finally {
-      await new Promise<void>((resolve) => mmWss.close(() => mmHttp.close(() => resolve())));
+      await mmServer.close();
     }
   });
 
@@ -456,9 +453,9 @@ describe('Signaling Server', () => {
   });
 
   test('stale matchmake queue entry times out with error', async () => {
-    const { wss: mmWss, httpServer: mmHttp, port: mmPort } = await makeServer({ matchQueueTimeoutMs: 100 });
+    const mmServer = await makeServer({ matchQueueTimeoutMs: 100 });
     try {
-      const p1 = await connect(mmPort);
+      const p1 = await connect(mmServer.port);
       p1.send(JSON.stringify({ type: 'matchmake' }));
       expect((await nextMessage(p1)).type).toBe('queued');
 
@@ -467,7 +464,7 @@ describe('Signaling Server', () => {
       expect(timeoutMsg.message).toBe('Matchmaking timed out');
       p1.close();
     } finally {
-      await new Promise<void>((resolve) => mmWss.close(() => mmHttp.close(() => resolve())));
+      await mmServer.close();
     }
   });
 
@@ -475,7 +472,7 @@ describe('Signaling Server', () => {
     const fakeIce: IceServer[] = [
       { urls: ['turn:turn.cloudflare.com:3478?transport=udp'], username: 'u', credential: 'c' },
     ];
-    const { wss: tWss, httpServer: tHttp, port: tPort } = await makeServer({
+    const tServer = await makeServer({
       turnProvider: {
         isConfigured: () => true,
         getIceServers: async () => fakeIce,
@@ -483,20 +480,20 @@ describe('Signaling Server', () => {
     });
 
     try {
-      const health = await httpRequest({ method: 'GET', port: tPort, path: '/health' });
+      const health = await httpRequest({ method: 'GET', port: tServer.port, path: '/health' });
       expect(health.status).toBe(200);
       expect((health.body as Record<string, unknown>).status).toBe('ok');
       expect((health.body as Record<string, unknown>).turn_configured).toBe(true);
 
-      const iceRes = await httpRequest({ method: 'GET', port: tPort, path: '/ice-servers' });
+      const iceRes = await httpRequest({ method: 'GET', port: tServer.port, path: '/ice-servers' });
       expect(iceRes.status).toBe(200);
       const iceBody = iceRes.body as Record<string, unknown>;
       expect(iceBody.iceServers).toEqual(fakeIce);
       expect((iceBody.capabilities as Record<string, unknown>).keepalive).toBe(true);
       expect((iceBody.capabilities as Record<string, unknown>).matchmake).toBe(true);
 
-      const creator = await connect(tPort);
-      const joiner = await connect(tPort);
+      const creator = await connect(tServer.port);
+      const joiner = await connect(tServer.port);
       creator.send(JSON.stringify({ type: 'create', sdp: 'offer-sdp' }));
       const { code } = await nextMessage(creator) as { code: string };
       joiner.send(JSON.stringify({ type: 'join', code }));
@@ -507,7 +504,7 @@ describe('Signaling Server', () => {
       creator.close();
       joiner.close();
     } finally {
-      await new Promise<void>((resolve) => tWss.close(() => tHttp.close(() => resolve())));
+      await tServer.close();
     }
   });
 });
@@ -593,16 +590,16 @@ describe('Cloudflare TURN provider', () => {
 });
 
 describe('Profile Endpoints', () => {
-  let wss: WebSocketServer;
-  let httpServer: http.Server;
+  let server: ServerHandle;
   let port: number;
 
   beforeEach(async () => {
-    ({ wss, httpServer, port } = await makeServer());
+    server = await makeServer();
+    port = server.port;
   });
 
-  afterEach((done) => {
-    wss.close(() => httpServer.close(done));
+  afterEach(async () => {
+    await server.close();
   });
 
   test('PUT /profile creates a new player — GET returns it', async () => {
@@ -731,12 +728,12 @@ describe('Profile Endpoints', () => {
 });
 
 describe('Score Endpoints', () => {
-  let wss: WebSocketServer;
-  let httpServer: http.Server;
+  let server: ServerHandle;
   let port: number;
 
   beforeEach(async () => {
-    ({ wss, httpServer, port } = await makeServer());
+    server = await makeServer();
+    port = server.port;
     // Seed a player profile for use in score tests
     await httpRequest({
       method: 'PUT', port, path: '/profile',
@@ -744,8 +741,8 @@ describe('Score Endpoints', () => {
     });
   });
 
-  afterEach((done) => {
-    wss.close(() => httpServer.close(done));
+  afterEach(async () => {
+    await server.close();
   });
 
   test('POST /scores accepts a valid asc (time-based) score', async () => {
@@ -901,12 +898,12 @@ describe('Score Endpoints', () => {
 });
 
 describe('Delete Scores Endpoint', () => {
-  let wss: WebSocketServer;
-  let httpServer: http.Server;
+  let server: ServerHandle;
   let port: number;
 
   beforeEach(async () => {
-    ({ wss, httpServer, port } = await makeServer());
+    server = await makeServer();
+    port = server.port;
     await httpRequest({ method: 'PUT', port, path: '/profile', body: { device_id: TEST_UUID, display_name: 'Alice', visible: true } });
     await httpRequest({ method: 'PUT', port, path: '/profile', body: { device_id: TEST_UUID2, display_name: 'Bob', visible: true } });
     await httpRequest({ method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game: 'sudoku', mode: 'easy', value: 100 } });
@@ -914,8 +911,8 @@ describe('Delete Scores Endpoint', () => {
     await httpRequest({ method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID2, game: 'sudoku', mode: 'easy', value: 150 } });
   });
 
-  afterEach((done) => {
-    wss.close(() => httpServer.close(done));
+  afterEach(async () => {
+    await server.close();
   });
 
   test('DELETE /scores/:device_id removes all scores for that player', async () => {
@@ -990,20 +987,20 @@ describe('Delete Scores Endpoint', () => {
 });
 
 describe('Leaderboard Endpoint', () => {
-  let wss: WebSocketServer;
-  let httpServer: http.Server;
+  let server: ServerHandle;
   let port: number;
 
   beforeEach(async () => {
-    ({ wss, httpServer, port } = await makeServer());
+    server = await makeServer();
+    port = server.port;
     // Seed three players
     await httpRequest({ method: 'PUT', port, path: '/profile', body: { device_id: TEST_UUID, display_name: 'Alice', visible: true } });
     await httpRequest({ method: 'PUT', port, path: '/profile', body: { device_id: TEST_UUID2, display_name: 'Bob', visible: true } });
     await httpRequest({ method: 'PUT', port, path: '/profile', body: { device_id: TEST_UUID3, display_name: 'Carol', visible: false } });
   });
 
-  afterEach((done) => {
-    wss.close(() => httpServer.close(done));
+  afterEach(async () => {
+    await server.close();
   });
 
   test('GET /leaderboard returns top visible players and requester rank', async () => {
@@ -1137,18 +1134,18 @@ describe('Logic Games Integration — leaderboard registry', () => {
 });
 
 describe('Logic Games Integration — score submission', () => {
-  let wss: WebSocketServer;
-  let httpServer: http.Server;
+  let server: ServerHandle;
   let port: number;
 
   beforeEach(async () => {
-    ({ wss, httpServer, port } = await makeServer());
+    server = await makeServer();
+    port = server.port;
     await httpRequest({ method: 'PUT', port, path: '/profile', body: { device_id: TEST_UUID, display_name: 'Alice', visible: true } });
     await httpRequest({ method: 'PUT', port, path: '/profile', body: { device_id: TEST_UUID2, display_name: 'Bob', visible: true } });
   });
 
-  afterEach((done) => {
-    wss.close(() => httpServer.close(done));
+  afterEach(async () => {
+    await server.close();
   });
 
   test('accepts valid scores for each new distinct game', async () => {
@@ -1267,5 +1264,127 @@ describe('openDb — mount point validation', () => {
   test('JOURNAL_MODE is a valid SQLite journal mode', () => {
     const valid = ['DELETE', 'TRUNCATE', 'PERSIST', 'MEMORY', 'WAL', 'OFF'];
     expect(valid).toContain(JOURNAL_MODE);
+  });
+});
+
+function waitForListening(server: ServerBundle): Promise<number> {
+  return new Promise((resolve) => {
+    if (server.httpServer.listening) {
+      resolve((server.httpServer.address() as { port: number }).port);
+      return;
+    }
+    server.httpServer.once('listening', () => {
+      resolve((server.httpServer.address() as { port: number }).port);
+    });
+  });
+}
+
+describe('Server disposal seam (close)', () => {
+  test('close() terminates active WebSocket clients, stops HTTP/WS servers, and is idempotent', async () => {
+    const server = createServer(0, { dbPath: ':memory:' });
+    const port = await waitForListening(server);
+
+    const client = await connect(port);
+    client.send(JSON.stringify({ type: 'create', sdp: 'offer-sdp' }));
+    const created = await nextMessage(client);
+    expect(created.type).toBe('room_created');
+
+    const clientClosed = new Promise<void>((resolve) => {
+      client.once('close', () => resolve());
+    });
+
+    // Concurrent calls share the same shutdown sequence and never reject.
+    await Promise.all([server.close(), server.close()]);
+    await clientClosed;
+
+    // Sequential repeat call is also a safe no-op.
+    await expect(server.close()).resolves.toBeUndefined();
+    expect(server.httpServer.listening).toBe(false);
+    expect(server.wss.clients.size).toBe(0);
+
+    await expect(
+      httpRequest({ method: 'GET', port, path: '/health' })
+    ).rejects.toThrow();
+  });
+
+  test('close() closes internally opened SQLite DB when options.db is omitted', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'svclose-'));
+    const dbPath = path.join(tmp, 'owned.db');
+    const openSpy = jest.spyOn(dbModule, 'openDb');
+    const stderrSpy = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+    try {
+      const server = createServer(0, { dbPath });
+      const port = await waitForListening(server);
+
+      expect(openSpy).toHaveBeenCalledWith(dbPath);
+      const ownedDb = openSpy.mock.results[0].value as Database.Database;
+      expect(ownedDb.open).toBe(true);
+
+      // Exercise the owned DB via HTTP before closing.
+      const putRes = await httpRequest({
+        method: 'PUT',
+        port,
+        path: '/profile',
+        body: { device_id: TEST_UUID, display_name: 'Owner', visible: true },
+      });
+      expect(putRes.status).toBe(204);
+
+      await server.close();
+      expect(ownedDb.open).toBe(false);
+    } finally {
+      stderrSpy.mockRestore();
+      openSpy.mockRestore();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('close() closes internally opened DB when options are completely omitted', async () => {
+    const realOpenDb = dbModule.openDb;
+    let openedDb: Database.Database | null = null;
+    const openSpy = jest.spyOn(dbModule, 'openDb').mockImplementation(() => {
+      openedDb = realOpenDb(':memory:');
+      return openedDb;
+    });
+
+    try {
+      const server = createServer(0);
+      await waitForListening(server);
+
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(openedDb).not.toBeNull();
+      expect(openedDb!.open).toBe(true);
+
+      await server.close();
+      expect(openedDb!.open).toBe(false);
+    } finally {
+      openSpy.mockRestore();
+      if (openedDb && (openedDb as Database.Database).open) {
+        (openedDb as Database.Database).close();
+      }
+    }
+  });
+
+  test('close() leaves a caller-injected options.db open for caller ownership', async () => {
+    const injectedDb = openDb(':memory:');
+    try {
+      const server = createServer(0, { db: injectedDb });
+      const port = await waitForListening(server);
+
+      const putRes = await httpRequest({
+        method: 'PUT',
+        port,
+        path: '/profile',
+        body: { device_id: TEST_UUID, display_name: 'Injected', visible: true },
+      });
+      expect(putRes.status).toBe(204);
+
+      await server.close();
+      expect(server.httpServer.listening).toBe(false);
+      expect(injectedDb.open).toBe(true);
+      expect(dbModule.getPlayer(injectedDb, TEST_UUID)?.display_name).toBe('Injected');
+    } finally {
+      if (injectedDb.open) injectedDb.close();
+    }
   });
 });
