@@ -738,16 +738,22 @@ func test_lifecycle_transition_failed_generation_redirect() -> void:
 # Killer generation thread lifecycle
 # ---------------------------------------------------------------------------
 
-## SudokuGameScreen subclass that overrides @onready setup only.
-## _run_killer_generation() is intentionally NOT overridden: these tests use the
-## production path (KillerSudokuGenerator + SudokuSolver) so that cooperative
-## cancellation inside the solver and removal loops is exercised.
-class ThreadLifecycleScreen extends "res://scripts/sudoku/sudoku_game_screen.gd":
-	func _ready() -> void:
-		pass  # Prevent @onready errors when attached without a full scene.
-
-	func _abort_generation_failure() -> void:
-		pass  # Suppress navigation side-effects in unit tests.
+## Instantiate the packed Sudoku scene with mocked services so @onready bindings
+## resolve cleanly when added to the scene tree, while exercising the real
+## production _run_killer_generation() and _exit_tree() teardown paths.
+func _create_thread_lifecycle_sudoku_screen():
+	var s = load(Scenes.SUDOKU_GAME).instantiate()
+	s._recorder = MockRecorder.new()
+	s._storage = MockStorage.new()
+	s._crash = MockCrash.new()
+	s._analytics = MockAnalytics.new()
+	s._achievements = MockAchievements.new()
+	s._saves = MockSaves.new()
+	s._stats = MockStats.new()
+	s._sound = MockSound.new()
+	s._haptic = MockHaptic.new()
+	s._suppress_auto_resume = true
+	return s
 
 
 ## Seconds to wait after starting the thread before triggering teardown.
@@ -767,11 +773,9 @@ func test_exit_tree_joins_killer_generation_thread_and_sets_cancelled() -> void:
 	# Regression: removing the node from the tree (real tree teardown) must set
 	# the cancellation flag and join the production generation thread (including
 	# its solver loops) promptly via cooperative cancellation.
-	var s := ThreadLifecycleScreen.new(
-		MockRecorder.new(), MockStorage.new(), MockCrash.new(), MockAnalytics.new(),
-		MockAchievements.new(), MockSaves.new(), MockStats.new(), MockSound.new(), MockHaptic.new()
-	)
+	var s = _create_thread_lifecycle_sudoku_screen()
 	add_child(s)
+	s._save_adapter = null
 	s._killer_gen_thread = Thread.new()
 	s._killer_gen_thread.start(s._run_killer_generation)
 
@@ -795,13 +799,11 @@ func test_exit_tree_joins_killer_generation_thread_and_sets_cancelled() -> void:
 func test_exit_tree_sets_cancelled_flag_when_no_thread_running() -> void:
 	# Removing the node from the tree must set the cancellation flag even when
 	# no generation thread is active.
-	var s := ThreadLifecycleScreen.new(
-		MockRecorder.new(), MockStorage.new(), MockCrash.new(), MockAnalytics.new(),
-		MockAchievements.new(), MockSaves.new(), MockStats.new(), MockSound.new(), MockHaptic.new()
-	)
+	var s = _create_thread_lifecycle_sudoku_screen()
 	assert_false(s._generation_cancelled, "flag must start false")
 	assert_null(s._killer_gen_thread, "thread must start null")
 	add_child(s)
+	s._save_adapter = null
 
 	remove_child(s)  # Triggers the real _exit_tree() notification path.
 
