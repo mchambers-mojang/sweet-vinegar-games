@@ -67,12 +67,12 @@ The active (in-progress) replay is snapshotted to `user://active_replay.json` fo
 
 | Game         | Adapter file                                          |
 |--------------|-------------------------------------------------------|
-| Blockudoku   | `scripts/replays/blockudoku_replay_adapter.gd`        |
-| Crown Grid   | `scripts/replays/crown_grid_replay_adapter.gd`        |
+| Blockudoku   | `scripts/blockudoku/blockudoku_replay_adapter.gd`     |
+| Crown Grid   | `scripts/crown_grid/crown_grid_replay_adapter.gd`     |
 | Eclipse Grid | `scripts/eclipse_grid/eclipse_grid_replay_adapter.gd` |
 | Number Path  | `scripts/number_path/number_path_replay_adapter.gd`   |
-| Shikaku      | `scripts/replays/shikaku_replay_adapter.gd`           |
-| Sudoku       | `scripts/replays/sudoku_replay_adapter.gd`            |
+| Shikaku      | `scripts/shikaku/shikaku_replay_adapter.gd`           |
+| Sudoku       | `scripts/sudoku/sudoku_replay_adapter.gd`             |
 
 The adapter interface:
 
@@ -122,4 +122,4 @@ func get_visual_event_types() -> Array[String]
 ## Carom status
 
 Carom-specific replay hooks are not added because no Carom gameplay scripts are present yet.
-To add Carom replay support, implement a `CaromReplayAdapter extends GameReplayAdapter` and register it in `ReplayPlayer._create_adapter()`.
+To add Carom replay support, implement a `CaromReplayAdapter extends GameReplayAdapter` and assign it to `replay_adapter_script` in `assets/menu/carom_entry.tres`.
