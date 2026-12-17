@@ -70,8 +70,8 @@ This feature may edit:
 
 - `scripts/shikaku/`
 - Shikaku Game/Menu scenes where required
-- `scripts/save/shikaku_save_adapter.gd`
-- `scripts/replays/shikaku_replay_adapter.gd`
+- `scripts/shikaku/shikaku_save_adapter.gd`
+- `scripts/shikaku/shikaku_replay_adapter.gd`
 - Shikaku-specific menu resources when unavoidable
 - Shikaku tests
 

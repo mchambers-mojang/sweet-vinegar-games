@@ -1,15 +1,20 @@
 extends Node
 
 ## Unified save manager for all Games in the Collection.
-## Stores opaque Dictionary blobs keyed by game_id.
-## Uses a single ConfigFile with one section per game.
+## Sole persistence store for user://game_saves.cfg — owns all ConfigFile I/O,
+## corruption recovery, signal emission, and legacy per-game file migration.
+## Stores opaque Dictionary blobs keyed by game_id, one ConfigFile section per game.
+##
+## Callers may use either the high-level save_game() / load_game() API or the
+## version-aware section helpers (read_raw_section() / write_raw_section()) used
+## by GameSaveAdapter subclasses that manage per-game schema versions and migration.
 ##
 ## Versioning: every saved section is stamped with VERSION_KEY so that
 ## schema migrations can be applied transparently on load.
 ## Corruption recovery: file-level parse failures are caught and logged;
 ## callers receive an empty Dictionary rather than a crash.
 ## Migration: per-game callables can be registered via register_migrator()
-## (typically called from a GameSaveAdapter._init()).
+## for direct load_game() callers; GameSaveAdapter subclasses override _migrate().
 
 const DEFAULT_SAVE_PATH := "user://game_saves.cfg"
 var save_path := DEFAULT_SAVE_PATH
@@ -58,28 +63,29 @@ func has_saved_game(game_id: String) -> bool:
 	return config.has_section(game_id)
 
 
-## Persist data for game_id.  A version stamp is added automatically so
-## that load_game() can detect stale saves and apply migrations.
-func save_game(game_id: String, data: Dictionary) -> void:
+## Write a raw game section stamped with an explicit schema version.
+## Clears stale keys in the section, persists to save_path, and emits game_saved.
+func write_raw_section(game_id: String, data: Dictionary, version: int = SAVE_VERSION) -> void:
 	var config := ConfigFile.new()
 	config.load(save_path)  # OK if file doesn't exist yet
 	# Clear previous section to remove stale keys
 	if config.has_section(game_id):
 		config.erase_section(game_id)
-	# Write version stamp first so it is always present
-	config.set_value(game_id, VERSION_KEY, SAVE_VERSION)
+	# Write version stamp first so it is always present and authoritative
+	config.set_value(game_id, VERSION_KEY, version)
 	for key in data.keys():
-		config.set_value(game_id, str(key), data[key])
+		var key_str := str(key)
+		if key_str == VERSION_KEY:
+			continue
+		config.set_value(game_id, key_str, data[key])
 	config.save(save_path)
 	game_saved.emit(game_id)
 
 
-## Load the persisted data for game_id.
+## Read all persisted keys for game_id, including VERSION_KEY when present.
 ## Returns {} if no save exists or if the file cannot be parsed (corruption).
-## The internal version stamp is stripped before returning; callers never see it.
-## If a migration callable is registered and the saved version is older than
-## SAVE_VERSION, the callable is invoked to upgrade the data in-memory.
-func load_game(game_id: String) -> Dictionary:
+## Emits game_loaded when the section is found.
+func read_raw_section(game_id: String) -> Dictionary:
 	var config := ConfigFile.new()
 	var err := config.load(save_path)
 	if err != OK:
@@ -91,13 +97,31 @@ func load_game(game_id: String) -> Dictionary:
 	var data: Dictionary = {}
 	for key in config.get_section_keys(game_id):
 		data[key] = config.get_value(game_id, key)
+	game_loaded.emit(game_id)
+	return data
+
+
+## Persist data for game_id.  A version stamp is added automatically so
+## that load_game() can detect stale saves and apply migrations.
+func save_game(game_id: String, data: Dictionary) -> void:
+	write_raw_section(game_id, data, SAVE_VERSION)
+
+
+## Load the persisted data for game_id.
+## Returns {} if no save exists or if the file cannot be parsed (corruption).
+## The internal version stamp is stripped before returning; callers never see it.
+## If a migration callable is registered and the saved version is older than
+## SAVE_VERSION, the callable is invoked to upgrade the data in-memory.
+func load_game(game_id: String) -> Dictionary:
+	var data := read_raw_section(game_id)
+	if data.is_empty():
+		return {}
 	# Read and strip the internal version stamp
 	var saved_version: int = int(data.get(VERSION_KEY, 0))
 	data.erase(VERSION_KEY)
 	# Apply registered migration if the save is from an older version
 	if saved_version < SAVE_VERSION and _migrators.has(game_id):
 		data = _migrators[game_id].call(data, saved_version)
-	game_loaded.emit(game_id)
 	return data
 
 

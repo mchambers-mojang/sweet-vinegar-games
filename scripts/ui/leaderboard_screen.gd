@@ -5,7 +5,6 @@ extends PanelContainer
 ## Navigated from a Game Menu via SceneTransition.navigate() with a setup callback.
 
 const TimeFormat := preload("res://scripts/utils/time_format.gd")
-const REST_BASE_URL := "https://carom-signaling-dae9dadjh0h9aqgb.westus3-01.azurewebsites.net"
 const CACHE_TTL := 30.0
 
 var _game_id: String = ""
@@ -30,15 +29,10 @@ var _stats: Object = GameStatsManager
 
 
 func _ready() -> void:
-	theme = AppTheme.get_theme_resource()
 	_http.request_completed.connect(_on_request_completed)
 	_back_button.pressed.connect(_on_back_pressed)
 	_mode_dropdown.item_selected.connect(_on_mode_selected)
-	_apply_theme()
-	AppTheme.theme_changed.connect(func(_d: bool) -> void:
-		theme = AppTheme.get_theme_resource()
-		_apply_theme()
-	)
+	AppTheme.bind_theme_changed(self, _apply_theme)
 	if not _game_id.is_empty():
 		_apply_setup()
 
@@ -107,7 +101,7 @@ func _fetch() -> void:
 
 	var device_id: String = PlayerIdentity.device_id
 	var url := "%s/leaderboard?game=%s&mode=%s&device_id=%s" % [
-		REST_BASE_URL, _game_id, _current_mode, device_id,
+		PlayerIdentity.REST_BASE_URL, _game_id, _current_mode, device_id,
 	]
 	if _http.request(url) != OK:
 		_show_error("Network error")
@@ -236,6 +230,7 @@ func _format_value(value: float) -> String:
 
 
 func _apply_theme() -> void:
+	theme = AppTheme.get_theme_resource()
 	var style := StyleBoxFlat.new()
 	style.bg_color = AppTheme.get_color("background")
 	add_theme_stylebox_override("panel", style)

@@ -1,10 +1,6 @@
 extends Control
 
 const TimeFormat := preload("res://scripts/utils/time_format.gd")
-const SUPPORTED_GAME_MODES := [
-	"blockudoku", "shikaku", "sudoku",
-	"crown_grid", "eclipse_grid", "number_path",
-]
 
 ## Replay collection viewer — browse, bookmark, delete, and (future) play back replays.
 
@@ -17,8 +13,7 @@ func _ready() -> void:
 		SceneTransition.navigate(Scenes.GAME_PICKER)
 	)
 	_build_ui()
-	_apply_theme()
-	AppTheme.theme_changed.connect(func(_d: bool) -> void: _apply_theme())
+	AppTheme.bind_theme_changed(self, _apply_theme)
 
 
 func _build_ui() -> void:
@@ -127,7 +122,7 @@ func _add_replay_row(replay: Dictionary) -> void:
 	vbox.add_child(btn_row)
 
 	# Play button — all supported games use the generic replay viewer
-	var supports_playback := game_mode in SUPPORTED_GAME_MODES
+	var supports_playback := GameRegistry.supports_replay(game_mode)
 	if supports_playback:
 		var play_btn := Button.new()
 		play_btn.text = "▶ Play"
@@ -200,7 +195,7 @@ func _import_from_clipboard() -> void:
 	# Determine game mode and play it
 	var header: Dictionary = replay.get("header", {})
 	var game_mode := str(header.get("game_mode", ""))
-	if game_mode not in SUPPORTED_GAME_MODES:
+	if not GameRegistry.supports_replay(game_mode):
 		_show_toast("Unknown game mode: %s" % game_mode)
 		return
 	ReplaySystem.set_pending_playback(replay)

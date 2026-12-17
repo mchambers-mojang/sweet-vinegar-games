@@ -50,7 +50,7 @@ func test_sudoku_variant_help_describes_special_rules() -> void:
 
 
 func test_sudoku_menu_help_topic_tracks_selected_rule_set() -> void:
-	var menu = load("res://scripts/sudoku/sudoku_main_menu.gd").new()
+	var menu = load("res://scripts/sudoku/sudoku_menu.gd").new()
 	menu._rule_set_index = menu.RULE_SET_ANTI_KNIGHT
 	assert_eq(menu._get_help_topic(), "sudoku_anti_knight")
 	menu._rule_set_index = menu.RULE_SET_ANTI_KING

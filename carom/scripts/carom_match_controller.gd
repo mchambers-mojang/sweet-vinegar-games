@@ -16,6 +16,7 @@ var state: CaromMatchState = CaromMatchState.new()
 var _effects: CaromEffectsController = null
 var _match_round: CaromMatchRound = CaromMatchRound.new()
 var _bridge: CaromSimBridge = null
+var _runtime: CaromMatchRuntime = CaromMatchRuntime.new()
 
 ## Deterministic sim used as an authoritative match timer.
 ## Advanced at 30 ticks/sec via _process() accumulation.
@@ -110,15 +111,7 @@ func _spawn_and_configure() -> void:
 
 
 func _setup_sim_bridge() -> void:
-	if is_instance_valid(_bridge):
-		_bridge.cleanup_all_projectiles()
-		_bridge.queue_free()
-	_bridge = CaromSimBridge.new()
-	_bridge.name = "SimBridge"
-	arena.add_child(_bridge)
-	_bridge.setup_arena(arena)
-	_bridge.puck_zone_entered.connect(_on_bridge_puck_zone_entered)
-	_bridge.projectile_zone_entered.connect(_on_bridge_projectile_zone_entered)
+	_bridge = _runtime.create_sim_bridge(arena)
 
 
 func _configure_sim_bridge() -> void:
@@ -143,17 +136,13 @@ func _on_goal_scored(scoring_side: StringName, goal_puck: CaromPuck) -> void:
 		return
 
 	var goal_position: Vector3 = goal_puck.global_position
-	var goal_zone := arena.south_goal if scoring_side == &"north" else arena.north_goal
+	var goal_zone := _runtime.get_goal_zone_for_scoring_side(arena, scoring_side)
 	var player_turret := _match_round.get_player_turret()
 	var ai_turret := _match_round.get_ai_turret()
 	var scoring_color := player_turret.team_color if scoring_side == &"south" else ai_turret.team_color
 
 	# Only respawn the puck that scored — gameplay continues uninterrupted
-	var puck_index := setup.pucks.find(goal_puck)
-	if puck_index >= 0:
-		var spawn_positions := arena.get_puck_spawn_positions()
-		var reset_pos := spawn_positions[puck_index] if puck_index < spawn_positions.size() else arena.get_puck_spawn_position()
-		goal_puck.reset_to_center(reset_pos)
+	_runtime.reset_scored_puck(arena, setup, goal_puck)
 
 	var scorer := "player" if scoring_side == &"south" else "ai"
 	var result := state.on_goal_scored(scorer)
@@ -179,27 +168,6 @@ func _on_goal_scored(scoring_side: StringName, goal_puck: CaromPuck) -> void:
 
 	# Unlock goals so the next puck entry can score
 	_match_round.unlock_goals()
-
-
-## Invoked by CaromSimBridge when the puck body enters a goal zone.
-func _on_bridge_puck_zone_entered(body_id: int, zone_id: int) -> void:
-	var puck_node := _bridge.get_puck_node(body_id)
-	if puck_node == null:
-		return
-
-	# Determine which side scored based on which goal zone was entered.
-	# ZONE_NORTH_GOAL (1): puck passed north end → player ("south") scores.
-	# ZONE_SOUTH_GOAL (2): puck passed south end → AI ("north") scores.
-	var scoring_side: StringName = &"south" if zone_id == CaromSimBridge.ZONE_NORTH_GOAL else &"north"
-	arena.on_sim_puck_scored(puck_node, scoring_side)
-
-
-## Invoked by CaromSimBridge when a projectile body enters a goal zone.
-func _on_bridge_projectile_zone_entered(body_id: int, _zone_id: int) -> void:
-	var projectile := _bridge.get_projectile_node(body_id)
-	if is_instance_valid(projectile):
-		projectile.enter_goal()
-
 
 
 func _finish_match(winner: String) -> void:
@@ -271,43 +239,13 @@ func _on_time_expired() -> void:
 # --- HUD signal wiring ---
 
 func _wire_hud_signals() -> void:
-	var player_turret := _match_round.get_player_turret()
-	var ai_turret := _match_round.get_ai_turret()
-	player_turret.ammo_changed.connect(_on_player_ammo_changed)
-	player_turret.reload_state_changed.connect(_on_player_reload_state_changed)
-	ai_turret.ammo_changed.connect(_on_ai_ammo_changed)
-	ai_turret.reload_state_changed.connect(_on_ai_reload_state_changed)
+	_runtime.bind_turret_ammo_hud(_match_round.get_player_turret(), hud.update_player_ammo)
+	_runtime.bind_turret_ammo_hud(_match_round.get_ai_turret(), hud.update_ai_ammo)
 
 
 func _update_ammo_display() -> void:
-	var player_turret := _match_round.get_player_turret()
-	var ai_turret := _match_round.get_ai_turret()
-	if player_turret:
-		hud.update_player_ammo(player_turret.current_ammo, player_turret.clip_size, player_turret.is_reloading)
-	if ai_turret:
-		hud.update_ai_ammo(ai_turret.current_ammo, ai_turret.clip_size, ai_turret.is_reloading)
-
-
-func _on_player_ammo_changed(current_ammo: int, max_ammo: int) -> void:
-	var player_turret := _match_round.get_player_turret()
-	hud.update_player_ammo(current_ammo, max_ammo, player_turret.is_reloading if player_turret else false)
-
-
-func _on_ai_ammo_changed(current_ammo: int, max_ammo: int) -> void:
-	var ai_turret := _match_round.get_ai_turret()
-	hud.update_ai_ammo(current_ammo, max_ammo, ai_turret.is_reloading if ai_turret else false)
-
-
-func _on_player_reload_state_changed(_is_reloading: bool) -> void:
-	var player_turret := _match_round.get_player_turret()
-	if player_turret:
-		hud.update_player_ammo(player_turret.current_ammo, player_turret.clip_size, player_turret.is_reloading)
-
-
-func _on_ai_reload_state_changed(_is_reloading: bool) -> void:
-	var ai_turret := _match_round.get_ai_turret()
-	if ai_turret:
-		hud.update_ai_ammo(ai_turret.current_ammo, ai_turret.clip_size, ai_turret.is_reloading)
+	_runtime.sync_turret_ammo_hud(_match_round.get_player_turret(), hud.update_player_ammo)
+	_runtime.sync_turret_ammo_hud(_match_round.get_ai_turret(), hud.update_ai_ammo)
 
 
 # --- Game-over panel callbacks ---
@@ -323,12 +261,7 @@ func _on_menu() -> void:
 
 
 func _setup_effects() -> void:
-	if _effects == null:
-		_effects = CaromEffectsController.new()
-		_effects.name = "EffectsController"
-		arena.add_child(_effects)
-	_effects.register_turret(_match_round.get_player_turret())
-	_effects.register_turret(_match_round.get_ai_turret())
+	_effects = _runtime.setup_effects(arena, [_match_round.get_player_turret(), _match_round.get_ai_turret()])
 
 
 func _on_difficulty_changed(level: int) -> void:

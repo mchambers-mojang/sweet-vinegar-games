@@ -7,7 +7,7 @@ extends Node
 ## Add this as a child of the CaromArena scene when launching online mode.
 ## It creates the CaromOnlineMatchController and coordinates UI overlays.
 
-const SIGNALING_URL_DEFAULT := "wss://carom-signaling-dae9dadjh0h9aqgb.westus3-01.azurewebsites.net"
+const SIGNALING_URL_DEFAULT := CaromNetworkTransport.DEFAULT_SIGNALING_URL
 const CONNECTION_OVERLAY_SCENE := preload("res://carom/scenes/carom_connection_overlay.tscn")
 const CONNECTED_DISPLAY_DURATION: float = 1.2
 const OVERLAY_LAYER_PATH := "HUD/OverlayLayer"
@@ -100,12 +100,7 @@ func _ensure_match_controller() -> void:
 
 
 func _resolve_signaling_url(explicit: String) -> void:
-	if explicit != "":
-		_signaling_url = explicit
-	elif DebugFlags.signaling_url_override != "":
-		_signaling_url = DebugFlags.signaling_url_override
-	else:
-		_signaling_url = SIGNALING_URL_DEFAULT
+	_signaling_url = CaromNetworkTransport.resolve_signaling_url(explicit)
 
 
 func _ensure_overlay() -> void:

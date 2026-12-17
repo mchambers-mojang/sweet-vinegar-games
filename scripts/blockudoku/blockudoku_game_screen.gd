@@ -50,10 +50,6 @@ func _get_scene_path() -> String:
 	return Scenes.BLOCKUDOKU_GAME
 
 
-func _get_save_adapter() -> GameSaveAdapter:
-	return BlockudokuSaveAdapter.new()
-
-
 func _is_initialized() -> bool:
 	return logic != null and not logic.available_blocks.is_empty()
 
@@ -500,15 +496,12 @@ func _pulse_board_for_combo(combo: int) -> void:
 	pulse_down.set_ease(Tween.EASE_IN)
 
 func _handle_game_over() -> void:
-	GameEvents.game_ended.emit("blockudoku", "game_over", elapsed_time)
-	# Leaderboard: submit final score (blockudoku has one board: standard, higher = better).
-	GameEvents.leaderboard_score_ready.emit("blockudoku", "standard", float(logic.score))
 	logic.is_game_over = true
-	var completed: Dictionary = _recorder.finish_session("game_over", logic.score, elapsed_time, {
+	# Leaderboard: submit final score (blockudoku has one board: standard, higher = better).
+	complete_session("game_over", logic.score, {
 		"turns": logic.turns,
 		"board_state": board.get_state(),
-	})
-	_storage.save_replay(completed)
+	}, "standard", float(logic.score))
 	_update_undo_redo_buttons()
 	_record_blockudoku_game_over(logic.score, logic.turns)
 	_stats.increment_counter("blockudoku", "games_completed")
@@ -523,7 +516,6 @@ func _handle_game_over() -> void:
 		"elapsed_time": elapsed_time,
 		"combo_count": logic.combo_count,
 	})
-	clear_save()
 	_haptic.vibrate_success()
 
 	# Shatter animation runs in background
@@ -599,33 +591,14 @@ func _stop_shatter() -> void:
 
 
 func _show_game_over_dialog() -> void:
-	var dialog := AcceptDialog.new()
-	dialog.title = "Game Over"
-	dialog.dialog_text = "Score: %d\nTurns: %d\nTime: %s" % [logic.score, logic.turns, TimeFormat.format_time(elapsed_time, true)]
-	dialog.ok_button_text = "Play Again"
-	dialog.add_button("Menu", true, "menu")
-	dialog.add_button("Save Replay", true, "bookmark")
-	dialog.min_size = Vector2i(300, 0)
-	dialog.max_size = Vector2i(int(get_viewport_rect().size.x * 0.9), 600)
-	add_child(dialog)
-	dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dialog.popup_centered()
-	dialog.confirmed.connect(func() -> void:
+	var body_text := "Score: %d\nTurns: %d\nTime: %s" % [logic.score, logic.turns, TimeFormat.format_time(elapsed_time, true)]
+	var dialog := show_completion_dialog("Game Over", body_text, Scenes.BLOCKUDOKU_MENU, func() -> void:
 		_stop_shatter()
-		dialog.queue_free()
 		_restart_game()
 	)
 	dialog.custom_action.connect(func(action: StringName) -> void:
 		if action == "menu":
 			_stop_shatter()
-			dialog.queue_free()
-			SceneTransition.navigate(Scenes.BLOCKUDOKU_MENU)
-		elif action == "bookmark":
-			var success: bool = _storage.bookmark_latest_replay()
-			if success:
-				dialog.dialog_text += "\n\n✓ Replay bookmarked!"
-			else:
-				dialog.dialog_text += "\n\n✗ No replay to bookmark"
 	)
 
 

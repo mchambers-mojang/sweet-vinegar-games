@@ -115,9 +115,29 @@ func test_dispatch_empty_zone_events_is_safe() -> void:
 func test_dispatch_collision_events_skips_unknown_body() -> void:
 	var dispatcher := DispatcherScript.new()
 	var puck_body_ids: Array[int] = [1]
-	var projectile_nodes: Dictionary = {}
+	var empty_projectiles: Dictionary = {}
+	var other_projectile := CaromProjectile.new()
+	autofree(other_projectile)
+	var projectile_nodes: Dictionary = {88: other_projectile}
 
-	# Should not crash even if body_id is not in projectile_nodes.
+	watch_signals(dispatcher)
+	watch_signals(other_projectile)
+
+	# Body 77 is not registered — must be silently skipped without mutating maps
+	# or firing unrelated projectile / zone signals.
 	var collision_events: Array = [{body_id = 77, other_id = 1, pos_x = 0, pos_y = 0}]
+	dispatcher.dispatch_collision_events(collision_events, puck_body_ids, empty_projectiles)
 	dispatcher.dispatch_collision_events(collision_events, puck_body_ids, projectile_nodes)
-	pass  # Verifying no crash
+
+	assert_true(empty_projectiles.is_empty(),
+		"empty projectile_nodes must remain empty when body_id is unknown")
+	assert_signal_not_emitted(other_projectile, "impact_occurred",
+		"unrelated projectile must not receive impact_occurred for unknown body_id")
+	assert_signal_not_emitted(dispatcher, "puck_zone_entered",
+		"collision dispatch must not emit puck_zone_entered")
+	assert_signal_not_emitted(dispatcher, "projectile_zone_entered",
+		"collision dispatch must not emit projectile_zone_entered")
+	assert_eq(projectile_nodes.size(), 1,
+		"projectile_nodes must remain untouched when skipping unknown body_id")
+	assert_same(projectile_nodes[88], other_projectile,
+		"registered projectile entry must remain unchanged")

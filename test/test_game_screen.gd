@@ -27,6 +27,10 @@ class MockRecorder:
 	var last_seed := 0
 	var inputs: Array = []
 	var finished := false
+	var last_outcome := ""
+	var last_final_score := 0
+	var last_elapsed := 0.0
+	var last_final_state: Dictionary = {}
 	var flushed := false
 
 	func start_session(game_mode: String, seed: int, _initial: Dictionary, _settings: Dictionary = {}) -> String:
@@ -41,9 +45,13 @@ class MockRecorder:
 	func record_input(timestamp: float, event_type: String, payload: Dictionary = {}) -> void:
 		inputs.append({"t": timestamp, "type": event_type, "payload": payload})
 
-	func finish_session(outcome: String, _count: int, _elapsed: float, _extra: Dictionary = {}) -> Dictionary:
+	func finish_session(outcome: String, count: int, elapsed: float, extra: Dictionary = {}) -> Dictionary:
 		finished = true
-		return {"outcome": outcome, "mock": true}
+		last_outcome = outcome
+		last_final_score = count
+		last_elapsed = elapsed
+		last_final_state = extra.duplicate(true)
+		return {"outcome": outcome, "final_score": count, "duration": elapsed, "final_state": extra, "mock": true}
 
 	func flush_active_replay() -> void:
 		flushed = true
@@ -52,13 +60,14 @@ class MockRecorder:
 class MockStorage:
 	var saved: Array = []
 	var bookmarked := false
+	var bookmark_result := true
 
 	func save_replay(completed: Dictionary) -> void:
 		saved.append(completed)
 
 	func bookmark_latest_replay() -> bool:
 		bookmarked = true
-		return true
+		return bookmark_result
 
 
 class MockCrash:
@@ -180,6 +189,7 @@ class MockHaptic:
 class TestScreen extends "res://scripts/game_screen.gd":
 	var game_id := "test_game"
 	var initialized := true
+	var last_navigated_menu := ""
 
 	func _get_game_id() -> String:
 		return game_id
@@ -189,6 +199,9 @@ class TestScreen extends "res://scripts/game_screen.gd":
 
 	func _is_initialized() -> bool:
 		return initialized
+
+	func navigate_to_menu(menu_scene: String) -> void:
+		last_navigated_menu = menu_scene
 
 
 # ---------------------------------------------------------------------------
@@ -335,6 +348,22 @@ func test_begin_session_new_saves_progress() -> void:
 	assert_true(saves.data.has("test_game"))
 
 
+func test_begin_session_new_uses_preset_seed() -> void:
+	screen.begin_session({}, 77742)
+	assert_eq(screen.random_seed, 77742,
+			"begin_session({}, preset_seed) must preserve preset_seed in random_seed")
+	assert_eq(recorder.last_seed, 77742,
+			"begin_session({}, preset_seed) must pass preset_seed to _recorder.start_session()")
+
+
+func test_begin_session_resume_ignores_preset_seed() -> void:
+	var saved_data := {"random_seed": 12345, "elapsed_time": 12.0, "replay_id": "old-id"}
+	screen.begin_session(saved_data, 99999)
+	assert_eq(screen.random_seed, 12345,
+			"resume must restore saved random_seed instead of preset_seed")
+	assert_eq(recorder.last_seed, 12345)
+
+
 func test_begin_session_stops_when_setup_does_not_initialize() -> void:
 	screen.initialized = false
 
@@ -414,9 +443,146 @@ func test_clear_save_delegates_to_saves() -> void:
 	assert_false(saves.data.has("test_game"))
 
 
+# ---------------------------------------------------------------------------
+# complete_session() & show_completion_dialog()
+# ---------------------------------------------------------------------------
+
+func test_complete_session_emits_events_saves_replay_and_clears_save() -> void:
+	saves.data["test_game"] = {"dummy": true}
+	screen.elapsed_time = 42.5
+
+	var ended_events: Array = []
+	var lb_events: Array = []
+	var on_ended := func(gid: String, outcome: String, duration: float) -> void:
+		ended_events.append([gid, outcome, duration])
+	var on_lb := func(gid: String, mode: String, val: float) -> void:
+		lb_events.append([gid, mode, val])
+	GameEvents.game_ended.connect(on_ended)
+	GameEvents.leaderboard_score_ready.connect(on_lb)
+
+	screen.complete_session("win", 120, {"tier": 2}, "hard", 42.5)
+
+	GameEvents.game_ended.disconnect(on_ended)
+	GameEvents.leaderboard_score_ready.disconnect(on_lb)
+
+	assert_eq(ended_events, [["test_game", "win", 42.5]],
+			"complete_session must emit GameEvents.game_ended")
+	assert_eq(lb_events, [["test_game", "hard", 42.5]],
+			"complete_session must emit leaderboard_score_ready when mode is non-empty")
+	assert_true(recorder.finished, "complete_session must finish the active replay")
+	assert_eq(recorder.last_outcome, "win")
+	assert_eq(recorder.last_final_score, 120)
+	assert_eq(recorder.last_elapsed, 42.5)
+	assert_eq(recorder.last_final_state, {"tier": 2})
+	assert_eq(storage.saved.size(), 1, "complete_session must persist the finished replay")
+	assert_eq(storage.saved[0].get("outcome"), "win")
+	assert_false(saves.data.has("test_game"), "complete_session must clear in-progress save")
+
+
+func test_complete_session_omits_leaderboard_when_mode_empty() -> void:
+	saves.data["test_game"] = {"dummy": true}
+	screen.elapsed_time = 15.0
+
+	var ended_events: Array = []
+	var lb_events: Array = []
+	var on_ended := func(gid: String, outcome: String, duration: float) -> void:
+		ended_events.append([gid, outcome, duration])
+	var on_lb := func(gid: String, mode: String, val: float) -> void:
+		lb_events.append([gid, mode, val])
+	GameEvents.game_ended.connect(on_ended)
+	GameEvents.leaderboard_score_ready.connect(on_lb)
+
+	screen.complete_session("game_over", 0, {"reason": "none"})
+
+	GameEvents.game_ended.disconnect(on_ended)
+	GameEvents.leaderboard_score_ready.disconnect(on_lb)
+
+	assert_eq(ended_events, [["test_game", "game_over", 15.0]])
+	assert_true(lb_events.is_empty(),
+			"complete_session must not emit leaderboard_score_ready when mode is empty")
+	assert_eq(storage.saved.size(), 1)
+	assert_false(saves.data.has("test_game"))
+
+
+func test_show_completion_dialog_play_again_invokes_callback_and_frees() -> void:
+	var host := TestScreen.new(
+		recorder, storage, crash, analytics, achievements, saves, stats, sound, haptic
+	)
+	host._suppress_auto_resume = true
+	add_child_autofree(host)
+	var played_again := {"called": false}
+
+	var dialog := host.show_completion_dialog(
+		"Victory!", "Solved in 00:12.00", Scenes.SUDOKU_MENU,
+		func() -> void: played_again["called"] = true,
+		"Rematch"
+	)
+
+	assert_not_null(dialog)
+	assert_eq(dialog.title, "Victory!")
+	assert_eq(dialog.dialog_text, "Solved in 00:12.00")
+	assert_eq(dialog.ok_button_text, "Rematch")
+	assert_eq(dialog.get_parent(), host)
+
+	dialog.confirmed.emit()
+	assert_true(played_again["called"], "confirmed must invoke on_play_again")
+	assert_true(dialog.is_queued_for_deletion(), "confirmed must queue_free the dialog")
+
+
+func test_show_completion_dialog_menu_navigates_and_frees() -> void:
+	var host := TestScreen.new(
+		recorder, storage, crash, analytics, achievements, saves, stats, sound, haptic
+	)
+	host._suppress_auto_resume = true
+	add_child_autofree(host)
+
+	var dialog := host.show_completion_dialog(
+		"Done", "Great job!", Scenes.SHIKAKU_MENU, func() -> void: pass
+	)
+
+	dialog.custom_action.emit(&"menu")
+	assert_eq(host.last_navigated_menu, Scenes.SHIKAKU_MENU,
+			"menu action must call navigate_to_menu with menu_scene")
+	assert_true(dialog.is_queued_for_deletion(), "menu action must queue_free the dialog")
+
+
+func test_show_completion_dialog_bookmark_action_updates_text() -> void:
+	var host := TestScreen.new(
+		recorder, storage, crash, analytics, achievements, saves, stats, sound, haptic
+	)
+	host._suppress_auto_resume = true
+	add_child_autofree(host)
+
+	storage.bookmark_result = true
+	var ok_dialog := host.show_completion_dialog(
+		"Done", "Body", Scenes.CROWN_GRID_MENU, func() -> void: pass
+	)
+	ok_dialog.custom_action.emit(&"bookmark")
+	assert_true(storage.bookmarked, "bookmark action must call _storage.bookmark_latest_replay()")
+	assert_true(ok_dialog.dialog_text.contains("✓ Replay bookmarked!"),
+			"successful bookmark must append confirmation text")
+	ok_dialog.hide()
+	ok_dialog.free()
+
+	storage.bookmarked = false
+	storage.bookmark_result = false
+	var fail_dialog := host.show_completion_dialog(
+		"Done", "Body", Scenes.CROWN_GRID_MENU, func() -> void: pass
+	)
+	fail_dialog.custom_action.emit(&"bookmark")
+	assert_true(storage.bookmarked)
+	assert_true(fail_dialog.dialog_text.contains("✗ No replay to bookmark"),
+			"failed bookmark must append failure text")
+	fail_dialog.hide()
+	fail_dialog.free()
+
+
 func test_all_game_screen_scripts_compile() -> void:
 	var paths := [
 		"res://scripts/blockudoku/blockudoku_game_screen.gd",
+		"res://scripts/crown_grid/crown_grid_game_screen.gd",
+		"res://scripts/eclipse_grid/eclipse_grid_game_screen.gd",
+		"res://scripts/number_path/number_path_game_screen.gd",
 		"res://scripts/shikaku/shikaku_game_screen.gd",
 		"res://scripts/sudoku/sudoku_game_screen.gd",
 		"res://carom/scripts/carom_arena.gd",
@@ -776,8 +942,10 @@ func test_exit_tree_joins_killer_generation_thread_and_sets_cancelled() -> void:
 	var s = _create_thread_lifecycle_sudoku_screen()
 	add_child(s)
 	s._save_adapter = null
-	s._killer_gen_thread = Thread.new()
-	s._killer_gen_thread.start(s._run_killer_generation)
+	# Flush the scene-instantiation frame so create_timer() below measures real
+	# wait time instead of expiring immediately on the large initial frame delta.
+	await wait_process_frames(1)
+	s._start_killer_generation()
 
 	# Wait for the thread to be scheduled and reach the solver loops before
 	# triggering teardown.
@@ -787,10 +955,10 @@ func test_exit_tree_joins_killer_generation_thread_and_sets_cancelled() -> void:
 	remove_child(s)  # Triggers the real _exit_tree() notification path.
 	var elapsed_ms := Time.get_ticks_msec() - start_ms
 
-	assert_true(s._generation_cancelled,
+	assert_true(s._async_gen.is_cancelled(),
 			"_exit_tree must set the cancellation flag")
-	assert_null(s._killer_gen_thread,
-			"_exit_tree must join and clear the thread reference")
+	assert_false(s._async_gen.is_running(),
+			"_exit_tree must join and clear the worker thread")
 	assert_lt(elapsed_ms, MAX_COOPERATIVE_TEARDOWN_MS,
 			"teardown must not block for the full generation budget (cooperative cancellation in solver loops)")
 	s.free()
@@ -800,16 +968,16 @@ func test_exit_tree_sets_cancelled_flag_when_no_thread_running() -> void:
 	# Removing the node from the tree must set the cancellation flag even when
 	# no generation thread is active.
 	var s = _create_thread_lifecycle_sudoku_screen()
-	assert_false(s._generation_cancelled, "flag must start false")
-	assert_null(s._killer_gen_thread, "thread must start null")
+	assert_false(s._async_gen.is_cancelled(), "flag must start false")
+	assert_false(s._async_gen.is_running(), "worker must start idle")
 	add_child(s)
 	s._save_adapter = null
 
 	remove_child(s)  # Triggers the real _exit_tree() notification path.
 
-	assert_true(s._generation_cancelled,
+	assert_true(s._async_gen.is_cancelled(),
 			"_exit_tree must set the cancellation flag when there is no thread")
-	assert_null(s._killer_gen_thread, "thread reference must remain null")
+	assert_false(s._async_gen.is_running(), "worker must remain idle")
 	s.free()
 
 
@@ -821,12 +989,11 @@ func test_killer_generation_complete_is_noop_when_cancelled() -> void:
 		MockRecorder.new(), MockStorage.new(), MockCrash.new(), MockAnalytics.new(),
 		MockAchievements.new(), MockSaves.new(), MockStats.new(), MockSound.new(), MockHaptic.new()
 	)
-	s._generation_cancelled = true
-	# An empty pending_killer_data dict means no 81-cell puzzle array is present.
-	# The normal (non-cancelled) path checks puzzle size and calls _abort_generation_failure.
-	s._pending_killer_data = {}
+	s._async_gen.cancel()
 
-	s._on_killer_generation_complete()
+	# An empty result dict means no 81-cell puzzle array is present.
+	# The normal (non-cancelled) path checks puzzle size and calls _abort_generation_failure.
+	s._on_killer_generation_complete({}, 0)
 
 	assert_false(s.abort_called,
 			"_abort_generation_failure must not run when generation is cancelled")
@@ -837,15 +1004,16 @@ func test_killer_generation_complete_is_noop_when_cancelled() -> void:
 # Eclipse Grid: launch() suppresses deferred auto-resume
 # ---------------------------------------------------------------------------
 
-## EclipseGridGameScreen subclass that overrides _run_generation to a noop,
+## EclipseGridGameScreen subclass that overrides _generate_puzzle to a noop,
 ## preventing actual puzzle generation and allowing synchronous test teardown.
 class TestEclipseGridScreen extends "res://scripts/eclipse_grid/eclipse_grid_game_screen.gd":
 	var gen_started := false
 
-	func _run_generation() -> void:
+	func _generate_puzzle(_sz: int, _gen_seed: int, _is_cancelled: Callable) -> Dictionary:
 		# Noop: prevents real EclipseGridGenerator from running in tests.
 		# _suppress_auto_resume is verified before the thread finishes.
 		gen_started = true
+		return {}
 
 
 func test_eclipse_grid_launch_suppresses_auto_resume() -> void:
@@ -888,9 +1056,7 @@ func test_eclipse_grid_launch_suppresses_auto_resume() -> void:
 			"_try_auto_resume must not resume saved game when _suppress_auto_resume is true")
 
 	# Clean up: cancel and join the generation thread.
-	s._set_gen_cancelled()
-	if s._gen_thread != null:
-		s._gen_thread.wait_to_finish()
+	s._async_gen.cancel()
 	s.free()
 
 
@@ -924,3 +1090,191 @@ func test_eclipse_grid_back_during_generation_does_not_save_invalid_state() -> v
 	# Clean up the SceneTransition fade started by navigate().
 	SceneTransition.cancel_transition()
 	s.free()
+
+
+# ---------------------------------------------------------------------------
+# Timed puzzle helpers: toggle_pause_ui, record_timed_win, play_board_win_celebration
+# ---------------------------------------------------------------------------
+
+class OrderSpyAchievements:
+	var stats_ref: MockStats
+	var observed_extra_on_check: Array[int] = []
+
+	func _init(p_stats: MockStats) -> void:
+		stats_ref = p_stats
+
+	func track(_event_key: String, _value: int = 1) -> void:
+		pass
+
+	func check_stats() -> void:
+		observed_extra_on_check.append(stats_ref.get_counter("test_game", "wins_under_60s"))
+
+
+class MockCelebrationBoard extends Control:
+	var flash_calls: Array = []
+
+	func flash_all(color: Color, duration: float) -> void:
+		flash_calls.append({"color": color, "duration": duration})
+
+
+func test_toggle_pause_ui_pauses_and_resumes_with_crash_action() -> void:
+	var pause_btn := Button.new()
+	pause_btn.text = "Pause"
+	var board_ctrl := Control.new()
+	board_ctrl.visible = true
+
+	var paused := screen.toggle_pause_ui(false, pause_btn, board_ctrl, "test_pause_toggled")
+	assert_true(paused)
+	assert_eq(pause_btn.text, "Resume")
+	assert_false(board_ctrl.visible)
+	assert_eq(crash.user_actions.size(), 1)
+	assert_eq(crash.user_actions[0], {"action": "test_pause_toggled", "meta": {"is_paused": true}})
+
+	var resumed := screen.toggle_pause_ui(paused, pause_btn, board_ctrl, "test_pause_toggled")
+	assert_false(resumed)
+	assert_eq(pause_btn.text, "Pause")
+	assert_true(board_ctrl.visible)
+	assert_eq(crash.user_actions.size(), 2)
+	assert_eq(crash.user_actions[1], {"action": "test_pause_toggled", "meta": {"is_paused": false}})
+
+	pause_btn.free()
+	board_ctrl.free()
+
+
+func test_toggle_pause_ui_omits_crash_action_when_empty_and_handles_nulls() -> void:
+	var paused := screen.toggle_pause_ui(false, null, null)
+	assert_true(paused)
+	assert_true(crash.user_actions.is_empty(),
+			"toggle_pause_ui must not register a crash action when crash_action is empty")
+
+
+func test_record_timed_win_first_win_sets_best_streaks_and_checks_achievements() -> void:
+	screen.elapsed_time = 45.25
+	var entry := {"type": "completion", "tier": 0, "time": 45.25}
+
+	var is_new_best := screen.record_timed_win("best_t0", "completed_t0", entry)
+
+	assert_true(is_new_best, "First win with no prior best must be a new best")
+	assert_eq(stats.records.size(), 1)
+	assert_eq(stats.records[0], {"game": "test_game", "entry": entry})
+	assert_eq(stats.get_counter("test_game", "completed_t0"), 1)
+	assert_eq(stats.get_counter("test_game", "best_t0"), 45250)
+	assert_eq(stats.get_counter("test_game", "current_streak"), 1)
+	assert_eq(stats.get_counter("test_game", "best_streak"), 1)
+	assert_eq(stats.get_counter("general", "games_won"), 1)
+	assert_eq(stats.get_counter("general", "current_win_streak"), 1)
+	assert_eq(stats.get_counter("test_game", "games_won"), 1)
+	assert_eq(achievements.calls, [["check_stats"]])
+
+
+func test_record_timed_win_faster_win_replaces_best_and_advances_streak() -> void:
+	stats.set_counter("test_game", "best_t0", 60000)
+	stats.set_counter("test_game", "current_streak", 2)
+	stats.set_counter("test_game", "best_streak", 2)
+	screen.elapsed_time = 30.5
+
+	var is_new_best := screen.record_timed_win("best_t0", "completed_t0", {"type": "completion", "time": 30.5})
+
+	assert_true(is_new_best, "Faster win must return true for is_new_best")
+	assert_eq(stats.get_counter("test_game", "best_t0"), 30500)
+	assert_eq(stats.get_counter("test_game", "current_streak"), 3)
+	assert_eq(stats.get_counter("test_game", "best_streak"), 3)
+
+
+func test_record_timed_win_slower_win_preserves_best_and_best_streak() -> void:
+	stats.set_counter("test_game", "best_t0", 30000)
+	stats.set_counter("test_game", "current_streak", 1)
+	stats.set_counter("test_game", "best_streak", 5)
+	screen.elapsed_time = 45.0
+
+	var is_new_best := screen.record_timed_win("best_t0", "completed_t0", {"type": "completion", "time": 45.0})
+
+	assert_false(is_new_best, "Slower win must return false for is_new_best")
+	assert_eq(stats.get_counter("test_game", "best_t0"), 30000,
+			"Slower win must not overwrite existing best time")
+	assert_eq(stats.get_counter("test_game", "current_streak"), 2)
+	assert_eq(stats.get_counter("test_game", "best_streak"), 5,
+			"Current streak below best_streak must not lower best_streak")
+
+
+func test_record_timed_win_increments_extra_counters_before_checking_achievements() -> void:
+	var spy := OrderSpyAchievements.new(stats)
+	screen._achievements = spy
+	screen.elapsed_time = 25.0
+
+	screen.record_timed_win(
+		"best_s5",
+		"completed_s5",
+		{"type": "completion", "grid_size": 5, "time": 25.0},
+		["wins_under_60s", "bonus_flag"]
+	)
+
+	assert_eq(stats.get_counter("test_game", "wins_under_60s"), 1)
+	assert_eq(stats.get_counter("test_game", "bonus_flag"), 1)
+	assert_eq(spy.observed_extra_on_check, [1],
+			"extra_counters must be incremented before _achievements.check_stats() runs")
+
+
+func test_play_board_win_celebration_new_best_spawns_label_and_flashes() -> void:
+	var prev_neon := AppTheme.is_neon
+	AppTheme.is_neon = false
+	var board := MockCelebrationBoard.new()
+	add_child_autofree(board)
+
+	screen.play_board_win_celebration(board, Vector2(120, 120), true, Color(1.5, 1.2, 0.0), 200.0)
+	AppTheme.is_neon = prev_neon
+
+	assert_eq(sound.calls, ["play_win"])
+	assert_eq(haptic.calls, ["vibrate_success", "vibrate_medium"])
+	assert_eq(board.flash_calls.size(), 1)
+	assert_eq(board.flash_calls[0]["color"], Color(1.2, 1.1, 0.8))
+	assert_almost_eq(float(board.flash_calls[0]["duration"]), 0.4, 0.001)
+
+	var combo_labels := board.get_children().filter(func(c: Node) -> bool: return c is ComboLabel)
+	assert_eq(combo_labels.size(), 1, "New best celebration must spawn one ComboLabel")
+	assert_eq((combo_labels[0] as Label).text, "NEW BEST!")
+
+
+func test_play_board_win_celebration_respects_non_best_and_vibrate_flag() -> void:
+	var prev_neon := AppTheme.is_neon
+	AppTheme.is_neon = false
+	var board := MockCelebrationBoard.new()
+	add_child_autofree(board)
+
+	# Non-best win: no ComboLabel, no medium vibration
+	screen.play_board_win_celebration(board, Vector2(80, 80), false, Color(0.0, 2.0, 1.5), 160.0)
+	assert_eq(sound.calls, ["play_win"])
+	assert_eq(haptic.calls, ["vibrate_success"])
+	assert_eq(board.get_children().filter(func(c: Node) -> bool: return c is ComboLabel).size(), 0)
+	assert_eq(board.flash_calls.size(), 1)
+
+	# New best with vibrate_new_best = false (Eclipse Grid behavior): ComboLabel spawned, no medium vibration
+	sound.calls.clear()
+	haptic.calls.clear()
+	board.flash_calls.clear()
+	screen.play_board_win_celebration(board, Vector2(80, 80), true, Color(0.0, 2.0, 1.5), 160.0, false)
+	AppTheme.is_neon = prev_neon
+
+	assert_eq(sound.calls, ["play_win"])
+	assert_eq(haptic.calls, ["vibrate_success"],
+			"vibrate_new_best = false must skip vibrate_medium")
+	assert_eq(board.get_children().filter(func(c: Node) -> bool: return c is ComboLabel).size(), 1)
+	assert_eq(board.flash_calls.size(), 1)
+
+
+func test_play_board_win_celebration_neon_spawns_shockwave() -> void:
+	var prev_neon := AppTheme.is_neon
+	var prev_shockwave := PlatformSettings.shockwave_enabled
+	AppTheme.is_neon = true
+	PlatformSettings.shockwave_enabled = true
+	var board := MockCelebrationBoard.new()
+	add_child_autofree(board)
+
+	screen.play_board_win_celebration(board, Vector2(100, 100), false, Color(1.5, 1.2, 0.0), 180.0)
+	AppTheme.clear_screen_shake()
+	AppTheme.is_neon = prev_neon
+	PlatformSettings.shockwave_enabled = prev_shockwave
+
+	var rings := board.get_children().filter(func(c: Node) -> bool: return c is NeonRing)
+	assert_eq(rings.size(), 1, "Neon mode celebration must spawn a NeonRing shockwave")
+

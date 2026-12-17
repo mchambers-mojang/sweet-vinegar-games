@@ -160,16 +160,16 @@ func test_game_menu_config_get_menu_scene_path() -> void:
 func test_game_menu_config_get_game_scene_path() -> void:
 	var menu := GameMenuScript.new()
 	menu.config = MenuConfigScript.new()
-	menu.config.game_scene_path = "res://scenes/game.tscn"
-	assert_eq(menu._get_game_scene_path(), "res://scenes/game.tscn")
+	menu.config.game_scene_path = "res://scenes/sudoku_game.tscn"
+	assert_eq(menu._get_game_scene_path(), "res://scenes/sudoku_game.tscn")
 	menu.free()
 
 
 func test_game_menu_config_get_stats_scene_path() -> void:
 	var menu := GameMenuScript.new()
 	menu.config = MenuConfigScript.new()
-	menu.config.stats_scene_path = "res://scenes/stats.tscn"
-	assert_eq(menu._get_stats_scene_path(), "res://scenes/stats.tscn")
+	menu.config.stats_scene_path = "res://scenes/sudoku_stats.tscn"
+	assert_eq(menu._get_stats_scene_path(), "res://scenes/sudoku_stats.tscn")
 	menu.free()
 
 
@@ -422,8 +422,8 @@ func test_blockudoku_config_leaderboard_modes() -> void:
 	assert_false(cfg.leaderboard_is_time_based)
 
 
-func test_sudoku_main_menu_script_loads() -> void:
-	var menu_script := load("res://scripts/sudoku/sudoku_main_menu.gd")
+func test_sudoku_menu_script_loads() -> void:
+	var menu_script := load("res://scripts/sudoku/sudoku_menu.gd")
 	assert_not_null(menu_script, "Sudoku Game Menu script must parse and load")
 
 
@@ -548,3 +548,107 @@ func test_shikaku_menu_abandon_shapes_increments_shapes_counter() -> void:
 		DirAccess.remove_absolute(_TEST_SHIKAKU_SAVES_PATH)
 	if FileAccess.file_exists(_TEST_SHIKAKU_STATS_PATH):
 		DirAccess.remove_absolute(_TEST_SHIKAKU_STATS_PATH)
+
+
+# ---------------------------------------------------------------------------
+# GameMenu._get_save_adapter — automatic GameRegistry resolution
+# ---------------------------------------------------------------------------
+
+func test_blockudoku_menu_resolves_blockudoku_save_adapter() -> void:
+	var menu: GameMenu = load("res://scripts/blockudoku/blockudoku_menu.gd").new()
+	var adapter := menu._get_save_adapter()
+	assert_true(adapter is BlockudokuSaveAdapter,
+		"BlockudokuMenu must resolve BlockudokuSaveAdapter via GameRegistry")
+	menu.free()
+
+
+func test_all_puzzle_menus_resolve_matching_save_adapter() -> void:
+	var menu_scripts := [
+		"res://scripts/sudoku/sudoku_menu.gd",
+		"res://scripts/shikaku/shikaku_menu.gd",
+		"res://scripts/blockudoku/blockudoku_menu.gd",
+		"res://scripts/crown_grid/crown_grid_menu.gd",
+		"res://scripts/eclipse_grid/eclipse_grid_menu.gd",
+		"res://scripts/number_path/number_path_menu.gd",
+	]
+	for script_path: String in menu_scripts:
+		var menu: GameMenu = load(script_path).new()
+		var adapter := menu._get_save_adapter()
+		assert_not_null(adapter, "%s must resolve a save adapter" % script_path)
+		assert_eq(adapter._get_game_id(), menu._get_game_id(),
+			"%s save adapter id must match menu game_id" % script_path)
+		menu.free()
+
+
+func test_unconfigured_and_carom_menu_return_null_save_adapter() -> void:
+	var empty_menu := GameMenuScript.new()
+	assert_null(empty_menu._get_save_adapter())
+	empty_menu.free()
+
+	var carom_menu := GameMenuScript.new()
+	carom_menu.config = preload("res://assets/menu/carom_menu.tres")
+	assert_null(carom_menu._get_save_adapter())
+	carom_menu.free()
+
+
+# ---------------------------------------------------------------------------
+# GameMenu._build_launch_params & _get_leaderboard_entries hooks
+# ---------------------------------------------------------------------------
+
+func test_game_menu_default_build_launch_params_delegates_to_config() -> void:
+	var menu := GameMenuScript.new()
+	menu.config = preload("res://assets/menu/shikaku_menu.tres")
+	var params := menu._build_launch_params(12)
+	assert_eq(params.option_value, 12)
+	assert_eq(params.rule_set, 0)
+	menu.free()
+
+
+func test_game_menu_default_leaderboard_entries_filters_empty_modes() -> void:
+	var menu := GameMenuScript.new()
+	menu.config = MenuConfigScript.new()
+	menu.config.leaderboard_modes = PackedStringArray(["easy", "", "hard"])
+	var entries := menu._get_leaderboard_entries()
+	assert_eq(Array(entries["modes"]), ["easy", "hard"])
+	assert_eq(Array(entries["labels"]), ["Easy", "Hard"])
+	assert_eq(int(entries["selected_index"]), 0)
+	menu.free()
+
+
+func test_shikaku_menu_leaderboard_entries_include_shapes_modes() -> void:
+	var menu := ShikakuMenuScript.new()
+	menu._mode_index = menu.MODE_STANDARD
+	var std_entries := menu._get_leaderboard_entries()
+	assert_eq(std_entries["modes"].size(), 12)
+	assert_eq(std_entries["modes"][0], "5")
+	assert_eq(std_entries["modes"][6], "shapes_5")
+	assert_eq(int(std_entries["selected_index"]), 0)
+
+	menu._mode_index = menu.MODE_SHAPES
+	var shapes_entries := menu._get_leaderboard_entries()
+	assert_eq(shapes_entries["modes"].size(), 12)
+	assert_eq(int(shapes_entries["selected_index"]), 6)
+	menu.free()
+
+
+func test_sudoku_menu_leaderboard_entries_include_variants_and_mini() -> void:
+	var menu = load("res://scripts/sudoku/sudoku_menu.gd").new()
+	menu._rule_set_index = menu.RULE_SET_STANDARD
+	var std_entries: Dictionary = menu._get_leaderboard_entries()
+	assert_eq(std_entries["modes"].size(), 18)
+	assert_eq(std_entries["modes"][0], "easy")
+	assert_eq(std_entries["modes"][5], "antiknight_easy")
+	assert_eq(std_entries["modes"][9], "antiking_easy")
+	assert_eq(std_entries["modes"][13], "killer_easy")
+	assert_eq(std_entries["modes"][17], "mini")
+	assert_eq(int(std_entries["selected_index"]), 0)
+
+	menu._rule_set_index = menu.RULE_SET_ANTI_KNIGHT
+	assert_eq(int(menu._get_leaderboard_entries()["selected_index"]), 5)
+	menu._rule_set_index = menu.RULE_SET_ANTI_KING
+	assert_eq(int(menu._get_leaderboard_entries()["selected_index"]), 9)
+	menu._rule_set_index = menu.RULE_SET_KILLER
+	assert_eq(int(menu._get_leaderboard_entries()["selected_index"]), 13)
+	menu._rule_set_index = menu.RULE_SET_MINI
+	assert_eq(int(menu._get_leaderboard_entries()["selected_index"]), 17)
+	menu.free()

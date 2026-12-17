@@ -1,6 +1,8 @@
-[gd_resource type="Resource" script_class="GameEntry" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="GameEntry" load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/menu/game_entry.gd" id="1_shikaku"]
+[ext_resource type="Script" path="res://scripts/shikaku/shikaku_save_adapter.gd" id="2_save"]
+[ext_resource type="Script" path="res://scripts/shikaku/shikaku_replay_adapter.gd" id="3_replay"]
 
 [resource]
 script = ExtResource("1_shikaku")
@@ -8,4 +10,6 @@ id = "shikaku"
 title = "Shikaku"
 menu_scene_path = "res://scenes/shikaku_menu.tscn"
 icon = ""
+save_adapter_script = ExtResource("2_save")
+replay_adapter_script = ExtResource("3_replay")
 unlock_rule = ""

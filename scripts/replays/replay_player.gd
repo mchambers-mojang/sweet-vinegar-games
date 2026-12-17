@@ -181,17 +181,4 @@ func _get_total_time_seconds() -> float:
 
 
 func _create_adapter(game_mode: String) -> GameReplayAdapter:
-	match game_mode:
-		"blockudoku":
-			return BlockudokuReplayAdapter.new()
-		"shikaku":
-			return ShikakuReplayAdapter.new()
-		"sudoku":
-			return SudokuReplayAdapter.new()
-		"crown_grid":
-			return CrownGridReplayAdapter.new()
-		"eclipse_grid":
-			return EclipseGridReplayAdapter.new()
-		"number_path":
-			return NumberPathReplayAdapter.new()
-	return null
+	return GameRegistry.create_replay_adapter(game_mode)

@@ -52,21 +52,14 @@ var _number_size_override: String = ""
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	GameRulesRegistry.register_rules(GAME_ID, DEFAULT_RULES)
-	if not AppTheme.theme_changed.is_connected(_on_visual_setting_changed):
-		AppTheme.theme_changed.connect(_on_visual_setting_changed)
+	AppTheme.bind_theme_changed(self, queue_redraw, false)
 	if not GameRulesRegistry.rule_changed.is_connected(_on_rule_changed):
 		GameRulesRegistry.rule_changed.connect(_on_rule_changed)
 
 
 func _exit_tree() -> void:
-	if AppTheme.theme_changed.is_connected(_on_visual_setting_changed):
-		AppTheme.theme_changed.disconnect(_on_visual_setting_changed)
 	if GameRulesRegistry.rule_changed.is_connected(_on_rule_changed):
 		GameRulesRegistry.rule_changed.disconnect(_on_rule_changed)
-
-
-func _on_visual_setting_changed(_is_dark: bool) -> void:
-	queue_redraw()
 
 
 func _on_rule_changed(game_id: String, _key: String) -> void:

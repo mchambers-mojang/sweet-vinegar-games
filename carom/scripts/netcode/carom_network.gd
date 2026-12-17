@@ -1,23 +1,11 @@
 class_name CaromNetwork
-extends Node
+extends CaromNetworkTransport
 
 ## WebRTC networking layer for Carom multiplayer.
 ## Connects to the signaling server, exchanges SDP/ICE, and establishes
 ## a peer-to-peer DataChannel for unreliable input transport.
 ## Also maintains a reliable ordered channel for sync/control messages.
 
-signal room_created(code: String)
-signal room_expired(code: String)
-signal connected
-signal disconnected
-signal connection_failed(reason: String)
-signal sync_received  ## Emitted when remote peer's sync packet arrives
-signal queued  ## Emitted when server confirms we're in the matchmaking queue
-signal rematch_requested  ## Remote peer wants a rematch
-signal rematch_accepted  ## Remote peer agreed to rematch
-signal routing_info_updated(info: Dictionary)
-
-const DEFAULT_SIGNALING_URL: String = "wss://carom-signaling-dae9dadjh0h9aqgb.westus3-01.azurewebsites.net"
 const INPUT_CHANNEL_ID: int = 0
 const SYNC_CHANNEL_ID: int = 1
 const ICE_FETCH_TIMEOUT_SECONDS: float = 2.5

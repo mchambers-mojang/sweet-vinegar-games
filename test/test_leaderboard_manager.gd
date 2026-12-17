@@ -53,6 +53,7 @@ func before_each() -> void:
 	_saved_display_name = PlayerIdentity.display_name
 	_saved_device_id = PlayerIdentity.device_id
 	_saved_data_enabled = PlayerIdentity.leaderboard_data_enabled
+	PlayerIdentity.leaderboard_data_enabled = true
 
 	manager = TestManager.new()
 	add_child_autofree(manager)

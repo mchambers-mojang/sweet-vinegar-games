@@ -16,8 +16,6 @@ const TIER_KEYS := {
 	NumberPathLogic.TIER_EXPERT: "expert",
 }
 
-const _SCENE_MENU := "res://scenes/number_path_menu.tscn"
-const _SCENE_GAME := "res://scenes/number_path_game.tscn"
 const GENERATION_BUDGET_MSEC := 5000
 const FALLBACK_GENERATION_SEED := 100
 
@@ -26,10 +24,8 @@ var _tier: int = NumberPathLogic.TIER_EASY
 var is_paused: bool = false
 var logic: NumberPathLogic = NumberPathLogic.new()
 
-# Generation thread (new games only)
-var _gen_thread: Thread = null
-var _gen_mutex: Mutex = Mutex.new()
-var _gen_cancelled: bool = false
+# Background puzzle generator (new games only)
+var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 var _pending_gen_data: Dictionary = {}
 # Optional fixed generation seed (>= 0). Used by tests to launch a deterministic,
 # fast-to-generate puzzle; production always uses a random seed (-1).
@@ -54,11 +50,7 @@ func _get_game_id() -> String:
 
 
 func _get_scene_path() -> String:
-	return _SCENE_GAME
-
-
-func _get_save_adapter() -> GameSaveAdapter:
-	return NumberPathSaveAdapter.new()
+	return Scenes.NUMBER_PATH_GAME
 
 
 func _is_initialized() -> bool:
@@ -124,12 +116,19 @@ func start_new_game(
 	_forced_gen_seed = forced_seed
 	_forced_gen_budget_msec = forced_budget_msec
 	# Generation runs in a background thread.
-	# Show spinner and start thread; begin_session() is called from _on_generation_done().
-	_set_gen_cancelled(false)
+	# Show spinner and start worker; begin_session() is called from _on_generation_done().
 	_pending_gen_data = {}
 	_set_spinner_visible(true)
-	_gen_thread = Thread.new()
-	_gen_thread.start(_run_generation)
+
+	var tier_val := _tier
+	var seed_val := _forced_gen_seed if _forced_gen_seed >= 0 else _create_session_seed()
+	var primary_budget := GENERATION_BUDGET_MSEC \
+			if _forced_gen_budget_msec < 0 else _forced_gen_budget_msec
+	_async_gen.start(
+		func(is_cancelled: Callable) -> Dictionary:
+			return _generate_puzzle(tier_val, seed_val, primary_budget, is_cancelled),
+		_on_generation_done
+	)
 
 
 func launch(params: LaunchParams) -> void:
@@ -143,53 +142,47 @@ func resume_game(data: Dictionary) -> void:
 
 # --- Generation thread ---
 
-func _run_generation() -> void:
-	var tier_val := _tier
-	var seed_val: int
-	if _forced_gen_seed >= 0:
-		seed_val = _forced_gen_seed
-	else:
-		var rng := RandomNumberGenerator.new()
-		rng.randomize()
-		seed_val = int(Time.get_ticks_usec()) ^ rng.randi()
-	var primary_budget := GENERATION_BUDGET_MSEC \
-			if _forced_gen_budget_msec < 0 else _forced_gen_budget_msec
-	var result := _generate_with_budget(tier_val, seed_val, primary_budget)
-	if result.is_empty() and not _get_gen_cancelled() \
-			and seed_val != FALLBACK_GENERATION_SEED:
-		seed_val = FALLBACK_GENERATION_SEED
-		result = _generate_with_budget(tier_val, seed_val, GENERATION_BUDGET_MSEC)
+func _generate_puzzle(
+		tier_val: int,
+		seed_val: int,
+		primary_budget: int,
+		is_cancelled: Callable) -> Dictionary:
+	var used_seed := seed_val
+	var result := _generate_with_budget(tier_val, used_seed, primary_budget, is_cancelled)
+	if result.is_empty() and not is_cancelled.call() \
+			and used_seed != FALLBACK_GENERATION_SEED:
+		used_seed = FALLBACK_GENERATION_SEED
+		result = _generate_with_budget(tier_val, used_seed, GENERATION_BUDGET_MSEC, is_cancelled)
 	if not result.is_empty():
-		result["_used_seed"] = seed_val
-	_pending_gen_data = result
-	if not _get_gen_cancelled():
-		call_deferred("_on_generation_done")
+		result["_used_seed"] = used_seed
+	return result
 
 
 func _generate_with_budget(
 		tier_val: int,
 		seed_val: int,
-		budget_msec: int) -> Dictionary:
+		budget_msec: int,
+		is_cancelled: Callable) -> Dictionary:
 	var deadline := Time.get_ticks_msec() + budget_msec
 	return NumberPathGenerator.generate(tier_val, seed_val, func() -> bool:
-		return _get_gen_cancelled() or Time.get_ticks_msec() >= deadline
+		return is_cancelled.call() or Time.get_ticks_msec() >= deadline
 	)
 
 
-func _on_generation_done() -> void:
-	if _get_gen_cancelled():
+func _on_generation_done(result: Variant) -> void:
+	if _async_gen.is_cancelled():
 		return
-	if _gen_thread:
-		_gen_thread.wait_to_finish()
-		_gen_thread = null
 	_set_spinner_visible(false)
-	if _pending_gen_data.is_empty() or not _pending_gen_data.has("width"):
+	var data: Dictionary = result if result is Dictionary else {}
+	if data.is_empty() or not data.has("width"):
 		push_error("NumberPathGameScreen: generation failed")
 		_suppress_auto_resume = true
 		_pending_gen_data = {}
 		_show_generation_failed_dialog()
 		return
-	begin_session()
+	var used_seed := int(data.get("_used_seed", 0))
+	_pending_gen_data = data
+	begin_session({}, used_seed)
 
 
 func _show_generation_failed_dialog() -> void:
@@ -207,7 +200,7 @@ func _show_generation_failed_dialog() -> void:
 	dialog.custom_action.connect(func(action: StringName) -> void:
 		if action == "menu":
 			dialog.queue_free()
-			SceneTransition.navigate(_SCENE_MENU)
+			SceneTransition.navigate(Scenes.NUMBER_PATH_MENU)
 	)
 
 
@@ -228,10 +221,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 			push_error("NumberPathGameScreen: _setup_game called without generation data")
 			return
 		var size: int = data.get("width", 5)
-		var used_seed := int(data.get("_used_seed", random_seed))
-		logic.init_new_game(size, size, _tier, used_seed, data)
-		# Use the actual generation seed for the replay session
-		random_seed = used_seed
+		logic.init_new_game(size, size, _tier, random_seed, data)
 
 	board.setup(logic.grid_width, logic.grid_height, logic.checkpoints, logic.barriers)
 	board.set_path(logic.current_path)
@@ -386,14 +376,11 @@ func _on_hint() -> void:
 
 
 func _on_pause() -> void:
-	is_paused = not is_paused
-	pause_button.text = "Resume" if is_paused else "Pause"
-	board.visible = not is_paused
-	_crash.register_user_action("number_path_pause_toggled", {"is_paused": is_paused})
+	is_paused = toggle_pause_ui(is_paused, pause_button, board, "number_path_pause_toggled")
 
 
 func _on_back() -> void:
-	_cancel_generation()
+	_async_gen.cancel()
 	var completed: Dictionary = _recorder.finish_session("abandoned", logic.current_path.size(), elapsed_time, {
 		"tier": _tier,
 	})
@@ -403,27 +390,27 @@ func _on_back() -> void:
 		_stats.set_counter("general", "current_win_streak", 0)
 		_achievements.check_stats()
 	_save_current_state()
-	SceneTransition.navigate(_SCENE_MENU)
+	SceneTransition.navigate(Scenes.NUMBER_PATH_MENU)
 
 
 # --- Win ---
 
 func _handle_win() -> void:
-	GameEvents.game_ended.emit("number_path", "win", elapsed_time)
-	var tier_key: String = TIER_KEYS.get(_tier, "easy")
-	GameEvents.leaderboard_score_ready.emit("number_path", tier_key, elapsed_time)
 	_recorder.record_input(elapsed_time, "game_completed", {})
-	var completed: Dictionary = _recorder.finish_session("win", logic.current_path.size(), elapsed_time, {
+	var tier_key: String = TIER_KEYS.get(_tier, "easy")
+	complete_session("win", logic.current_path.size(), {
 		"tier": _tier,
 		"hints_used": logic.hints_used,
-	})
-	_storage.save_replay(completed)
-	var is_new_best := _is_new_best_time()
-	_record_completion(_tier, elapsed_time)
-	_stats.increment_counter("general", "games_won")
-	_stats.increment_counter("general", "current_win_streak")
-	_stats.increment_counter("number_path", "games_won")
-	_achievements.check_stats()
+	}, tier_key, elapsed_time)
+	var is_new_best := record_timed_win(
+		"best_%s" % tier_key,
+		"completed_%s" % tier_key,
+		{
+			"type": "completion",
+			"tier": _tier,
+			"time": elapsed_time,
+		}
+	)
 	_analytics.log_event("game_over", {
 		"game": "number_path",
 		"won": true,
@@ -431,75 +418,28 @@ func _handle_win() -> void:
 		"elapsed_time": elapsed_time,
 		"hints_used": logic.hints_used,
 	})
-	clear_save()
-	_sound.play_win()
-	_haptic.vibrate_success()
-	if is_new_best:
-		_show_new_best_indicator()
-	if AppTheme.is_neon:
-		var cell_size := board._get_cell_size()
-		var origin := board._get_grid_origin()
-		var center := origin + Vector2(
-			(board.grid_width / 2.0) * cell_size,
-			(board.grid_height / 2.0) * cell_size
-		)
-		EffectFactory.neon_ring(board, center, Color(0.0, 2.0, 1.5), cell_size * 6.0, 0.5, 1.2)
-		AppTheme.screen_shake(6.0, 0.2)
-	board.flash_all(Color(1.2, 1.1, 0.8), 0.4)
-	var t := get_tree().create_timer(0.5)
-	t.timeout.connect(_show_win_dialog)
-
-
-func _is_new_best_time() -> bool:
-	var tier_key: String = TIER_KEYS.get(_tier, "easy")
-	var best_ms: int = _stats.get_counter("number_path", "best_%s" % tier_key)
-	return best_ms == 0 or elapsed_time < float(best_ms) / 1000.0
-
-
-func _show_new_best_indicator() -> void:
 	var cell_size := board._get_cell_size()
 	var origin := board._get_grid_origin()
 	var center := origin + Vector2(
 		(board.grid_width / 2.0) * cell_size,
 		(board.grid_height / 2.0) * cell_size
 	)
-	var color := Color(0.0, 2.0, 1.5) if AppTheme.is_neon else Color(0.2, 0.75, 1.0)
-	ComboLabel.create(board, center, "NEW BEST!", color)
-	_haptic.vibrate_medium()
+	play_board_win_celebration(board, center, is_new_best, Color(0.0, 2.0, 1.5), cell_size * 6.0)
+	var t := get_tree().create_timer(0.5)
+	t.timeout.connect(_show_win_dialog)
 
 
 func _show_win_dialog() -> void:
 	var tier_name: String = TIER_NAMES.get(_tier, "")
-	var dialog := AcceptDialog.new()
-	dialog.title = "Congratulations!"
-	dialog.dialog_text = "You solved the %s puzzle\nin %s!" % [tier_name, TimeFormat.format_time(elapsed_time, true)]
+	var body_text := "You solved the %s puzzle\nin %s!" % [tier_name, TimeFormat.format_time(elapsed_time, true)]
 	if logic.hints_used > 0:
-		dialog.dialog_text += "\nHints used: %d" % logic.hints_used
-	dialog.ok_button_text = "Play Again"
-	dialog.add_button("Menu", true, "menu")
-	dialog.add_button("Save Replay", true, "bookmark")
-	dialog.min_size = Vector2i(300, 0)
-	dialog.max_size = Vector2i(int(get_viewport_rect().size.x * 0.9), 600)
-	add_child(dialog)
-	dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dialog.popup_centered()
-	dialog.confirmed.connect(func() -> void:
-		dialog.queue_free()
-		_restart_same_game()
-	)
-	dialog.custom_action.connect(func(action: StringName) -> void:
-		if action == "menu":
-			dialog.queue_free()
-			SceneTransition.navigate(_SCENE_MENU)
-		elif action == "bookmark":
-			var success: bool = _storage.bookmark_latest_replay()
-			dialog.dialog_text += "\n\n%s" % ("✓ Replay bookmarked!" if success else "✗ No replay to bookmark")
-	)
+		body_text += "\nHints used: %d" % logic.hints_used
+	show_completion_dialog("Congratulations!", body_text, Scenes.NUMBER_PATH_MENU, _restart_same_game)
 
 
 func _restart_same_game() -> void:
 	var t := _tier
-	SceneTransition.navigate(_SCENE_GAME, func(scene: Node) -> void:
+	SceneTransition.navigate(Scenes.NUMBER_PATH_GAME, func(scene: Node) -> void:
 		scene.start_new_game(t)
 	)
 
@@ -517,45 +457,6 @@ func _set_spinner_visible(vis: bool) -> void:
 		spinner.visible = vis
 
 
-func _record_completion(t: int, time: float) -> void:
-	var tier_key: String = TIER_KEYS.get(t, "easy")
-	_stats.record("number_path", {
-		"type": "completion",
-		"tier": t,
-		"time": time,
-	})
-	_stats.increment_counter("number_path", "completed_%s" % tier_key)
-	var best_ms: int = _stats.get_counter("number_path", "best_%s" % tier_key)
-	var time_ms := int(time * 1000)
-	if best_ms == 0 or time_ms < best_ms:
-		_stats.set_counter("number_path", "best_%s" % tier_key, time_ms)
-	var streak: int = _stats.get_counter("number_path", "current_streak") + 1
-	_stats.set_counter("number_path", "current_streak", streak)
-	var best_streak: int = _stats.get_counter("number_path", "best_streak")
-	if streak > best_streak:
-		_stats.set_counter("number_path", "best_streak", streak)
-
-
-func _cancel_generation() -> void:
-	_set_gen_cancelled(true)
-	if _gen_thread:
-		_gen_thread.wait_to_finish()
-		_gen_thread = null
-
-
-func _set_gen_cancelled(val: bool) -> void:
-	_gen_mutex.lock()
-	_gen_cancelled = val
-	_gen_mutex.unlock()
-
-
-func _get_gen_cancelled() -> bool:
-	_gen_mutex.lock()
-	var val := _gen_cancelled
-	_gen_mutex.unlock()
-	return val
-
-
 func _exit_tree() -> void:
-	_cancel_generation()
+	_async_gen.cancel()
 	super._exit_tree()

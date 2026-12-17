@@ -72,6 +72,40 @@ func test_save_overwrites_previous() -> void:
 	assert_eq(loaded["new_key"], "new_val")
 
 
+func test_write_and_read_raw_section_preserves_explicit_version() -> void:
+	save_mgr.write_raw_section("raw_game", {"score": 77, "_version": 999}, 3)
+	var raw: Dictionary = save_mgr.read_raw_section("raw_game")
+	assert_eq(int(raw.get(GameSaveManager.VERSION_KEY, -1)), 3,
+		"Explicit version parameter must be authoritative over caller VERSION_KEY")
+	assert_eq(raw["score"], 77)
+
+
+func test_read_raw_section_missing_and_corrupted_return_empty() -> void:
+	assert_eq(save_mgr.read_raw_section("missing_game"), {})
+	var f := FileAccess.open(save_mgr.save_path, FileAccess.WRITE)
+	if f:
+		f.store_string("CORRUPT PAYLOAD !!!")
+		f.close()
+	assert_eq(save_mgr.read_raw_section("any_game"), {})
+
+
+func test_game_save_manager_emits_signals_for_save_load_clear() -> void:
+	var saved_ids: Array[String] = []
+	var loaded_ids: Array[String] = []
+	var cleared_ids: Array[String] = []
+	save_mgr.game_saved.connect(func(gid: String) -> void: saved_ids.append(gid))
+	save_mgr.game_loaded.connect(func(gid: String) -> void: loaded_ids.append(gid))
+	save_mgr.game_cleared.connect(func(gid: String) -> void: cleared_ids.append(gid))
+
+	save_mgr.write_raw_section("sig_game", {"k": 1}, 2)
+	save_mgr.read_raw_section("sig_game")
+	save_mgr.clear_save("sig_game")
+
+	assert_eq(saved_ids, ["sig_game"])
+	assert_eq(loaded_ids, ["sig_game"])
+	assert_eq(cleared_ids, ["sig_game"])
+
+
 # --- GameStatsManager Tests ---
 
 func test_record_and_get_history() -> void:

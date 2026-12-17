@@ -2,9 +2,10 @@ extends Node
 
 ## Local-first analytics manager with bounded storage and pluggable sinks.
 
-const SAVE_PATH := "user://analytics_events.json"
+const DEFAULT_SAVE_PATH := "user://analytics_events.json"
 const MAX_EVENTS := 500
 
+var save_path: String = DEFAULT_SAVE_PATH
 var _events: Array[Dictionary] = []
 var _session_id: String = ""
 var _sinks: Array[Object] = []
@@ -94,7 +95,7 @@ func _append_local_event(event: Dictionary) -> void:
 
 
 func _save_events() -> void:
-	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var file := FileAccess.open(save_path, FileAccess.WRITE)
 	if file == null:
 		return
 	file.store_string(JSON.stringify({"events": _events}))
@@ -102,9 +103,9 @@ func _save_events() -> void:
 
 func _load_events() -> void:
 	_events.clear()
-	if not FileAccess.file_exists(SAVE_PATH):
+	if not FileAccess.file_exists(save_path):
 		return
-	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var file := FileAccess.open(save_path, FileAccess.READ)
 	if file == null:
 		return
 	var text := file.get_as_text()

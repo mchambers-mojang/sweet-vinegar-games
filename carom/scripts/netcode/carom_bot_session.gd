@@ -26,7 +26,7 @@ const DIM_COLOR := Color(0.68, 0.76, 0.88)
 
 var _config: CaromBotConfig = null
 var _match_ctrl: CaromOnlineMatchController = null
-var _signaling_url: String = CaromOnlineFlow.SIGNALING_URL_DEFAULT
+var _signaling_url: String = CaromNetworkTransport.DEFAULT_SIGNALING_URL
 
 var _waiting_overlay: Control = null
 var _room_code_container: VBoxContainer = null
@@ -99,12 +99,7 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------------------
 
 func _resolve_signaling_url() -> void:
-	if _config.signaling_url != "":
-		_signaling_url = _config.signaling_url
-	elif DebugFlags.signaling_url_override != "":
-		_signaling_url = DebugFlags.signaling_url_override
-	else:
-		_signaling_url = CaromOnlineFlow.SIGNALING_URL_DEFAULT
+	_signaling_url = CaromNetworkTransport.resolve_signaling_url(_config.signaling_url)
 
 
 func _ensure_match_controller() -> void:

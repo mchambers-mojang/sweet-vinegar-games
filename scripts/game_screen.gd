@@ -72,7 +72,7 @@ var _save_adapter: GameSaveAdapter = null
 ## Typically set in _setup_game() when generation fails.
 var _suppress_auto_resume: bool = false
 
-@onready var timer_label: Label = %TimerLabel
+@onready var timer_label: Label = get_node_or_null("%TimerLabel") as Label
 
 
 # --- Virtual methods (lifecycle / serialisation) ---
@@ -127,9 +127,10 @@ func _get_help_topic() -> String:
 
 
 ## Return a GameSaveAdapter for this game, or null to fall back to direct
-## GameSaveManager calls.  Override in concrete game screens.
+## GameSaveManager calls. Defaults to resolving the adapter registered for
+## _get_game_id() in GameRegistry; override only for custom construction.
 func _get_save_adapter() -> GameSaveAdapter:
-	return null
+	return GameRegistry.create_save_adapter(_get_game_id())
 
 
 ## Called after the base lifecycle setup is complete.
@@ -217,8 +218,7 @@ func _ready() -> void:
 	_setup_help_button()
 
 	# Theme
-	_apply_game_theme()
-	AppTheme.theme_changed.connect(func(_d: bool) -> void: _apply_game_theme())
+	AppTheme.bind_theme_changed(self, _apply_game_theme)
 
 	# Let subclass do its own setup
 	_on_game_screen_ready()
@@ -248,7 +248,10 @@ func _process(delta: float) -> void:
 ## start_new_game() and resume_game() after setting their game-specific variables.
 ## Pass an empty dictionary (the default) for a new game, or the full save
 ## dictionary for a resume.
-func begin_session(saved_data: Dictionary = {}) -> void:
+## For async-generated puzzles where a non-zero seed was chosen before calling
+## begin_session(), pass that seed as preset_seed so random_seed and the replay
+## header record it directly instead of creating a throwaway seed.
+func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
 	var is_resuming := not saved_data.is_empty()
 	var game_id := _get_game_id()
 
@@ -260,7 +263,7 @@ func begin_session(saved_data: Dictionary = {}) -> void:
 				game_id + "_resume_game",
 				_get_resume_crash_params(saved_data))
 	else:
-		random_seed = _create_session_seed()
+		random_seed = preset_seed if preset_seed != 0 else _create_session_seed()
 		elapsed_time = 0.0
 		replay_id = ""
 		_crash.register_user_action(
@@ -286,6 +289,142 @@ func begin_session(saved_data: Dictionary = {}) -> void:
 	_achievements.track("general.game_started.%s" % game_id)
 	_achievements.check_stats()
 	_save_current_state()
+
+
+## Orchestrates the end-of-session ceremony: emits domain events, finalises and
+## persists the active replay, and clears the in-progress save.
+## Pass a non-empty leaderboard_mode to also emit leaderboard_score_ready.
+func complete_session(
+	outcome: String,
+	final_score: int,
+	final_state: Dictionary = {},
+	leaderboard_mode: String = "",
+	leaderboard_value: float = 0.0
+) -> void:
+	var game_id := _get_game_id()
+	GameEvents.game_ended.emit(game_id, outcome, elapsed_time)
+	if not leaderboard_mode.is_empty():
+		GameEvents.leaderboard_score_ready.emit(game_id, leaderboard_mode, leaderboard_value)
+	var completed: Dictionary = _recorder.finish_session(outcome, final_score, elapsed_time, final_state)
+	_storage.save_replay(completed)
+	clear_save()
+
+
+## Build, attach, and display the standard completion AcceptDialog with
+## Play Again (ok_text), Menu, and Save Replay actions.
+func show_completion_dialog(
+	title: String,
+	body_text: String,
+	menu_scene: String,
+	on_play_again: Callable,
+	ok_text: String = "Play Again"
+) -> AcceptDialog:
+	var dialog := AcceptDialog.new()
+	dialog.title = title
+	dialog.dialog_text = body_text
+	dialog.ok_button_text = ok_text
+	dialog.add_button("Menu", true, "menu")
+	dialog.add_button("Save Replay", true, "bookmark")
+	dialog.min_size = Vector2i(300, 0)
+	if is_inside_tree():
+		var max_w := maxi(300, int(get_viewport_rect().size.x * 0.9))
+		dialog.max_size = Vector2i(max_w, 600)
+	add_child(dialog)
+	dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if is_inside_tree():
+		dialog.popup_centered()
+	dialog.confirmed.connect(func() -> void:
+		dialog.queue_free()
+		if on_play_again.is_valid():
+			on_play_again.call()
+	)
+	dialog.custom_action.connect(func(action: StringName) -> void:
+		if action == "menu":
+			dialog.queue_free()
+			navigate_to_menu(menu_scene)
+		elif action == "bookmark":
+			var ok: bool = _storage.bookmark_latest_replay()
+			dialog.dialog_text += "\n\n" + ("✓ Replay bookmarked!" if ok else "✗ No replay to bookmark")
+	)
+	return dialog
+
+
+# --- Timed puzzle helpers ---
+
+## Toggle pause state and synchronize pause button text, board visibility, and
+## optional crash action metadata. Returns the updated pause state.
+func toggle_pause_ui(
+	currently_paused: bool,
+	pause_button: Button,
+	board_control: Control,
+	crash_action: String = ""
+) -> bool:
+	var next_paused := not currently_paused
+	if pause_button != null:
+		pause_button.text = "Resume" if next_paused else "Pause"
+	if board_control != null:
+		board_control.visible = not next_paused
+	if not crash_action.is_empty():
+		_crash.register_user_action(crash_action, {"is_paused": next_paused})
+	return next_paused
+
+
+## Record completion stats, best time, streaks, win counters, optional extra
+## game-specific counters, and evaluate achievements for a timed puzzle win.
+## Returns true when elapsed_time sets or beats best_counter.
+func record_timed_win(
+	best_counter: String,
+	completed_counter: String,
+	history_entry: Dictionary,
+	extra_counters: Array[String] = []
+) -> bool:
+	var game_id := _get_game_id()
+	var prev_best_ms: int = _stats.get_counter(game_id, best_counter)
+	var is_new_best: bool = prev_best_ms == 0 or elapsed_time < (float(prev_best_ms) / 1000.0)
+	_stats.record(game_id, history_entry)
+	_stats.increment_counter(game_id, completed_counter)
+	var time_ms := int(elapsed_time * 1000)
+	if prev_best_ms == 0 or time_ms < prev_best_ms:
+		_stats.set_counter(game_id, best_counter, time_ms)
+	var streak: int = _stats.get_counter(game_id, "current_streak") + 1
+	_stats.set_counter(game_id, "current_streak", streak)
+	var best_streak: int = _stats.get_counter(game_id, "best_streak")
+	if streak > best_streak:
+		_stats.set_counter(game_id, "best_streak", streak)
+	_stats.increment_counter("general", "games_won")
+	_stats.increment_counter("general", "current_win_streak")
+	_stats.increment_counter(game_id, "games_won")
+	for counter in extra_counters:
+		_stats.increment_counter(game_id, counter)
+	_achievements.check_stats()
+	return is_new_best
+
+
+## Play the shared board-win celebration: win sound, success haptic, optional
+## "NEW BEST!" floating label, neon shockwave/screen-shake, and board flash.
+func play_board_win_celebration(
+	board_control: Control,
+	center: Vector2,
+	is_new_best: bool,
+	ring_color: Color,
+	ring_radius: float,
+	vibrate_new_best: bool = true
+) -> void:
+	if _sound.has_method("play_win"):
+		_sound.play_win()
+	_haptic.vibrate_success()
+	if is_new_best:
+		if board_control != null:
+			var label_color := Color(0.0, 2.0, 1.5) if AppTheme.is_neon else Color(0.2, 0.75, 1.0)
+			ComboLabel.create(board_control, center, "NEW BEST!", label_color)
+		if vibrate_new_best:
+			_haptic.vibrate_medium()
+	if board_control != null:
+		if AppTheme.is_neon:
+			EffectFactory.neon_ring(board_control, center, ring_color, ring_radius, 0.5, 1.2)
+			AppTheme.screen_shake(6.0, 0.2)
+		if board_control.has_method("flash_all"):
+			board_control.flash_all(Color(1.2, 1.1, 0.8), 0.4)
 
 
 # --- Save / Resume ---

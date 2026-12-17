@@ -1,18 +1,10 @@
 class_name CaromLocalNetwork
-extends Node
+extends CaromNetworkTransport
 
 ## Direct TCP networking for local multiplayer (same machine or LAN).
-## Drop-in replacement for CaromNetwork that skips WebRTC/WebSocket entirely.
+## Drop-in CaromNetworkTransport adapter that skips WebRTC/WebSocket entirely.
 ## Host listens on a TCP port; joiner connects directly.
 ## Inputs are exchanged as raw binary packets over the TCP stream.
-
-signal room_created(code: String)
-signal connected
-signal disconnected
-signal connection_failed(reason: String)
-signal sync_received
-signal rematch_requested
-signal rematch_accepted
 
 const DEFAULT_PORT: int = 8081
 const ROOM_CODE := "LOCAL"
@@ -36,15 +28,6 @@ var _recv_buffer: PackedByteArray = PackedByteArray()
 
 func _ready() -> void:
 	set_process(false)
-
-
-## Unused — kept for API compatibility with CaromNetwork.
-func set_signaling_url(_url: String) -> void:
-	pass
-
-
-func set_force_relay(_enabled: bool) -> void:
-	pass
 
 
 func supports_keepalive() -> bool:
@@ -142,6 +125,10 @@ func send_rematch_accept() -> void:
 	pkt.resize(1)
 	pkt[0] = PKT_REMATCH_ACCEPT
 	_peer.put_data(pkt)
+
+
+func is_connected_to_peer() -> bool:
+	return _state == State.CONNECTED
 
 
 func is_host() -> bool:

@@ -54,8 +54,7 @@ func _ready() -> void:
 	subtitle_label.mouse_filter = Control.MOUSE_FILTER_STOP
 	title_label.gui_input.connect(_on_title_gui_input)
 	subtitle_label.gui_input.connect(_on_title_gui_input)
-	_apply_theme()
-	AppTheme.theme_changed.connect(func(_d: bool) -> void: _apply_theme())
+	AppTheme.bind_theme_changed(self, _apply_theme)
 
 
 func _build_game_buttons() -> void:

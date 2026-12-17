@@ -134,7 +134,23 @@ func test_nudge_applied_when_stalled() -> void:
 func test_apply_to_all_empty_is_safe() -> void:
 	var result := _make_sim_with_body(0.0, 12.0)
 	var sim: SimWorld = result.sim
+	var body = result.body
+	var initial_pos_x: int = body.position.x
+	var initial_pos_y: int = body.position.y
+	var initial_ticks: int = sim._timer_ticks_remaining
 
 	var detector := StallDetectorScript.new()
 	detector.apply_to_all(sim, [] as Array[int], [], TICK)
-	pass  # Just verifying no crash
+
+	assert_same(sim.get_body(body.id), body,
+		"existing body must remain registered in sim")
+	assert_eq(body.velocity.x, 0,
+		"existing body velocity.x must remain unchanged when puck list is empty")
+	assert_eq(body.velocity.y, 0,
+		"existing body velocity.y must remain unchanged when puck list is empty")
+	assert_eq(body.position.x, initial_pos_x,
+		"existing body position.x must remain unchanged")
+	assert_eq(body.position.y, initial_pos_y,
+		"existing body position.y must remain unchanged")
+	assert_eq(sim._timer_ticks_remaining, initial_ticks,
+		"sim timer ticks must remain unchanged")

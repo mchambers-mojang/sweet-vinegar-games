@@ -4,7 +4,8 @@ extends Node
 
 signal settings_changed
 
-const SAVE_PATH := "user://settings.cfg"
+## Optional override for unit-test isolation; defaults to the PlatformSettings autoload.
+var settings_store: Object = null
 
 var debug_show_fps: bool = true
 var debug_show_touch_points: bool = true
@@ -41,29 +42,46 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func save_settings() -> void:
-	var config := ConfigFile.new()
-	config.load(SAVE_PATH)
-	config.set_value("debug", "show_fps", debug_show_fps)
-	config.set_value("debug", "show_touch_points", debug_show_touch_points)
-	config.set_value("debug", "show_safe_area", debug_show_safe_area)
-	config.set_value("debug", "show_scene_name", debug_show_scene_name)
-	config.set_value("debug", "show_memory", debug_show_memory)
-	config.set_value("debug", "show_analytics_tail", debug_show_analytics_tail)
-	config.set_value("debug", "show_grid_coordinates", debug_show_grid_coordinates)
-	config.set_value("debug", "fire_screen_shake", debug_fire_screen_shake)
-	config.save(SAVE_PATH)
+	var store := _get_settings_store()
+	if store != null:
+		store.write_section("debug", {
+			"show_fps": debug_show_fps,
+			"show_touch_points": debug_show_touch_points,
+			"show_safe_area": debug_show_safe_area,
+			"show_scene_name": debug_show_scene_name,
+			"show_memory": debug_show_memory,
+			"show_analytics_tail": debug_show_analytics_tail,
+			"show_grid_coordinates": debug_show_grid_coordinates,
+			"fire_screen_shake": debug_fire_screen_shake,
+		})
 	settings_changed.emit()
 
 
 func load_settings() -> void:
-	var config := ConfigFile.new()
-	if config.load(SAVE_PATH) != OK:
+	var store := _get_settings_store()
+	if store == null:
 		return
-	debug_show_fps = config.get_value("debug", "show_fps", debug_show_fps)
-	debug_show_touch_points = config.get_value("debug", "show_touch_points", debug_show_touch_points)
-	debug_show_safe_area = config.get_value("debug", "show_safe_area", debug_show_safe_area)
-	debug_show_scene_name = config.get_value("debug", "show_scene_name", debug_show_scene_name)
-	debug_show_memory = config.get_value("debug", "show_memory", debug_show_memory)
-	debug_show_analytics_tail = config.get_value("debug", "show_analytics_tail", debug_show_analytics_tail)
-	debug_show_grid_coordinates = config.get_value("debug", "show_grid_coordinates", debug_show_grid_coordinates)
-	debug_fire_screen_shake = config.get_value("debug", "fire_screen_shake", debug_fire_screen_shake)
+	var values: Dictionary = store.read_section("debug", {
+		"show_fps": debug_show_fps,
+		"show_touch_points": debug_show_touch_points,
+		"show_safe_area": debug_show_safe_area,
+		"show_scene_name": debug_show_scene_name,
+		"show_memory": debug_show_memory,
+		"show_analytics_tail": debug_show_analytics_tail,
+		"show_grid_coordinates": debug_show_grid_coordinates,
+		"fire_screen_shake": debug_fire_screen_shake,
+	})
+	debug_show_fps = values["show_fps"]
+	debug_show_touch_points = values["show_touch_points"]
+	debug_show_safe_area = values["show_safe_area"]
+	debug_show_scene_name = values["show_scene_name"]
+	debug_show_memory = values["show_memory"]
+	debug_show_analytics_tail = values["show_analytics_tail"]
+	debug_show_grid_coordinates = values["show_grid_coordinates"]
+	debug_fire_screen_shake = values["fire_screen_shake"]
+
+
+func _get_settings_store() -> Object:
+	if settings_store != null:
+		return settings_store
+	return PlatformSettings

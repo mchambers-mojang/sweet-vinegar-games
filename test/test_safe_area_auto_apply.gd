@@ -92,7 +92,7 @@ func test_auto_apply_safe_area_applies_to_node_with_margin_container() -> void:
 	)
 
 	get_tree().root.remove_child(scene_root)
-	scene_root.queue_free()
+	scene_root.free()
 
 
 func test_auto_apply_safe_area_respects_opt_out_meta() -> void:
@@ -112,7 +112,7 @@ func test_auto_apply_safe_area_respects_opt_out_meta() -> void:
 	)
 
 	get_tree().root.remove_child(scene_root)
-	scene_root.queue_free()
+	scene_root.free()
 
 
 func test_apply_to_scene_root_unaffected_by_canvas_transform() -> void:

@@ -33,7 +33,7 @@ const CAGE_GAP := 3.0
 func _ready() -> void:
 	add_to_group("debug_grid_source")
 	_create_cells()
-	AppTheme.theme_changed.connect(func(_d: bool) -> void: queue_redraw(); _redraw_cells())
+	AppTheme.bind_theme_changed(self, _redraw_board, false)
 
 
 ## (Re)configure the board for a new grid specification.
@@ -201,6 +201,11 @@ func set_cages(cage_dicts: Array) -> void:
 			cells[anchor].queue_redraw()
 
 	queue_redraw()
+
+
+func _redraw_board() -> void:
+	queue_redraw()
+	_redraw_cells()
 
 
 func _redraw_cells() -> void:

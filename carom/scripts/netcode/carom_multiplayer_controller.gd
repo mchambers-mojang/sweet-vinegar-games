@@ -22,7 +22,7 @@ signal rematch_requested  ## Remote peer wants a rematch
 signal rematch_accepted  ## Remote peer agreed to rematch
 signal routing_info_updated(info: Dictionary)
 
-var _network: Node = null  # CaromNetwork or CaromLocalNetwork
+var _network: CaromNetworkTransport = null
 var _rollback: RollbackManager = null
 var _bridge: CaromSimBridge = null
 var _is_active: bool = false
@@ -64,7 +64,7 @@ func _ready() -> void:
 ## Initialize the multiplayer controller with the sim bridge and turrets.
 ## local_turret: the turret this player controls (HUMAN input)
 ## remote_turret: the opponent's turret (driven by network input)
-func setup(bridge: CaromSimBridge, local_turret: CaromTurret = null, remote_turret: CaromTurret = null, network_override: Node = null) -> void:
+func setup(bridge: CaromSimBridge, local_turret: CaromTurret = null, remote_turret: CaromTurret = null, network_override: CaromNetworkTransport = null) -> void:
 	_bridge = bridge
 	_local_turret = local_turret
 	_remote_turret = remote_turret
@@ -91,31 +91,30 @@ func setup(bridge: CaromSimBridge, local_turret: CaromTurret = null, remote_turr
 	_network.room_created.connect(func(code: String) -> void: room_created.emit(code))
 	_network.sync_received.connect(_on_sync_received)
 	_network.set_input_callback(_on_remote_input)
-	if _network.has_signal("queued"):
-		_network.queued.connect(func() -> void: matchmake_queued.emit())
-	if _network.has_signal("rematch_requested"):
-		_network.rematch_requested.connect(func() -> void: rematch_requested.emit())
-	if _network.has_signal("rematch_accepted"):
-		_network.rematch_accepted.connect(func() -> void: rematch_accepted.emit())
-	if _network.has_signal("room_expired"):
-		_network.room_expired.connect(func(code: String) -> void: room_expired.emit(code))
-	if _network.has_signal("routing_info_updated"):
-		_network.routing_info_updated.connect(func(info: Dictionary) -> void: routing_info_updated.emit(info))
+	_network.queued.connect(func() -> void: matchmake_queued.emit())
+	_network.rematch_requested.connect(func() -> void: rematch_requested.emit())
+	_network.rematch_accepted.connect(func() -> void: rematch_accepted.emit())
+	_network.room_expired.connect(func(code: String) -> void: room_expired.emit(code))
+	_network.routing_info_updated.connect(func(info: Dictionary) -> void: routing_info_updated.emit(info))
+
+
+func get_network() -> CaromNetworkTransport:
+	return _network
 
 
 func set_force_relay(enabled: bool) -> void:
-	if _network != null and _network.has_method("set_force_relay"):
+	if _network != null:
 		_network.set_force_relay(enabled)
 
 
 func get_routing_info() -> Dictionary:
-	if _network != null and _network.has_method("get_routing_info"):
+	if _network != null:
 		return _network.get_routing_info()
 	return {}
 
 
 func supports_keepalive() -> bool:
-	if _network != null and _network.has_method("supports_keepalive"):
+	if _network != null:
 		return _network.supports_keepalive()
 	return false
 
@@ -174,8 +173,7 @@ func advance_with_input(aim_angle_rad: float, fire: bool, reload: bool) -> void:
 			_lockstep_pending_reload = reload
 
 		# Poll network to pick up any data that arrived this frame
-		if _network.has_method("poll"):
-			_network.poll()
+		_network.poll()
 
 		# Wait for remote input
 		if not _confirmed_remote_inputs.has(_local_frame):
@@ -285,12 +283,12 @@ func is_ready_to_play() -> bool:
 
 
 func send_rematch_request() -> void:
-	if _network != null and _network.has_method("send_rematch_request"):
+	if _network != null:
 		_network.send_rematch_request()
 
 
 func send_rematch_accept() -> void:
-	if _network != null and _network.has_method("send_rematch_accept"):
+	if _network != null:
 		_network.send_rematch_accept()
 
 
@@ -360,7 +358,7 @@ func _on_connection_failed(reason: String) -> void:
 	connection_failed.emit(reason)
 
 
-## Called by CaromNetwork for every received gameplay input packet.
+## Called by CaromNetworkTransport for every received gameplay input packet.
 func _on_remote_input(frame_wire: int, packed_input: int) -> void:
 	if _rollback == null or not _sync_complete:
 		return

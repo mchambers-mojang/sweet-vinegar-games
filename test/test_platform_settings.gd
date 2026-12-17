@@ -4,10 +4,28 @@ extends GutTest
 ## Theme mode (dark_mode) is owned by ThemePalette; see test_theme_palette.gd.
 
 const PlatformSettingsScript := preload("res://scripts/autoload/platform_settings.gd")
+const DebugFlagsScript := preload("res://scripts/autoload/debug_flags.gd")
+const TEST_SETTINGS_PATH := "user://test_platform_settings.cfg"
+
+
+func before_each() -> void:
+	_cleanup_test_file()
+
+
+func after_each() -> void:
+	_cleanup_test_file()
+
+
+func _cleanup_test_file() -> void:
+	if FileAccess.file_exists(TEST_SETTINGS_PATH):
+		DirAccess.remove_absolute(TEST_SETTINGS_PATH)
 
 
 func _make_settings() -> PlatformSettingsScript:
-	return PlatformSettingsScript.new()
+	var s: PlatformSettingsScript = PlatformSettingsScript.new()
+	autofree(s)
+	s.save_path = TEST_SETTINGS_PATH
+	return s
 
 
 # --- Default values ---
@@ -140,3 +158,65 @@ func test_load_from_missing_keys_uses_defaults() -> void:
 	assert_true(s.screen_shake_enabled)
 	assert_true(s.shockwave_enabled)
 	assert_true(s.particle_effects_enabled)
+
+
+# --- Section persistence API (isolated via temporary save_path) ---
+
+func test_read_section_returns_defaults_when_file_missing() -> void:
+	var s := _make_settings()
+	var result: Dictionary = s.read_section("custom", {"alpha": 1, "beta": "hi"})
+	assert_eq(result, {"alpha": 1, "beta": "hi"})
+
+
+func test_write_and_read_section_round_trip_preserves_other_sections() -> void:
+	var s := _make_settings()
+	s.write_section("section_a", {"k1": "v1", "k2": 42})
+	s.write_section("section_b", {"flag": true})
+
+	var s2 := _make_settings()
+	assert_eq(s2.read_section("section_a"), {"k1": "v1", "k2": 42})
+	assert_eq(s2.read_section("section_b"), {"flag": true})
+	# Defaults fill in only missing keys
+	assert_eq(s2.read_section("section_a", {"k1": "default", "k3": 99}), {"k1": "v1", "k2": 42, "k3": 99})
+
+
+func test_get_and_set_section_value_round_trip_and_default() -> void:
+	var s := _make_settings()
+	assert_eq(s.get_section_value("display", "dark_mode", "neon"), "neon")
+
+	s.set_section_value("display", "dark_mode", "dark")
+	s.show_timer = false
+	s.save_settings()
+
+	var s2 := _make_settings()
+	s2.load_settings()
+	assert_false(s2.show_timer)
+	assert_eq(s2.get_section_value("display", "dark_mode", "neon"), "dark")
+
+
+func test_debug_flags_persist_through_platform_settings_and_preserve_signaling_override() -> void:
+	var store := _make_settings()
+	var flags: Node = DebugFlagsScript.new()
+	autofree(flags)
+	flags.settings_store = store
+
+	var emitted := {"count": 0}
+	flags.settings_changed.connect(func() -> void: emitted["count"] += 1)
+
+	flags.debug_show_fps = false
+	flags.debug_fire_screen_shake = true
+	flags.signaling_url_override = "ws://localhost:9001"
+	flags.save_settings()
+
+	assert_eq(emitted["count"], 1)
+	assert_eq(flags.signaling_url_override, "ws://localhost:9001")
+
+	var flags2: Node = DebugFlagsScript.new()
+	autofree(flags2)
+	flags2.settings_store = store
+	flags2.load_settings()
+
+	assert_false(flags2.debug_show_fps)
+	assert_true(flags2.debug_fire_screen_shake)
+	assert_true(flags2.debug_show_memory)
+	assert_eq(flags2.signaling_url_override, "")

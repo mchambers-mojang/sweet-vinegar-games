@@ -1,24 +1,27 @@
 extends Node
 
-## Unified replay autoload — merges ReplayRecorder (session lifecycle) and
-## ReplayStorage (file I/O) into a single module.
-## Internal seams are preserved: recorder logic is in the Recorder section,
-## storage logic is in the Storage section, for independent unit testing.
+## Unified replay autoload — merges session recording lifecycle and file I/O
+## into a single module. Path properties are configurable for isolated unit tests.
 
 
 # ============================================================
-# Recorder (previously ReplayRecorder)
+# Recorder (session lifecycle)
 # ============================================================
 
 const ACTIVE_REPLAY_PATH := "user://active_replay.json"
 const SAVE_INTERVAL := 2.0
 const SECONDS_TO_MS := 1000.0
 
+var active_replay_path: String = ACTIVE_REPLAY_PATH
 var _active_replay: Dictionary = {}
 var _id_rng := RandomNumberGenerator.new()
 var _active_sequence: int = 0
 var _save_timer: float = 0.0
 var _dirty: bool = false
+
+
+func _init() -> void:
+	_id_rng.randomize()
 
 
 func _ready() -> void:
@@ -27,9 +30,17 @@ func _ready() -> void:
 	_ensure_replays_dir()
 	_migrate_legacy_replays()
 	_load_index()
-	CrashCollector.register_replay_hook(_recorder_crash_payload)
-	CrashCollector.register_replay_hook(_storage_crash_payload)
-	GameEvents.move_made.connect(_on_game_events_move_made)
+	if is_instance_valid(CrashCollector):
+		CrashCollector.register_replay_hook(get_crash_recovery_payload)
+	if is_instance_valid(GameEvents) and not GameEvents.move_made.is_connected(_on_game_events_move_made):
+		GameEvents.move_made.connect(_on_game_events_move_made)
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(CrashCollector):
+		CrashCollector.unregister_replay_hook(get_crash_recovery_payload)
+	if is_instance_valid(GameEvents) and GameEvents.move_made.is_connected(_on_game_events_move_made):
+		GameEvents.move_made.disconnect(_on_game_events_move_made)
 
 
 func _process(delta: float) -> void:
@@ -111,9 +122,9 @@ func finish_session(outcome: String, final_score: int, duration: float, final_st
 
 
 func get_crash_recovery_payload() -> Dictionary:
-	return {
-		"active_replay": _active_replay,
-	}
+	var payload := _recorder_crash_payload()
+	payload.merge(_storage_crash_payload(), true)
+	return payload
 
 
 # --- Recorder private helpers ---
@@ -128,7 +139,8 @@ func _save_active_replay() -> void:
 	if _active_replay.is_empty():
 		_clear_active_replay_file()
 		return
-	var file := FileAccess.open(ACTIVE_REPLAY_PATH, FileAccess.WRITE)
+	_ensure_parent_dir(active_replay_path)
+	var file := FileAccess.open(active_replay_path, FileAccess.WRITE)
 	if file == null:
 		return
 	file.store_string(JSON.stringify(_active_replay))
@@ -136,9 +148,9 @@ func _save_active_replay() -> void:
 
 func _load_active_replay() -> void:
 	_active_replay = {}
-	if not FileAccess.file_exists(ACTIVE_REPLAY_PATH):
+	if not FileAccess.file_exists(active_replay_path):
 		return
-	var file := FileAccess.open(ACTIVE_REPLAY_PATH, FileAccess.READ)
+	var file := FileAccess.open(active_replay_path, FileAccess.READ)
 	if file == null:
 		return
 	var parsed = JSON.parse_string(file.get_as_text())
@@ -147,8 +159,14 @@ func _load_active_replay() -> void:
 
 
 func _clear_active_replay_file() -> void:
-	if FileAccess.file_exists(ACTIVE_REPLAY_PATH):
-		DirAccess.remove_absolute(ACTIVE_REPLAY_PATH)
+	if FileAccess.file_exists(active_replay_path):
+		DirAccess.remove_absolute(active_replay_path)
+
+
+func _ensure_parent_dir(file_path: String) -> void:
+	var dir_path := file_path.get_base_dir()
+	if not dir_path.is_empty() and dir_path != "user://" and not DirAccess.dir_exists_absolute(dir_path):
+		DirAccess.make_dir_recursive_absolute(dir_path)
 
 
 func _get_game_version() -> String:
@@ -173,14 +191,18 @@ func _on_game_events_move_made(_game_id: String, move_data: Dictionary) -> void:
 
 
 # ============================================================
-# Storage (previously ReplayStorage)
+# Storage (file I/O)
 # ============================================================
 
-const REPLAYS_DIR := "user://replays/"
+const REPLAYS_DIR := "user://replays"
 const REPLAYS_INDEX_PATH := "user://replays_index.json"
 const LEGACY_REPLAYS_PATH := "user://replays.json"
 const FORMAT_VERSION := 1
 const MAX_AUTO_REPLAYS := 20
+
+var replays_dir: String = REPLAYS_DIR
+var index_path: String = REPLAYS_INDEX_PATH
+var legacy_replays_path: String = LEGACY_REPLAYS_PATH
 
 # Only metadata (header + footer + id + bookmarked) — no frames in memory
 var _replay_index: Array[Dictionary] = []
@@ -321,7 +343,7 @@ func _extract_metadata(replay: Dictionary) -> Dictionary:
 
 
 func _replay_file_path(replay_id: String) -> String:
-	return REPLAYS_DIR + replay_id + ".json"
+	return replays_dir.path_join(replay_id + ".json")
 
 
 func _save_replay_file(replay_id: String, replay: Dictionary) -> void:
@@ -358,16 +380,17 @@ func _delete_replay_file(replay_id: String) -> void:
 
 
 func _save_index() -> void:
-	var file := FileAccess.open(REPLAYS_INDEX_PATH, FileAccess.WRITE)
+	_ensure_parent_dir(index_path)
+	var file := FileAccess.open(index_path, FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify(_replay_index))
 
 
 func _load_index() -> void:
 	_replay_index.clear()
-	if not FileAccess.file_exists(REPLAYS_INDEX_PATH):
+	if not FileAccess.file_exists(index_path):
 		return
-	var file := FileAccess.open(REPLAYS_INDEX_PATH, FileAccess.READ)
+	var file := FileAccess.open(index_path, FileAccess.READ)
 	if file == null:
 		return
 	var parsed = JSON.parse_string(file.get_as_text())
@@ -390,22 +413,22 @@ func _enforce_rolling_buffer() -> void:
 
 
 func _ensure_replays_dir() -> void:
-	if not DirAccess.dir_exists_absolute(REPLAYS_DIR):
-		DirAccess.make_dir_recursive_absolute(REPLAYS_DIR)
+	if not DirAccess.dir_exists_absolute(replays_dir):
+		DirAccess.make_dir_recursive_absolute(replays_dir)
 
 
 func _migrate_legacy_replays() -> void:
-	if not FileAccess.file_exists(LEGACY_REPLAYS_PATH):
+	if not FileAccess.file_exists(legacy_replays_path):
 		return
-	if FileAccess.file_exists(REPLAYS_INDEX_PATH):
-		DirAccess.remove_absolute(LEGACY_REPLAYS_PATH)
+	if FileAccess.file_exists(index_path):
+		DirAccess.remove_absolute(legacy_replays_path)
 		return
-	var file := FileAccess.open(LEGACY_REPLAYS_PATH, FileAccess.READ)
+	var file := FileAccess.open(legacy_replays_path, FileAccess.READ)
 	if file == null:
 		return
 	var parsed = JSON.parse_string(file.get_as_text())
 	if not (parsed is Array):
-		DirAccess.remove_absolute(LEGACY_REPLAYS_PATH)
+		DirAccess.remove_absolute(legacy_replays_path)
 		return
 	for replay in parsed:
 		if not (replay is Dictionary):
@@ -416,4 +439,4 @@ func _migrate_legacy_replays() -> void:
 		_save_replay_file(replay_id, replay)
 		_replay_index.append(_extract_metadata(replay))
 	_save_index()
-	DirAccess.remove_absolute(LEGACY_REPLAYS_PATH)
+	DirAccess.remove_absolute(legacy_replays_path)

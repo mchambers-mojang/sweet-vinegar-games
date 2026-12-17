@@ -9,7 +9,7 @@ var _average_time: float = 0.0
 
 
 func _ready() -> void:
-	AppTheme.theme_changed.connect(func(_d: bool) -> void: queue_redraw())
+	AppTheme.bind_theme_changed(self, queue_redraw, false)
 
 
 func set_times(times: Array) -> void:

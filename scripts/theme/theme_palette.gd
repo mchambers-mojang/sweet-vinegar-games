@@ -8,7 +8,8 @@ extends RefCounted
 
 signal palette_changed
 
-const SAVE_PATH := "user://settings.cfg"
+## Optional settings store override for unit-test isolation; falls back to PlatformSettings.
+var _settings_store: Object = null
 
 ## Current active mode: "system", "light", "dark", "neon", "custom"
 var _mode: String = "neon"
@@ -114,7 +115,8 @@ var _neon_colors: Dictionary = {
 }
 
 
-func _init() -> void:
+func _init(p_settings_store: Object = null) -> void:
+	_settings_store = p_settings_store
 	# Snapshot the light defaults (initial _colors values) so we can restore them.
 	_light_colors = _colors.duplicate()
 
@@ -165,28 +167,46 @@ func get_mode() -> String:
 	return _mode
 
 
-## Persist mode and custom palette arrays to settings.cfg.
+## Persist mode and custom palette arrays via PlatformSettings.
 ## ThemePalette is the sole owner of dark_mode persistence.
 func save() -> void:
-	var config := ConfigFile.new()
-	config.load(SAVE_PATH)
-	config.set_value("display", "dark_mode", _mode)
-	config.set_value("custom_palettes", "active_index", active_custom_palette_index)
-	config.set_value("custom_palettes", "list", JSON.stringify(custom_palettes))
-	config.save(SAVE_PATH)
-
-
-## Load mode and custom palette arrays from settings.cfg.
-func load() -> void:
-	var config := ConfigFile.new()
-	if config.load(SAVE_PATH) != OK:
+	var store := _resolve_settings_store()
+	if store == null:
 		return
-	_mode = config.get_value("display", "dark_mode", _mode)
-	active_custom_palette_index = config.get_value("custom_palettes", "active_index", -1)
-	var json_str: String = config.get_value("custom_palettes", "list", "[]")
-	var parsed: Variant = JSON.parse_string(json_str)
-	if parsed is Array:
-		custom_palettes = parsed
+	store.set_section_value("display", "dark_mode", _mode)
+	store.write_section("custom_palettes", {
+		"active_index": active_custom_palette_index,
+		"list": JSON.stringify(custom_palettes),
+	})
+
+
+## Load mode and custom palette arrays via PlatformSettings.
+func load() -> void:
+	var store := _resolve_settings_store()
+	if store == null:
+		return
+	_mode = store.get_section_value("display", "dark_mode", _mode)
+	var custom: Dictionary = store.read_section("custom_palettes", {
+		"active_index": active_custom_palette_index,
+		"list": "",
+	})
+	active_custom_palette_index = custom.get("active_index", -1)
+	var json_str: String = str(custom.get("list", ""))
+	if not json_str.is_empty():
+		var parsed: Variant = JSON.parse_string(json_str)
+		if parsed is Array:
+			custom_palettes = parsed
+
+
+func _resolve_settings_store() -> Object:
+	if _settings_store != null:
+		return _settings_store
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree:
+		var node := (loop as SceneTree).root.get_node_or_null("PlatformSettings")
+		if node != null:
+			return node
+	return null
 
 
 ## Derives a full 22-key color palette from 4 user-chosen base colors.

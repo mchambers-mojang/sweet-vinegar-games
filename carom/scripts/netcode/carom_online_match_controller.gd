@@ -40,6 +40,7 @@ var _bridge: CaromSimBridge = null
 var _multiplayer_ctrl: CaromMultiplayerController = null
 var _match_round: CaromMatchRound = CaromMatchRound.new()
 var _effects: CaromEffectsController = null
+var _runtime: CaromMatchRuntime = CaromMatchRuntime.new()
 var _use_local_network: bool = false
 
 var _local_turret: CaromTurret = null
@@ -202,16 +203,7 @@ func _setup_match() -> void:
 	_opponent_score = 0
 
 	# Create the sim bridge in multiplayer mode
-	if is_instance_valid(_bridge):
-		_bridge.cleanup_all_projectiles()
-		_bridge.queue_free()
-	_bridge = CaromSimBridge.new()
-	_bridge.name = "SimBridge"
-	_bridge.multiplayer_mode = true
-	arena.add_child(_bridge)
-	_bridge.setup_arena(arena)
-	_bridge.puck_zone_entered.connect(_on_bridge_puck_zone_entered)
-	_bridge.projectile_zone_entered.connect(_on_bridge_projectile_zone_entered)
+	_bridge = _runtime.create_sim_bridge(arena, true)
 
 	# Spawn entities — local turret uses CaromAI in bot mode, human input otherwise
 	_spawn_multiplayer_entities()
@@ -334,10 +326,7 @@ func _spawn_multiplayer_entities() -> void:
 
 
 func _wire_local_turret_hud() -> void:
-	_local_turret.ammo_changed.connect(func(ammo: int, max_a: int) -> void:
-		hud.update_player_ammo(ammo, max_a, _local_turret.is_reloading))
-	_local_turret.reload_state_changed.connect(func(_r: bool) -> void:
-		hud.update_player_ammo(_local_turret.current_ammo, _local_turret.clip_size, _local_turret.is_reloading))
+	_runtime.bind_turret_ammo_hud(_local_turret, hud.update_player_ammo)
 	if not hud.reload_requested.is_connected(_on_hud_reload_requested):
 		hud.reload_requested.connect(_on_hud_reload_requested)
 
@@ -387,16 +376,7 @@ func _finish_matchmake_setup() -> void:
 	_opponent_score = 0
 
 	# Create sim bridge
-	if is_instance_valid(_bridge):
-		_bridge.cleanup_all_projectiles()
-		_bridge.queue_free()
-	_bridge = CaromSimBridge.new()
-	_bridge.name = "SimBridge"
-	_bridge.multiplayer_mode = true
-	arena.add_child(_bridge)
-	_bridge.setup_arena(arena)
-	_bridge.puck_zone_entered.connect(_on_bridge_puck_zone_entered)
-	_bridge.projectile_zone_entered.connect(_on_bridge_projectile_zone_entered)
+	_bridge = _runtime.create_sim_bridge(arena, true)
 
 	# Spawn entities
 	_spawn_multiplayer_entities()
@@ -473,7 +453,7 @@ func _begin_play() -> void:
 	_disconnect_timer = 0.0
 	hud.hide_disconnect_overlay()
 	hud.update_scores(_player_score, _opponent_score)
-	hud.update_player_ammo(_local_turret.current_ammo, _local_turret.clip_size, false)
+	_runtime.sync_turret_ammo_hud(_local_turret, hud.update_player_ammo)
 	set_process(true)
 
 
@@ -563,11 +543,7 @@ func _on_goal_scored(scoring_side: StringName, goal_puck: CaromPuck) -> void:
 	if phase != Phase.PLAYING:
 		return
 
-	var puck_index := setup.pucks.find(goal_puck)
-	if puck_index >= 0:
-		var spawn_positions := arena.get_puck_spawn_positions()
-		var reset_pos := spawn_positions[puck_index] if puck_index < spawn_positions.size() else arena.get_puck_spawn_position()
-		goal_puck.reset_to_center(reset_pos)
+	_runtime.reset_scored_puck(arena, setup, goal_puck)
 
 	# Determine who scored based on goal side and which side the local player is on
 	var local_scored: bool = false
@@ -588,7 +564,7 @@ func _on_goal_scored(scoring_side: StringName, goal_puck: CaromPuck) -> void:
 	hud.update_scores(_player_score, _opponent_score)
 
 	if _effects:
-		var goal_zone := arena.south_goal if scoring_side == &"north" else arena.north_goal
+		var goal_zone := _runtime.get_goal_zone_for_scoring_side(arena, scoring_side)
 		var scoring_color := _local_turret.team_color if local_scored else _remote_turret.team_color
 		_effects.play_goal_scored(goal_puck.global_position, scoring_side, scoring_color, goal_puck, goal_zone)
 
@@ -597,20 +573,6 @@ func _on_goal_scored(scoring_side: StringName, goal_puck: CaromPuck) -> void:
 		return
 
 	_match_round.unlock_goals()
-
-
-func _on_bridge_puck_zone_entered(body_id: int, zone_id: int) -> void:
-	var puck_node := _bridge.get_puck_node(body_id)
-	if puck_node == null:
-		return
-	var scoring_side: StringName = &"south" if zone_id == CaromSimBridge.ZONE_NORTH_GOAL else &"north"
-	arena.on_sim_puck_scored(puck_node, scoring_side)
-
-
-func _on_bridge_projectile_zone_entered(body_id: int, _zone_id: int) -> void:
-	var projectile := _bridge.get_projectile_node(body_id)
-	if is_instance_valid(projectile):
-		projectile.enter_goal()
 
 
 func _on_time_expired() -> void:
@@ -663,12 +625,7 @@ func _on_camera_mode_changed(mode: String) -> void:
 # ---------------------------------------------------------------------------
 
 func _setup_effects() -> void:
-	if _effects == null:
-		_effects = CaromEffectsController.new()
-		_effects.name = "EffectsController"
-		arena.add_child(_effects)
-	_effects.register_turret(_local_turret)
-	_effects.register_turret(_remote_turret)
+	_effects = _runtime.setup_effects(arena, [_local_turret, _remote_turret])
 
 
 # ---------------------------------------------------------------------------
@@ -727,27 +684,14 @@ func _start_rematch() -> void:
 	_opponent_score = 0
 	set_process(false)
 
-	# Tear down old sim bridge
-	if is_instance_valid(_bridge):
-		_bridge.cleanup_all_projectiles()
-		_bridge.queue_free()
-
 	# Create fresh sim bridge
-	_bridge = CaromSimBridge.new()
-	_bridge.name = "SimBridge"
-	_bridge.multiplayer_mode = true
-	arena.add_child(_bridge)
-	_bridge.setup_arena(arena)
-	_bridge.puck_zone_entered.connect(_on_bridge_puck_zone_entered)
-	_bridge.projectile_zone_entered.connect(_on_bridge_projectile_zone_entered)
+	_bridge = _runtime.create_sim_bridge(arena, true)
 
 	# Reset pucks to spawn positions
-	var spawn_positions := arena.get_puck_spawn_positions()
-	for i in setup.pucks.size():
-		if is_instance_valid(setup.pucks[i]):
-			var reset_pos: Vector3 = spawn_positions[i] if i < spawn_positions.size() else arena.get_puck_spawn_position()
-			setup.pucks[i].reset_to_center(reset_pos)
-			_bridge.register_puck(setup.pucks[i], setup.pucks[i].global_position)
+	for puck: CaromPuck in setup.pucks:
+		if is_instance_valid(puck):
+			_runtime.reset_scored_puck(arena, setup, puck)
+			_bridge.register_puck(puck, puck.global_position)
 
 	# Reset turrets
 	_local_turret.reset_for_round()

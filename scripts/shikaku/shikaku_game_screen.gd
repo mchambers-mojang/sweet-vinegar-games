@@ -17,17 +17,11 @@ var _cheat_active: bool = false
 var _cheat_timer: float = 0.0
 const CHEAT_INTERVAL := 0.3
 
-# Background generation state (follows the KillerSudoku thread pattern)
-## Pre-generated puzzle data stored by the generation thread.
+# Background generation state
+## Pre-generated puzzle data stored by the generation callback, consumed by _setup_game().
 var _pending_shikaku_data: Dictionary = {}
-## Background generation thread (non-null while generation is running).
-var _gen_thread: Thread = null
-## Mutex protecting _generation_cancelled.
-var _generation_mutex: Mutex = Mutex.new()
-## Set to true before joining the thread so deferred callbacks become no-ops.
-var _generation_cancelled: bool = false
-## Tween driving the "Generating…" spinner animation.
-var _spinner_tween: Tween = null
+## Background puzzle generator for Shikaku puzzles.
+var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 
 # Node references
 @onready var board: ShikakuBoard = %ShikakuBoard
@@ -53,10 +47,6 @@ func _get_help_topic() -> String:
 
 func _get_scene_path() -> String:
 	return Scenes.SHIKAKU_GAME
-
-
-func _get_save_adapter() -> GameSaveAdapter:
-	return ShikakuSaveAdapter.new()
 
 
 func _is_initialized() -> bool:
@@ -108,13 +98,21 @@ func _on_game_screen_ready() -> void:
 
 
 func start_new_game(w: int, h: int, p_mode: int = ShikakuLogic.RULE_SET_STANDARD) -> void:
+	_suppress_auto_resume = true
 	grid_width = w
 	grid_height = h
 	mode = p_mode
-	_set_generation_cancelled(false)
-	_show_generating_spinner(true)
-	_gen_thread = Thread.new()
-	_gen_thread.start(_run_generation)
+	_async_gen.show_overlay(self, "Generating puzzle")
+	var gen_seed := _create_session_seed()
+	var gen_w := grid_width
+	var gen_h := grid_height
+	var gen_mode := mode
+	_async_gen.start(
+		func(is_cancelled: Callable) -> Dictionary:
+			return ShikakuGenerator.generate(gen_w, gen_h, gen_seed, gen_mode, is_cancelled),
+		func(result: Variant) -> void:
+			_on_generation_complete(result if result is Dictionary else {}, gen_seed)
+	)
 	# begin_session() is called by _on_generation_complete() after the thread finishes.
 
 
@@ -129,109 +127,27 @@ func resume_game(data: Dictionary) -> void:
 	begin_session(data)
 
 
-# --- Background generation (follows the KillerSudokuGenerator thread pattern) ---
+# --- Background generation ---
 
 func _exit_tree() -> void:
-	# Signal cancellation under the mutex so the worker can poll it, then join.
-	_set_generation_cancelled(true)
-	if _gen_thread != null:
-		_gen_thread.wait_to_finish()
-		_gen_thread = null
-	if _spinner_tween != null:
-		_spinner_tween.kill()
-		_spinner_tween = null
+	_async_gen.cancel()
 	super._exit_tree()
 
 
-## Mutex-protected write: sets the cancellation flag.
-func _set_generation_cancelled(val: bool) -> void:
-	_generation_mutex.lock()
-	_generation_cancelled = val
-	_generation_mutex.unlock()
-
-
-## Mutex-protected read: returns the current cancellation flag.
-## Safe to call from any thread.
-func _get_generation_cancelled() -> bool:
-	_generation_mutex.lock()
-	var val := _generation_cancelled
-	_generation_mutex.unlock()
-	return val
-
-
-## Runs in a background thread: generates a complete Shikaku puzzle.
-func _run_generation() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-	var gen_seed := int(Time.get_ticks_usec()) ^ rng.randi()
-	var result: Dictionary = ShikakuGenerator.generate(
-		grid_width, grid_height, gen_seed, mode,
-		func() -> bool: return _get_generation_cancelled()
-	)
-	if result.is_empty():
-		_pending_shikaku_data = {}
-	else:
-		_pending_shikaku_data = result.duplicate()
-		_pending_shikaku_data["random_seed"] = gen_seed
-	if not _get_generation_cancelled():
-		call_deferred("_on_generation_complete")
-
-
 ## Called on the main thread after generation finishes.
-func _on_generation_complete() -> void:
-	if _get_generation_cancelled():
+func _on_generation_complete(result: Dictionary, gen_seed: int) -> void:
+	if _async_gen.is_cancelled():
 		return
-	if _gen_thread != null:
-		_gen_thread.wait_to_finish()
-		_gen_thread = null
-	_show_generating_spinner(false)
-	if _pending_shikaku_data.is_empty():
+	if result.is_empty():
 		_suppress_auto_resume = true
-		if SceneTransition.is_transitioning:
-			SceneTransition.transition_completed.connect(
-				_abort_generation_failure, CONNECT_ONE_SHOT | CONNECT_DEFERRED)
-		else:
-			_abort_generation_failure()
+		AsyncPuzzleGenerator.run_after_transition(_abort_generation_failure)
 		return
-	begin_session()
+	_pending_shikaku_data = result
+	begin_session({}, gen_seed)
 
 
 func _abort_generation_failure() -> void:
 	SceneTransition.navigate(Scenes.SHIKAKU_MENU)
-
-
-## Show or hide the "Generating…" overlay label with animated cycling dots.
-func _show_generating_spinner(visible: bool) -> void:
-	var overlay := get_node_or_null("_GeneratingOverlay")
-	if overlay == null:
-		if not visible:
-			return
-		var lbl := Label.new()
-		lbl.name = "_GeneratingOverlay"
-		lbl.text = "Generating puzzle"
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		lbl.z_index = 10
-		var style := StyleBoxFlat.new()
-		style.bg_color = AppTheme.get_color("background")
-		style.bg_color.a = 0.85
-		lbl.add_theme_stylebox_override("panel", style)
-		add_child(lbl)
-		overlay = lbl
-		lbl.set_meta("dot_frame", 0)
-		_spinner_tween = create_tween().set_loops()
-		_spinner_tween.tween_callback(func() -> void:
-			if is_instance_valid(lbl) and lbl.visible:
-				var frame: int = lbl.get_meta("dot_frame", 0)
-				frame = (frame + 1) % 4
-				lbl.set_meta("dot_frame", frame)
-				lbl.text = "Generating puzzle" + ".".repeat(frame)
-		).set_delay(0.4)
-	overlay.visible = visible
-	if not visible and _spinner_tween != null:
-		_spinner_tween.kill()
-		_spinner_tween = null
 
 
 # --- Session ceremony hooks ---
@@ -265,10 +181,8 @@ func _get_settings_snapshot() -> Dictionary:
 
 func _setup_game(saved_data: Dictionary) -> void:
 	if saved_data.is_empty():
-		# New game — use pre-generated puzzle data produced by _run_generation().
-		var gen_seed := int(_pending_shikaku_data.get("random_seed", random_seed))
-		random_seed = gen_seed
-		logic.init_from_generated(_pending_shikaku_data, gen_seed, mode)
+		# New game — use pre-generated puzzle data produced by background generation.
+		logic.init_from_generated(_pending_shikaku_data, random_seed, mode)
 		_pending_shikaku_data = {}
 	else:
 		logic.init_from_save(saved_data)
@@ -463,13 +377,11 @@ func _refresh_error_display() -> void:
 
 
 func _on_pause() -> void:
-	is_paused = not is_paused
-	pause_button.text = "Resume" if is_paused else "Pause"
-	board.visible = not is_paused
-	_crash.register_user_action("shikaku_pause_toggled", {"is_paused": is_paused})
+	is_paused = toggle_pause_ui(is_paused, pause_button, board, "shikaku_pause_toggled")
 
 
 func _on_back() -> void:
+	_async_gen.cancel()
 	var completed: Dictionary = _recorder.finish_session("abandoned", logic.placed_rects.size(), elapsed_time, {
 		"width": grid_width,
 		"height": grid_height,
@@ -484,7 +396,6 @@ func _on_back() -> void:
 
 
 func _handle_win() -> void:
-	GameEvents.game_ended.emit("shikaku", "win", elapsed_time)
 	# Leaderboard: emit with mode-aware key.
 	# Standard: use raw size string (e.g. "5"); Shapes: use "shapes_5".
 	var lb_key: String
@@ -492,22 +403,27 @@ func _handle_win() -> void:
 		lb_key = "shapes_%d" % grid_width
 	else:
 		lb_key = str(grid_width)
-	GameEvents.leaderboard_score_ready.emit("shikaku", lb_key, elapsed_time)
-	var completed: Dictionary = _recorder.finish_session("win", logic.placed_rects.size(), elapsed_time, {
+	complete_session("win", logic.placed_rects.size(), {
 		"width": grid_width,
 		"height": grid_height,
 		"mode": mode,
 		"hints_used": logic.hints_used,
-	})
-	_storage.save_replay(completed)
-	var is_new_best := _is_new_best_time()
-	_record_shikaku_completion(grid_width, elapsed_time)
-	_stats.increment_counter("general", "games_won")
-	_stats.increment_counter("general", "current_win_streak")
-	_stats.increment_counter("shikaku", "games_won")
+	}, lb_key, elapsed_time)
+	var mode_prefix := "shapes_" if mode == ShikakuLogic.RULE_SET_SHAPES else ""
+	var extra_counters: Array[String] = []
 	if elapsed_time < 60.0:
-		_stats.increment_counter("shikaku", "wins_under_60s")
-	_achievements.check_stats()
+		extra_counters.append("wins_under_60s")
+	var is_new_best := record_timed_win(
+		"best_%ss%d" % [mode_prefix, grid_width],
+		"completed_%ss%d" % [mode_prefix, grid_width],
+		{
+			"type": "completion",
+			"grid_size": grid_width,
+			"time": elapsed_time,
+			"mode": mode,
+		},
+		extra_counters
+	)
 	_analytics.log_event("game_over", {
 		"game": "shikaku",
 		"won": true,
@@ -517,73 +433,22 @@ func _handle_win() -> void:
 		"elapsed_time": elapsed_time,
 		"hints_used": logic.hints_used,
 	})
-	clear_save()
-	_sound.play_win()
-	_haptic.vibrate_success()
-	if is_new_best:
-		_show_new_best_indicator()
-	# Neon win shockwave
-	if AppTheme.is_neon:
-		var cell_size := board._get_cell_size()
-		var origin := board._get_grid_origin()
-		var center := origin + Vector2(
-			(board.grid_width / 2.0) * cell_size,
-			(board.grid_height / 2.0) * cell_size
-		)
-		EffectFactory.neon_ring(board, center, Color(0.0, 2.0, 1.5), cell_size * 6.0, 0.5, 1.2)
-		AppTheme.screen_shake(6.0, 0.2)
-	board.flash_all(Color(1.2, 1.1, 0.8), 0.4)
-	var timer := get_tree().create_timer(0.5)
-	timer.timeout.connect(_show_win_dialog)
-
-
-func _is_new_best_time() -> bool:
-	var mode_prefix := "shapes_" if mode == ShikakuLogic.RULE_SET_SHAPES else ""
-	var best_ms: int = _stats.get_counter("shikaku", "best_%ss%d" % [mode_prefix, grid_width])
-	return best_ms == 0 or elapsed_time < (float(best_ms) / 1000.0)
-
-
-func _show_new_best_indicator() -> void:
 	var cell_size := board._get_cell_size()
 	var origin := board._get_grid_origin()
 	var center := origin + Vector2(
 		(board.grid_width / 2.0) * cell_size,
 		(board.grid_height / 2.0) * cell_size
 	)
-	var color := Color(0.0, 2.0, 1.5) if AppTheme.is_neon else Color(0.2, 0.75, 1.0)
-	ComboLabel.create(board, center, "NEW BEST!", color)
-	_haptic.vibrate_medium()
+	play_board_win_celebration(board, center, is_new_best, Color(0.0, 2.0, 1.5), cell_size * 6.0)
+	var timer := get_tree().create_timer(0.5)
+	timer.timeout.connect(_show_win_dialog)
 
 
 func _show_win_dialog() -> void:
-	var dialog := AcceptDialog.new()
-	dialog.title = "Congratulations!"
-	dialog.dialog_text = "You solved the %s puzzle\nin %s!" % [SIZE_NAMES.get(grid_width, ""), TimeFormat.format_time(elapsed_time, true)]
+	var body_text := "You solved the %s puzzle\nin %s!" % [SIZE_NAMES.get(grid_width, ""), TimeFormat.format_time(elapsed_time, true)]
 	if logic.hints_used > 0:
-		dialog.dialog_text += "\nHints used: %d" % logic.hints_used
-	dialog.ok_button_text = "Play Again"
-	dialog.add_button("Menu", true, "menu")
-	dialog.add_button("Save Replay", true, "bookmark")
-	dialog.min_size = Vector2i(300, 0)
-	dialog.max_size = Vector2i(int(get_viewport_rect().size.x * 0.9), 600)
-	add_child(dialog)
-	dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dialog.popup_centered()
-	dialog.confirmed.connect(func() -> void:
-		dialog.queue_free()
-		_restart_same_game()
-	)
-	dialog.custom_action.connect(func(action: StringName) -> void:
-		if action == "menu":
-			dialog.queue_free()
-			SceneTransition.navigate(Scenes.SHIKAKU_MENU)
-		elif action == "bookmark":
-			var success: bool = _storage.bookmark_latest_replay()
-			if success:
-				dialog.dialog_text += "\n\n✓ Replay bookmarked!"
-			else:
-				dialog.dialog_text += "\n\n✗ No replay to bookmark"
-	)
+		body_text += "\nHints used: %d" % logic.hints_used
+	show_completion_dialog("Congratulations!", body_text, Scenes.SHIKAKU_MENU, _restart_same_game)
 
 
 func _restart_same_game() -> void:
@@ -627,26 +492,3 @@ func _cheat_place_one() -> void:
 
 func _rect_from_dict(data: Dictionary) -> Rect2i:
 	return Rect2i(int(data.get("x", 0)), int(data.get("y", 0)), int(data.get("w", 1)), int(data.get("h", 1)))
-
-
-func _record_shikaku_completion(grid_size: int, time: float) -> void:
-	var mode_prefix := "shapes_" if mode == ShikakuLogic.RULE_SET_SHAPES else ""
-	_stats.record("shikaku", {
-		"type": "completion",
-		"grid_size": grid_size,
-		"time": time,
-		"mode": mode,
-	})
-	_stats.increment_counter("shikaku", "completed_%ss%d" % [mode_prefix, grid_size])
-	# Best time (stored as ms int)
-	var best_key := "best_%ss%d" % [mode_prefix, grid_size]
-	var best_ms: int = _stats.get_counter("shikaku", best_key)
-	var time_ms := int(time * 1000)
-	if best_ms == 0 or time_ms < best_ms:
-		_stats.set_counter("shikaku", best_key, time_ms)
-	# Streak
-	var streak: int = _stats.get_counter("shikaku", "current_streak") + 1
-	_stats.set_counter("shikaku", "current_streak", streak)
-	var best_streak: int = _stats.get_counter("shikaku", "best_streak")
-	if streak > best_streak:
-		_stats.set_counter("shikaku", "best_streak", streak)

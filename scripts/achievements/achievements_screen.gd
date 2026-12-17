@@ -1,17 +1,9 @@
 extends Control
 
-const CATEGORY_ORDER: Array[String] = ["General", "Sudoku", "Blockudoku", "Shikaku"]
-const TIER_ORDER := {"Bronze": 0, "Silver": 1, "Gold": 2}
-
 @onready var back_button: Button = %BackButton
 @onready var achievements_list: VBoxContainer = %AchievementsList
 
-var _category_expanded: Dictionary = {
-	"General": true,
-	"Sudoku": true,
-	"Blockudoku": true,
-	"Shikaku": true,
-}
+var _category_expanded: Dictionary = {}
 
 
 func _ready() -> void:
@@ -20,26 +12,53 @@ func _ready() -> void:
 	)
 	_build_ui()
 	_apply_theme()
-	AppTheme.theme_changed.connect(func(_dark: bool) -> void:
-		_build_ui()
-		_apply_theme()
-	)
-	AchievementEngine.achievement_unlocked.connect(func(_achievement_id: String, _definition: Dictionary) -> void:
-		_build_ui()
-	)
+	AppTheme.bind_theme_changed(self, _refresh_theme, false)
+	AchievementEngine.achievement_unlocked.connect(_on_achievement_unlocked)
+
+
+func _exit_tree() -> void:
+	if AchievementEngine.achievement_unlocked.is_connected(_on_achievement_unlocked):
+		AchievementEngine.achievement_unlocked.disconnect(_on_achievement_unlocked)
+
+
+func _refresh_theme() -> void:
+	_build_ui()
+	_apply_theme()
+
+
+func _on_achievement_unlocked(_achievement_id: String, _definition: Dictionary) -> void:
+	_build_ui()
 
 
 func _build_ui() -> void:
 	for child in achievements_list.get_children():
+		achievements_list.remove_child(child)
 		child.queue_free()
 
 	var all_achievements: Array[Dictionary] = AchievementEngine.get_achievement_snapshot()
-	for category in CATEGORY_ORDER:
+	for category in _get_ordered_categories(all_achievements):
 		var category_achievements: Array[Dictionary] = _get_category_achievements(all_achievements, category)
 		if category_achievements.is_empty():
 			continue
 		_sort_achievements(category_achievements)
 		_add_category_section(category, category_achievements)
+
+
+func _get_ordered_categories(all_achievements: Array[Dictionary]) -> Array[String]:
+	var categories: Array[String] = []
+	for category in AchievementCatalog.CATEGORY_ORDER.keys():
+		categories.append(str(category))
+	categories.sort_custom(func(a: String, b: String) -> bool:
+		return int(AchievementCatalog.CATEGORY_ORDER[a]) < int(AchievementCatalog.CATEGORY_ORDER[b])
+	)
+	var extra_categories: Array[String] = []
+	for achievement in all_achievements:
+		var category: String = str(achievement.get("category", "General"))
+		if not AchievementCatalog.CATEGORY_ORDER.has(category) and not extra_categories.has(category):
+			extra_categories.append(category)
+	extra_categories.sort()
+	categories.append_array(extra_categories)
+	return categories
 
 
 func _get_category_achievements(all_achievements: Array[Dictionary], category: String) -> Array[Dictionary]:
@@ -52,8 +71,8 @@ func _get_category_achievements(all_achievements: Array[Dictionary], category: S
 
 func _sort_achievements(achievements: Array[Dictionary]) -> void:
 	achievements.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var tier_a: int = int(TIER_ORDER.get(str(a.get("tier", "Bronze")), 0))
-		var tier_b: int = int(TIER_ORDER.get(str(b.get("tier", "Bronze")), 0))
+		var tier_a: int = int(AchievementCatalog.TIER_ORDER.get(str(a.get("tier", "Bronze")), 0))
+		var tier_b: int = int(AchievementCatalog.TIER_ORDER.get(str(b.get("tier", "Bronze")), 0))
 		if tier_a != tier_b:
 			return tier_a < tier_b
 		return str(a.get("id", "")) < str(b.get("id", ""))
