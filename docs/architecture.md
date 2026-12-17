@@ -7,7 +7,7 @@ A concise map of the repository layout, Platform seams, and workflow for adding 
 ```
 sweet-vinegar-games/
 ├── assets/menu/          # Declarative GameEntry (*_entry.tres) & MenuConfig (*_menu.tres) resources
-├── scenes/               # Collection scenes (Hub, menus, game screens, stats, replays, settings)
+├── scenes/               # Collection scenes (Hub, replays, settings, and uniform <game>_{menu,game,stats}.tscn)
 │   └── components/       # Shared inherited base scenes (e.g., base_stats.tscn)
 ├── scripts/
 │   ├── autoload/         # Platform singletons registered in project.godot
@@ -24,8 +24,8 @@ sweet-vinegar-games/
 │   ├── game_stats_screen.gd  # Base class for per-Game statistics screens
 │   ├── settings_screen.gd    # Data-driven Settings UI (Platform + GameRulesRegistry schemas)
 │   └── <game>/           # Self-contained puzzle Game package:
-│                         #   logic, generator, board, menu, game_screen, stats_screen,
-│                         #   <game>_save_adapter.gd, <game>_replay_adapter.gd
+│                         #   logic, generator, board, <game>_menu.gd, <game>_game_screen.gd,
+│                         #   <game>_stats_screen.gd, <game>_save_adapter.gd, <game>_replay_adapter.gd
 ├── carom/                # Self-contained 3D physics Game + deterministic multiplayer Sim
 │   └── scripts/          #   (see docs/adr/0001-custom-deterministic-physics-for-multiplayer.md
 │                         #    and docs/carom-multiplayer-bot.md)
@@ -35,14 +35,15 @@ sweet-vinegar-games/
 └── test/                 # GUT unit and integration tests (test_*.gd)
 ```
 
-Each puzzle Game (`sudoku`, `shikaku`, `blockudoku`, `crown_grid`, `eclipse_grid`, `number_path`) is colocated inside `scripts/<game>/` — including its save and replay adapters. `carom/` is a standalone 3D Game directory whose deterministic rollback Sim (`carom/scripts/sim/` & `carom/scripts/netcode/`) uses pure fixed-point math without Godot scene-tree dependencies per `docs/adr/0001-custom-deterministic-physics-for-multiplayer.md`.
+Each puzzle Game (`sudoku`, `shikaku`, `blockudoku`, `crown_grid`, `eclipse_grid`, `number_path`) is colocated inside `scripts/<game>/` — including its save and replay adapters — and follows uniform naming across all 6 puzzle games (`scenes/<game>_{menu,game,stats}.tscn` and `scripts/<game>/<game>_menu.gd`). `carom/` is a standalone 3D Game directory whose deterministic rollback Sim (`carom/scripts/sim/` & `carom/scripts/netcode/`) uses pure fixed-point math without Godot scene-tree dependencies per `docs/adr/0001-custom-deterministic-physics-for-multiplayer.md`.
 
 ## Authoritative Platform Seams
 
 | Seam | Location | Responsibility |
 |---|---|---|
 | **GameRegistry & GameEntry** | `scripts/menu/game_registry.gd`, `scripts/menu/game_entry.gd`, `assets/menu/*_entry.tres` | Single source of truth for Games in the Hub and their capabilities (`save_adapter_script`, `replay_adapter_script`, unlock rule). Hub, `GameMenu`, `GameScreen`, `ReplaysScreen`, and `ReplayPlayer` all query `GameRegistry` dynamically. |
-| **Scenes** | `scripts/scenes.gd` | Centralized `Scenes.*` constants for every `.tscn` path. Always reference `Scenes.*` instead of raw `"res://scenes/..."` literals. |
+| **Scenes** | `scripts/scenes.gd` | Centralized `Scenes.*` constants for every `.tscn` path (including uniform `scenes/<game>_{menu,game,stats}.tscn` across all 6 puzzle games). Always reference `Scenes.*` instead of raw `"res://scenes/..."` literals. |
+| **AppTheme & ThemePalette** | `scripts/autoload/app_theme.gd`, `scripts/theme/theme_palette.gd` | Unified theme resource, reactive icon tinting, and palette persistence. Non-autoload nodes subscribe via `AppTheme.bind_theme_changed(self, callback)` so signals disconnect automatically on `tree_exiting` and reconnect + re-apply on `tree_entered` (safe across `SceneTransition.push()`/`pop()`). |
 | **GameMenu & MenuConfig** | `scripts/game_menu.gd`, `scripts/menu/menu_config.gd`, `assets/menu/*_menu.tres` | Declarative per-Game setup menu (mode/difficulty buttons, Resume/Abandon flow via `GameSaveAdapter`, Stats navigation, last-selection persistence via `PlatformSettings`). |
 | **GameScreen** | `scripts/game_screen.gd` | Base class for active play screens with DI constructor (`_init(...)` for unit tests). Owns timer, theme, help button, settings push, auto-resume, `begin_session(saved_data, preset_seed)`, `complete_session(...)`, `show_completion_dialog(...)`, timed-puzzle helpers (`record_timed_win(...)`, `play_board_win_celebration(...)`, `toggle_pause_ui(...)`), and save/replay flushing. |
 | **AsyncPuzzleGenerator** | `scripts/utils/async_puzzle_generator.gd` | Cooperative background-thread puzzle generation helper with cancellation, timeout budgets, fallback seeds, and deferred completion callbacks used by async puzzle screens. |
@@ -61,6 +62,8 @@ Each puzzle Game (`sudoku`, `shikaku`, `blockudoku`, `crown_grid`, `eclipse_grid
 | Seam | Location | Responsibility |
 |---|---|---|
 | **CaromMatchRuntime** | `carom/scripts/carom_match_runtime.gd` | Shared scene-runtime seam used by both `CaromMatchController` (offline) and `CaromOnlineMatchController` (online). Owns `CaromSimBridge` lifecycle, goal/projectile zone routing, lazy `CaromEffectsController` attachment, scored-puck respawn, and turret-to-HUD ammo bindings while leaving scoring authority, tick loops, pause policy, and rematch flows to each controller. |
+| **CaromNetworkTransport** | `carom/scripts/netcode/carom_network_transport.gd` | Typed base transport seam extended by `CaromNetwork` (WebRTC) and `CaromLocalNetwork` (local TCP) so `CaromMultiplayerController` binds to transports with static typing. Also centralizes canonical signaling URL resolution via `resolve_signaling_url()` (explicit URL → `DebugFlags.signaling_url_override` → `DEFAULT_SIGNALING_URL`). |
+| **Signaling Server Lifecycle (`createServer().close()`)** | `server/signaling/server.ts` | `createServer(port, options)` returns a `ServerBundle` with an idempotent `close(): Promise<void>` disposal seam that terminates open WebSocket clients, closes the HTTP server, and closes any internally owned SQLite DB (leaving caller-injected `options.db` owned by the caller). |
 | **SudokuInteraction** | `scripts/sudoku/sudoku_interaction.gd` | Pure, scene-tree-free interaction coordinator extracted from `SudokuGameScreen`. Owns cell selection, cell-first/number-first routing, notes mode, color painting, double-tap detection, multi-selection batch edits, and highlight/filter state, returning structured `ActionResult` bundles for the screen to render. |
 
 ## Adding a New Game
@@ -102,3 +105,15 @@ try {
 ```
 
 To run a single test script during iteration, pass `-gtest=res://test/test_<name>.gd` to `gut_cmdln.gd`.
+
+For the signaling & leaderboard backend (`server/signaling/`):
+
+```powershell
+Push-Location server\signaling
+try {
+    npm run build
+    npm test -- --detectOpenHandles
+} finally {
+    Pop-Location
+}
+```
