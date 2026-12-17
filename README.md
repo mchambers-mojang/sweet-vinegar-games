@@ -2,6 +2,12 @@
 
 A multi-game collection built with Godot 4.6, published on iOS, Android, and Windows.
 
+## Release v1.0.60
+
+- Improve Eclipse Grid relation clue readability and draw order.
+- Improve Number Path neon checkpoint visibility.
+- Fix Crown Grid puzzle generation for 9x9 grids and Medium/Hard difficulties.
+
 ## Games
 
 ### Sudoku
