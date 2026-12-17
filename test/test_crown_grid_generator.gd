@@ -235,3 +235,124 @@ func test_generate_cancels_during_solution_count() -> void:
 	)
 	# May succeed or fail depending on timing, but must not hang
 	assert_true(result is Dictionary, "generate must return a Dictionary")
+
+
+# ---------------------------------------------------------------------------
+# Regression: 9x9 Expert and all-tier reliable completable generation
+# ---------------------------------------------------------------------------
+
+func test_generate_expert_9x9_succeeds_and_is_completable() -> void:
+	var seeds := [1, 2, 3, 7, 42]
+	for s in seeds:
+		var result := CrownGridGenerator.generate(CrownGridGenerator.TIER_EXPERT, s)
+		assert_false(result.is_empty(),
+				"TIER_EXPERT (9x9) generation must succeed for seed %d" % s)
+		if result.is_empty():
+			continue
+		var size: int = result["size"]
+		var regions: PackedInt32Array = result["regions"]
+		var solution: Array[int] = result["solution"]
+		assert_eq(size, 9, "Expert tier must generate a 9x9 board")
+		assert_eq(result["rank"], CrownGridSolver.RANK_CHAIN,
+				"Expert tier must require at least one Rank-4 step (seed %d)" % s)
+		assert_true(_verify_connectivity(size, regions),
+				"All 9 regions must be orthogonally connected (seed %d)" % s)
+		assert_true(_count_crowns_per_region(size, regions, solution),
+				"Solution must place exactly one crown per region (seed %d)" % s)
+		assert_true(CrownGridSolver.validate_solution(size, regions, solution),
+				"Solution must satisfy all Crown Grid rules (seed %d)" % s)
+		assert_eq(CrownGridSolver.count_solutions(size, regions), 1,
+				"Generated 9x9 puzzle must have a unique solution (seed %d)" % s)
+		assert_eq(CrownGridSolver.analyze_difficulty(size, regions), CrownGridSolver.RANK_CHAIN,
+				"Solver must solve generated 9x9 puzzle at Rank 4 without guessing (seed %d)" % s)
+
+		# Verify completable end-to-end via CrownGridLogic (direct solution placement)
+		var logic := CrownGridLogic.new()
+		logic.init_new_game(size, regions, solution)
+		for r in range(size):
+			var c := solution[r]
+			logic.tap_cell(c, r)  # Empty -> Excluded
+			logic.tap_cell(c, r)  # Excluded -> Crown
+		assert_true(logic.is_completed,
+				"Placing solution crowns must complete the 9x9 puzzle (seed %d)" % s)
+
+	# Verify end-to-end completability purely through hints on seed 1
+	var hint_puzzle := CrownGridGenerator.generate(CrownGridGenerator.TIER_EXPERT, 1)
+	assert_false(hint_puzzle.is_empty(), "Seed 1 Expert puzzle must generate for hint test")
+	if not hint_puzzle.is_empty():
+		var hint_logic := CrownGridLogic.new()
+		hint_logic.init_new_game(
+				hint_puzzle["size"], hint_puzzle["regions"], hint_puzzle["solution"], true)
+		var adapter := CrownGridSaveAdapter.new()
+		var steps := 0
+		while not hint_logic.is_completed and steps < 200:
+			var h := hint_logic.use_hint()
+			assert_true(h.applied, "Hint must not stall on generated 9x9 puzzle (step %d)" % steps)
+			if not h.applied:
+				break
+			if steps == 2 and not hint_logic.is_completed:
+				var save_data := hint_logic.serialize()
+				save_data["tier"] = CrownGridGenerator.TIER_EXPERT
+				assert_true(adapter._can_resume_from(save_data),
+						"Mid-game save of generated 9x9 puzzle must pass CrownGridSaveAdapter validation")
+			steps += 1
+		assert_true(hint_logic.is_completed,
+				"Repeated use_hint() must complete a generated 9x9 Expert puzzle")
+
+
+func test_generate_expert_9x9_deterministic() -> void:
+	var r1 := CrownGridGenerator.generate(CrownGridGenerator.TIER_EXPERT, 42)
+	var r2 := CrownGridGenerator.generate(CrownGridGenerator.TIER_EXPERT, 42)
+	assert_false(r1.is_empty(), "First Expert seed 42 generation must succeed")
+	assert_false(r2.is_empty(), "Second Expert seed 42 generation must succeed")
+	if r1.is_empty() or r2.is_empty():
+		return
+	assert_eq(r1["size"], r2["size"])
+	assert_eq(Array(r1["regions"]), Array(r2["regions"]))
+	assert_eq(r1["solution"], r2["solution"])
+	assert_eq(r1["rank"], r2["rank"])
+
+
+func test_generate_all_tiers_succeed_and_match_spec() -> void:
+	var tier_specs := [
+		[CrownGridGenerator.TIER_EASY, 6, CrownGridSolver.RANK_SINGLE],
+		[CrownGridGenerator.TIER_MEDIUM, 7, CrownGridSolver.RANK_COMBINED],
+		[CrownGridGenerator.TIER_HARD, 8, CrownGridSolver.RANK_LOCKED],
+		[CrownGridGenerator.TIER_EXPERT, 9, CrownGridSolver.RANK_CHAIN],
+	]
+	for spec in tier_specs:
+		var tier: int = spec[0]
+		var expected_size: int = spec[1]
+		var expected_rank: int = spec[2]
+		for s in [1, 2, 3]:
+			var res := CrownGridGenerator.generate(tier, s)
+			assert_false(res.is_empty(),
+					"Generation must succeed for tier %d seed %d" % [tier, s])
+			if res.is_empty():
+				continue
+			assert_eq(res["size"], expected_size,
+					"Size mismatch for tier %d seed %d" % [tier, s])
+			assert_eq(res["rank"], expected_rank,
+					"Rank mismatch for tier %d seed %d" % [tier, s])
+			assert_true(_verify_connectivity(expected_size, res["regions"]),
+					"Regions must be connected for tier %d seed %d" % [tier, s])
+			assert_true(CrownGridSolver.validate_solution(expected_size, res["regions"], res["solution"]),
+					"Solution must be valid for tier %d seed %d" % [tier, s])
+			assert_eq(CrownGridSolver.count_solutions(expected_size, res["regions"]), 1,
+					"Solution must be unique for tier %d seed %d" % [tier, s])
+
+
+func test_generate_expert_respects_cancellation() -> void:
+	var result := CrownGridGenerator.generate(
+			CrownGridGenerator.TIER_EXPERT, 99, func() -> bool: return true)
+	assert_true(result.is_empty(), "Immediate cancellation on Expert tier must return {}")
+
+	var checks := [0]
+	var result_mid := CrownGridGenerator.generate(
+			CrownGridGenerator.TIER_EXPERT, 99,
+			func() -> bool:
+				checks[0] += 1
+				return checks[0] > 5)
+	assert_true(result_mid.is_empty(),
+			"Mid-generation cancellation on Expert tier must return {} promptly")
+

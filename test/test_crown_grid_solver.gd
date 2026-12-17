@@ -571,3 +571,154 @@ func test_find_next_step_cancel_check_respected() -> void:
 			4, r4, crowns_by_row, excluded, func() -> bool: return true)
 	assert_null(step, "find_next_step with immediate cancel must return null")
 
+
+# ---------------------------------------------------------------------------
+# Bitmask MRV count_solutions & find_alternate_solution
+# ---------------------------------------------------------------------------
+
+func test_count_solutions_handles_conflicting_fixed_crowns() -> void:
+	var r4 := _regions_from_array([
+		[0, 1, 2, 3],
+		[0, 1, 2, 3],
+		[0, 1, 2, 3],
+		[0, 1, 2, 3],
+	])
+	# Diagonally adjacent fixed crowns: (0,0) and (1,1) -> 0 solutions
+	assert_eq(CrownGridSolver.count_solutions(4, r4, {0: 0, 1: 1}), 0,
+			"Diagonally adjacent fixed crowns must yield 0 solutions")
+	# Duplicate column fixed crowns: (1,0) and (1,2) -> 0 solutions
+	assert_eq(CrownGridSolver.count_solutions(4, r4, {0: 1, 2: 1}), 0,
+			"Same-column fixed crowns must yield 0 solutions")
+	# Valid complete fixed solution: [1, 3, 0, 2] -> 1 solution
+	assert_eq(CrownGridSolver.count_solutions(4, r4, {0: 1, 1: 3, 2: 0, 3: 2}), 1,
+			"Complete valid fixed solution must yield 1 solution")
+
+
+func test_find_alternate_solution_distinguishes_unique_and_ambiguous() -> void:
+	var r4 := _regions_from_array([
+		[0, 1, 2, 3],
+		[0, 1, 2, 3],
+		[0, 1, 2, 3],
+		[0, 1, 2, 3],
+	])
+	# 4x4 column-region board has 2 valid solutions: [1, 3, 0, 2] and [2, 0, 3, 1].
+	var planted: Array[int] = [1, 3, 0, 2]
+	var alt := CrownGridSolver.find_alternate_solution(4, r4, planted)
+	assert_eq(alt.size(), 4, "Ambiguous 4x4 board must return an alternate solution")
+	assert_ne(alt, planted, "Alternate solution must differ from planted solution")
+	assert_true(CrownGridSolver.validate_solution(4, r4, alt),
+			"Alternate solution must be a valid Crown Grid solution")
+
+	# On a generated unique 9x9 board, no alternate solution may exist.
+	var gen := CrownGridGenerator.generate(CrownGridGenerator.TIER_EXPERT, 7)
+	assert_false(gen.is_empty(), "Expert seed 7 must generate")
+	if not gen.is_empty():
+		var alt9 := CrownGridSolver.find_alternate_solution(
+				gen["size"], gen["regions"], gen["solution"])
+		assert_true(alt9.is_empty(),
+				"Unique 9x9 board must have no alternate solution")
+
+
+# ---------------------------------------------------------------------------
+# Rank 3 X-Wing (rows locked to columns)
+# ---------------------------------------------------------------------------
+
+func test_rank3_xwing_rows_to_cols() -> void:
+	## 4x4 board where rows {0, 2} only have candidates in cols {0, 2}.
+	## No Rank 1, Rank 2, or region-line locked set produces an elimination;
+	## only the rows->cols X-Wing eliminates (0,1) and (2,3).
+	var regions := _regions_from_array([
+		[0, 0, 1, 1],
+		[0, 0, 2, 1],
+		[3, 2, 2, 1],
+		[3, 3, 2, 2],
+	])
+	var keep: Dictionary = {
+		Vector2i(0, 0): true, Vector2i(2, 0): true,
+		Vector2i(0, 1): true, Vector2i(1, 1): true, Vector2i(3, 1): true,
+		Vector2i(0, 2): true, Vector2i(2, 2): true,
+		Vector2i(1, 3): true, Vector2i(2, 3): true, Vector2i(3, 3): true,
+	}
+	var excluded: Dictionary = {}
+	for r in range(4):
+		for c in range(4):
+			var v := Vector2i(c, r)
+			if not keep.has(v):
+				excluded[v] = true
+	var crowns_by_row: Array = [-1, -1, -1, -1]
+	var cands := CrownGridSolver._compute_candidates(4, regions, crowns_by_row, excluded)
+
+	assert_null(CrownGridSolver._try_rank1_singles(4, regions, cands),
+			"No Rank 1 step should fire on X-Wing fixture")
+	assert_null(CrownGridSolver._try_rank2_combined(4, regions, cands),
+			"No Rank 2 step should fire on X-Wing fixture")
+
+	var step := CrownGridSolver._try_rank3_locked(4, regions, cands)
+	assert_not_null(step, "Rank 3 X-Wing (rows -> cols) must find forced eliminations")
+	if step == null:
+		return
+	assert_eq(step.rank, CrownGridSolver.RANK_LOCKED)
+	assert_eq(step.result, CrownGridSolver.CELL_EXCLUDED)
+	assert_true(Vector2i(0, 1) in step.affected_cells, "X-Wing must exclude (0,1)")
+	assert_true(Vector2i(2, 3) in step.affected_cells, "X-Wing must exclude (2,3)")
+
+
+# ---------------------------------------------------------------------------
+# Rank 4 alternating strong-weak-strong AIC (Pass 2)
+# ---------------------------------------------------------------------------
+
+func test_rank4_alternating_strong_weak_chain_finds_elimination() -> void:
+	## 6x6 board with ONLY two bilocal strong links (Col 0 and Col 4); every
+	## other row, column, and region has >= 3 candidates so no pure strong-link
+	## X-chain of length >= 3 exists.
+	## Alternating Inference Chain (3 links):
+	##   (0,0) ==[Col 0]== (0,3) --[Row 3 weak]-- (4,3) ==[Col 4]== (4,1)
+	## Proves "Crown at (0,0) OR Crown at (4,1)".
+	## Target (1,1) sees (0,0) diagonally and (4,1) via Row 1 -> EXCLUDED.
+	var regions := _regions_from_array([
+		[0, 0, 1, 1, 2, 2],
+		[0, 0, 1, 1, 2, 2],
+		[3, 3, 1, 4, 2, 2],
+		[3, 3, 4, 4, 5, 5],
+		[3, 3, 4, 4, 5, 5],
+		[3, 3, 4, 4, 5, 5],
+	])
+	# Keep candidates so Col 0 has {(0,0),(0,3)} and Col 4 has {(4,1),(4,3)},
+	# while every other row, col, and region has >= 3 candidates (no other strong links!).
+	var keep: Dictionary = {
+		# Col 0 (size 2 - strong link 1)
+		Vector2i(0, 0): true, Vector2i(0, 3): true,
+		# Col 4 (size 2 - strong link 2)
+		Vector2i(4, 1): true, Vector2i(4, 3): true,
+		# Target Z=(1,1) sees (0,0) diagonally and (4,1) via Row 1
+		Vector2i(1, 1): true,
+		# Fill remaining cells so every row, other col, and every region has >= 3 cands
+		Vector2i(1, 0): true, Vector2i(2, 0): true, Vector2i(3, 0): true, Vector2i(5, 0): true,
+		Vector2i(2, 1): true, Vector2i(3, 1): true, Vector2i(5, 1): true,
+		Vector2i(1, 2): true, Vector2i(2, 2): true, Vector2i(3, 2): true, Vector2i(5, 2): true,
+		Vector2i(1, 3): true, Vector2i(2, 3): true, Vector2i(3, 3): true, Vector2i(5, 3): true,
+		Vector2i(1, 4): true, Vector2i(2, 4): true, Vector2i(3, 4): true, Vector2i(5, 4): true,
+		Vector2i(1, 5): true, Vector2i(2, 5): true, Vector2i(3, 5): true, Vector2i(5, 5): true,
+	}
+	var excluded: Dictionary = {}
+	for r in range(6):
+		for c in range(6):
+			var v := Vector2i(c, r)
+			if not keep.has(v):
+				excluded[v] = true
+	var crowns_by_row: Array = [-1, -1, -1, -1, -1, -1]
+	var cands := CrownGridSolver._compute_candidates(6, regions, crowns_by_row, excluded)
+
+	var step := CrownGridSolver._try_rank4_chain(6, regions, cands, crowns_by_row, excluded)
+	assert_not_null(step, "Alternating strong-weak-strong AIC must find forced eliminations")
+	if step == null:
+		return
+	assert_eq(step.rank, CrownGridSolver.RANK_CHAIN)
+	assert_eq(step.result, CrownGridSolver.CELL_EXCLUDED)
+	assert_true(Vector2i(1, 1) in step.affected_cells,
+			"AIC (0,0)==(0,3)--(4,3)==(4,1) must exclude (1,1)")
+	# Verify (1,1) genuinely sees both endpoints
+	assert_true(CrownGridSolver._cell_sees(Vector2i(1, 1), Vector2i(0, 0), 6, regions))
+	assert_true(CrownGridSolver._cell_sees(Vector2i(1, 1), Vector2i(4, 1), 6, regions))
+
+
