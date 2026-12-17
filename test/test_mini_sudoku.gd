@@ -28,6 +28,25 @@ const TEST_SOLUTION_6X6: Array[int] = [
 	6, 4, 2, 5, 3, 1,
 ]
 
+const _TEST_SAVES_PATH := "user://test_mini_sudoku_saves.cfg"
+var _original_gsm_path: String = ""
+
+
+func before_each() -> void:
+	_original_gsm_path = GameSaveManager.save_path
+	GameSaveManager.save_path = _TEST_SAVES_PATH
+	GameSaveManager.clear_all()
+
+
+func after_each() -> void:
+	GameSaveManager.clear_all()
+	GameSaveManager.save_path = _original_gsm_path
+
+
+func after_all() -> void:
+	if FileAccess.file_exists(_TEST_SAVES_PATH):
+		DirAccess.remove_absolute(_TEST_SAVES_PATH)
+
 
 # ---------------------------------------------------------------------------
 # 1. SudokuGridSpec

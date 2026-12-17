@@ -619,6 +619,203 @@ func test_adapter_migration_applied_for_v0_save() -> void:
 
 
 # ---------------------------------------------------------------------------
+# GameSaveAdapter — injectable store seam & GameSaveManager signal forwarding
+# ---------------------------------------------------------------------------
+
+class FakeSaveStore extends RefCounted:
+	var sections: Dictionary = {}
+	var write_calls: Array[Dictionary] = []
+	var read_calls: Array[String] = []
+	var clear_calls: Array[String] = []
+
+	func has_saved_game(game_id: String) -> bool:
+		return sections.has(game_id)
+
+	func write_raw_section(game_id: String, data: Dictionary, version: int = 1) -> void:
+		var stored: Dictionary = data.duplicate(true)
+		stored[GameSaveAdapter.VERSION_KEY] = version
+		sections[game_id] = stored
+		write_calls.append({"game_id": game_id, "version": version})
+
+	func read_raw_section(game_id: String) -> Dictionary:
+		if not sections.has(game_id):
+			return {}
+		read_calls.append(game_id)
+		return (sections[game_id] as Dictionary).duplicate(true)
+
+	func clear_save(game_id: String) -> void:
+		sections.erase(game_id)
+		clear_calls.append(game_id)
+
+
+class VersionedTestAdapter extends GameSaveAdapter:
+	var migrated_from_versions: Array[int] = []
+
+	func _get_game_id() -> String:
+		return "versioned_test"
+
+	func _get_save_version() -> int:
+		return 2
+
+	func _migrate(data: Dictionary, from_version: int) -> Dictionary:
+		migrated_from_versions.append(from_version)
+		var upgraded: Dictionary = data.duplicate(true)
+		if upgraded.has("legacy"):
+			upgraded["upgraded"] = upgraded["legacy"]
+			upgraded.erase("legacy")
+		return upgraded
+
+	func _can_resume_from(data: Dictionary) -> bool:
+		return data.has("upgraded") and not bool(data.get("is_completed", false))
+
+
+func test_adapter_delegates_all_io_to_injected_fake_store() -> void:
+	var store := FakeSaveStore.new()
+	var adapter := SudokuSaveAdapter.new(store)
+	var state: Dictionary = {
+		"puzzle": _make_array(81, 1),
+		"solution": _make_array(81, 5),
+		"current_grid": _make_array(81, 1),
+		"difficulty": 2,
+	}
+
+	assert_false(adapter.has_save())
+	adapter.save(state)
+	assert_true(adapter.has_save())
+	assert_false(GameSaveManager.has_saved_game("sudoku"),
+		"Injected fake store must not touch the autoload GameSaveManager")
+	assert_eq(store.write_calls.size(), 1)
+	assert_eq(store.write_calls[0]["game_id"], "sudoku")
+	assert_eq(store.write_calls[0]["version"], 1)
+
+	assert_true(adapter.can_resume())
+	var restored: Dictionary = adapter.restore()
+	assert_eq(restored["difficulty"], 2)
+	assert_false(restored.has(GameSaveAdapter.VERSION_KEY))
+	assert_true(store.read_calls.size() >= 2)
+
+	var resumable: Dictionary = adapter.restore_if_resumable()
+	assert_eq(resumable["difficulty"], 2)
+
+	adapter.clear()
+	assert_false(adapter.has_save())
+	assert_eq(store.clear_calls, ["sudoku"])
+
+
+func test_adapter_with_injected_store_runs_versioned_migration() -> void:
+	var store := FakeSaveStore.new()
+	store.write_raw_section("versioned_test", {"legacy": 7, "is_completed": false}, 1)
+	var adapter := VersionedTestAdapter.new(store)
+
+	var restored: Dictionary = adapter.restore()
+	assert_eq(adapter.migrated_from_versions, [1], "v1 save must trigger _migrate(data, 1)")
+	assert_false(restored.has("legacy"))
+	assert_eq(restored["upgraded"], 7)
+	assert_false(restored.has(GameSaveAdapter.VERSION_KEY))
+
+	# Saving through the v2 adapter stamps version 2 so subsequent loads skip _migrate.
+	adapter.save({"upgraded": 9, "is_completed": false})
+	assert_eq(store.write_calls[store.write_calls.size() - 1]["version"], 2)
+	var restored_v2: Dictionary = adapter.restore()
+	assert_eq(restored_v2["upgraded"], 9)
+	assert_eq(adapter.migrated_from_versions.size(), 1,
+		"v2 save must not re-run _migrate")
+
+
+func test_adapter_with_injected_store_restore_if_resumable_validates_after_migration() -> void:
+	var store := FakeSaveStore.new()
+	store.write_raw_section("versioned_test", {"legacy": 11, "is_completed": false}, 1)
+	var adapter := VersionedTestAdapter.new(store)
+
+	var valid: Dictionary = adapter.restore_if_resumable()
+	assert_eq(valid.get("upgraded", -1), 11)
+
+	store.write_raw_section("versioned_test", {"legacy": 11, "is_completed": true}, 1)
+	assert_eq(adapter.restore_if_resumable(), {})
+
+
+func test_adapter_accepts_isolated_game_save_manager_instance() -> void:
+	var adapter := SudokuSaveAdapter.new(save_mgr)
+	var state: Dictionary = {
+		"puzzle": _make_array(81, 1),
+		"solution": _make_array(81, 5),
+		"current_grid": _make_array(81, 1),
+	}
+	adapter.save(state)
+	assert_true(save_mgr.has_saved_game("sudoku"))
+	assert_false(GameSaveManager.has_saved_game("sudoku"),
+		"Adapter bound to an isolated GameSaveManager must not write to the autoload")
+	assert_true(adapter.can_resume())
+	adapter.clear()
+	assert_false(save_mgr.has_saved_game("sudoku"))
+
+
+func test_adapter_emits_game_save_manager_signals_on_save_load_clear() -> void:
+	var saved_ids: Array[String] = []
+	var loaded_ids: Array[String] = []
+	var cleared_ids: Array[String] = []
+	save_mgr.game_saved.connect(func(gid: String) -> void: saved_ids.append(gid))
+	save_mgr.game_loaded.connect(func(gid: String) -> void: loaded_ids.append(gid))
+	save_mgr.game_cleared.connect(func(gid: String) -> void: cleared_ids.append(gid))
+
+	var adapter := SudokuSaveAdapter.new(save_mgr)
+	adapter.save({
+		"puzzle": _make_array(81, 1),
+		"solution": _make_array(81, 5),
+		"current_grid": _make_array(81, 1),
+	})
+	var restored: Dictionary = adapter.restore()
+	adapter.clear()
+
+	assert_false(restored.is_empty())
+	assert_eq(saved_ids, ["sudoku"], "adapter.save() must emit GameSaveManager.game_saved")
+	assert_eq(loaded_ids, ["sudoku"], "adapter.restore() must emit GameSaveManager.game_loaded")
+	assert_eq(cleared_ids, ["sudoku"], "adapter.clear() must emit GameSaveManager.game_cleared")
+
+
+func test_adapter_emits_autoload_signals_with_default_store() -> void:
+	var saved_ids: Array[String] = []
+	var loaded_ids: Array[String] = []
+	var cleared_ids: Array[String] = []
+	var on_saved := func(gid: String) -> void: saved_ids.append(gid)
+	var on_loaded := func(gid: String) -> void: loaded_ids.append(gid)
+	var on_cleared := func(gid: String) -> void: cleared_ids.append(gid)
+	GameSaveManager.game_saved.connect(on_saved)
+	GameSaveManager.game_loaded.connect(on_loaded)
+	GameSaveManager.game_cleared.connect(on_cleared)
+
+	var adapter := BlockudokuSaveAdapter.new()
+	adapter.save({"board_state": {"grid": []}, "available_blocks": [], "score": 50})
+	var restored: Dictionary = adapter.restore()
+	adapter.clear()
+
+	GameSaveManager.game_saved.disconnect(on_saved)
+	GameSaveManager.game_loaded.disconnect(on_loaded)
+	GameSaveManager.game_cleared.disconnect(on_cleared)
+
+	assert_eq(restored.get("score", 0), 50)
+	assert_eq(saved_ids, ["blockudoku"])
+	assert_eq(loaded_ids, ["blockudoku"])
+	assert_eq(cleared_ids, ["blockudoku"])
+
+
+func test_adapter_does_not_emit_game_loaded_when_missing_or_corrupt() -> void:
+	var loaded_ids: Array[String] = []
+	save_mgr.game_loaded.connect(func(gid: String) -> void: loaded_ids.append(gid))
+
+	var adapter := SudokuSaveAdapter.new(save_mgr)
+	assert_eq(adapter.restore(), {})
+	assert_eq(loaded_ids, [], "Missing save must not emit game_loaded")
+
+	var f := FileAccess.open(save_mgr.save_path, FileAccess.WRITE)
+	if f:
+		f.store_string("NOT VALID CONFIGFILE")
+		f.close()
+	assert_eq(adapter.restore(), {})
+	assert_eq(loaded_ids, [], "Corrupted save file must not emit game_loaded")
+
+
+# ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 

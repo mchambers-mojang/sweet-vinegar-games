@@ -1,9 +1,10 @@
 class_name GameSaveAdapter extends RefCounted
 
 ## Base class for per-game save adapters.
-## Each adapter owns its own ConfigFile I/O, format versioning, and schema
-## migration for a single game section.  There is no GameSaveManager
-## intermediary — all reads and writes go directly through ConfigFile.
+## Owns per-game format versioning, schema migration, and resume-eligibility
+## validation for a single game section while delegating all file I/O,
+## corruption recovery, and signal emission to an underlying store
+## (defaulting to the GameSaveManager autoload; injectable for unit tests).
 ##
 ## Subclasses must override _get_game_id() and may override _can_resume_from()
 ## to add game-specific resume-eligibility checks (e.g. skip completed saves,
@@ -20,6 +21,13 @@ class_name GameSaveAdapter extends RefCounted
 ## Internal key used to stamp the version into each saved section.
 ## Stripped from Dictionaries returned to callers so they never see it.
 const VERSION_KEY := "_version"
+
+## Underlying save store — defaults to GameSaveManager; injectable in tests.
+var _store: Object = null
+
+
+func _init(p_store: Object = null) -> void:
+	_store = p_store if p_store != null else GameSaveManager
 
 
 ## Return the game_id used for saves (e.g. "sudoku", "shikaku").
@@ -39,13 +47,7 @@ func _get_save_version() -> int:
 
 ## Returns true if there is any persisted data for this game.
 func has_save() -> bool:
-	var config := ConfigFile.new()
-	var err := config.load(GameSaveManager.save_path)
-	if err != OK:
-		if err != ERR_FILE_NOT_FOUND:
-			push_warning("GameSaveAdapter: could not read save file (error %d)" % err)
-		return false
-	return config.has_section(_get_game_id())
+	return _store.has_saved_game(_get_game_id())
 
 
 ## Returns true if the saved state represents an in-progress game that
@@ -57,19 +59,9 @@ func can_resume() -> bool:
 	return _can_resume_from(_load_raw())
 
 
-## Persist game state to disk with a version stamp.
+## Persist game state to the store with this adapter's version stamp.
 func save(state: Dictionary) -> void:
-	var config := ConfigFile.new()
-	# ERR_FILE_NOT_FOUND is expected and safe on first save; all other errors
-	# are silently ignored because we are about to overwrite the file anyway.
-	config.load(GameSaveManager.save_path)
-	var game_id := _get_game_id()
-	if config.has_section(game_id):
-		config.erase_section(game_id)
-	config.set_value(game_id, VERSION_KEY, _get_save_version())
-	for key in state.keys():
-		config.set_value(game_id, str(key), state[key])
-	config.save(GameSaveManager.save_path)
+	_store.write_raw_section(_get_game_id(), state, _get_save_version())
 
 
 ## Load and return the persisted game state.  Returns {} if none exists or
@@ -81,13 +73,7 @@ func restore() -> Dictionary:
 
 ## Remove the persisted game state.
 func clear() -> void:
-	var config := ConfigFile.new()
-	if config.load(GameSaveManager.save_path) != OK:
-		return
-	var game_id := _get_game_id()
-	if config.has_section(game_id):
-		config.erase_section(game_id)
-		config.save(GameSaveManager.save_path)
+	_store.clear_save(_get_game_id())
 
 
 ## Override to inspect the raw save data and decide whether the game is
@@ -118,20 +104,12 @@ func restore_if_resumable() -> Dictionary:
 	return data
 
 
-## Internal: read ConfigFile section, strip version stamp, apply migration.
+## Internal: read section from store, strip version stamp, apply migration.
 func _load_raw() -> Dictionary:
-	var config := ConfigFile.new()
-	var err := config.load(GameSaveManager.save_path)
-	if err != OK:
-		if err != ERR_FILE_NOT_FOUND:
-			push_warning("GameSaveAdapter: could not read save file (error %d) — treating as no save" % err)
+	var raw: Dictionary = _store.read_raw_section(_get_game_id())
+	if raw.is_empty():
 		return {}
-	var game_id := _get_game_id()
-	if not config.has_section(game_id):
-		return {}
-	var data: Dictionary = {}
-	for key in config.get_section_keys(game_id):
-		data[key] = config.get_value(game_id, key)
+	var data: Dictionary = raw.duplicate(true)
 	var saved_version := int(data.get(VERSION_KEY, 0))
 	data.erase(VERSION_KEY)
 	if saved_version < _get_save_version():

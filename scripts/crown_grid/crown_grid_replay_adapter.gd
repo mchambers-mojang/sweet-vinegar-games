@@ -78,8 +78,8 @@ func apply_frame(frame: Dictionary, visual: Control, _suppress_effects: bool = f
 func should_include_frame(frame: Dictionary) -> bool:
 	var input_event: Dictionary = frame.get("input_event", {})
 	var event_type := str(input_event.get("type", ""))
-	return event_type in ["cell_state_changed", "exclusions_painted", "hint_applied", "board_state_snapshot"]
+	return event_type in get_visual_event_types()
 
 
 func get_visual_event_types() -> Array[String]:
-	return ["cell_state_changed", "exclusions_painted", "hint_applied", "board_state_snapshot", "game_completed"]
+	return ["cell_state_changed", "exclusions_painted", "hint_applied", "board_state_snapshot"]

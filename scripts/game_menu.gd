@@ -195,7 +195,7 @@ func _resume_game(data: Dictionary) -> void:
 func _on_abandon_confirmed() -> void:
 	if not config or config.abandon_stat_prefix.is_empty():
 		return
-	var save_data := GameSaveManager.load_game(config.game_id)
+	var save_data: Dictionary = _save_adapter.restore() if _save_adapter != null else GameSaveManager.load_game(config.game_id)
 	var stat_val: int = save_data.get(config.abandon_stat_save_key, config.abandon_stat_default)
 	GameStatsManager.increment_counter(config.game_id, config.abandon_stat_prefix + str(stat_val))
 	GameStatsManager.set_counter(config.game_id, "current_streak", 0)
@@ -412,21 +412,13 @@ func _get_button(property_name: String) -> Button:
 
 # --- Last-used option persistence ---
 
-const _PREFS_PATH := "user://settings.cfg"
-
 func _on_option_changed(index: int) -> void:
 	if not config:
 		return
-	var cfg := ConfigFile.new()
-	cfg.load(_PREFS_PATH)
-	cfg.set_value("last_mode", config.game_id, index)
-	cfg.save(_PREFS_PATH)
+	PlatformSettings.set_section_value("last_mode", config.game_id, index)
 
 
 func _load_last_option_index() -> int:
 	if not config:
 		return -1
-	var cfg := ConfigFile.new()
-	if cfg.load(_PREFS_PATH) != OK:
-		return -1
-	return cfg.get_value("last_mode", config.game_id, -1)
+	return int(PlatformSettings.get_section_value("last_mode", config.game_id, -1))

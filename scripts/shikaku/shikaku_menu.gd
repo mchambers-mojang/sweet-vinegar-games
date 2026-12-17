@@ -102,7 +102,7 @@ func _on_abandon_confirmed() -> void:
 	if not config or config.abandon_stat_prefix.is_empty():
 		super._on_abandon_confirmed()
 		return
-	var save_data := GameSaveManager.load_game(config.game_id)
+	var save_data: Dictionary = _save_adapter.restore() if _save_adapter != null else GameSaveManager.load_game(config.game_id)
 	var stat_val: int = save_data.get(config.abandon_stat_save_key, config.abandon_stat_default)
 	var saved_mode: int = save_data.get("mode", ShikakuLogic.RULE_SET_STANDARD)
 	var prefix: String
