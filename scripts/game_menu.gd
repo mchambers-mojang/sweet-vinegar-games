@@ -60,9 +60,10 @@ func _has_save_support() -> bool:
 
 
 ## Return a GameSaveAdapter for this game, or null to fall back to direct
-## GameSaveManager calls.  Override in concrete menus.
+## GameSaveManager calls. Defaults to resolving the adapter registered for
+## _get_game_id() in GameRegistry; override only for custom construction.
 func _get_save_adapter() -> GameSaveAdapter:
-	return null
+	return GameRegistry.create_save_adapter(_get_game_id())
 
 
 ## Called after base _ready() completes.
@@ -90,13 +91,15 @@ func _on_menu_ready() -> void:
 	# Leaderboard button is wired in _ready() via _setup_leaderboard_button()
 
 
-## Adds a "Leaderboard" button below stats (if leaderboard modes are configured).
-func _setup_leaderboard_button(stats_btn: Button) -> void:
-	if not config or config.leaderboard_modes.is_empty():
-		return
-	# Collect only non-empty modes and their labels from the option dropdown
+## Build leaderboard mode/label lists and the pre-selected index matching the
+## current menu selection. Returns:
+##   { "modes": PackedStringArray, "labels": PackedStringArray, "selected_index": int }
+## Override in subclasses that append variant modes (e.g. Sudoku, Shikaku).
+func _get_leaderboard_entries() -> Dictionary:
 	var modes: PackedStringArray = PackedStringArray()
 	var labels: PackedStringArray = PackedStringArray()
+	if not config or config.leaderboard_modes.is_empty():
+		return {"modes": modes, "labels": labels, "selected_index": 0}
 	var opt_btn: OptionButton = null
 	if not config.option_button_unique_name.is_empty():
 		opt_btn = get_node_or_null("%" + config.option_button_unique_name) as OptionButton
@@ -109,23 +112,37 @@ func _setup_leaderboard_button(stats_btn: Button) -> void:
 			labels.append(opt_btn.get_item_text(i))
 		else:
 			labels.append(m.capitalize())
-	if modes.is_empty():
+	var current_opt_idx := _get_current_option_index()
+	var selected_lb_idx := 0
+	# Map the option dropdown index to our filtered modes list
+	if current_opt_idx >= 0 and current_opt_idx < config.leaderboard_modes.size():
+		var current_mode: String = config.leaderboard_modes[current_opt_idx]
+		for j in range(modes.size()):
+			if modes[j] == current_mode:
+				selected_lb_idx = j
+				break
+	return {
+		"modes": modes,
+		"labels": labels,
+		"selected_index": selected_lb_idx,
+	}
+
+
+## Adds a "Leaderboard" button below stats (if leaderboard modes are configured).
+func _setup_leaderboard_button(stats_btn: Button) -> void:
+	var initial_entries := _get_leaderboard_entries()
+	var initial_modes: PackedStringArray = initial_entries.get("modes", PackedStringArray())
+	if initial_modes.is_empty():
 		return
 	# Create button
 	var btn := Button.new()
 	btn.text = "Leaderboard"
 	btn.custom_minimum_size = Vector2(0, 50)
 	btn.pressed.connect(func() -> void:
-		# Determine which mode index to pre-select
-		var current_opt_idx := _get_current_option_index()
-		var selected_lb_idx := 0
-		# Map the option dropdown index to our filtered modes list
-		if current_opt_idx >= 0 and current_opt_idx < config.leaderboard_modes.size():
-			var current_mode: String = config.leaderboard_modes[current_opt_idx]
-			for j in range(modes.size()):
-				if modes[j] == current_mode:
-					selected_lb_idx = j
-					break
+		var entries := _get_leaderboard_entries()
+		var modes: PackedStringArray = entries.get("modes", PackedStringArray())
+		var labels: PackedStringArray = entries.get("labels", PackedStringArray())
+		var selected_lb_idx: int = int(entries.get("selected_index", 0))
 		var return_path := _get_menu_scene_path()
 		SceneTransition.navigate(Scenes.LEADERBOARD, func(screen: Node) -> void:
 			screen.setup(config.game_id, modes, labels, config.leaderboard_is_time_based, selected_lb_idx, return_path)
@@ -141,13 +158,21 @@ func _setup_leaderboard_button(stats_btn: Button) -> void:
 			vbox.add_child(btn)
 
 
+## Build LaunchParams for starting a new game with the given resolved option value.
+## Override in subclasses that carry extra launch options (e.g. rule_set).
+func _build_launch_params(option_value: int) -> LaunchParams:
+	if not config:
+		return LaunchParams.new()
+	return config.build_launch_params(option_value)
+
+
 ## Called when starting a new game.
-## Builds a LaunchParams from the current option value and calls
+## Builds a LaunchParams via _build_launch_params() and calls
 ## game_scene.launch(params).
 func _start_game() -> void:
 	if not config:
 		return
-	var params := config.build_launch_params(_get_current_option_value())
+	var params := _build_launch_params(_get_current_option_value())
 	SceneTransition.navigate(config.game_scene_path, func(game_scene: Node) -> void:
 		game_scene.launch(params)
 	)

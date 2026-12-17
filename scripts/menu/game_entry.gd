@@ -16,6 +16,14 @@ extends Resource
 ## Optional icon resource path (e.g. "res://assets/icons/sudoku.svg").
 @export var icon: String = ""
 
+## Optional save adapter script (subclass of GameSaveAdapter).
+## Leave null for games without persistent save support (e.g. Carom).
+@export var save_adapter_script: Script = null
+
+## Optional replay adapter script (subclass of GameReplayAdapter).
+## Leave null for games that do not support generic replay playback.
+@export var replay_adapter_script: Script = null
+
 ## Unlock rule controlling button visibility.
 ## "" (empty)    — always visible (default)
 ## "secret_tap"  — hidden until the player taps the title area rapidly

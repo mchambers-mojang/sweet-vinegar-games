@@ -110,10 +110,6 @@ func _get_scene_path() -> String:
 	return Scenes.SUDOKU_GAME
 
 
-func _get_save_adapter() -> GameSaveAdapter:
-	return SudokuSaveAdapter.new()
-
-
 func _get_help_topic() -> String:
 	match rule_set:
 		RULE_SET_ANTI_KNIGHT:

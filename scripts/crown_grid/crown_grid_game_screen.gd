@@ -62,10 +62,6 @@ func _get_scene_path() -> String:
 	return CROWN_GRID_GAME_SCENE
 
 
-func _get_save_adapter() -> GameSaveAdapter:
-	return CrownGridSaveAdapter.new()
-
-
 func _is_initialized() -> bool:
 	return logic.size > 0 and not logic.regions.is_empty()
 

@@ -57,10 +57,6 @@ func _get_scene_path() -> String:
 	return _SCENE_GAME
 
 
-func _get_save_adapter() -> GameSaveAdapter:
-	return NumberPathSaveAdapter.new()
-
-
 func _is_initialized() -> bool:
 	return not logic.checkpoints.is_empty()
 

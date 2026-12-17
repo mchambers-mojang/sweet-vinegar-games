@@ -5,7 +5,3 @@ class_name CrownGridMenu
 
 func _init() -> void:
 	config = preload("res://assets/menu/crown_grid_menu.tres")
-
-
-func _get_save_adapter() -> GameSaveAdapter:
-	return CrownGridSaveAdapter.new()

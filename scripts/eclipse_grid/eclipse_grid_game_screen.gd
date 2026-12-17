@@ -48,10 +48,6 @@ func _get_scene_path() -> String:
 	return SCENE_GAME
 
 
-func _get_save_adapter() -> GameSaveAdapter:
-	return EclipseGridSaveAdapter.new()
-
-
 func _is_initialized() -> bool:
 	return logic.size > 0
 

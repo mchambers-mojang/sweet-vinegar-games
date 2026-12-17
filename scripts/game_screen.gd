@@ -127,9 +127,10 @@ func _get_help_topic() -> String:
 
 
 ## Return a GameSaveAdapter for this game, or null to fall back to direct
-## GameSaveManager calls.  Override in concrete game screens.
+## GameSaveManager calls. Defaults to resolving the adapter registered for
+## _get_game_id() in GameRegistry; override only for custom construction.
 func _get_save_adapter() -> GameSaveAdapter:
-	return null
+	return GameRegistry.create_save_adapter(_get_game_id())
 
 
 ## Called after the base lifecycle setup is complete.

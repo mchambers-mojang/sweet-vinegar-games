@@ -8,7 +8,6 @@ extends GutTest
 ## labels/mapping, LaunchParams backward compatibility, and legacy behavior.
 
 const ReplayPlayerScript := preload("res://scripts/replays/replay_player.gd")
-const ReplaysScreenScript := preload("res://scripts/replays/replays_screen.gd")
 const SudokuStatsScreenScript := preload("res://scripts/sudoku/sudoku_stats_screen.gd")
 
 const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path"]
@@ -60,6 +59,76 @@ func test_new_games_have_no_unlock_rule() -> void:
 		if entry.id in NEW_GAME_IDS:
 			assert_eq(entry.unlock_rule, "",
 				"Distinct game '%s' should always be visible in the Hub" % entry.id)
+
+
+func test_registry_get_entry_resolves_registered_and_rejects_unknown() -> void:
+	for entry: GameEntry in GameRegistry.ENTRIES:
+		assert_eq(GameRegistry.get_entry(entry.id), entry,
+			"GameRegistry.get_entry must resolve '%s'" % entry.id)
+	assert_null(GameRegistry.get_entry(""))
+	assert_null(GameRegistry.get_entry("does_not_exist"))
+
+
+func test_registry_adapter_completeness_across_all_entries() -> void:
+	var supported_replays := GameRegistry.get_replay_supported_game_ids()
+	for entry: GameEntry in GameRegistry.ENTRIES:
+		var save_adapter := GameRegistry.create_save_adapter(entry.id)
+		if entry.save_adapter_script != null:
+			assert_not_null(save_adapter,
+				"Registered save_adapter_script must instantiate for '%s'" % entry.id)
+			assert_eq(save_adapter._get_game_id(), entry.id,
+				"Save adapter game_id must match GameEntry.id for '%s'" % entry.id)
+		else:
+			assert_null(save_adapter,
+				"Entry '%s' without save_adapter_script must return null" % entry.id)
+
+		var replay_adapter := GameRegistry.create_replay_adapter(entry.id)
+		if entry.replay_adapter_script != null:
+			assert_true(GameRegistry.supports_replay(entry.id),
+				"supports_replay must be true for '%s'" % entry.id)
+			assert_true(entry.id in supported_replays,
+				"get_replay_supported_game_ids must include '%s'" % entry.id)
+			assert_not_null(replay_adapter,
+				"Registered replay_adapter_script must instantiate for '%s'" % entry.id)
+		else:
+			assert_false(GameRegistry.supports_replay(entry.id),
+				"supports_replay must be false for '%s'" % entry.id)
+			assert_false(entry.id in supported_replays,
+				"get_replay_supported_game_ids must omit '%s'" % entry.id)
+			assert_null(replay_adapter,
+				"Entry '%s' without replay_adapter_script must return null" % entry.id)
+
+	assert_null(GameRegistry.create_save_adapter("does_not_exist"))
+	assert_null(GameRegistry.create_replay_adapter("does_not_exist"))
+	assert_false(GameRegistry.supports_replay("does_not_exist"))
+
+
+func test_registry_save_adapter_types_for_all_puzzle_games() -> void:
+	assert_true(GameRegistry.create_save_adapter("sudoku") is SudokuSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("shikaku") is ShikakuSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("blockudoku") is BlockudokuSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("crown_grid") is CrownGridSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("eclipse_grid") is EclipseGridSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("number_path") is NumberPathSaveAdapter)
+	assert_null(GameRegistry.create_save_adapter("carom"))
+
+
+func test_all_puzzle_game_screens_resolve_matching_save_adapter() -> void:
+	var game_screens := {
+		"sudoku": "res://scripts/sudoku/sudoku_game_screen.gd",
+		"shikaku": "res://scripts/shikaku/shikaku_game_screen.gd",
+		"blockudoku": "res://scripts/blockudoku/blockudoku_game_screen.gd",
+		"crown_grid": "res://scripts/crown_grid/crown_grid_game_screen.gd",
+		"eclipse_grid": "res://scripts/eclipse_grid/eclipse_grid_game_screen.gd",
+		"number_path": "res://scripts/number_path/number_path_game_screen.gd",
+	}
+	for expected_id: String in game_screens.keys():
+		var screen: GameScreen = load(game_screens[expected_id]).new()
+		var adapter := screen._get_save_adapter()
+		assert_not_null(adapter, "%s must resolve a save adapter via GameRegistry" % expected_id)
+		assert_eq(adapter._get_game_id(), expected_id,
+			"%s GameScreen save adapter id must match" % expected_id)
+		screen.free()
 
 
 # ---------------------------------------------------------------------------
@@ -118,18 +187,24 @@ func test_leaderboard_keys_are_unique_across_new_games() -> void:
 
 func test_replay_factory_returns_adapter_for_supported_games() -> void:
 	var player := ReplayPlayerScript.new()
+	var supported := GameRegistry.get_replay_supported_game_ids()
+	assert_eq(supported.size(), 6, "All 6 puzzle games must support replay playback")
 	var seen: Dictionary = {}
-	for game_mode in ReplaysScreenScript.SUPPORTED_GAME_MODES:
+	for game_mode in supported:
 		assert_false(seen.has(game_mode), "Replay allowlist contains duplicate '%s'" % game_mode)
 		seen[game_mode] = true
+		assert_true(GameRegistry.supports_replay(game_mode))
 		var adapter: GameReplayAdapter = player._create_adapter(game_mode)
 		assert_not_null(adapter,
-			"Replay factory must support allowlisted game '%s'" % game_mode)
+			"Replay factory must support registered replay game '%s'" % game_mode)
 	player.free()
 
 
-func test_replay_factory_returns_correct_new_adapter_types() -> void:
+func test_replay_factory_returns_correct_adapter_types() -> void:
 	var player := ReplayPlayerScript.new()
+	assert_true(player._create_adapter("sudoku") is SudokuReplayAdapter)
+	assert_true(player._create_adapter("shikaku") is ShikakuReplayAdapter)
+	assert_true(player._create_adapter("blockudoku") is BlockudokuReplayAdapter)
 	assert_true(player._create_adapter("crown_grid") is CrownGridReplayAdapter)
 	assert_true(player._create_adapter("eclipse_grid") is EclipseGridReplayAdapter)
 	assert_true(player._create_adapter("number_path") is NumberPathReplayAdapter)

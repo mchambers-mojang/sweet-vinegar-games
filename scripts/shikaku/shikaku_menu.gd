@@ -25,10 +25,6 @@ func _init() -> void:
 	config = preload("res://assets/menu/shikaku_menu.tres")
 
 
-func _get_save_adapter() -> GameSaveAdapter:
-	return ShikakuSaveAdapter.new()
-
-
 func _get_help_topic() -> String:
 	return "shikaku_shapes" if _mode_index == MODE_SHAPES else "shikaku"
 
@@ -67,76 +63,33 @@ func _inject_mode_row() -> void:
 	vbox.move_child(row, size_row.get_index() + 1)
 
 
-## Override _start_game to include the mode in LaunchParams.
-func _start_game() -> void:
-	if not config:
-		return
-	var params := _build_launch_params(_get_current_option_value())
-	SceneTransition.navigate(config.game_scene_path, func(game_scene: Node) -> void:
-		game_scene.launch(params)
-	)
-
-
 func _build_launch_params(option_value: int) -> LaunchParams:
-	var params := config.build_launch_params(option_value)
+	var params := super._build_launch_params(option_value)
 	params.rule_set = _mode_index
 	return params
 
 
-## Override _setup_leaderboard_button to add Shapes-mode leaderboard entries.
-func _setup_leaderboard_button(stats_btn: Button) -> void:
-	if not config or config.leaderboard_modes.is_empty():
-		return
+func _get_leaderboard_entries() -> Dictionary:
+	var entries := super._get_leaderboard_entries()
+	var modes: PackedStringArray = entries["modes"]
+	var labels: PackedStringArray = entries["labels"]
+	if modes.is_empty():
+		return entries
 
-	# Standard modes from config
-	var modes: PackedStringArray = PackedStringArray()
-	var labels: PackedStringArray = PackedStringArray()
-	var opt_btn := get_node_or_null("%SizeButton") as OptionButton
-	for i in range(config.leaderboard_modes.size()):
-		var m: String = config.leaderboard_modes[i]
-		if m.is_empty():
-			continue
-		modes.append(m)
-		if opt_btn and i < opt_btn.item_count:
-			labels.append(opt_btn.get_item_text(i))
-		else:
-			labels.append(m)
-
-	# Shapes modes
+	var std_count := modes.size()
 	for i in range(SHAPES_LEADERBOARD_MODES.size()):
 		modes.append(SHAPES_LEADERBOARD_MODES[i])
 		labels.append(SHAPES_LEADERBOARD_LABELS[i])
 
-	if modes.is_empty():
-		return
-
-	var btn := Button.new()
-	btn.text = "Leaderboard"
-	btn.custom_minimum_size = Vector2(0, 50)
-	btn.pressed.connect(func() -> void:
-		var size_idx := _get_current_option_index()
-		var std_count: int = 0
-		for m in config.leaderboard_modes:
-			if not m.is_empty():
-				std_count += 1
-		var selected_lb_idx := 0
-		if _mode_index == MODE_SHAPES:
-			selected_lb_idx = std_count + mini(size_idx, SHAPES_LEADERBOARD_MODES.size() - 1)
-		else:
-			selected_lb_idx = mini(size_idx, std_count - 1)
-		var return_path := _get_menu_scene_path()
-		SceneTransition.navigate(Scenes.LEADERBOARD, func(screen: Node) -> void:
-			screen.setup(config.game_id, modes, labels, config.leaderboard_is_time_based, selected_lb_idx, return_path)
-		)
-	)
-
-	if stats_btn:
-		stats_btn.get_parent().add_child(btn)
-		stats_btn.get_parent().move_child(btn, stats_btn.get_index() + 1)
-	else:
-		var vbox := find_child("VBoxContainer", true, false)
-		if vbox:
-			vbox.add_child(btn)
+	var size_idx := _get_current_option_index()
+	var selected_lb_idx: int = entries["selected_index"]
+	if _mode_index == MODE_SHAPES:
+		selected_lb_idx = std_count + clampi(size_idx, 0, SHAPES_LEADERBOARD_MODES.size() - 1)
+	return {
+		"modes": modes,
+		"labels": labels,
+		"selected_index": selected_lb_idx,
+	}
 
 
 func _on_mode_changed(index: int) -> void:

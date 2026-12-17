@@ -58,8 +58,8 @@ This feature may edit:
 
 - `scripts/sudoku/`
 - Sudoku Game/Menu scenes where required
-- `scripts/save/sudoku_save_adapter.gd`
-- `scripts/replays/sudoku_replay_adapter.gd`
+- `scripts/sudoku/sudoku_save_adapter.gd`
+- `scripts/sudoku/sudoku_replay_adapter.gd`
 - Sudoku-specific menu resources when unavoidable
 - Sudoku tests
 
