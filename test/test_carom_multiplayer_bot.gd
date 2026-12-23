@@ -164,6 +164,7 @@ func test_bot_drives_local_turret_through_real_netcode_and_rematches() -> void:
 
 	assert_eq(host_ctrl.phase, CaromOnlineMatchController.Phase.PLAYING, "Host bot should reach PLAYING")
 	assert_eq(joiner_ctrl.phase, CaromOnlineMatchController.Phase.PLAYING, "Joiner peer should reach PLAYING")
+	_assert_puck_pair(host_ctrl, joiner_ctrl)
 
 	var bot_turret := host_ctrl.get_local_turret()
 	assert_not_null(bot_turret)
@@ -211,6 +212,17 @@ func test_bot_drives_local_turret_through_real_netcode_and_rematches() -> void:
 	assert_true(joiner_rematched["ok"], "Joiner should complete rematch handshake")
 	assert_eq(host_ctrl.phase, CaromOnlineMatchController.Phase.PLAYING)
 	assert_eq(joiner_ctrl.phase, CaromOnlineMatchController.Phase.PLAYING)
+	_assert_puck_pair(host_ctrl, joiner_ctrl)
 
 	host_ctrl.shutdown()
 	joiner_ctrl.shutdown()
+
+
+func _assert_puck_pair(host: CaromOnlineMatchController, joiner: CaromOnlineMatchController) -> void:
+	assert_eq(host.get_local_turret().ai_controller.puck, host.setup.pucks[1],
+		"The south bot should open on the star, not the first puck in spawn order")
+	for controller in [host, joiner]:
+		var bridge: CaromSimBridge = controller._bridge
+		assert_eq(bridge._puck_body_ids.size(), 2)
+		assert_eq(bridge._sim.get_body(bridge._puck_body_ids[0]).shape, SimBody.Shape.POLYGON)
+		assert_eq(bridge._sim.get_body(bridge._puck_body_ids[1]).shape, SimBody.Shape.STAR)

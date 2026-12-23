@@ -13,8 +13,14 @@ extends RefCounted
 ## FP.from_float(1.0/30.0) = round(65536/30) = 2185
 const DT: int = 2185
 
+## Integrate and resolve contacts three times per tick to reduce tunneling.
+const SUBSTEPS: int = 3
+
 ## Tick rate: the sim advances 30 steps per real second.
 const TICKS_PER_SECOND: int = 30
+
+## Cap total spin at 1.5 revolutions per second, in radians per tick.
+const MAX_ANGULAR: int = 20588
 
 ## Maximum speed a body may reach (FP). Clamp applied after integration.
 ## Default: 30 units/tick  → 900 units/second at 30 Hz
@@ -26,6 +32,10 @@ const MATCH_DURATION_TICKS: int = TICKS_PER_SECOND * 180
 
 ## Max int64 sentinel used to initialise a "smallest depth found so far" accumulator.
 const _MAX_INT: int = 0x7FFFFFFFFFFFFFFF
+
+## Allow for rounding when comparing projected distances and substep fractions.
+const _DEPTH_EPSILON := 4
+const _TIME_EPSILON := FP.ONE / 1024
 
 ## Fixed-point π constants (48.16 format).
 const FP_PI: int      = 205887   # ≈ π   * 65536
@@ -59,7 +69,7 @@ var time_expired: bool = false
 
 ## Collision events recorded during the last advance() call.
 ## Each entry is {body_id: int, other_id: int, pos_x: int, pos_y: int}.
-## other_id = -1 for wall collisions. Populated in _resolve_circle_circle and _resolve_circle_wall.
+## other_id = -1 for wall collisions.
 var collision_events: Array = []
 
 # ---------------------------------------------------------------------------
@@ -93,9 +103,6 @@ func add_zone(zone: SimZone) -> void:
 func advance(_inputs: Dictionary = {}) -> void:
 	zone_events = []
 	collision_events = []
-	# Use substeps for integration + collision to reduce tunneling.
-	# Each substep moves bodies by DT/SUBSTEPS then resolves collisions.
-	const SUBSTEPS: int = 3
 	for _sub in range(SUBSTEPS):
 		_integrate_substep(SUBSTEPS)
 		_detect_and_resolve()
@@ -179,18 +186,17 @@ func _integrate_substep(substeps: int) -> void:
 			var keep: int = FP.ONE - sub_damping
 			b.velocity = FP.FPVec2.scale(b.velocity, keep)
 		# Polygon rotation (advance by angular_velocity / substeps)
-		if b.shape == SimBody.Shape.POLYGON and b.angular_velocity != 0:
+		if b.shape != SimBody.Shape.CIRCLE and b.angular_velocity != 0:
 			b.rotation = (b.rotation + b.angular_velocity / substeps) % FP_TWO_PI
 			if b.rotation < 0:
 				b.rotation += FP_TWO_PI
 
 
-## Apply angular velocity cap and damping once per full tick (not per substep).
+## Apply angular damping once per full tick (not per substep).
 func _apply_angular_damping() -> void:
-	const MAX_ANGULAR: int = 20588  # ~1.5 rot/sec
 	for id: int in _bodies:
 		var b: SimBody = _bodies[id]
-		if b.shape != SimBody.Shape.POLYGON or b.angular_velocity == 0:
+		if b.shape == SimBody.Shape.CIRCLE or b.angular_velocity == 0:
 			continue
 		b.angular_velocity = clampi(b.angular_velocity, -MAX_ANGULAR, MAX_ANGULAR)
 		# Gentle damping: ~5% per tick for natural spin-down
@@ -203,23 +209,33 @@ func _apply_angular_damping() -> void:
 # ---------------------------------------------------------------------------
 
 func _detect_and_resolve() -> void:
-	var ids: Array = _bodies.keys()
+	var bodies := _bodies.values()
 	# Body–body
-	for i in range(ids.size()):
-		for j in range(i + 1, ids.size()):
-			var a: SimBody = _bodies[ids[i]]
-			var b: SimBody = _bodies[ids[j]]
-			if a.shape == SimBody.Shape.CIRCLE and b.shape == SimBody.Shape.CIRCLE:
+	for i in range(bodies.size()):
+		var a: SimBody = bodies[i]
+		var a_circle := a.shape == SimBody.Shape.CIRCLE
+		for j in range(i + 1, bodies.size()):
+			var b: SimBody = bodies[j]
+			var b_circle := b.shape == SimBody.Shape.CIRCLE
+			# Reject distant pairs before allocating vectors or rotating vertices.
+			var reach := a.radius + b.radius
+			if a_circle != b_circle:
+				# A grazing projectile can already be outside at the end of the sweep.
+				var speed := maxi(absi(b.velocity.x - a.velocity.x), absi(b.velocity.y - a.velocity.y))
+				reach += FP.mul(speed, DT / SUBSTEPS) + 1
+			if a.radius > 0 and b.radius > 0 and (
+					absi(b.position.x - a.position.x) > reach or absi(b.position.y - a.position.y) > reach):
+				continue
+			if a_circle and b_circle:
 				_resolve_circle_circle(a, b)
-			elif a.shape == SimBody.Shape.CIRCLE and b.shape == SimBody.Shape.POLYGON:
+			elif a_circle:
 				_resolve_polygon_circle(b, a)
-			elif a.shape == SimBody.Shape.POLYGON and b.shape == SimBody.Shape.CIRCLE:
+			elif b_circle:
 				_resolve_polygon_circle(a, b)
-			elif a.shape == SimBody.Shape.POLYGON and b.shape == SimBody.Shape.POLYGON:
+			else:
 				_resolve_polygon_polygon(a, b)
 	# Body–wall
-	for id: int in _bodies:
-		var body: SimBody = _bodies[id]
+	for body: SimBody in bodies:
 		for wall: SimWall in _walls:
 			if body.shape == SimBody.Shape.CIRCLE:
 				_resolve_circle_wall(body, wall)
@@ -344,81 +360,142 @@ func _resolve_circle_wall(body: SimBody, wall: SimWall) -> void:
 	# Record collision event for render adapters
 	collision_events.append({body_id = body.id, other_id = -1, pos_x = body.position.x, pos_y = body.position.y})
 
-# --- Polygon–Circle (SAT nearest-edge approach) ---
+# --- Puck contacts ---
+
+## The star is the union of two triangles, not the convex hull of its tips.
+## Test both before moving either body so a notch produces just one impulse.
+func _convex_parts(body: SimBody) -> Array:
+	var v := _world_vertices(body)
+	if body.shape == SimBody.Shape.STAR:
+		return [[v[0], v[4], v[8]], [v[2], v[6], v[10]]]
+	return [v]
+
+
+## Clear both planes with one correction. A centered hit uses their bisector
+## rather than amplifying a few bits of rounding error into sideways spin.
+func _merge_contacts(a: Dictionary, b: Dictionary) -> Dictionary:
+	if a.is_empty():
+		return b
+	if b.is_empty():
+		return a
+	if b.depth > a.depth:
+		return _merge_contacts(b, a)
+	var alignment := FP.FPVec2.dot(a.normal, b.normal)
+	if FP.mul(a.depth, alignment) >= b.depth or absi(alignment) >= FP.ONE - _DEPTH_EPSILON:
+		return a
+	var normal: Dictionary
+	if a.depth - b.depth <= _DEPTH_EPSILON:
+		normal = FP.FPVec2.normalize(FP.FPVec2.add(a.normal, b.normal))
+	else:
+		# Slide along the deeper plane until the other is also clear.
+		var tangent := FP.FPVec2.make(-a.normal.y, a.normal.x)
+		var across := FP.FPVec2.dot(tangent, b.normal)
+		if across == 0:
+			return a
+		var slope := FP.div(FP.div(b.depth, a.depth) - alignment, across)
+		normal = FP.FPVec2.normalize(FP.FPVec2.add(a.normal, FP.FPVec2.scale(tangent, slope)))
+	var projection := FP.FPVec2.dot(normal, a.normal)
+	if projection <= 0:
+		return a
+	return {normal = normal, depth = FP.div(a.depth, projection)}
+
+
+# --- Polygon–Circle ---
 
 func _resolve_polygon_circle(poly: SimBody, circle: SimBody) -> void:
-	var verts: Array = _world_vertices(poly)
-	if verts.is_empty():
-		return
+	var rel_v := FP.FPVec2.sub(circle.velocity, poly.velocity)
+	var travel := FP.FPVec2.scale(rel_v, DT / SUBSTEPS)
+	var contact := {}
+	for part: Array in _convex_parts(poly):
+		var hit := _convex_circle_contact(part, circle, travel)
+		if hit.is_empty():
+			continue
+		# Larger rewind means earlier in the flight. A later hit can be on
+		# a hidden edge; only combine simultaneous hits at the notch.
+		if contact.is_empty() or hit.rewind > contact.rewind + _TIME_EPSILON:
+			contact = hit
+		elif absi(hit.rewind - contact.rewind) <= _TIME_EPSILON:
+			contact = _merge_contacts(contact, hit)
+	if not contact.is_empty():
+		if contact.get("rewind", 0) > 0:
+			contact.correction = FP.FPVec2.scale(travel, -contact.rewind)
+		_resolve_puck_contact(poly, circle, contact)
 
-	var min_depth: int = _MAX_INT
-	var best_normal: Dictionary = FP.FPVec2.make(0, 0)
-	var colliding: bool = false
 
-	var n: int = verts.size()
-	for i in range(n):
-		var va: Dictionary = verts[i]
-		var vb: Dictionary = verts[(i + 1) % n]
-
-		# Edge normal (left-hand perpendicular, normalised)
-		var edge: Dictionary   = FP.FPVec2.sub(vb, va)
-		var edge_normal: Dictionary = FP.FPVec2.normalize(FP.FPVec2.make(-edge.y, edge.x))
-
-		# Project circle centre onto axis
-		var to_circle: Dictionary = FP.FPVec2.sub(circle.position, va)
-		var dist_on_axis: int     = FP.FPVec2.dot(to_circle, edge_normal)
-
-		if dist_on_axis >= circle.radius:
-			return  # Separating axis found — no collision
-
-		var depth: int = circle.radius - dist_on_axis
+## Intersect the relative path with the faces and rounded tips of a triangle
+## expanded by the shot radius. The nearest face at the end of a fast shot
+## is not necessarily the one it crossed.
+func _convex_circle_contact(verts: Array, circle: SimBody, travel: Dictionary) -> Dictionary:
+	var min_depth := _MAX_INT
+	var best_normal := {}
+	var best_edge := 0
+	for i in verts.size():
+		var start: Dictionary = verts[i - 1]
+		var edge := FP.FPVec2.sub(verts[i], start)
+		var normal := FP.FPVec2.normalize(FP.FPVec2.make(-edge.y, edge.x))
+		var offset := FP.FPVec2.sub(circle.position, start)
+		var depth := circle.radius - FP.FPVec2.dot(offset, normal)
+		var approach := -FP.FPVec2.dot(travel, normal)
+		if depth <= 0 and depth <= approach:
+			return {}
+		if depth > 0 and approach >= depth:
+			var rewind := FP.div(depth, approach)
+			var at_hit := FP.FPVec2.sub(offset, FP.FPVec2.scale(travel, rewind))
+			var along := FP.FPVec2.dot(at_hit, edge)
+			if along >= 0 and along <= FP.FPVec2.length_squared(edge):
+				return {normal = normal, depth = depth, rewind = rewind}
 		if depth < min_depth:
-			min_depth   = depth
-			best_normal = edge_normal
-			colliding   = true
+			min_depth = depth
+			best_normal = normal
+			best_edge = i
 
-	if not colliding:
-		return
+	var tip := _sweep_tips(verts, circle, travel)
+	if not tip.is_empty():
+		return tip
 
-	# Positional correction — mass-weighted split (heavier body moves less)
-	var inv_poly: int   = FP.div(FP.ONE, poly.mass)
-	var inv_circle: int = FP.div(FP.ONE, circle.mass)
-	var total_inv: int  = inv_poly + inv_circle
-	poly.position = FP.FPVec2.sub(poly.position,
-		FP.FPVec2.scale(best_normal, FP.mul(min_depth, FP.div(inv_poly, total_inv))))
-	circle.position = FP.FPVec2.add(circle.position,
-		FP.FPVec2.scale(best_normal, FP.mul(min_depth, FP.div(inv_circle, total_inv))))
+	# Rotation or an existing overlap can put the shot inside at the start.
+	if min_depth <= 0 or verts.is_empty():
+		return {}
+	var start: Dictionary = verts[best_edge - 1]
+	var edge := FP.FPVec2.sub(verts[best_edge], start)
+	var along := FP.FPVec2.dot(FP.FPVec2.sub(circle.position, start), edge)
+	if along < 0 or along > FP.FPVec2.length_squared(edge):
+		var corner: Dictionary = start if along < 0 else verts[best_edge]
+		var offset := FP.FPVec2.sub(circle.position, corner)
+		var dist := FP.FPVec2.length(offset)
+		if dist >= circle.radius:
+			return {}
+		if dist > 0:
+			best_normal = FP.FPVec2.normalize(offset)
+			min_depth = circle.radius - dist
+	return {normal = best_normal, depth = min_depth, rewind = 0}
 
-	# Two-body impulse — transfers momentum from circle (projectile) to poly (puck)
-	var rel_v: Dictionary = FP.FPVec2.sub(circle.velocity, poly.velocity)
-	var vn: int = FP.FPVec2.dot(rel_v, best_normal)
-	if vn >= 0:
-		return  # already separating
 
-	var e: int = _min_int(poly.restitution, circle.restitution)
-	var j: int = FP.div(FP.mul(-(FP.ONE + e), vn), total_inv)
+func _sweep_tips(verts: Array, circle: SimBody, travel: Dictionary) -> Dictionary:
+	var length := FP.FPVec2.length(travel)
+	if length == 0:
+		return {}
+	var direction := FP.FPVec2.make(FP.div(travel.x, length), FP.div(travel.y, length))
+	var tangent := FP.FPVec2.make(-direction.y, direction.x)
+	var radius_sq := FP.mul(circle.radius, circle.radius)
+	for i in verts.size():
+		var offset := FP.FPVec2.sub(circle.position, verts[i])
+		var lateral := FP.FPVec2.dot(offset, tangent)
+		if absi(lateral) >= circle.radius:
+			continue
+		var back := FP.sqrt(radius_sq - FP.mul(lateral, lateral))
+		var distance := FP.FPVec2.dot(offset, direction) + back
+		if distance <= 0 or distance > length:
+			continue
+		var radial := FP.FPVec2.sub(FP.FPVec2.scale(tangent, lateral), FP.FPVec2.scale(direction, back))
+		var to_prev := FP.FPVec2.sub(verts[i - 1], verts[i])
+		var to_next := FP.FPVec2.sub(verts[(i + 1) % verts.size()], verts[i])
+		if FP.FPVec2.dot(radial, to_prev) < 0 and FP.FPVec2.dot(radial, to_next) < 0:
+			var normal := FP.FPVec2.normalize(radial)
+			return {normal = normal, depth = circle.radius - FP.FPVec2.dot(offset, normal),
+				rewind = FP.div(distance, length)}
+	return {}
 
-	var impulse: Dictionary = FP.FPVec2.scale(best_normal, j)
-	poly.velocity   = FP.FPVec2.sub(poly.velocity,   FP.FPVec2.scale(impulse, inv_poly))
-	circle.velocity = FP.FPVec2.add(circle.velocity, FP.FPVec2.scale(impulse, inv_circle))
-
-	# Angular impulse on the polygon (torque from off-center hit, clamped)
-	# r = contact_point - poly.center; torque = r × F (2D cross product = rx*Fy - ry*Fx)
-	const MAX_ANGULAR_IMPULSE: int = 3000
-	var contact_x: int = (poly.position.x + circle.position.x) >> 1
-	var contact_y: int = (poly.position.y + circle.position.y) >> 1
-	var rx: int = contact_x - poly.position.x
-	var ry: int = contact_y - poly.position.y
-	var impulse_on_poly: Dictionary = FP.FPVec2.scale(impulse, -inv_poly)
-	var torque: int = FP.mul(rx, impulse_on_poly.y) - FP.mul(ry, impulse_on_poly.x)
-	# Approximate moment of inertia as mass * radius² / 2 (use radius = poly half-size)
-	var inertia: int = FP.mul(poly.mass, FP.mul(poly.radius, poly.radius)) >> 1
-	if inertia > 0:
-		var delta_av: int = clampi(FP.div(torque, inertia), -MAX_ANGULAR_IMPULSE, MAX_ANGULAR_IMPULSE)
-		poly.angular_velocity += delta_av
-
-	# Record collision event for render adapters (e.g. projectile impact VFX)
-	collision_events.append({body_id = circle.id, other_id = poly.id, pos_x = contact_x, pos_y = contact_y})
 
 # --- Polygon–Polygon (SAT on both sets of edge normals) ---
 
@@ -430,130 +507,138 @@ func _resolve_polygon_polygon(a: SimBody, b: SimBody) -> void:
 	if dist_sq > FP.mul(radii_sum, radii_sum):
 		return
 
-	var verts_a: Array = _world_vertices(a)
-	var verts_b: Array = _world_vertices(b)
+	var parts_a := _convex_parts(a)
+	var parts_b := _convex_parts(b)
+	var contact := {}
+	for part_a: Array in parts_a:
+		for part_b: Array in parts_b:
+			contact = _merge_contacts(contact, _convex_contact(part_a, part_b))
+	if not contact.is_empty():
+		_resolve_puck_contact(a, b, contact)
 
-	var min_depth: int = 0x7FFFFFFFFFFFFFFF
-	var best_normal: Dictionary = FP.FPVec2.make(FP.ONE, 0)
-	var colliding: bool = true
 
-	# Test edges of polygon A
-	for i in range(verts_a.size()):
-		var va: Dictionary = verts_a[i]
-		var vb: Dictionary = verts_a[(i + 1) % verts_a.size()]
-		var edge: Dictionary = FP.FPVec2.sub(vb, va)
-		var normal: Dictionary = FP.FPVec2.normalize(FP.FPVec2.make(-edge.y, edge.x))
-		var sep: Dictionary = _project_polygon_overlap(verts_a, verts_b, normal)
-		if sep.overlap <= 0:
-			colliding = false
-			break
-		if sep.overlap < min_depth:
-			min_depth = sep.overlap
-			best_normal = normal
+## For clockwise vertices the left normal points out. Each edge is a
+## separating axis if every vertex of the opposite part is outside it.
+func _convex_contact(verts_a: Array, verts_b: Array) -> Dictionary:
+	var best := {}
+	var tied := {}
+	for side in 2:
+		var verts := verts_a if side == 0 else verts_b
+		var other := verts_b if side == 0 else verts_a
+		for i in verts.size():
+			var start: Dictionary = verts[i - 1]
+			var edge := FP.FPVec2.sub(verts[i], start)
+			var normal := FP.FPVec2.normalize(FP.FPVec2.make(-edge.y, edge.x))
+			var plane := FP.FPVec2.dot(start, normal)
+			var depth := -_MAX_INT
+			var point := {}
+			for v: Dictionary in other:
+				var penetration := plane - FP.FPVec2.dot(v, normal)
+				if penetration > depth + _DEPTH_EPSILON:
+					point = v
+				elif absi(penetration - depth) <= _DEPTH_EPSILON:
+					point = {}  # Parallel faces, not a single point of impact.
+				depth = maxi(depth, penetration)
+			if depth <= 0:
+				return {}
+			if side == 1:
+				normal = FP.FPVec2.make(-normal.x, -normal.y)
+			if best.is_empty() or depth < best.depth - _DEPTH_EPSILON:
+				best = {normal = normal, depth = depth, point = point}
+				tied = {}
+			elif absi(depth - best.depth) <= _DEPTH_EPSILON and normal != best.normal:
+				# A centered tip-to-tip hit has two equally valid face normals.
+				tied = {normal = normal, depth = depth, point = point}
+	return _merge_contacts(best, tied)
 
-	if not colliding:
+
+## The normal points from puck A toward B. A wall is a stationary, infinite
+## mass contact (null B). Position correction never imparts spin.
+func _resolve_puck_contact(a: SimBody, b: SimBody, contact: Dictionary) -> void:
+	var normal: Dictionary = contact.normal
+	var inv_a := FP.div(FP.ONE, a.mass)
+	var inv_b := FP.div(FP.ONE, b.mass) if b != null else 0
+	var total_inv := inv_a + inv_b
+	var correction: Dictionary = contact.get("correction", FP.FPVec2.scale(normal, contact.depth))
+	a.position = FP.FPVec2.sub(a.position, FP.FPVec2.scale(correction, FP.div(inv_a, total_inv)))
+	var point: Dictionary = contact.get("point", {})
+	if b != null:
+		b.position = FP.FPVec2.add(b.position, FP.FPVec2.scale(correction, FP.div(inv_b, total_inv)))
+		if b.shape == SimBody.Shape.CIRCLE:
+			point = FP.FPVec2.sub(b.position, FP.FPVec2.scale(normal, b.radius))
+		elif point.is_empty():
+			point = FP.FPVec2.scale(FP.FPVec2.add(a.position, b.position), FP.HALF)
+
+	# The contact point moves with the rim. Linear speeds are per second,
+	# while snapshots store angular velocity in radians per tick.
+	var arm_a := _normal_arm(a, point, normal)
+	var spin_a := _spin_per_impulse(a, arm_a)
+	var closing := FP.FPVec2.dot(a.velocity, normal) + FP.mul(a.angular_velocity * TICKS_PER_SECOND, arm_a)
+	var effective_inv_mass := total_inv + FP.mul(arm_a, spin_a)
+	var restitution := a.restitution
+	var spin_b := 0
+	if b != null:
+		var arm_b := _normal_arm(b, point, normal)
+		spin_b = _spin_per_impulse(b, arm_b)
+		closing -= FP.FPVec2.dot(b.velocity, normal) + FP.mul(b.angular_velocity * TICKS_PER_SECOND, arm_b)
+		effective_inv_mass += FP.mul(arm_b, spin_b)
+		restitution = mini(restitution, b.restitution)
+	if closing <= 0:
 		return
 
-	# Test edges of polygon B
-	for i in range(verts_b.size()):
-		var va: Dictionary = verts_b[i]
-		var vb: Dictionary = verts_b[(i + 1) % verts_b.size()]
-		var edge: Dictionary = FP.FPVec2.sub(vb, va)
-		var normal: Dictionary = FP.FPVec2.normalize(FP.FPVec2.make(-edge.y, edge.x))
-		var sep: Dictionary = _project_polygon_overlap(verts_a, verts_b, normal)
-		if sep.overlap <= 0:
-			colliding = false
-			break
-		if sep.overlap < min_depth:
-			min_depth = sep.overlap
-			best_normal = normal
-
-	if not colliding:
+	var j := FP.div(FP.mul(FP.ONE + restitution, closing), effective_inv_mass)
+	var impulse := FP.FPVec2.scale(normal, j)
+	a.velocity = FP.FPVec2.sub(a.velocity, FP.FPVec2.scale(impulse, inv_a))
+	a.angular_velocity = clampi(a.angular_velocity - FP.mul(j, spin_a) / TICKS_PER_SECOND, -MAX_ANGULAR, MAX_ANGULAR)
+	if b == null:
 		return
 
-	# Ensure normal points from A to B
-	var a_to_b: Dictionary = FP.FPVec2.sub(b.position, a.position)
-	if FP.FPVec2.dot(best_normal, a_to_b) < 0:
-		best_normal = FP.FPVec2.make(-best_normal.x, -best_normal.y)
-
-	# Positional correction (mass-weighted)
-	var inv_a: int = FP.div(FP.ONE, a.mass)
-	var inv_b: int = FP.div(FP.ONE, b.mass)
-	var total_inv: int = inv_a + inv_b
-	a.position = FP.FPVec2.sub(a.position,
-		FP.FPVec2.scale(best_normal, FP.mul(min_depth, FP.div(inv_a, total_inv))))
-	b.position = FP.FPVec2.add(b.position,
-		FP.FPVec2.scale(best_normal, FP.mul(min_depth, FP.div(inv_b, total_inv))))
-
-	# Impulse
-	var rel_v: Dictionary = FP.FPVec2.sub(a.velocity, b.velocity)
-	var vn: int = FP.FPVec2.dot(rel_v, best_normal)
-	if vn >= 0:
-		return
-
-	var e: int = _min_int(a.restitution, b.restitution)
-	var j: int = FP.div(FP.mul(-(FP.ONE + e), vn), total_inv)
-	var impulse: Dictionary = FP.FPVec2.scale(best_normal, j)
-	a.velocity = FP.FPVec2.add(a.velocity, FP.FPVec2.scale(impulse, inv_a))
-	b.velocity = FP.FPVec2.sub(b.velocity, FP.FPVec2.scale(impulse, inv_b))
-
-	# Angular impulse on both polygons (clamped to prevent oscillation when stacked)
-	const MAX_ANGULAR_IMPULSE: int = 3000  # ~0.046 rad/tick max per collision
-	var contact_x: int = (a.position.x + b.position.x) >> 1
-	var contact_y: int = (a.position.y + b.position.y) >> 1
-	for body in [a, b]:
-		var rx: int = contact_x - body.position.x
-		var ry: int = contact_y - body.position.y
-		var sign: int = 1 if body == a else -1
-		var imp: Dictionary = FP.FPVec2.scale(impulse, FP.div(FP.ONE, body.mass) * sign)
-		var torque: int = FP.mul(rx, imp.y) - FP.mul(ry, imp.x)
-		var inertia: int = FP.mul(body.mass, FP.mul(body.radius, body.radius)) >> 1
-		if inertia > 0:
-			var delta_av: int = clampi(FP.div(torque, inertia), -MAX_ANGULAR_IMPULSE, MAX_ANGULAR_IMPULSE)
-			body.angular_velocity += delta_av
-
-	collision_events.append({body_id = a.id, other_id = b.id, pos_x = contact_x, pos_y = contact_y})
-	collision_events.append({body_id = b.id, other_id = a.id, pos_x = contact_x, pos_y = contact_y})
+	b.velocity = FP.FPVec2.add(b.velocity, FP.FPVec2.scale(impulse, inv_b))
+	if b.shape != SimBody.Shape.CIRCLE:
+		b.angular_velocity = clampi(b.angular_velocity + FP.mul(j, spin_b) / TICKS_PER_SECOND, -MAX_ANGULAR, MAX_ANGULAR)
+		collision_events.append({body_id = a.id, other_id = b.id, pos_x = point.x, pos_y = point.y})
+	collision_events.append({body_id = b.id, other_id = a.id, pos_x = point.x, pos_y = point.y})
 
 
-## Project both polygon vertex sets onto an axis and return the overlap.
-func _project_polygon_overlap(verts_a: Array, verts_b: Array, axis: Dictionary) -> Dictionary:
-	var min_a: int = 0x7FFFFFFFFFFFFFFF
-	var max_a: int = -0x7FFFFFFFFFFFFFFF
-	for v: Dictionary in verts_a:
-		var proj: int = FP.FPVec2.dot(v, axis)
-		if proj < min_a: min_a = proj
-		if proj > max_a: max_a = proj
+func _normal_arm(body: SimBody, point: Dictionary, normal: Dictionary) -> int:
+	if body.shape == SimBody.Shape.CIRCLE:
+		return 0
+	var arm := FP.FPVec2.sub(point, body.position)
+	return FP.mul(arm.x, normal.y) - FP.mul(arm.y, normal.x)
 
-	var min_b: int = 0x7FFFFFFFFFFFFFFF
-	var max_b: int = -0x7FFFFFFFFFFFFFFF
-	for v: Dictionary in verts_b:
-		var proj: int = FP.FPVec2.dot(v, axis)
-		if proj < min_b: min_b = proj
-		if proj > max_b: max_b = proj
 
-	var overlap: int = _min_int(max_a - min_b, max_b - min_a)
-	return {overlap = overlap}
+func _spin_per_impulse(body: SimBody, arm: int) -> int:
+	if arm == 0:
+		return 0
+	# Uniform thin rims: the mean squared radius along an edge is R²/2
+	# for the triangle and 11R²/18 for the star (tip to notch).
+	var mr2 := FP.mul(body.mass, FP.mul(body.radius, body.radius))
+	var inertia := mr2 * 11 / 18 if body.shape == SimBody.Shape.STAR else mr2 / 2
+	return FP.div(arm, inertia) if inertia > 0 else 0
 
 # --- Polygon–Wall (vertex penetration checks) ---
 
 func _resolve_polygon_wall(body: SimBody, wall: SimWall) -> void:
-	var verts: Array = _world_vertices(body)
-	for v: Dictionary in verts:
-		var to_a: Dictionary = FP.FPVec2.sub(v, wall.a)
-		var signed_dist: int = FP.FPVec2.dot(to_a, wall.normal)
-		if signed_dist < 0:
-			# Vertex is on the wrong side — push body out
-			body.position = FP.FPVec2.add(body.position,
-				FP.FPVec2.scale(wall.normal, -signed_dist))
-			# Reflect velocity
-			var vn: int = FP.FPVec2.dot(body.velocity, wall.normal)
-			if vn < 0:
-				var e: int = body.restitution
-				var delta_vn: int = FP.mul(FP.ONE + e, vn)
-				var corr: Dictionary = FP.FPVec2.scale(wall.normal, delta_vn)
-				body.velocity = FP.FPVec2.sub(body.velocity, corr)
-			break  # one correction per wall per tick keeps it stable
+	var centre_distance := FP.FPVec2.dot(FP.FPVec2.sub(body.position, wall.a), wall.normal)
+	if body.radius > 0 and centre_distance > body.radius:
+		return
+	var deepest := _MAX_INT
+	var point := {}
+	for v: Dictionary in _world_vertices(body):
+		var distance := FP.FPVec2.dot(FP.FPVec2.sub(v, wall.a), wall.normal)
+		if distance < deepest - _DEPTH_EPSILON:
+			point = v
+		elif absi(distance - deepest) <= _DEPTH_EPSILON:
+			# A flat edge or two equally deep star tips share the load.
+			point = FP.FPVec2.scale(FP.FPVec2.add(point, v), FP.HALF)
+		deepest = mini(deepest, distance)
+	if deepest >= 0:
+		return
+	_resolve_puck_contact(body, null, {
+		normal = FP.FPVec2.make(-wall.normal.x, -wall.normal.y),
+		depth = -deepest,
+		point = point,
+	})
 
 # ---------------------------------------------------------------------------
 # 4. Speed cap

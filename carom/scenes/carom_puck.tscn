@@ -1,39 +1,6 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=2 format=3]
 
 [ext_resource type="Script" path="res://carom/scripts/carom_puck.gd" id="1"]
 
-; Edge mesh — thin box matching edge length (0.866)
-[sub_resource type="BoxMesh" id="6"]
-size = Vector3(0.866, 0.28, 0.06)
-
-; Edge material — neon
-[sub_resource type="StandardMaterial3D" id="7"]
-albedo_color = Color(0.02, 0.08, 0.1, 1)
-emission_enabled = true
-emission = Color(0.1, 0.7, 0.8, 1)
-emission_energy_multiplier = 1.0
-roughness = 0.2
-
 [node name="CaromPuck" type="Node3D"]
 script = ExtResource("1")
-
-; Edge V1-V2: midpoint (0.217, 0.15, 0.125), rotated 60 degrees
-[node name="Edge1Mesh" type="MeshInstance3D" parent="."]
-position = Vector3(0.217, 0.15, 0.125)
-rotation = Vector3(0, 1.047, 0)
-mesh = SubResource("6")
-material_override = SubResource("7")
-
-; Edge V2-V3: midpoint (0, 0.15, -0.25), rotated 180 degrees
-[node name="Edge2Mesh" type="MeshInstance3D" parent="."]
-position = Vector3(0, 0.15, -0.25)
-rotation = Vector3(0, 3.1416, 0)
-mesh = SubResource("6")
-material_override = SubResource("7")
-
-; Edge V3-V1: midpoint (-0.217, 0.15, 0.125), rotated -60 degrees
-[node name="Edge3Mesh" type="MeshInstance3D" parent="."]
-position = Vector3(-0.217, 0.15, 0.125)
-rotation = Vector3(0, -1.047, 0)
-mesh = SubResource("6")
-material_override = SubResource("7")

@@ -157,16 +157,10 @@ func _setup_goal_zones(arena: CaromArena) -> void:
 ## the puck node has been added to the scene tree and positioned.
 func register_puck(puck: CaromPuck, start_pos: Vector3) -> void:
 	var body := SimBody.new()
-	body.shape = SimBody.Shape.POLYGON
-
-	# Equilateral-triangle vertices matching carom_puck.tscn (circumradius 0.5)
-	# in local space (sim.x = 3D.x, sim.y = 3D.z).
-	body.vertices = [
-		FP.FPVec2.make(FP.from_float(0.0),    FP.from_float(0.5)),
-		FP.FPVec2.make(FP.from_float(0.433),  FP.from_float(-0.25)),
-		FP.FPVec2.make(FP.from_float(-0.433), FP.from_float(-0.25)),
-	]
-	body.radius     = FP.from_float(0.5)  # circumradius for inertia + broad-phase
+	body.shape = SimBody.Shape.STAR if puck.is_star else SimBody.Shape.POLYGON
+	for vertex in puck.get_outline():
+		body.vertices.append(FP.FPVec2.make(FP.from_float(vertex.x), FP.from_float(vertex.y)))
+	body.radius     = FP.from_float(CaromPuck.RADIUS)
 	body.position   = FP.FPVec2.make(FP.from_float(start_pos.x), FP.from_float(start_pos.z))
 	body.velocity   = FP.FPVec2.make(0, 0)
 	body.mass       = FP.from_int(3)
@@ -287,7 +281,8 @@ func get_puck_rotation(puck: CaromPuck, alpha: float) -> float:
 	var idx := _puck_nodes.find(puck)
 	if idx < 0:
 		return 0.0
-	return lerpf(FP.to_float(_puck_prev_rot[idx]), FP.to_float(_puck_curr_rot[idx]), alpha)
+	# Positive XZ rotation in the sim is negative yaw about Godot's Y axis.
+	return -lerp_angle(FP.to_float(_puck_prev_rot[idx]), FP.to_float(_puck_curr_rot[idx]), alpha)
 
 
 ## Interpolated 3D position for a projectile render adapter.
@@ -341,15 +336,14 @@ func _process(delta: float) -> void:
 		_tick()
 
 
-## Advance one tick externally (called by CaromMultiplayerController).
-## Resets the interpolation accumulator so puck/projectile renderers lerp
-## from the previous tick state to the new state.
-func tick_external() -> void:
+## Rollback advances the same SimWorld. Capture both ends of that step
+## instead of advancing again and discarding the first step's events.
+func tick_external(advance_frame: Callable) -> void:
 	_accumulator = 0.0
-	_tick()
+	_tick(advance_frame)
 
 
-func _tick() -> void:
+func _tick(advance_frame: Callable = _sim.advance) -> void:
 	var _expired_projectiles_oob: Array[int] = []
 
 	# Apply stall nudge to each registered puck before advancing the sim.
@@ -366,7 +360,7 @@ func _tick() -> void:
 		_proj_prev_pos[body_id] = _proj_curr_pos[body_id]
 
 	# Advance the deterministic simulation one tick.
-	_sim.advance()
+	advance_frame.call()
 
 	# Update current positions after the tick.
 	for i in _puck_nodes.size():

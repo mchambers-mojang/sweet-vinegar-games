@@ -16,6 +16,7 @@ var puck: CaromPuck = null
 var opponent_turret: CaromTurret = null
 
 var current_state: int = State.ATTACK
+var _pucks: Array[CaromPuck] = []
 var _reaction_timer: float = 0.0
 var _fire_timer: float = 0.0
 var _retarget_timer: float = 0.0
@@ -43,10 +44,29 @@ func configure_arena(midfield_z: float, own_goal_z: float) -> void:
 	_own_goal_z = own_goal_z
 
 
-func set_puck(p_puck: CaromPuck) -> void:
-	puck = p_puck
-	if puck:
-		_last_puck_position = puck.global_position
+func set_pucks(pucks: Array[CaromPuck]) -> void:
+	_pucks = pucks
+	_start_tracking(_nearest_puck())
+
+
+func _nearest_puck() -> CaromPuck:
+	var nearest: CaromPuck = null
+	var nearest_distance := INF
+	for candidate in _pucks:
+		if not is_instance_valid(candidate):
+			continue
+		var distance := absf(candidate.global_position.z - _own_goal_z)
+		if distance < nearest_distance:
+			nearest = candidate
+			nearest_distance = distance
+	return nearest
+
+
+func _start_tracking(target: CaromPuck) -> void:
+	puck = target
+	_last_puck_position = puck.global_position if puck else Vector3.ZERO
+	_puck_velocity_estimate = Vector3.ZERO
+	_retarget_timer = 0.0
 
 
 func set_opponent(p_opponent: CaromTurret) -> void:
@@ -57,7 +77,7 @@ func reset() -> void:
 	current_state = State.ATTACK
 	_reaction_timer = difficulty.reaction_delay
 	_fire_timer = difficulty.base_fire_interval * difficulty.fire_interval_multiplier
-	_retarget_timer = 0.0
+	_start_tracking(_nearest_puck())
 	_target_aim_degrees = 0.0
 
 
@@ -128,17 +148,19 @@ func process(delta: float, turret_state: Dictionary) -> Dictionary:
 
 
 func _update_puck_tracking(delta: float) -> void:
-	if not puck:
-		return
-
-	# Estimate puck velocity from position changes (with reaction delay)
 	_reaction_timer -= delta
-	if _reaction_timer <= 0.0:
+	if _reaction_timer > 0.0:
+		return
+	_reaction_timer = difficulty.reaction_delay
+
+	# Never interpret the distance between two different pucks as velocity.
+	var target := _nearest_puck()
+	if target != puck:
+		_start_tracking(target)
+	elif puck:
 		var current_pos := puck.global_position
-		if _last_puck_position != Vector3.ZERO:
-			_puck_velocity_estimate = (current_pos - _last_puck_position) / maxf(difficulty.reaction_delay, 0.01)
+		_puck_velocity_estimate = (current_pos - _last_puck_position) / maxf(difficulty.reaction_delay, 0.01)
 		_last_puck_position = current_pos
-		_reaction_timer = difficulty.reaction_delay
 
 
 func _update_state_transitions(ammo: int, clip_size: int) -> void:

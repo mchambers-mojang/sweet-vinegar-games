@@ -22,8 +22,9 @@ A neon-drenched, physics-driven arena game inspired by the 90s board game Crossf
 - Ammo types (future): standard, heavy (slow but high force), scatter, guided
 
 ### Puck Physics
-- Rigid body using Godot's built-in 3D physics for the prototype
-- Visual/core form reads like a ball so it rolls cleanly, but collision/contact geometry should become irregular or star-like to create unpredictable deflections
+- Each match starts with a triangular puck and a six-point star. Both have the same mass, tip radius, and scoring rules.
+- The neon rims follow the collision outlines. A shot can enter a notch or glance off a point, and off-center impacts impart spin.
+- Impacts use the speed of the rim at the contact point. A turning edge can drive a shot back harder, and clipping a wall can start, slow, or reverse a puck's spin.
 - Ricochets off arena walls with controlled energy loss (doesn't bounce forever)
 - Multiple projectiles hitting simultaneously = big momentum transfer
 - Puck speed cap to prevent instant-goal cheese
@@ -73,7 +74,7 @@ Top-down is the default because stationary turrets and ricochet planning both be
 
 ### AI Architecture
 - M1 baseline: stationary opposing turret that sweeps aim, fires periodically, and reloads when depleted
-- Later state machine can expand into Defend → Attack → Reload Pressure → Trick Shot behavior
+- Offline AI and multiplayer bots reassess both pucks at their reaction interval, prioritizing the one closest to their own goal. Switching targets resets the velocity estimate used for defensive aim.
 - Difficulty scales: reaction delay, aim accuracy (spread cone), decision quality
 - AI should feel fair, not omniscient — add intentional imperfection even at high levels
 
@@ -87,10 +88,10 @@ Top-down is the default because stationary turrets and ricochet planning both be
 - **WebRTC** via Godot's WebRTCMultiplayerPeer for transport — handles NAT traversal (ICE/STUN/TURN)
 
 ### Sim Details
-- **Tick rate**: 30 Hz (tunable constant, not structural)
+- **Tick rate**: 30 Hz. The bridge interpolates across the single physics step taken by the rollback manager per input frame.
 - **Rollback buffer**: 10 frames (333ms one-way latency coverage)
 - **Input format**: 4-byte bitfield per tick — 10-bit quantized aim angle + fire bit + reload bit
-- **Collision shapes**: circle (projectiles), convex polygon (puck prism), line segments (walls), point-in-zone (goals)
+- **Collision shapes**: circle (projectiles), triangle and six-point star (pucks), line segments (walls), point-in-zone (goals)
 - **Build order**: deterministic sim → render adapters → networking layer
 
 ### Networking
@@ -112,13 +113,13 @@ carom/
 ├── scenes/
 │   ├── carom_arena.tscn      # Main 3D arena scene with goals, walls, camera
 │   ├── carom_turret.tscn     # Mounted player / AI turret
-│   ├── carom_puck.tscn       # Puck rigid body
+│   ├── carom_puck.tscn       # Puck render adapter
 │   └── carom_projectile.tscn # Ammo projectile
 ├── scripts/
 │   ├── carom_game.gd         # Match state machine
 │   ├── carom_arena.gd        # Arena setup and goal detection
 │   ├── carom_turret.gd       # Aim, firing, reload behavior
-│   ├── carom_puck.gd         # Puck physics helpers
+│   ├── carom_puck.gd         # Shared puck outlines, neon rims and interpolation
 │   └── carom_projectile.gd   # Projectile motion + impact logic
 ├── materials/
 │   └── neon_grid.tres        # Arena visual materials (future)
@@ -131,12 +132,12 @@ carom/
 
 **Custom Deterministic Sim** (Option A — chosen for M4):
 - Fixed-point math (48.16 format, no floating point in sim)
-- Shapes: circles, convex polygons, line segments
+- The star is one spinning body. The sim tests its two overlapping triangles before resolving a contact, so the notches stay open without double impulses.
 - Full control over state serialization for rollback
 - GDScript RefCounted classes in `carom/scripts/sim/`
 - See `docs/adr/0001-custom-deterministic-physics-for-multiplayer.md`
 
-**Godot Jolt** remains in use for M1-M3 single-player (current state). M4 replaces Jolt for gameplay bodies; Jolt may still drive visual-only physics (debris, particles).
+Offline and online matches use the same deterministic sim. **Godot Jolt** may still drive visual-only physics (debris, particles).
 
 ## Milestones
 

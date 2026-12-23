@@ -295,30 +295,20 @@ func _spawn_multiplayer_entities() -> void:
 	setup.player_turret = _local_turret
 	setup.ai_turret = _remote_turret
 
-	# Spawn pucks
-	var puck_scene: PackedScene = preload("res://carom/scenes/carom_puck.tscn")
-	var spawn_positions := arena.get_puck_spawn_positions()
 	var goal_targets: Array[Vector3] = arena.get_goal_targets()
 	# Reverse goal targets for joiner so goal_targets[0] is always the local player's danger zone
 	if not _is_host:
 		goal_targets.reverse()
-	for i in spawn_positions.size():
-		var p := puck_scene.instantiate() as CaromPuck
-		actors.add_child(p)
-		p.name = "Puck%d" % (i + 1)
-		p.global_position = spawn_positions[i]
-		p.configure(goal_targets, spawn_positions[i])
-		setup.pucks.append(p)
+	setup.spawn_pucks(arena, actors, goal_targets)
 
 	# Set aim projection distance for local player (hidden for AI bot turrets)
 	var arena_length := absf(arena.north_goal.global_position.z - arena.south_goal.global_position.z)
 	if is_bot_controlled():
 		var midfield_z := arena.get_puck_spawn_position().z
-		var own_goal_z := arena.get_turret_spawn_position(local_side).z
+		var own_goal_z := goal_targets[0].z
 		var ai_difficulty := CaromAIDifficulty.get_preset(bot_difficulty_level)
-		var target_puck: CaromPuck = setup.pucks[0] if setup.pucks.size() > 0 else null
 		_local_turret.control_mode = CaromTurret.ControlMode.AI
-		_local_turret.setup_ai(ai_difficulty, target_puck, _remote_turret, midfield_z, own_goal_z)
+		_local_turret.setup_ai(ai_difficulty, setup.pucks, _remote_turret, midfield_z, own_goal_z)
 		_local_turret.set_aim_projection_distance(0.0)
 	else:
 		_local_turret.set_aim_projection_distance(arena_length * 0.15)

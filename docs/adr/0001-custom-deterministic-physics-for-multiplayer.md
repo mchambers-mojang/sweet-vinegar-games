@@ -17,14 +17,17 @@ Build a custom 2D deterministic physics simulation in GDScript using 64-bit fixe
 - **Fixed-point only** — all positions, velocities, and collision math use integer arithmetic with 16 fractional bits. No IEEE 754 floats in the sim.
 - **2D on the XZ plane** — Carom's gameplay is effectively top-down; Y-axis is unused in the sim (rendered in 3D but simulated in 2D).
 - **Pure data** — the sim module has no Node inheritance, no signals, no scene-tree access. Existing scene scripts become thin render adapters that interpolate visual state from sim snapshots.
-- **GDScript** — object count is small (~25 bodies max: 1 puck, ~20 projectiles, 4 walls, 2 goals). Re-simulating 10 rollback frames within one frame budget is trivial at this scale.
+- **GDScript** — object count is small (2 pucks, ~20 projectiles, 6 static walls, 2 goals).
 
 ### Collision shapes needed
 
-- Circle (projectiles, puck rolling core)
-- Convex polygon (puck contact prism — 3 edges projected flat)
+- Circle (projectiles)
+- Convex polygon (triangular puck)
+- Concave six-point star (one puck, tested as the union of two convex triangles)
 - Line segments (arena walls)
 - Point-in-zone (goal detection)
+
+Both pucks use a single body ID, pose and angular velocity apiece. The star's clockwise outline alternates tips and notches. Tips 0/4/8 and 2/6/10 form its two triangles. Only the first exposed contact along a projectile's path counts; simultaneous contacts are combined before applying a single impulse. Rollback snapshots store the shape and outline, not separate bodies or mutable collision parts.
 
 ## Alternatives Considered
 
