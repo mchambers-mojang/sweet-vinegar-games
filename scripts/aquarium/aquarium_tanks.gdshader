@@ -2,9 +2,9 @@ shader_type canvas_item;
 render_mode unshaded;
 
 uniform int side;
-uniform int tank_ids[49];
-uniform vec4 tints[9] : source_color;
-uniform float levels[9];
+uniform int tank_ids[121];
+uniform vec4 tints[20] : source_color;
+uniform float levels[20];
 uniform bool neon;
 uniform bool bubbles;
 

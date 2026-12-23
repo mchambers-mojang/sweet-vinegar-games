@@ -1,8 +1,8 @@
 class_name AquariumLogic
 extends RefCounted
 
-const SIZE_NAMES := {5: "Quick 5×5", 7: "Classic 7×7"}
-const TANK_COUNTS := {5: 6, 7: 9}
+const SIZE_NAMES := {5: "Quick 5×5", 7: "Classic 7×7", 9: "Hard 9×9", 11: "Expert 11×11"}
+const TANK_COUNTS := {5: 6, 7: 9, 9: 15, 11: 20}
 
 var size := 0
 var tanks: Array[int] = []

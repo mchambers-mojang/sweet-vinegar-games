@@ -88,12 +88,19 @@ func _make_screen(scene: PackedScene, replays: ReplayStore, saves: AquariumSaveA
 	return screen
 
 
-func test_hub_menu_launch_resume_win_stats_and_replay_scrubbing() -> void:
+func test_hub_menu_launch_resume_win_stats_and_replay_scrubbing(n = use_parameters([5, 7, 9, 11])) -> void:
 	var entry := GameRegistry.get_entry("aquarium")
 	var menu := (load(entry.menu_scene_path) as PackedScene).instantiate() as GameMenu
 	add_child_autofree(menu)
-	assert_eq(menu._resolve_option_value(0), 5)
-	assert_eq(menu._resolve_option_value(1), 7)
+	var options := menu.get_node("%SizeButton") as OptionButton
+	var index := [5, 7, 9, 11].find(n)
+	assert_gt(options.item_count, index)
+	if index >= options.item_count:
+		return
+	options.select(index)
+	assert_eq(menu._get_current_option_value(), n)
+	var entries := menu._get_leaderboard_entries()
+	assert_eq(entries.modes[entries.selected_index], str(n))
 	assert_true(ResourceLoader.exists("res://assets/help/%s_help.tres" % menu._get_help_topic()))
 
 	var saves := SaveStore.new()
@@ -110,8 +117,11 @@ func test_hub_menu_launch_resume_win_stats_and_replay_scrubbing() -> void:
 	var adapter := AquariumSaveAdapter.new(saves)
 	var scene := load(menu._get_game_scene_path()) as PackedScene
 	var screen := _make_screen(scene, replays, adapter, stats)
-	screen.launch(menu._build_launch_params(5))
+	screen.launch(menu._build_launch_params(menu._get_current_option_value()))
 	var board := screen.get_node("%AquariumBoard") as AquariumBoard
+	assert_eq(board.logic.size, n)
+	var ids: PackedInt32Array = board._surface.get_shader_parameter("tank_ids")
+	assert_eq(Array(ids.slice(0, n * n)), board.logic.tanks)
 	var initial := board.logic.board_state()
 	screen.elapsed_time = 31.5
 	board.cell_tapped.emit(0)
@@ -138,13 +148,13 @@ func test_hub_menu_launch_resume_win_stats_and_replay_scrubbing() -> void:
 	PlayerIdentity.leaderboard_data_enabled = false
 	for tank in solution.size():
 		if solution[tank] < board.logic.levels[tank]:
-			board.cell_tapped.emit(board.logic.tanks.find(tank, solution[tank] * 5))
+			board.cell_tapped.emit(board.logic.tanks.find(tank, solution[tank] * n))
 	PlayerIdentity.leaderboard_data_enabled = submit_enabled
 	assert_true(board.logic.is_completed)
 	assert_false(adapter.has_save())
-	assert_eq(stats.get_counter("aquarium", "started_s5"), 1)
-	assert_eq(stats.get_counter("aquarium", "completed_s5"), 1)
-	assert_eq(stats.get_counter("aquarium", "best_s5"), 31500)
+	assert_eq(stats.get_counter("aquarium", "started_s%d" % n), 1)
+	assert_eq(stats.get_counter("aquarium", "completed_s%d" % n), 1)
+	assert_eq(stats.get_counter("aquarium", "best_s%d" % n), 31500)
 	var stats_screen := (load(menu._get_stats_scene_path()) as PackedScene).instantiate() as GameStatsScreen
 	stats_screen._stats = stats
 	add_child_autofree(stats_screen)

@@ -25,7 +25,7 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"eclipse_grid": ["4", "6", "8", "10"],
 	"number_path": ["easy", "medium", "hard", "expert"],
 	"akari": ["5", "7", "9"],
-	"aquarium": ["5", "7"],
+	"aquarium": ["5", "7", "9", "11"],
 }
 
 

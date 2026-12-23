@@ -17,8 +17,12 @@ text = "Size: "
 [node name="SizeButton" type="OptionButton" parent="MarginContainer/VBoxContainer/SizeRow"]
 unique_name_in_owner = true
 layout_mode = 2
-item_count = 2
+item_count = 4
 popup/item_0/text = "Quick 5×5"
 popup/item_1/text = "Classic 7×7"
 popup/item_1/id = 1
+popup/item_2/text = "Hard 9×9"
+popup/item_2/id = 2
+popup/item_3/text = "Expert 11×11"
+popup/item_3/id = 3
 selected = 0
