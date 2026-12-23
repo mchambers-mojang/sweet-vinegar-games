@@ -2,7 +2,7 @@ extends GutTest
 
 ## Shared integration tests for the generative logic-games collection release.
 ## Covers the shared registration surfaces wired for Crown Grid, Eclipse Grid,
-## and Number Path (distinct Games) plus Mini Sudoku and Shikaku Shapes (Modes):
+## Number Path, Akari and Aquarium plus Sudoku and Shikaku Modes:
 ## Hub registry entries, Scenes constants, replay allowlist/factory parity,
 ## help resources, save coexistence, achievement trigger keys, leaderboard mode
 ## labels/mapping, LaunchParams backward compatibility, and legacy behavior.
@@ -10,18 +10,22 @@ extends GutTest
 const ReplayPlayerScript := preload("res://scripts/replays/replay_player.gd")
 const SudokuStatsScreenScript := preload("res://scripts/sudoku/sudoku_stats_screen.gd")
 
-const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path"]
+const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium"]
 
 const MENU_CONFIGS := {
 	"crown_grid": "res://assets/menu/crown_grid_menu.tres",
 	"eclipse_grid": "res://assets/menu/eclipse_grid_menu.tres",
 	"number_path": "res://assets/menu/number_path_menu.tres",
+	"akari": "res://assets/menu/akari_menu.tres",
+	"aquarium": "res://assets/menu/aquarium_menu.tres",
 }
 
 const EXPECTED_LEADERBOARD_MODES := {
 	"crown_grid": ["easy", "medium", "hard", "expert"],
 	"eclipse_grid": ["4", "6", "8", "10"],
 	"number_path": ["easy", "medium", "hard", "expert"],
+	"akari": ["5", "7", "9"],
+	"aquarium": ["5", "7"],
 }
 
 
@@ -59,6 +63,25 @@ func test_new_games_have_no_unlock_rule() -> void:
 		if entry.id in NEW_GAME_IDS:
 			assert_eq(entry.unlock_rule, "",
 				"Distinct game '%s' should always be visible in the Hub" % entry.id)
+
+
+func test_portrait_hub_fits_all_public_games_above_the_footer() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	var hub := load(Scenes.GAME_PICKER).instantiate() as Control
+	var was_setup := PlayerIdentity.is_setup_complete
+	PlayerIdentity.is_setup_complete = true
+	viewport.add_child(hub)
+	PlayerIdentity.is_setup_complete = was_setup
+	await wait_process_frames(3)
+	var visible_area: Rect2 = hub.game_buttons_container.get_parent().get_global_rect()
+	for entry: GameEntry in GameRegistry.ENTRIES:
+		if entry.unlock_rule.is_empty():
+			var button := hub._game_buttons[entry.id] as Button
+			assert_true(button.is_visible_in_tree())
+			assert_true(visible_area.encloses(button.get_global_rect()), entry.title)
+	assert_lte(hub.achievements_button.get_global_rect().end.y, 844.0)
 
 
 func test_registry_get_entry_resolves_registered_and_rejects_unknown() -> void:
@@ -110,6 +133,8 @@ func test_registry_save_adapter_types_for_all_puzzle_games() -> void:
 	assert_true(GameRegistry.create_save_adapter("crown_grid") is CrownGridSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("eclipse_grid") is EclipseGridSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("number_path") is NumberPathSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("akari") is AkariSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("aquarium") is AquariumSaveAdapter)
 	assert_null(GameRegistry.create_save_adapter("carom"))
 
 
@@ -121,6 +146,8 @@ func test_all_puzzle_game_screens_resolve_matching_save_adapter() -> void:
 		"crown_grid": "res://scripts/crown_grid/crown_grid_game_screen.gd",
 		"eclipse_grid": "res://scripts/eclipse_grid/eclipse_grid_game_screen.gd",
 		"number_path": "res://scripts/number_path/number_path_game_screen.gd",
+		"akari": "res://scripts/akari/akari_game_screen.gd",
+		"aquarium": "res://scripts/aquarium/aquarium_game_screen.gd",
 	}
 	for expected_id: String in game_screens.keys():
 		var screen: GameScreen = load(game_screens[expected_id]).new()
@@ -143,6 +170,8 @@ func test_scene_constants_point_to_existing_scenes() -> void:
 		Scenes.CROWN_GRID_MENU, Scenes.CROWN_GRID_GAME, Scenes.CROWN_GRID_STATS,
 		Scenes.ECLIPSE_GRID_MENU, Scenes.ECLIPSE_GRID_GAME, Scenes.ECLIPSE_GRID_STATS,
 		Scenes.NUMBER_PATH_MENU, Scenes.NUMBER_PATH_GAME, Scenes.NUMBER_PATH_STATS,
+		Scenes.AKARI_MENU, Scenes.AKARI_GAME, Scenes.AKARI_STATS,
+		Scenes.AQUARIUM_MENU, Scenes.AQUARIUM_GAME, Scenes.AQUARIUM_STATS,
 	]
 	for path: String in paths:
 		assert_true(ResourceLoader.exists(path), "Scene constant path must exist: %s" % path)
@@ -203,7 +232,8 @@ func test_leaderboard_keys_are_unique_across_new_games() -> void:
 func test_replay_factory_returns_adapter_for_supported_games() -> void:
 	var player := ReplayPlayerScript.new()
 	var supported := GameRegistry.get_replay_supported_game_ids()
-	assert_eq(supported.size(), 6, "All 6 puzzle games must support replay playback")
+	for game_id in ["sudoku", "shikaku", "blockudoku"] + NEW_GAME_IDS:
+		assert_has(supported, game_id, "Each puzzle game must support replay playback")
 	var seen: Dictionary = {}
 	for game_mode in supported:
 		assert_false(seen.has(game_mode), "Replay allowlist contains duplicate '%s'" % game_mode)
@@ -223,6 +253,8 @@ func test_replay_factory_returns_correct_adapter_types() -> void:
 	assert_true(player._create_adapter("crown_grid") is CrownGridReplayAdapter)
 	assert_true(player._create_adapter("eclipse_grid") is EclipseGridReplayAdapter)
 	assert_true(player._create_adapter("number_path") is NumberPathReplayAdapter)
+	assert_true(player._create_adapter("akari") is AkariReplayAdapter)
+	assert_true(player._create_adapter("aquarium") is AquariumReplayAdapter)
 	player.free()
 
 
@@ -240,8 +272,8 @@ func test_replay_factory_rejects_unknown_mode() -> void:
 
 func test_help_resources_load_for_all_hub_games() -> void:
 	var topics := ["sudoku", "shikaku", "blockudoku", "carom",
-		"crown_grid", "eclipse_grid", "number_path",
-		"sudoku_mini", "shikaku_shapes"]
+		"crown_grid", "eclipse_grid", "number_path", "akari", "aquarium",
+		"sudoku_mini", "sudoku_variants", "shikaku_shapes"]
 	for topic: String in topics:
 		var path := "res://assets/help/%s_help.tres" % topic
 		assert_true(ResourceLoader.exists(path), "Help resource must exist: %s" % path)
@@ -262,6 +294,8 @@ func test_save_adapters_have_distinct_game_ids() -> void:
 		"crown_grid": CrownGridSaveAdapter.new(),
 		"eclipse_grid": EclipseGridSaveAdapter.new(),
 		"number_path": NumberPathSaveAdapter.new(),
+		"akari": AkariSaveAdapter.new(),
+		"aquarium": AquariumSaveAdapter.new(),
 	}
 	var seen: Dictionary = {}
 	for expected_id in adapters.keys():
@@ -284,6 +318,8 @@ func test_saves_coexist_in_distinct_sections() -> void:
 		"crown_grid": CrownGridSaveAdapter.new(),
 		"eclipse_grid": EclipseGridSaveAdapter.new(),
 		"number_path": NumberPathSaveAdapter.new(),
+		"akari": AkariSaveAdapter.new(),
+		"aquarium": AquariumSaveAdapter.new(),
 	}
 	var sentinel := 1
 	for game_id in adapters:
@@ -324,7 +360,7 @@ func test_achievement_ids_unique_and_match_dict_key() -> void:
 
 
 func test_new_game_achievement_categories_registered() -> void:
-	for category in ["Crown Grid", "Eclipse Grid", "Number Path"]:
+	for category in ["Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium"]:
 		assert_true(AchievementCatalog.CATEGORY_ORDER.has(category),
 			"CATEGORY_ORDER must include %s" % category)
 
@@ -354,6 +390,13 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"number_path_expert_win": "number_path.completed_expert",
 		"number_path_10_wins": "number_path.games_won",
 		"number_path_streak_5": "number_path.current_streak",
+		"akari_first_win": "akari.games_won",
+		"akari_unassisted": "akari.unassisted_wins",
+		"akari_large_win": "akari.completed_s9",
+		"akari_streak_5": "akari.current_streak",
+		"aquarium_first_win": "aquarium.games_won",
+		"aquarium_large_win": "aquarium.completed_s7",
+		"aquarium_streak_5": "aquarium.current_streak",
 		"sudoku_mini_win": "sudoku.completed_mini",
 		"shikaku_shapes_win": "shikaku.completed_shapes_s5",
 		"shikaku_shapes_15_win": "shikaku.completed_shapes_s15",

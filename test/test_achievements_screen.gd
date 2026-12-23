@@ -78,7 +78,7 @@ func _category_from_header(header_text: String) -> String:
 	return trimmed
 
 
-func test_renders_all_seven_categories_in_catalog_order() -> void:
+func test_renders_all_categories_in_catalog_order() -> void:
 	var screen := _instantiate_screen()
 	var sections := _extract_sections(screen)
 
@@ -90,6 +90,8 @@ func test_renders_all_seven_categories_in_catalog_order() -> void:
 		"Crown Grid",
 		"Eclipse Grid",
 		"Number Path",
+		"Akari",
+		"Aquarium",
 	]
 	var rendered_categories: Array[String] = []
 	var total_rows := 0
@@ -106,7 +108,7 @@ func test_renders_all_seven_categories_in_catalog_order() -> void:
 		total_rows += section_box.get_child_count()
 
 	assert_eq(rendered_categories, expected_categories,
-			"AchievementsScreen must render all 7 categories in AchievementCatalog.CATEGORY_ORDER")
+			"AchievementsScreen must render all categories in AchievementCatalog.CATEGORY_ORDER")
 	assert_eq(total_rows, AchievementCatalog.DEFINITIONS.size(),
 			"Every catalog achievement must be rendered across the category sections")
 
@@ -170,6 +172,8 @@ func test_ordered_categories_includes_unlisted_fallback_category() -> void:
 		"Crown Grid",
 		"Eclipse Grid",
 		"Number Path",
+		"Akari",
+		"Aquarium",
 		"Alpha Extra",
 		"Bonus Pack",
 	]

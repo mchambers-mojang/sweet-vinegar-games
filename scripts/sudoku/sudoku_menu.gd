@@ -2,15 +2,13 @@ extends GameMenu
 
 ## Sudoku main menu — config-driven via assets/menu/sudoku_menu.tres
 ##
-## Extends GameMenu with a "Rule Set" dropdown (Standard / Anti-Knight / Anti-King / Killer / Mini)
-## injected dynamically below the existing DifficultyButton row.
-## The selected rule set is forwarded to the game screen via LaunchParams.rule_set.
+## The base rule and optional extra rules travel together in LaunchParams.rule_set.
 
-const RULE_SET_STANDARD := 0
-const RULE_SET_ANTI_KNIGHT := 1
-const RULE_SET_ANTI_KING := 2
-const RULE_SET_KILLER := 3
-const RULE_SET_MINI := 4
+const RULE_SET_STANDARD := SudokuVariants.STANDARD
+const RULE_SET_ANTI_KNIGHT := SudokuVariants.ANTI_KNIGHT
+const RULE_SET_ANTI_KING := SudokuVariants.ANTI_KING
+const RULE_SET_KILLER := SudokuVariants.KILLER
+const RULE_SET_MINI := SudokuVariants.MINI
 
 const ANTI_KNIGHT_MODES := ["antiknight_easy", "antiknight_medium", "antiknight_hard", "antiknight_expert"]
 const ANTI_KNIGHT_LABELS := ["Anti-Knight Easy", "Anti-Knight Medium", "Anti-Knight Hard", "Anti-Knight Expert"]
@@ -23,6 +21,7 @@ const MINI_LABELS := ["Mini 6×6"]
 
 var _rule_set_index: int = RULE_SET_STANDARD
 var _rule_set_button: OptionButton = null
+var _extra_rules: HBoxContainer
 
 
 func _init() -> void:
@@ -30,17 +29,7 @@ func _init() -> void:
 
 
 func _get_help_topic() -> String:
-	match _rule_set_index:
-		RULE_SET_ANTI_KNIGHT:
-			return "sudoku_anti_knight"
-		RULE_SET_ANTI_KING:
-			return "sudoku_anti_king"
-		RULE_SET_KILLER:
-			return "sudoku_killer"
-		RULE_SET_MINI:
-			return "sudoku_mini"
-		_:
-			return "sudoku"
+	return SudokuVariants.help_topic(_rule_set_index)
 
 
 func _on_menu_ready() -> void:
@@ -48,8 +37,7 @@ func _on_menu_ready() -> void:
 	_inject_rule_set_row()
 
 
-## Injects an HBoxContainer with "Rule Set:" label and OptionButton
-## (Standard / Anti-Knight / Anti-King / Killer / Mini) directly below the DifficultyRow.
+## Place the base selection and compatible extra rules below DifficultyRow.
 func _inject_rule_set_row() -> void:
 	var diff_btn := get_node_or_null("%DifficultyButton") as OptionButton
 	if diff_btn == null:
@@ -63,7 +51,7 @@ func _inject_rule_set_row() -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 
 	var lbl := Label.new()
-	lbl.text = "Rule Set: "
+	lbl.text = "Base rules: "
 	row.add_child(lbl)
 
 	_rule_set_button = OptionButton.new()
@@ -78,6 +66,19 @@ func _inject_rule_set_row() -> void:
 
 	vbox.add_child(row)
 	vbox.move_child(row, diff_row.get_index() + 1)
+
+	_extra_rules = HBoxContainer.new()
+	_extra_rules.alignment = BoxContainer.ALIGNMENT_CENTER
+	for flag in SudokuVariants.EXTRAS:
+		var toggle := CheckBox.new()
+		toggle.text = SudokuVariants.LABELS[flag]
+		toggle.custom_minimum_size.y = 44
+		toggle.toggled.connect(func(_enabled: bool) -> void:
+			_on_rule_set_changed(_rule_set_button.selected)
+		)
+		_extra_rules.add_child(toggle)
+	vbox.add_child(_extra_rules)
+	vbox.move_child(_extra_rules, row.get_index() + 1)
 
 
 func _build_launch_params(option_value: int) -> LaunchParams:
@@ -119,6 +120,13 @@ func _get_leaderboard_entries() -> Dictionary:
 		selected_lb_idx = standard_modes_count + ANTI_KNIGHT_MODES.size() + ANTI_KING_MODES.size() + clampi(diff_idx, 0, KILLER_MODES.size() - 1)
 	elif _rule_set_index == RULE_SET_MINI:
 		selected_lb_idx = standard_modes_count + ANTI_KNIGHT_MODES.size() + ANTI_KING_MODES.size() + KILLER_MODES.size()
+	elif _rule_set_index >= SudokuVariants.X:
+		# Show the selected combination, not 84 extra rows in the picker.
+		selected_lb_idx = modes.size() + clampi(diff_idx, 0, 3)
+		var compact := SudokuVariants.label(_rule_set_index).replace(" + ", "+").trim_prefix("Anti-")
+		for d in 4:
+			modes.append(SudokuVariants.mode_prefix(_rule_set_index) + "_" + config.leaderboard_modes[d])
+			labels.append(compact + " " + config.leaderboard_modes[d].capitalize())
 	return {
 		"modes": modes,
 		"labels": labels,
@@ -132,12 +140,17 @@ func _get_leaderboard_entries() -> Dictionary:
 
 func _on_rule_set_changed(index: int) -> void:
 	_rule_set_index = index
-	_update_difficulty_options(index)
+	_extra_rules.visible = index <= RULE_SET_ANTI_KING
+	if _extra_rules.visible:
+		for i in SudokuVariants.EXTRAS.size():
+			if (_extra_rules.get_child(i) as CheckBox).button_pressed:
+				_rule_set_index |= SudokuVariants.EXTRAS[i]
+	_update_difficulty_options(_rule_set_index)
 
 
 ## Update the difficulty selector based on the active rule set.
 ## Mini hides the difficulty row entirely (one quick-play level only).
-## Killer disables the Evil difficulty (no Killer–Evil mode exists).
+## Killer and combined rules have four difficulties.
 func _update_difficulty_options(rule_idx: int) -> void:
 	var diff_btn := get_node_or_null("%DifficultyButton") as OptionButton
 	if not diff_btn:
@@ -145,13 +158,12 @@ func _update_difficulty_options(rule_idx: int) -> void:
 	var diff_row: Node = diff_btn.get_parent()
 
 	var is_mini := rule_idx == RULE_SET_MINI
-	var is_killer := rule_idx == RULE_SET_KILLER
+	var disable_evil := rule_idx == RULE_SET_KILLER or is_mini or rule_idx >= SudokuVariants.X
 
 	# Hide the whole difficulty row for Mini (single quick-play level)
 	if diff_row:
 		diff_row.visible = not is_mini
 
-	# Disable/enable Evil for Killer
-	diff_btn.set_item_disabled(4, is_killer or is_mini)
-	if (is_killer or is_mini) and diff_btn.selected == 4:
+	diff_btn.set_item_disabled(4, disable_evil)
+	if disable_evil and diff_btn.selected == 4:
 		diff_btn.selected = 3  # Clamp to Expert

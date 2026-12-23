@@ -168,6 +168,28 @@ func get_cell_colors_dict() -> Dictionary:
 	return result
 
 
+func set_variant_clues(rules: int, clues: Dictionary) -> void:
+	for cell in cells:
+		cell.show_diagonals = bool(rules & SudokuVariants.X)
+		cell.thermo_in = Vector2.ZERO
+		cell.thermo_out = Vector2.ZERO
+		cell.dots.fill(0)
+		cell.queue_redraw()
+	for path: Array in clues.get("thermos", []):
+		for i in range(1, path.size()):
+			var a := cells[int(path[i - 1])]
+			var b := cells[int(path[i])]
+			var direction := Vector2(b.col - a.col, b.row - a.row)
+			a.thermo_out = direction
+			b.thermo_in = -direction
+	# Both cells reserve room for notes; only the right/lower cell draws the dot.
+	for dot: Array in clues.get("dots", []):
+		var a := int(dot[0])
+		var b := int(dot[1])
+		cells[a].dots[SIDE_RIGHT if b - a == 1 else SIDE_BOTTOM] = int(dot[2])
+		cells[b].dots[SIDE_LEFT if b - a == 1 else SIDE_TOP] = int(dot[2])
+
+
 ## Apply killer cage data.  Clears cage visuals when called with an empty array.
 ## cage_dicts: Array of { "cells": Array[int], "sum": int } or with optional "anchor": int.
 ## When "anchor" is absent it is computed as the minimum cell index in the cage.

@@ -12,6 +12,19 @@ A multi-game collection built with Godot 4.6, published on iOS, Android, and Win
 
 ### Sudoku
 Classic number puzzle with pencil marks, cell coloring, difficulty tiers, error modes, and undo/redo.
+On Standard, Anti-Knight, or Anti-King boards, combine any of these extra rules from Easy through Expert:
+
+- **X:** Each long diagonal contains 1–9 once.
+- **Thermo:** Digits increase from the round bulb to the tip.
+- **Kropki:** White dots join consecutive digits. Black dots join a digit to its double. Unmarked edges have no extra restriction.
+
+Mini and Killer remain separate modes.
+
+### Akari
+Place bulbs to light every open square without two bulbs seeing each other. Numbers on walls count bulbs directly beside them. Play on 5×5, 7×7, or 9×9 grids.
+
+### Aquarium
+Fill the colored tanks to match the row and column counts. Water fills each outlined tank from the bottom up and stays level, even around corners. Choose Quick (5×5) or Classic (7×7).
 
 ### Shikaku
 Rectangle-partitioning puzzle with multiple grid sizes and timed play.

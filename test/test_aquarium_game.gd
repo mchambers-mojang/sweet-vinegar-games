@@ -1,0 +1,150 @@
+extends GutTest
+
+const SaveStore := preload("res://scripts/autoload/game_save_manager.gd")
+const ReplayStore := preload("res://scripts/autoload/replay_system.gd")
+const StatsStore := preload("res://scripts/autoload/game_stats_manager.gd")
+
+
+func test_save_rejects_inconsistent_history_invalid_tanks_and_solved_boards() -> void:
+	var adapter := AquariumSaveAdapter.new()
+	var logic := AquariumLogic.new()
+	logic.setup(AquariumGenerator.generate(5, 42))
+	logic.tap(0)
+	var save := logic.serialize()
+	save["random_seed"] = 42
+	assert_true(adapter._can_resume_from(save))
+	var corrupt := save.duplicate(true)
+	corrupt["undo_stack"][0]["before"] = -1
+	assert_false(adapter._can_resume_from(corrupt))
+	corrupt = save.duplicate(true)
+	corrupt["tanks"][0] = 99
+	assert_false(adapter._can_resume_from(corrupt))
+	corrupt = save.duplicate(true)
+	corrupt["row_targets"].pop_back()
+	assert_false(adapter._can_resume_from(corrupt))
+	save["levels"] = AquariumSolver.solve(logic)[0]
+	save["undo_stack"] = []
+	assert_false(adapter._can_resume_from(save))
+
+
+func test_taps_ignore_clues_and_emulated_mouse_events() -> void:
+	var board := AquariumBoard.new()
+	add_child_autofree(board)
+	board.size = Vector2(358, 440)
+	var logic := AquariumLogic.new()
+	logic.setup(AquariumGenerator.generate(7, 1))
+	board.setup(logic)
+	var tapped := []
+	board.cell_tapped.connect(func(index: int) -> void: tapped.append(index))
+	var grid := board.grid_rect()
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.position = grid.position - Vector2(1, 0)
+	board._gui_input(touch)
+	touch.position = grid.position + Vector2(10, 10)
+	board._gui_input(touch)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.device = InputEvent.DEVICE_ID_EMULATION
+	click.position = touch.position
+	board._gui_input(click)
+	click.device = 0
+	click.position = grid.end - Vector2(10, 10)
+	board._gui_input(click)
+	assert_eq(tapped, [0, 48])
+
+
+func _make_screen(scene: PackedScene, replays: ReplayStore, saves: AquariumSaveAdapter, stats: StatsStore) -> GameScreen:
+	var screen := scene.instantiate() as GameScreen
+	add_child_autofree(screen)
+	screen._recorder = replays
+	screen._storage = replays
+	screen._save_adapter = saves
+	screen._stats = stats
+	return screen
+
+
+func test_hub_menu_launch_resume_win_stats_and_replay_scrubbing() -> void:
+	var entry := GameRegistry.get_entry("aquarium")
+	var menu := (load(entry.menu_scene_path) as PackedScene).instantiate() as GameMenu
+	add_child_autofree(menu)
+	assert_eq(menu._resolve_option_value(0), 5)
+	assert_eq(menu._resolve_option_value(1), 7)
+	assert_true(ResourceLoader.exists("res://assets/help/%s_help.tres" % menu._get_help_topic()))
+
+	var saves := SaveStore.new()
+	var replays := ReplayStore.new()
+	var stats := StatsStore.new()
+	autofree(saves)
+	autofree(replays)
+	autofree(stats)
+	saves.save_path = "user://test_aquarium_saves.cfg"
+	replays.active_replay_path = "user://test_aquarium_active.json"
+	replays.replays_dir = "user://test_aquarium_replays"
+	replays.index_path = "user://test_aquarium_index.json"
+	stats.save_path = "user://test_aquarium_stats.cfg"
+	var adapter := AquariumSaveAdapter.new(saves)
+	var scene := load(menu._get_game_scene_path()) as PackedScene
+	var screen := _make_screen(scene, replays, adapter, stats)
+	screen.launch(menu._build_launch_params(5))
+	var board := screen.get_node("%AquariumBoard") as AquariumBoard
+	var initial := board.logic.board_state()
+	screen.elapsed_time = 31.5
+	board.cell_tapped.emit(0)
+	var filled := board.logic.levels.duplicate()
+	screen.get_node("%PauseButton").pressed.emit()
+	board.cell_tapped.emit(0)
+	assert_eq(board.logic.levels, filled)
+	assert_true(screen.get_node("%UndoButton").disabled)
+	screen.get_node("%PauseButton").pressed.emit()
+	screen.get_node("%UndoButton").pressed.emit()
+	assert_true(adapter.can_resume())
+
+	var resumed := _make_screen(scene, replays, adapter, stats)
+	resumed._try_auto_resume()
+	assert_eq(resumed.elapsed_time, 31.5)
+	assert_eq(resumed.random_seed, screen.random_seed)
+	assert_eq(resumed.replay_id, screen.replay_id)
+	board = resumed.get_node("%AquariumBoard") as AquariumBoard
+	resumed.get_node("%RedoButton").pressed.emit()
+	assert_eq(board.logic.levels, filled)
+	resumed.get_node("%UndoButton").pressed.emit()
+	var solution := AquariumSolver.solve(board.logic)[0]
+	var submit_enabled := PlayerIdentity.leaderboard_data_enabled
+	PlayerIdentity.leaderboard_data_enabled = false
+	for tank in solution.size():
+		if solution[tank] < board.logic.levels[tank]:
+			board.cell_tapped.emit(board.logic.tanks.find(tank, solution[tank] * 5))
+	PlayerIdentity.leaderboard_data_enabled = submit_enabled
+	assert_true(board.logic.is_completed)
+	assert_false(adapter.has_save())
+	assert_eq(stats.get_counter("aquarium", "started_s5"), 1)
+	assert_eq(stats.get_counter("aquarium", "completed_s5"), 1)
+	assert_eq(stats.get_counter("aquarium", "best_s5"), 31500)
+	var stats_screen := (load(menu._get_stats_scene_path()) as PackedScene).instantiate() as GameStatsScreen
+	stats_screen._stats = stats
+	add_child_autofree(stats_screen)
+	assert_eq(stats_screen.title_label.text, "Aquarium Statistics")
+
+	var replay := replays.get_replay_by_id(resumed.replay_id)
+	var playback := GameRegistry.create_replay_adapter("aquarium")
+	var state := playback.get_initial_state(replay)
+	var visual := playback.setup_playback(state) as AquariumBoard
+	add_child_autofree(visual)
+	playback.reset_to_state(state, visual)
+	assert_eq(visual.logic.board_state(), initial)
+	for frame in replay["frames"]:
+		playback.apply_frame(frame, visual, true)
+	assert_eq(visual.logic.levels, solution)
+	playback.reset_to_state(state, visual)
+	playback.apply_frame(replay["frames"][0], visual)
+	assert_eq(visual.logic.levels, filled)
+	playback.apply_frame(replay["frames"][1], visual)
+	assert_eq(visual.logic.board_state(), initial)
+
+	replays.delete_replay(resumed.replay_id)
+	DirAccess.remove_absolute(replays.index_path)
+	DirAccess.remove_absolute(replays.replays_dir)
+	saves.clear_all()
+	stats.clear_all()

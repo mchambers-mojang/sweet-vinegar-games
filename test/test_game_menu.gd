@@ -570,6 +570,8 @@ func test_all_puzzle_menus_resolve_matching_save_adapter() -> void:
 		"res://scripts/crown_grid/crown_grid_menu.gd",
 		"res://scripts/eclipse_grid/eclipse_grid_menu.gd",
 		"res://scripts/number_path/number_path_menu.gd",
+		"res://scripts/akari/akari_menu.gd",
+		"res://scripts/aquarium/aquarium_menu.gd",
 	]
 	for script_path: String in menu_scripts:
 		var menu: GameMenu = load(script_path).new()

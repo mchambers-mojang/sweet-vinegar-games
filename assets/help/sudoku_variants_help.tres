@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Sudoku variants"
+body = "Use 1–9 once per row, column and box. All selected rules apply together.\n\nX: Each long diagonal also contains 1–9 once.\n\nThermo: Digits increase strictly from the round bulb to the tip. They may skip numbers.\n\nKropki: White dots join consecutive digits. Black dots mean one digit is double the other. No dot means no extra restriction.\n\nAnti-Knight: Equal digits cannot be a knight's move apart.\n\nAnti-King: Equal digits cannot touch diagonally."

@@ -28,6 +28,12 @@ func reset_to_state(initial_state: Dictionary, visual: Control) -> void:
 		puzzle.append(int(v))
 	if spec != null and puzzle.size() == spec.cell_count:
 		board.load_puzzle(puzzle)
+		var rules := int(initial_state.get("rule_set", 0))
+		if rules >= SudokuVariants.X:
+			if spec.size != 9 or not SudokuVariants.valid_clues(rules, initial_state.get("variant_clues")):
+				push_warning("SudokuReplayAdapter: invalid variant clues")
+				return
+			board.set_variant_clues(rules, initial_state.variant_clues)
 
 
 func should_include_frame(frame: Dictionary) -> bool:

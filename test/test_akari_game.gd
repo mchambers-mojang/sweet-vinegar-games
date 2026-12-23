@@ -1,0 +1,172 @@
+extends GutTest
+
+const GAME := preload("res://scenes/akari_game.tscn")
+const TEST_ROOT := "user://test_akari/"
+
+var _save_path: String
+var _stats_path: String
+var _submission_enabled: bool
+var _replay: Node
+
+
+func before_each() -> void:
+	_save_path = GameSaveManager.save_path
+	_stats_path = GameStatsManager.save_path
+	_submission_enabled = PlayerIdentity.leaderboard_data_enabled
+	PlayerIdentity.leaderboard_data_enabled = false
+	GameSaveManager.save_path = TEST_ROOT + "saves.cfg"
+	GameStatsManager.save_path = TEST_ROOT + "stats.cfg"
+	GameStatsManager.clear_all()
+	_replay = preload("res://scripts/autoload/replay_system.gd").new()
+	_replay.active_replay_path = TEST_ROOT + "active.json"
+	_replay.replays_dir = TEST_ROOT
+	_replay.index_path = TEST_ROOT + "index.json"
+	_replay.legacy_replays_path = TEST_ROOT + "legacy.json"
+	add_child_autofree(_replay)
+
+
+func after_each() -> void:
+	PlayerIdentity.leaderboard_data_enabled = _submission_enabled
+	GameStatsManager.clear_all()
+	GameSaveManager.save_path = _save_path
+	GameStatsManager.save_path = _stats_path
+	GameStatsManager._load_all()
+	var dir := DirAccess.open(TEST_ROOT)
+	if dir:
+		for filename in dir.get_files():
+			DirAccess.remove_absolute(TEST_ROOT + filename)
+		DirAccess.remove_absolute(TEST_ROOT)
+
+
+func _screen():
+	var screen := GAME.instantiate()
+	screen._recorder = _replay
+	screen._storage = _replay
+	add_child_autofree(screen)
+	return screen
+
+
+func test_size_selection_launch_and_mouse_touch_input() -> void:
+	var menu := load(Scenes.AKARI_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	var options := menu.get_node("%SizeButton") as OptionButton
+	options.select(2)
+	assert_eq(menu._get_leaderboard_entries().selected_index, 2)
+	var screen = _screen()
+	screen.launch(menu._build_launch_params(menu._get_current_option_value()))
+	var deadline := Time.get_ticks_msec() + 3000
+	while not screen._is_initialized() and Time.get_ticks_msec() < deadline:
+		await wait_process_frames(1)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized():
+		return
+	await wait_process_frames(2)
+	var board: AkariBoard = screen.board
+	var logic: AkariLogic = screen.logic
+	assert_eq(logic.puzzle.size, 9)
+	var grid := board.grid_rect()
+	assert_gt(grid.size.x, 0.0)
+	var index := logic.puzzle.tiles.find(AkariPuzzle.OPEN)
+	var pos := grid.position + Vector2(index % 9 + 0.5, index / 9 + 0.5) * grid.size.x / 9
+	var mouse := InputEventMouseButton.new()
+	mouse.position = pos
+	mouse.pressed = true
+	mouse.button_index = MOUSE_BUTTON_RIGHT
+	board._gui_input(mouse)
+	assert_eq(logic.cells[index], AkariLogic.MARK)
+	var touch := InputEventScreenTouch.new()
+	touch.position = pos
+	touch.pressed = true
+	board._gui_input(touch)
+	assert_eq(logic.cells[index], AkariLogic.BULB)
+	mouse.device = InputEvent.DEVICE_ID_EMULATION
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	board._gui_input(mouse)
+	assert_eq(logic.cells[index], AkariLogic.BULB, "Emulated mouse must not double-toggle touch")
+	screen.pause_button.pressed.emit()
+	assert_false(board.visible)
+	assert_true(screen.undo_button.disabled)
+	screen._on_hint()
+	assert_eq(logic.hints_used, 0)
+	screen.pause_button.pressed.emit()
+	screen.mark_button.button_pressed = true
+	board._gui_input(touch)
+	assert_eq(logic.cells[index], AkariLogic.MARK)
+
+
+func test_save_rejects_invalid_tiles_history_and_finished_games() -> void:
+	var logic := AkariLogic.new(AkariGenerator.generate(7, 42))
+	var solution := logic.puzzle.solve()
+	logic.toggle(solution[0])
+	var data := logic.serialize()
+	data.merge({"elapsed_time": 2.0, "random_seed": 42})
+	var adapter := AkariSaveAdapter.new()
+	adapter.save(data)
+	assert_true(adapter.can_resume())
+	var bad := data.duplicate(true)
+	bad.cells[logic.puzzle.tiles.find(AkariPuzzle.WALL)] = AkariLogic.BULB
+	adapter.save(bad)
+	assert_false(adapter.can_resume())
+	bad = data.duplicate(true)
+	bad.undo[0].index = 1000
+	adapter.save(bad)
+	assert_false(adapter.can_resume())
+	bad = data.duplicate(true)
+	bad.tiles.pop_back()
+	adapter.save(bad)
+	assert_false(adapter.can_resume())
+	for index in solution:
+		data.cells[index] = AkariLogic.BULB
+	adapter.save(data)
+	assert_false(adapter.can_resume())
+
+
+func test_resume_history_win_stats_leaderboard_and_replay_scrub() -> void:
+	var screen = _screen()
+	screen.start_new_game(5, 0)
+	await wait_until(func() -> bool: return screen._is_initialized(), 3.0)
+	assert_eq(screen.random_seed, 0)
+	var puzzle: AkariPuzzle = screen.logic.puzzle
+	var solution := puzzle.solve()
+	screen.elapsed_time = 32.5
+	screen._on_cell_tapped(solution[0], true)
+	screen._on_hint()
+	screen.undo_button.pressed.emit()
+	var adapter := AkariSaveAdapter.new()
+	var saved := adapter.restore_if_resumable()
+	assert_false(saved.is_empty())
+	screen.queue_free()
+	await wait_process_frames(1)
+	screen = _screen()
+	screen.resume_game(saved)
+	assert_eq(screen.elapsed_time, 32.5)
+	assert_eq(screen.logic.hints_used, 1)
+	assert_eq(screen.logic.cells[solution[0]], AkariLogic.MARK)
+	assert_eq(GameStatsManager.get_counter("akari", "started_s5"), 1)
+	screen.redo_button.pressed.emit()
+	assert_eq(screen.logic.cells[solution[0]], AkariLogic.BULB)
+	watch_signals(GameEvents)
+	for index in solution.slice(1):
+		screen._on_cell_tapped(index, false)
+	assert_true(screen.logic.is_completed)
+	assert_false(adapter.has_save())
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["akari", "5", 32.5])
+	assert_eq(GameStatsManager.get_counter("akari", "completed_s5"), 1)
+	assert_eq(GameStatsManager.get_counter("akari", "best_s5"), 32500)
+	assert_eq(GameStatsManager.get_counter("akari", "unassisted_wins"), 0)
+	var replay: Dictionary = _replay.get_replay_by_id(screen.replay_id)
+	var player := AkariReplayAdapter.new()
+	var initial := player.get_initial_state(replay)
+	var visual := player.setup_playback(initial) as AkariBoard
+	add_child_autofree(visual)
+	player.reset_to_state(initial, visual)
+	for frame in replay.frames:
+		player.apply_frame(frame, visual, true)
+	assert_eq(visual.logic.cells, screen.logic.cells)
+	assert_true(visual.logic.is_completed)
+	player.reset_to_state(initial, visual)
+	assert_eq(visual.logic.lit_count, 0)
+	player.apply_frame(replay.frames[0], visual)
+	assert_eq(visual.logic.cells[solution[0]], AkariLogic.MARK)
+	await wait_seconds(0.6)
+	assert_eq(screen.find_children("*", "AcceptDialog", true, false).size(), 1)

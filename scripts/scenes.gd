@@ -40,6 +40,16 @@ const NUMBER_PATH_MENU := "res://scenes/number_path_menu.tscn"
 const NUMBER_PATH_GAME := "res://scenes/number_path_game.tscn"
 const NUMBER_PATH_STATS := "res://scenes/number_path_stats.tscn"
 
+# Akari
+const AKARI_MENU := "res://scenes/akari_menu.tscn"
+const AKARI_GAME := "res://scenes/akari_game.tscn"
+const AKARI_STATS := "res://scenes/akari_stats.tscn"
+
+# Aquarium
+const AQUARIUM_MENU := "res://scenes/aquarium_menu.tscn"
+const AQUARIUM_GAME := "res://scenes/aquarium_game.tscn"
+const AQUARIUM_STATS := "res://scenes/aquarium_stats.tscn"
+
 # Carom
 const CAROM_MENU := "res://scenes/carom_menu.tscn"
 const CAROM_ONLINE_MENU := "res://carom/scenes/carom_online_menu.tscn"

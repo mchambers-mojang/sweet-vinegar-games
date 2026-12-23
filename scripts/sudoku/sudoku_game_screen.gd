@@ -15,7 +15,7 @@ var constraints: Array[SudokuConstraint] = []
 
 # UI-only state
 var difficulty: int = 0
-var rule_set: int = 0   # 0 = Standard, 1 = Anti-Knight, 2 = Anti-King, 3 = Killer, 4 = Mini
+var rule_set: int = SudokuVariants.STANDARD
 var _can_continue_after_failure: bool = false
 var is_paused: bool = false
 
@@ -26,18 +26,17 @@ var notes_mode: bool:
 		interaction.notes_mode = value
 
 # Rule set constants (must match LaunchParams.rule_set and SudokuMenu values)
-const RULE_SET_STANDARD := 0
-const RULE_SET_ANTI_KNIGHT := 1
-const RULE_SET_ANTI_KING := 2
-const RULE_SET_KILLER := 3
-const RULE_SET_MINI := 4
+const RULE_SET_STANDARD := SudokuVariants.STANDARD
+const RULE_SET_ANTI_KNIGHT := SudokuVariants.ANTI_KNIGHT
+const RULE_SET_ANTI_KING := SudokuVariants.ANTI_KING
+const RULE_SET_KILLER := SudokuVariants.KILLER
+const RULE_SET_MINI := SudokuVariants.MINI
 
 # Killer Sudoku state
 ## True when the current game is a Killer Sudoku.
 var is_killer: bool = false
-## Pre-generated killer data, set by the generation callback, consumed by _setup_game().
-var _pending_killer_data: Dictionary = {}
-## Background puzzle generator for Killer puzzles.
+## Pre-generated Killer or mixed-rule puzzle consumed by _setup_game().
+var _pending_puzzle: Dictionary = {}
 var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 ## Cage constraint checker (nil for standard/AK/AKing Sudoku).
 var _killer_constraint: KillerConstraint = null
@@ -87,17 +86,7 @@ func _get_scene_path() -> String:
 
 
 func _get_help_topic() -> String:
-	match rule_set:
-		RULE_SET_ANTI_KNIGHT:
-			return "sudoku_anti_knight"
-		RULE_SET_ANTI_KING:
-			return "sudoku_anti_king"
-		RULE_SET_KILLER:
-			return "sudoku_killer"
-		RULE_SET_MINI:
-			return "sudoku_mini"
-		_:
-			return "sudoku"
+	return SudokuVariants.help_topic(rule_set)
 
 
 func _is_initialized() -> bool:
@@ -125,6 +114,8 @@ func _deserialize_state(data: Dictionary) -> void:
 
 
 func _get_crash_state() -> Dictionary:
+	if logic == null:
+		return {"game": "sudoku", "rule_set": rule_set, "generating": _async_gen.is_running()}
 	return {
 		"game": "sudoku",
 		"difficulty": logic.difficulty,
@@ -159,25 +150,20 @@ func _on_game_screen_ready() -> void:
 
 func start_new_game(diff: int) -> void:
 	difficulty = diff
+	is_killer = rule_set == RULE_SET_KILLER
 	_can_continue_after_failure = false
 	is_paused = false
 	interaction.reset()
-	begin_session()
+	if is_killer or rule_set >= SudokuVariants.X:
+		_suppress_auto_resume = true
+		_start_generation()
+	else:
+		begin_session()
 
 
 func launch(params: LaunchParams) -> void:
 	rule_set = params.rule_set
-	if rule_set == RULE_SET_KILLER:
-		# Killer Sudoku — generate in background thread then begin session
-		_suppress_auto_resume = true
-		is_killer = true
-		difficulty = params.option_value
-		_can_continue_after_failure = false
-		is_paused = false
-		interaction.reset()
-		_start_killer_generation()
-	else:
-		start_new_game(params.option_value)
+	start_new_game(params.option_value)
 
 func resume_game(data: Dictionary) -> void:
 	difficulty = data.get("difficulty", 0)
@@ -194,18 +180,23 @@ func _exit_tree() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Killer generation (background thread)
+# Killer and mixed-rule generation (background thread)
 # ---------------------------------------------------------------------------
 
-func _start_killer_generation() -> void:
-	_async_gen.show_overlay(self, "Generating Killer puzzle")
+func _start_generation() -> void:
+	_async_gen.show_overlay(self, "Generating Killer puzzle" if is_killer else "Generating puzzle")
+	settings_button.disabled = true
+	pause_button.disabled = true
 	var diff := difficulty
+	var rules := rule_set
 	var gen_seed := _create_session_seed()
 	_async_gen.start(
 		func(is_cancelled: Callable) -> Dictionary:
-			return _generate_killer_puzzle(diff, gen_seed, is_cancelled),
+			if rules == RULE_SET_KILLER:
+				return _generate_killer_puzzle(diff, gen_seed, is_cancelled)
+			return SudokuVariantGenerator.new().generate_variant(diff, gen_seed, rules, is_cancelled),
 		func(result: Variant) -> void:
-			_on_killer_generation_complete(result if result is Dictionary else {}, gen_seed)
+			_on_generation_complete(result if result is Dictionary else {}, gen_seed)
 	)
 
 
@@ -224,8 +215,7 @@ func _generate_killer_puzzle(diff: int, gen_seed: int, is_cancelled: Callable) -
 	}
 
 
-## Called on the main thread after killer generation finishes.
-func _on_killer_generation_complete(result: Dictionary, gen_seed: int) -> void:
+func _on_generation_complete(result: Dictionary, gen_seed: int) -> void:
 	if _async_gen.is_cancelled():
 		return
 	var puzzle = result.get("puzzle", [])
@@ -233,18 +223,21 @@ func _on_killer_generation_complete(result: Dictionary, gen_seed: int) -> void:
 		# Generator exhausted all attempts and returned {} — .get() above yields an
 		# empty array, so the size check catches any invalid or missing puzzle.
 		# Treat as a standard generation failure: discard state and navigate back to menu.
-		_pending_killer_data = {}
+		push_warning("Sudoku generation failed for rule set %d" % rule_set)
+		_pending_puzzle = {}
 		_suppress_auto_resume = true
 		AsyncPuzzleGenerator.run_after_transition(_abort_generation_failure)
 		return
-	_pending_killer_data = result
+	settings_button.disabled = false
+	pause_button.disabled = false
+	_pending_puzzle = result
 	begin_session({}, gen_seed)
 
 
 # --- Session ceremony hooks ---
 
 func _should_tick_timer() -> bool:
-	return (logic == null or not logic.is_completed) and not is_paused
+	return logic != null and not logic.is_completed and not is_paused
 
 
 func _get_difficulty() -> int:
@@ -260,12 +253,15 @@ func _get_resume_crash_params(saved_data: Dictionary) -> Dictionary:
 
 
 func _get_initial_state() -> Dictionary:
-	return {
+	var state := {
 		"difficulty": logic.difficulty,
 		"puzzle": logic.puzzle.duplicate(),
 		"rule_set": rule_set,
 		"grid_spec_id": logic.spec.id,
 	}
+	if rule_set >= SudokuVariants.X:
+		state["variant_clues"] = logic.variant_clues.duplicate(true)
+	return state
 
 
 func _get_settings_snapshot() -> Dictionary:
@@ -285,8 +281,8 @@ func _setup_game(saved_data: Dictionary) -> void:
 
 	if is_killer and saved_data.is_empty():
 		# New Killer game — initialise from pre-generated thread data
-		logic.init_from_killer_data(_pending_killer_data)
-		_pending_killer_data = {}
+		logic.init_from_killer_data(_pending_puzzle)
+		_pending_puzzle = {}
 		_killer_constraint = KillerConstraint.new(logic.killer_cages)
 		logic.constraints.append(_killer_constraint)
 		difficulty = logic.difficulty
@@ -309,16 +305,18 @@ func _setup_game(saved_data: Dictionary) -> void:
 		if logic.is_failed and _is_board_locked():
 			call_deferred("_show_fail_dialog")
 	else:
-		var c := _make_constraint()
-		if c != null:
-			logic.constraints.append(c)
-		else:
+		if rule_set in [RULE_SET_ANTI_KNIGHT, RULE_SET_ANTI_KING]:
+			logic.constraints = SudokuVariants.constraints(rule_set, {})
+		elif rule_set < SudokuVariants.X:
 			logic.constraints.assign(constraints)
 		# Apply grid spec for Mini mode
 		if rule_set == RULE_SET_MINI:
 			logic.spec = SudokuGridSpec.MINI_6X6
 		if saved_data.is_empty():
-			if not logic.init_new_game(difficulty, random_seed):
+			if rule_set >= SudokuVariants.X:
+				logic.init_from_variant_data(_pending_puzzle)
+				_pending_puzzle = {}
+			elif not logic.init_new_game(difficulty, random_seed):
 				# Generation failed (e.g. unsatisfiable constraints).
 				# Suppress deferred auto-resume so saved data isn't loaded over the
 				# failed state, then queue a navigate-back once the active fade
@@ -342,6 +340,10 @@ func _setup_game(saved_data: Dictionary) -> void:
 			if logic.is_failed and _is_board_locked():
 				# Re-show the fail dialog for failed saves so players can choose Continue/Menu.
 				call_deferred("_show_fail_dialog")
+	if rule_set >= SudokuVariants.X:
+		board.set_variant_clues(rule_set, logic.variant_clues)
+		%VariantLabel.text = SudokuVariants.label(rule_set)
+		%VariantLabel.visible = true
 	_update_number_buttons()
 	_sync_notes_button_ui()
 	_sync_number_button_selection()
@@ -356,7 +358,7 @@ func _increment_stats() -> void:
 
 
 func _get_analytics_params() -> Dictionary:
-	return {"game": "sudoku", "difficulty": difficulty}
+	return {"game": "sudoku", "difficulty": difficulty, "rule_set": rule_set}
 
 
 func _process(delta: float) -> void:
@@ -493,6 +495,9 @@ func _on_pause_pressed() -> void:
 
 func _on_back_pressed() -> void:
 	_async_gen.cancel()
+	if not _is_initialized():
+		SceneTransition.navigate(Scenes.SUDOKU_MENU)
+		return
 	var completed: Dictionary = _recorder.finish_session("abandoned", logic.count_filled_cells(), elapsed_time, {
 		"difficulty": difficulty,
 		"strikes": logic.strikes,
@@ -521,7 +526,7 @@ func _on_undo_pressed() -> void:
 	_crash.register_user_action("sudoku_undo")
 	var result := logic.undo()
 	if result.success:
-		_sync_cell_display(result.cell_index)
+		_sync_move_display(result)
 	interaction.clear_multi_selection()
 	_update_button_states()
 	_update_number_completion()
@@ -538,7 +543,7 @@ func _on_redo_pressed() -> void:
 	_crash.register_user_action("sudoku_redo")
 	var result := logic.redo()
 	if result.success:
-		_sync_cell_display(result.cell_index)
+		_sync_move_display(result)
 	interaction.clear_multi_selection()
 	_update_button_states()
 	_update_number_completion()
@@ -616,7 +621,10 @@ func _show_new_best_indicator() -> void:
 	_haptic.vibrate_medium()
 
 
-func _sync_cell_display(cell_index: int) -> void:
+func _sync_move_display(result: SudokuLogic.UndoRedoResult) -> void:
+	for peer in result.updated_peers:
+		board.cells[peer].set_pencil_marks(logic.pencil_marks[peer])
+	var cell_index := result.cell_index
 	var cell := board.cells[cell_index]
 	cell.value = logic.current_grid[cell_index]
 	cell.is_error = false
@@ -939,20 +947,12 @@ func _show_win_dialog() -> void:
 
 
 func _restart_same_game() -> void:
-	var diff := difficulty
-	var rs := rule_set
-	if rs == RULE_SET_KILLER or rs == RULE_SET_MINI:
-		SceneTransition.navigate(Scenes.SUDOKU_GAME, func(game_scene: Node) -> void:
-			var mock_params := LaunchParams.new()
-			mock_params.rule_set = rs
-			mock_params.option_value = diff
-			game_scene.launch(mock_params)
-		)
-	else:
-		SceneTransition.navigate(Scenes.SUDOKU_GAME, func(game_scene: Node) -> void:
-			game_scene.rule_set = rs
-			game_scene.start_new_game(diff)
-		)
+	var params := LaunchParams.new()
+	params.rule_set = rule_set
+	params.option_value = difficulty
+	SceneTransition.navigate(Scenes.SUDOKU_GAME, func(game_scene: Node) -> void:
+		game_scene.launch(params)
+	)
 
 
 func _setup_number_buttons() -> void:
@@ -1053,7 +1053,7 @@ func _setup_strike_indicators() -> void:
 
 func _is_board_locked() -> bool:
 	if logic == null:
-		return false
+		return true
 	return logic.is_completed or (logic.is_failed and not _can_continue_after_failure)
 
 
@@ -1064,6 +1064,8 @@ func _get_leaderboard_mode() -> String:
 		return "mini"
 	elif difficulty <= SudokuSolver.Difficulty.EXPERT:
 		var diff_mode: String = DIFFICULTY_NAMES[difficulty].to_lower()
+		if rule_set >= SudokuVariants.X:
+			return SudokuVariants.mode_prefix(rule_set) + "_" + diff_mode
 		if rule_set == RULE_SET_ANTI_KNIGHT:
 			return "antiknight_" + diff_mode
 		elif rule_set == RULE_SET_ANTI_KING:
@@ -1109,16 +1111,6 @@ func _difficulty_label_text(diff: int) -> String:
 	elif rule_set == RULE_SET_KILLER:
 		return "Killer – " + base
 	return base
-
-
-## Build the active SudokuConstraint from the current rule_set.
-## Returns null for standard and Mini (no extra constraints).
-func _make_constraint() -> SudokuConstraint:
-	if rule_set == RULE_SET_ANTI_KNIGHT:
-		return AntiKnightConstraint.new()
-	elif rule_set == RULE_SET_ANTI_KING:
-		return AntiKingConstraint.new()
-	return null
 
 
 ## Refreshes the is_error state of cells based on active constraints or Killer cages.
@@ -1179,19 +1171,9 @@ func _record_sudoku_completion(diff: int, time: float, was_strict: bool, won: bo
 		_stats.increment_counter("sudoku", "completed_d%d" % diff)
 	# Track best time — use a separate key per rule_set so variant bests don't
 	# compete with standard bests.
-	var best_key: String
-	if rule_set == RULE_SET_MINI:
-		best_key = "best_mini"
-	elif rule_set == RULE_SET_ANTI_KNIGHT:
-		best_key = "best_ak_d%d" % diff
-	elif rule_set == RULE_SET_ANTI_KING:
-		best_key = "best_aking_d%d" % diff
-	elif rule_set == RULE_SET_KILLER:
-		best_key = "best_killer_d%d" % diff
-	else:
-		best_key = "best_d%d" % diff
-	var best: float = float(_stats.get_counter("sudoku", best_key))
-	if best == 0 or time < best:
+	var best_key := _best_time_key(diff)
+	var best_ms: int = _stats.get_counter("sudoku", best_key)
+	if best_ms == 0 or time * 1000 < best_ms:
 		_stats.set_counter("sudoku", best_key, int(time * 1000))
 	# Streak tracking
 	if was_strict:
@@ -1209,19 +1191,22 @@ func _record_sudoku_completion(diff: int, time: float, was_strict: bool, won: bo
 				_stats.increment_counter("sudoku", "lost_d%d" % diff)
 
 
-func _get_best_time(diff: int) -> float:
-	var key: String
+func _best_time_key(diff: int) -> String:
+	if rule_set >= SudokuVariants.X:
+		return "best_%s_d%d" % [SudokuVariants.mode_prefix(rule_set), diff]
 	if rule_set == RULE_SET_MINI:
-		key = "best_mini"
+		return "best_mini"
 	elif rule_set == RULE_SET_ANTI_KNIGHT:
-		key = "best_ak_d%d" % diff
+		return "best_ak_d%d" % diff
 	elif rule_set == RULE_SET_ANTI_KING:
-		key = "best_aking_d%d" % diff
+		return "best_aking_d%d" % diff
 	elif rule_set == RULE_SET_KILLER:
-		key = "best_killer_d%d" % diff
-	else:
-		key = "best_d%d" % diff
-	var best_ms: int = _stats.get_counter("sudoku", key)
+		return "best_killer_d%d" % diff
+	return "best_d%d" % diff
+
+
+func _get_best_time(diff: int) -> float:
+	var best_ms: int = _stats.get_counter("sudoku", _best_time_key(diff))
 	if best_ms == 0:
 		return -1.0
 	return float(best_ms) / 1000.0
