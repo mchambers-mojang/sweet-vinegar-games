@@ -22,6 +22,7 @@ custom_minimum_size = Vector2(0, 0)
 custom_minimum_size = Vector2(0, 0)
 
 [node name="DifficultyRow" type="HBoxContainer" parent="MarginContainer/VBoxContainer" index=6]
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 
 [node name="DifficultyLabel" type="Label" parent="MarginContainer/VBoxContainer/DifficultyRow"]
@@ -31,7 +32,7 @@ text = "Difficulty"
 
 [node name="DifficultyButton" type="OptionButton" parent="MarginContainer/VBoxContainer/DifficultyRow"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(146, 44)
+custom_minimum_size = Vector2(146, 0)
 layout_mode = 2
 item_count = 5
 popup/item_0/text = "Easy"
@@ -44,6 +45,14 @@ popup/item_3/id = 3
 popup/item_4/text = "Evil"
 popup/item_4/id = 4
 selected = 1
+
+[node name="MiniDifficulty" type="Label" parent="MarginContainer/VBoxContainer/DifficultyRow"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(146, 0)
+layout_mode = 2
+text = "Single level"
+horizontal_alignment = 1
 
 [node name="RuleMatrix" type="VBoxContainer" parent="MarginContainer/VBoxContainer" index=7]
 unique_name_in_owner = true

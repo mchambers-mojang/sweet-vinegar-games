@@ -207,22 +207,16 @@ func _update_rules(changed_rule: int = RULE_SET_STANDARD) -> void:
 	_update_difficulty_options(_rule_set_index)
 
 
-## Update the difficulty selector based on the active rule set.
-## Mini hides the difficulty row entirely (one quick-play level only).
-## Killer and combined rules have four difficulties.
+## Mini uses a fixed level without changing the player's 9x9 selection.
 func _update_difficulty_options(rule_idx: int) -> void:
-	var diff_btn := get_node_or_null("%DifficultyButton") as OptionButton
-	if not diff_btn:
-		return
-	var diff_row: Node = diff_btn.get_parent()
-
+	var diff_btn := %DifficultyButton as OptionButton
 	var is_mini := rule_idx == RULE_SET_MINI
-	var disable_evil := rule_idx == RULE_SET_KILLER or is_mini or rule_idx >= SudokuVariants.X
+	diff_btn.visible = not is_mini
+	%MiniDifficulty.visible = is_mini
+	if is_mini:
+		return
 
-	# Hide the whole difficulty row for Mini (single quick-play level)
-	if diff_row:
-		diff_row.visible = not is_mini
-
+	var disable_evil := rule_idx == RULE_SET_KILLER or rule_idx >= SudokuVariants.X
 	diff_btn.set_item_disabled(4, disable_evil)
 	if disable_evil and diff_btn.selected == 4:
 		diff_btn.selected = 3  # Clamp to Expert

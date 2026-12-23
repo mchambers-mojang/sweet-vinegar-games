@@ -447,6 +447,29 @@ func test_sudoku_matrix_combines_extras_but_only_one_chess_rule() -> void:
 	assert_eq(menu._build_launch_params(1).rule_set, SudokuVariants.ANTI_KING | SudokuVariants.X)
 
 
+func test_mini_keeps_sudoku_menu_still_and_restores_standard_difficulty() -> void:
+	var menu = load(Scenes.SUDOKU_MENU).instantiate()
+	add_child_autofree(menu)
+	var difficulty := menu.get_node("%DifficultyButton") as OptionButton
+	difficulty.selected = 4
+	var mini := menu._board_rules.get_child(2) as Button
+	var start := menu.get_node("%NewGameButton") as Button
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var board_rect := mini.get_global_rect()
+	var start_rect := start.get_global_rect()
+	mini.button_pressed = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(mini.get_global_rect(), board_rect)
+	assert_eq(start.get_global_rect(), start_rect)
+	assert_false(difficulty.is_visible_in_tree())
+	assert_eq(menu._build_launch_params(menu._get_current_option_value()).option_value, 0)
+	menu._board_rules.get_child(0).button_pressed = true
+	assert_true(difficulty.is_visible_in_tree())
+	assert_eq(difficulty.selected, 4)
+
+
 func test_sudoku_rule_keeps_its_selected_border_under_the_mouse() -> void:
 	var menu = load(Scenes.SUDOKU_MENU).instantiate()
 	add_child_autofree(menu)
