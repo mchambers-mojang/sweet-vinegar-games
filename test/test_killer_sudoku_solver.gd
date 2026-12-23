@@ -4,6 +4,24 @@ const KillerConstraintScript := preload("res://scripts/sudoku/killer_constraint.
 const KillerSudokuSolverScript := preload("res://scripts/sudoku/killer_sudoku_solver.gd")
 
 
+func test_reused_solver_respects_changed_candidates_outside_a_cage() -> void:
+	var solver := KillerSudokuSolverScript.new(KillerConstraintScript.new([
+		{"cells": [0, 1], "sum": 8},
+	]))
+	var solution := SudokuGenerator.SEED_GRID.duplicate()
+	for _trial in 2:
+		var puzzle := solution.duplicate()
+		puzzle[0] = 0
+		puzzle[1] = 0
+		assert_true(solver.solve_logic(puzzle))
+		assert_eq(puzzle, solution)
+		# Swap 3 and 5 globally. The empty cage and its sum are unchanged,
+		# but its two columns now force the opposite assignment.
+		for i in solution.size():
+			if solution[i] == 3 or solution[i] == 5:
+				solution[i] = 8 - solution[i]
+
+
 func test_hidden_singles_do_not_treat_cages_as_units() -> void:
 	var solver := KillerSudokuSolverScript.new(KillerConstraintScript.new([
 		{"cells": [0, 1], "sum": 5},

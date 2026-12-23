@@ -544,14 +544,24 @@ func test_enumerate_rects_returns_empty_when_cancelled() -> void:
 # ---------------------------------------------------------------------------
 
 func test_standard_generation_produces_unique_solution_multiple_seeds() -> void:
-	for seed in [1, 7, 13, 99]:
-		var gen := ShikakuGenerator.generate(5, 5, seed, ShikakuLogic.RULE_SET_STANDARD)
-		var anchors: Dictionary = gen.get("anchors", {})
-		if anchors.is_empty():
-			# Extremely unlikely for Standard mode but skip if generation failed.
-			continue
-		var n := ShikakuSolver.count_solutions(5, 5, anchors, 2)
-		assert_eq(n, 1, "Standard 5x5 seed=%d must have exactly 1 solution after uniqueness fix" % seed)
+	for size in [5, 8]:
+		for seed in [1, 2, 7, 13, 99]:
+			var gen := ShikakuGenerator.generate(size, size, seed, ShikakuLogic.RULE_SET_STANDARD)
+			var anchors: Dictionary = gen.get("anchors", {})
+			var n := ShikakuSolver.count_solutions(size, size, anchors, 2)
+			assert_eq(n, 1, "Standard %dx%d seed=%d must have exactly 1 solution" % [size, size, seed])
+
+
+func test_standard_generation_15x15_within_budget() -> void:
+	# Bound the search even if exhaustive counting returns to the generation path.
+	var deadline := Time.get_ticks_msec() + 3000
+	var expired := func() -> bool: return Time.get_ticks_msec() >= deadline
+	var gen := ShikakuGenerator.generate(15, 15, 0, ShikakuLogic.RULE_SET_STANDARD, expired)
+	assert_false(gen.is_empty() or expired.call(), "Standard 15x15 must generate within three seconds")
+	if gen.is_empty():
+		return
+	assert_true(ShikakuSolver.validate_anchors(15, 15, gen["anchors"], gen["solution"]))
+	assert_true(ShikakuSolver.is_human_solvable(15, 15, gen["anchors"]))
 
 
 func test_standard_generation_not_empty_for_common_seeds() -> void:
@@ -625,7 +635,7 @@ func test_cell_ownership_deduplication_does_not_false_solve_ambiguity() -> void:
 
 
 func test_restriction_propagation_accumulates_across_iterations() -> void:
-	# Verify that required_cells restrictions recorded in Phase 2 are applied
+	# Verify that ownership restrictions recorded in Phase 2 are applied
 	# in subsequent Phase 1 and Phase 2 iterations, enabling cumulative
 	# exact-cover deductions that neither phase could make independently.
 	#
@@ -634,7 +644,7 @@ func test_restriction_propagation_accumulates_across_iterations() -> void:
 	# Phase 2 correctly deduces A's placement because (1,1) is uniquely owned by A;
 	# additionally, with deduplication, (0,1) is correctly identified as uniquely
 	# owned by A (two of A's candidates cover it, but no B candidate does).
-	# With restriction propagation, A's required_cells accumulate so the solver
+	# With restriction propagation, A's ownership requirements accumulate so the solver
 	# applies narrowed candidates across iterations.
 	var anchors := {
 		Vector2i(0, 0): {"area": 0, "shape": ShikakuLogic.SHAPE_ANY},

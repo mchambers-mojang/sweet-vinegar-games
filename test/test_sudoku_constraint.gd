@@ -88,11 +88,11 @@ func test_anti_king_center_has_four_diagonals() -> void:
 
 
 func test_anti_king_bottom_right_corner_has_one_diagonal() -> void:
-	# Bottom-right (8,8) = index 80 → only diagonal is (7,7) = 63
+	# Bottom-right (8,8) = index 80 → only diagonal is (7,7) = 70
 	var c := AntiKingConstraint.new()
 	var affected := c.get_affected_indices(80)
 	assert_eq(affected.size(), 1)
-	assert_true(63 in affected)
+	assert_true(70 in affected)
 
 
 # ---------------------------------------------------------------------------
@@ -146,10 +146,10 @@ func test_anti_king_no_false_positive_orthogonal() -> void:
 
 
 func test_anti_king_corner_diagonal_constraint() -> void:
-	# Bottom-right corner (8,8)=80. Only diagonal is (7,7)=63.
+	# Bottom-right corner (8,8)=80. Only diagonal is (7,7)=70.
 	var c := AntiKingConstraint.new()
 	var grid := _empty_grid()
-	grid[63] = 9
+	grid[70] = 9
 	assert_false(c.is_valid(grid, 80, 9))
 	assert_true(c.is_valid(grid, 80, 1))
 
@@ -279,8 +279,8 @@ func test_logic_get_constraint_errors_detects_anti_king_conflict() -> void:
 			continue
 		var row := i / 9
 		var col := i % 9
-		for dr in [-1, 1]:
-			for dc in [-1, 1]:
+		for dr: int in [-1, 1]:
+			for dc: int in [-1, 1]:
 				var nr := row + dr
 				var nc := col + dc
 				if nr < 0 or nr >= 9 or nc < 0 or nc >= 9:
@@ -296,8 +296,7 @@ func test_logic_get_constraint_errors_detects_anti_king_conflict() -> void:
 		if idx_a >= 0:
 			break
 	if idx_a < 0:
-		# Could not find two diagonal empty cells — skip rather than fail
-		pass_test()
+		fail_test("Seed 42 must have two empty diagonal cells to exercise the constraint")
 		return
 	# Place the same value in both diagonal cells
 	logic.current_grid[idx_a] = 5

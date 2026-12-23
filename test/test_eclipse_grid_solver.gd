@@ -754,6 +754,8 @@ func test_rank4_reachable_through_analyze() -> void:
 	var h_rels := { Vector2i(2, 0): NEQ }
 	var analysis: EclipseGridSolver.Analysis = EclipseGridSolver.analyze(
 			6, cells, h_rels, {})
+	assert_false(EclipseGridSolver.can_recover_cells(6, cells, h_rels, {}, [1], EclipseGridSolver.RANK_3))
+	assert_true(EclipseGridSolver.can_recover_cells(6, cells, h_rels, {}, [1], EclipseGridSolver.RANK_4))
 	assert_true(analysis.steps.size() > 0,
 		"analyze() must produce at least one step")
 	var found_rank4 := false

@@ -80,7 +80,7 @@ static func generate(size: int, seed: int, cancel_check: Callable = Callable()) 
 		# Step 4: Analyse difficulty rank before the more expensive exhaustive
 		# uniqueness proof, so rejected difficulty tiers do not pay for it.
 		var analysis: EclipseGridSolver.Analysis = EclipseGridSolver.analyze(
-				size, givens, h_relations, v_relations, cancel_check)
+				size, givens, h_relations, v_relations, cancel_check, valid_masks)
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
 		# Enforce exact difficulty tier: also require that the human solver can
@@ -315,7 +315,7 @@ static func _minimize_givens(
 		givens[idx] = solution[idx]
 	while true:
 		var baseline: EclipseGridSolver.Analysis = EclipseGridSolver.analyze(
-				size, givens, h_relations, v_relations, cancel_check)
+				size, givens, h_relations, v_relations, cancel_check, valid_masks)
 		if cancel_check.is_valid() and cancel_check.call():
 			return []
 		if baseline.is_unique and baseline.max_rank <= max_rank:

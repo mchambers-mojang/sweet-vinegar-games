@@ -46,8 +46,8 @@ static func generate(width: int, height: int, seed: int = -1, rule_set: int = Sh
 	if rule_set == ShikakuLogic.RULE_SET_SHAPES:
 		return _generate_shapes(width, height, rng, cancel_check, max_area)
 
-	# Standard mode: verify uniqueness and human-solvability, retrying until a
-	# valid puzzle is found or MAX_STANDARD_ATTEMPTS is exhausted.
+	# As in Shapes, a complete solve using only forced placements proves
+	# uniqueness. Exhaustive counting would repeat that proof by backtracking.
 	for _attempt in range(MAX_STANDARD_ATTEMPTS):
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
@@ -57,14 +57,11 @@ static func generate(width: int, height: int, seed: int = -1, rule_set: int = Sh
 				return {}
 			continue
 		var anchors := _derive_standard_anchors(solution, rng)
-		var n := ShikakuSolver.count_solutions(width, height, anchors, 2, cancel_check)
-		if n == -1:
-			return {}
-		if n != 1:
-			continue
 		if not ShikakuSolver.is_human_solvable(width, height, anchors, cancel_check):
 			if cancel_check.is_valid() and cancel_check.call():
 				return {}
+			continue
+		if not ShikakuSolver.validate_anchors(width, height, anchors, solution):
 			continue
 		return {
 			"width": width,

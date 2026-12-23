@@ -12,6 +12,7 @@ var solution: Array[int] = []
 var is_unique: bool = false
 var techniques_used: Array[Technique] = []
 var difficulty: int = SudokuSolver.Difficulty.EASY
+var _cage_cache: Dictionary = {}
 
 
 func _init(p_constraint = null) -> void:
@@ -21,14 +22,18 @@ func _init(p_constraint = null) -> void:
 func solve_logic(grid: Array[int], p_constraint = null, cancel_check: Callable = Callable()) -> bool:
 	if p_constraint != null:
 		constraint = p_constraint
+		_cage_cache.clear()
 	techniques_used.clear()
 	if not _filled_cells_are_valid(grid):
 		return false
 
+	var cages: Array = constraint.get_cages()
 	while true:
 		if cancel_check.is_valid() and cancel_check.call():
 			return false  # Cooperative cancellation
-		var candidates := _build_candidates(grid)
+		if not grid.has(0):
+			break
+		var candidates := _build_candidates(grid, cages)
 		if _has_dead_cell(grid, candidates):
 			return false
 
@@ -82,106 +87,78 @@ func rate_difficulty(puzzle: Array[int], logic_solved: bool) -> int:
 	return SudokuSolver.Difficulty.MEDIUM
 
 
-func _build_candidates(grid: Array[int]) -> Array:
+func _build_candidates(grid: Array[int], cages: Array) -> Array:
 	var candidates: Array = []
 	candidates.resize(81)
+	var units := SudokuSolver._UnitMasks.new(grid, SudokuGridSpec.STANDARD_9X9)
+	for cage in cages:
+		# Reuse a reduction across clue-removal trials only when the entire
+		# cage sees the same givens and the same legal Sudoku digits.
+		var key := PackedInt32Array([cage["sum"]])
+		for cell in cage["cells"]:
+			key.append(-grid[cell] if grid[cell] else units.available(cell))
+		if not _cage_cache.has(key):
+			_cage_cache[key] = _reduce_cage(grid, cage, units)
+		var reduction: Dictionary = _cage_cache[key]
+		if reduction["changed"]:
+			_record_technique(Technique.CAGE_COMBINATION)
+		var i := 0
+		for cell in cage["cells"]:
+			if grid[cell] == 0:
+				candidates[cell] = reduction["digits"][i]
+				i += 1
 	for index in 81:
-		if grid[index] != 0:
-			candidates[index] = []
-			continue
-		candidates[index] = SudokuSolver.get_candidates(grid, index, [constraint])
-	var reduction_changed := _reduce_cage_candidates(grid, candidates)
-	if reduction_changed:
-		_record_technique(Technique.CAGE_COMBINATION)
+		if grid[index] == 0 and candidates[index] == null:
+			candidates[index] = SudokuSolver.get_candidates(grid, index, [constraint])
 	return candidates
 
 
-func _reduce_cage_candidates(grid: Array[int], candidates: Array) -> bool:
+func _reduce_cage(grid: Array[int], cage: Dictionary, units: SudokuSolver._UnitMasks) -> Dictionary:
 	var changed := false
-	for cage in constraint.get_cages():
-		var empty_cells: Array[int] = []
-		var used_digits: Array[int] = []
-		var sum_so_far := 0
-		var target_sum := int(cage["sum"])
-		for cell in cage["cells"]:
-			var digit := int(grid[cell])
-			if digit == 0:
-				empty_cells.append(cell)
-				continue
-			used_digits.append(digit)
-			sum_so_far += digit
-		if empty_cells.is_empty():
+	var candidates: Array[Array] = []
+	var used_digits := 0
+	var remaining := int(cage["sum"])
+	for cell in cage["cells"]:
+		if grid[cell] != 0:
+			used_digits |= 1 << grid[cell]
+			remaining -= grid[cell]
 			continue
+		var mask := units.candidates(cell, grid, [constraint])
+		var digits: Array[int] = []
+		for digit in range(1, 10):
+			if mask & (1 << digit):
+				digits.append(digit)
+		candidates.append(digits)
 
-		var valid_digits_by_cell := {}
-		for cell in empty_cells:
-			valid_digits_by_cell[cell] = []
-		var assignment_count := _enumerate_cage_assignments(empty_cells, 0, candidates, used_digits, sum_so_far, target_sum, valid_digits_by_cell)
-		if assignment_count == 0:
-			for cell in empty_cells:
-				candidates[cell] = []
+	var allowed := PackedInt32Array()
+	allowed.resize(candidates.size())
+	_enumerate_cage_assignments(candidates, 0, used_digits, remaining, allowed)
+	for i in candidates.size():
+		var filtered: Array[int] = []
+		for digit in candidates[i]:
+			if allowed[i] & (1 << digit):
+				filtered.append(digit)
+		if filtered.size() != candidates[i].size():
+			changed = true
+			candidates[i] = filtered
+	return {"changed": changed, "digits": candidates}
+
+
+func _enumerate_cage_assignments(candidates: Array[Array], i: int, used_digits: int, remaining: int, allowed: PackedInt32Array) -> bool:
+	if i == candidates.size():
+		return remaining == 0
+	var found := false
+	for digit: int in candidates[i]:
+		var bit := 1 << digit
+		if used_digits & bit or digit > remaining:
 			continue
-
-		for cell in empty_cells:
-			var allowed: Array = valid_digits_by_cell[cell]
-			var current: Array = candidates[cell]
-			var filtered: Array[int] = []
-			for digit in current:
-				if digit in allowed:
-					filtered.append(digit)
-			if filtered != current:
-				candidates[cell] = filtered
-				changed = true
-	return changed
-
-
-func _enumerate_cage_assignments(empty_cells: Array[int], cell_index: int, candidates: Array, used_digits: Array[int], sum_so_far: int, target_sum: int, valid_digits_by_cell: Dictionary) -> int:
-	if cell_index >= empty_cells.size():
-		return 1 if sum_so_far == target_sum else 0
-
-	var current_cell := int(empty_cells[cell_index])
-	var current_candidates: Array[int] = candidates[current_cell]
-	var count := 0
-
-	for digit in current_candidates:
-		if digit in used_digits:
+		var next_used := used_digits | bit
+		if not KillerConstraint.remaining_sum_possible(next_used, remaining - digit, candidates.size() - i - 1):
 			continue
-
-		var next_sum := sum_so_far + digit
-		if next_sum > target_sum:
-			continue
-
-		var next_used: Array[int] = used_digits.duplicate()
-		next_used.append(digit)
-		var remaining_cells := empty_cells.size() - cell_index - 1
-		if not _remaining_sum_possible(next_used, next_sum, target_sum, remaining_cells):
-			continue
-
-		var sub_count := _enumerate_cage_assignments(empty_cells, cell_index + 1, candidates, next_used, next_sum, target_sum, valid_digits_by_cell)
-		if sub_count > 0:
-			var cell_digits: Array = valid_digits_by_cell[current_cell]
-			if not digit in cell_digits:
-				cell_digits.append(digit)
-			count += sub_count
-	return count
-
-
-func _remaining_sum_possible(used_digits: Array[int], sum_so_far: int, target_sum: int, remaining_cells: int) -> bool:
-	if remaining_cells == 0:
-		return sum_so_far == target_sum
-	var remaining_digits: Array[int] = []
-	for digit in range(1, 10):
-		if not digit in used_digits:
-			remaining_digits.append(digit)
-	if remaining_digits.size() < remaining_cells:
-		return false
-	var min_possible := 0
-	var max_possible := 0
-	for i in remaining_cells:
-		min_possible += remaining_digits[i]
-		max_possible += remaining_digits[remaining_digits.size() - 1 - i]
-	var remaining_target := target_sum - sum_so_far
-	return remaining_target >= min_possible and remaining_target <= max_possible
+		if _enumerate_cage_assignments(candidates, i + 1, next_used, remaining - digit, allowed):
+			allowed[i] |= bit
+			found = true
+	return found
 
 
 func _apply_naked_singles(grid: Array[int], candidates: Array) -> bool:

@@ -86,7 +86,7 @@ static func get_candidates(grid: Array[int], index: int, constraints: Array = []
 	return candidates
 
 
-## Brute-force solve using backtracking with MRV heuristic. Returns number of solutions found (stops at max_solutions).
+## Brute-force solve using backtracking with MRV heuristic. Stops at max_solutions.
 ## Pass [param cancel_check] to allow cooperative cancellation: the callable is polled at the
 ## start of each recursive call and returns [code]true[/code] when the caller wants to abort.
 ## Pass spec to use a non-9×9 grid; defaults to standard_9×9 when null.
@@ -108,30 +108,82 @@ static func solve_brute_force(grid: Array[int], max_solutions: int = 2, constrai
 	var work := grid.duplicate()
 	# Validate the callable once here; pass the result as a plain bool to avoid
 	# repeated is_valid() calls inside the recursive backtracking hot path.
-	_backtrack_mrv(work, solutions, max_solutions, constraints, cancel_check, cancel_check.is_valid(), s)
+	_backtrack_mrv(work, solutions, max_solutions, constraints, cancel_check, cancel_check.is_valid(), _UnitMasks.new(work, s))
 	return solutions
 
 
-static func _find_mrv_cell(grid: Array[int], constraints: Array = [], spec: SudokuGridSpec = null) -> int:
-	## Find the empty cell with the fewest candidates (MRV heuristic)
-	var s := spec if spec != null else SudokuGridSpec.STANDARD_9X9
+# Bit d is set when a unit contains digit d. Keep this index local to one
+# search so recursive placements need not rescan every row, column and box.
+class _UnitMasks:
+	var spec: SudokuGridSpec
+	var rows := PackedInt32Array()
+	var cols := PackedInt32Array()
+	var boxes := PackedInt32Array()
+	var all_digits: int
+
+	func _init(grid: Array[int], s: SudokuGridSpec) -> void:
+		spec = s
+		rows.resize(s.size)
+		cols.resize(s.size)
+		boxes.resize(s.size)
+		all_digits = (1 << (s.sym_max + 1)) - (1 << s.sym_min)
+		for i in s.cell_count:
+			if grid[i] != 0:
+				var bit := 1 << grid[i]
+				rows[i / s.size] |= bit
+				cols[i % s.size] |= bit
+				boxes[box_index(i)] |= bit
+
+	func box_index(i: int) -> int:
+		return (i / spec.size / spec.region_h) * (spec.size / spec.region_w) + (i % spec.size) / spec.region_w
+
+	func available(i: int) -> int:
+		return all_digits & ~(rows[i / spec.size] | cols[i % spec.size] | boxes[box_index(i)])
+
+	func candidates(i: int, grid: Array[int], constraints: Array) -> int:
+		var mask := available(i)
+		if constraints.is_empty():
+			return mask
+		for v in range(spec.sym_min, spec.sym_max + 1):
+			var bit := 1 << v
+			if mask & bit:
+				for constraint in constraints:
+					if not constraint.is_valid(grid, i, v):
+						mask &= ~bit
+						break
+		return mask
+
+	# Only called for legal moves and their exact inverses on backtrack.
+	func toggle(i: int, bit: int) -> void:
+		rows[i / spec.size] ^= bit
+		cols[i % spec.size] ^= bit
+		boxes[box_index(i)] ^= bit
+
+
+## Return the most constrained cell and its legal digit mask.
+static func _find_mrv_cell(grid: Array[int], constraints: Array, units: _UnitMasks) -> Vector2i:
+	var s := units.spec
 	var best_pos := -1
+	var best_mask := 0
 	var best_count := s.sym_max + 1
 	for i in s.cell_count:
 		if grid[i] != 0:
 			continue
+		var mask := units.candidates(i, grid, constraints)
+		if mask == 0:
+			return Vector2i(-2, 0)
 		var count := 0
-		for v in range(s.sym_min, s.sym_max + 1):
-			if is_valid_placement(grid, i, v, constraints, s):
-				count += 1
-		if count == 0:
-			return -2  # Dead end — no candidates
+		var remaining := mask
+		while remaining and count < best_count:
+			remaining &= remaining - 1
+			count += 1
 		if count < best_count:
 			best_count = count
 			best_pos = i
+			best_mask = mask
 			if count == 1:
 				break  # Can't do better than 1
-	return best_pos
+	return Vector2i(best_pos, best_mask)
 
 
 ## Returns false if any filled cell in a complete grid violates constraints.
@@ -154,27 +206,32 @@ static func is_complete_grid_valid(grid: Array[int], constraints: Array, spec: S
 	return true
 
 
-static func _backtrack_mrv(grid: Array[int], solutions: Array[Array], max_solutions: int, constraints: Array = [], cancel_check: Callable = Callable(), do_cancel: bool = false, spec: SudokuGridSpec = null) -> void:
+static func _backtrack_mrv(grid: Array[int], solutions: Array[Array], max_solutions: int, constraints: Array, cancel_check: Callable, do_cancel: bool, units: _UnitMasks) -> void:
 	if solutions.size() >= max_solutions:
 		return
 	if do_cancel and cancel_check.call():
 		return  # Cooperative cancellation
 
-	var pos := _find_mrv_cell(grid, constraints, spec)
+	var choice := _find_mrv_cell(grid, constraints, units)
+	var pos := choice.x
 	if pos == -1:
 		# No empty cells - validate all filled cells (including givens) against
 		# constraints before recording this as a solution.
-		if is_complete_grid_valid(grid, constraints, spec):
+		if is_complete_grid_valid(grid, constraints, units.spec):
 			solutions.append(grid.duplicate())
 		return
 	if pos == -2:
 		# Dead end
 		return
 
-	var candidates := get_candidates(grid, pos, constraints, spec)
-	for val in candidates:
+	for val in range(units.spec.sym_min, units.spec.sym_max + 1):
+		var bit := 1 << val
+		if (choice.y & bit) == 0:
+			continue
 		grid[pos] = val
-		_backtrack_mrv(grid, solutions, max_solutions, constraints, cancel_check, do_cancel, spec)
+		units.toggle(pos, bit)
+		_backtrack_mrv(grid, solutions, max_solutions, constraints, cancel_check, do_cancel, units)
+		units.toggle(pos, bit)
 		grid[pos] = 0
 		if solutions.size() >= max_solutions:
 			return

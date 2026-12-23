@@ -1,8 +1,7 @@
 class_name KillerSudokuGenerator
 extends RefCounted
 
-## Killer generation can take around 1-3 seconds. Callers should run this off the
-## main thread so UI can show a loading spinner while the puzzle is prepared.
+## Run generation off the main thread so the UI can show a loading spinner.
 
 const MAX_ATTEMPTS := 16
 const KillerCagePartitionerScript := preload("res://scripts/sudoku/killer_cage_partitioner.gd")
@@ -14,9 +13,8 @@ const KillerSudokuSolverScript := preload("res://scripts/sudoku/killer_sudoku_so
 ##
 ## [param cancel_check] is an optional [Callable] that returns [code]true[/code]
 ## when the caller wants generation to abort early (e.g. because the owning
-## scene exited the tree).  It is polled at the start of each attempt and at
-## each pass of the give-minimization loop, so teardown can join the generation
-## thread without waiting for the full attempt budget to exhaust.
+## scene exited the tree).  It is polled during partitioning, clue removal,
+## and solving so teardown can join the generation thread promptly.
 ##
 ## Returns a [Dictionary] with keys [code]puzzle[/code], [code]solution[/code],
 ## [code]cages[/code], and [code]difficulty[/code] on success, or an empty
@@ -32,7 +30,7 @@ func generate(difficulty: int, seed: int = -1, cancel_check: Callable = Callable
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
 		var full_grid := SudokuGenerator.new()._generate_full_grid(rng)
-		var cages := KillerCagePartitionerScript.partition_with_rng(full_grid, difficulty, rng)
+		var cages := KillerCagePartitionerScript.partition_with_rng(full_grid, difficulty, rng, cancel_check)
 		if cages.is_empty():
 			continue
 
@@ -41,16 +39,17 @@ func generate(difficulty: int, seed: int = -1, cancel_check: Callable = Callable
 		if puzzle.is_empty():
 			continue
 
-		var solver = KillerSudokuSolverScript.new(constraint)
-		solver.analyze(puzzle, cancel_check)
+		var solver := KillerSudokuSolverScript.new(constraint)
+		var solved := puzzle.duplicate()
+		var logic_solved := solver.solve_logic(solved, null, cancel_check)
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
-		if solver.is_unique and solver.solve_logic(puzzle.duplicate(), null, cancel_check):
+		if logic_solved and solved == full_grid:
 			return {
 				"puzzle": puzzle,
 				"solution": full_grid,
 				"cages": constraint.get_cages(),
-				"difficulty": solver.difficulty,
+				"difficulty": solver.rate_difficulty(puzzle, logic_solved),
 			}
 	return {}
 
@@ -85,6 +84,7 @@ func _minimize_givens(puzzle: Array[int], constraint, rng: RandomNumberGenerator
 	minimized.assign(puzzle.duplicate())
 	var indices := range(81)
 	_shuffle_array(indices, rng)
+	var solver := KillerSudokuSolverScript.new(constraint)
 	# `indices` is shuffled once above, then reused for each pass until stable
 	# because removing one clue can make another clue non-minimal later in the
 	# same sweep. The loop stops as soon as a full pass removes nothing.
@@ -100,7 +100,7 @@ func _minimize_givens(puzzle: Array[int], constraint, rng: RandomNumberGenerator
 				continue
 			var backup := int(minimized[index])
 			minimized[index] = 0
-			if not _is_acceptable_puzzle(minimized, constraint, cancel_check):
+			if not solver.solve_logic(minimized.duplicate(), null, cancel_check):
 				minimized[index] = backup
 			else:
 				removed_any = true
@@ -108,15 +108,10 @@ func _minimize_givens(puzzle: Array[int], constraint, rng: RandomNumberGenerator
 
 
 func _is_acceptable_puzzle(puzzle: Array[int], constraint, cancel_check: Callable = Callable()) -> bool:
-	var logic_solver = KillerSudokuSolverScript.new(constraint)
-	if not logic_solver.solve_logic(puzzle.duplicate(), null, cancel_check):
-		return false
-	if cancel_check.is_valid() and cancel_check.call():
-		return false
-	var solutions := SudokuSolver.solve_brute_force(puzzle, 2, [constraint], cancel_check)
-	if cancel_check.is_valid() and cancel_check.call():
-		return false
-	return solutions.size() == 1
+	# Cage elimination and singles only force values. A complete, validated
+	# logic solve therefore proves uniqueness at each clue removal.
+	var solver := KillerSudokuSolverScript.new(constraint)
+	return solver.solve_logic(puzzle.duplicate(), null, cancel_check)
 
 
 func _shuffle_array(arr: Array, rng: RandomNumberGenerator) -> void:

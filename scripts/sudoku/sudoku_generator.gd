@@ -301,14 +301,16 @@ func _remove_cells(full_grid: Array[int], target_difficulty: SudokuSolver.Diffic
 		puzzle[idx] = 0
 		removed_count += 1
 
-		# Check unique solution
-		var solutions := SudokuSolver.solve_brute_force(puzzle, 2, constraints, cancel_check, s)
-		if cancel_check.is_valid() and cancel_check.call():
-			return []
-		if solutions.size() != 1:
-			puzzle[idx] = backup
-			removed_count -= 1
-			continue
+		# Removing a forced digit cannot introduce an alternative solution.
+		var candidates := SudokuSolver.get_candidates(puzzle, idx, constraints, s)
+		if candidates.size() != 1 or candidates[0] != backup:
+			var solutions := SudokuSolver.solve_brute_force(puzzle, 2, constraints, cancel_check, s)
+			if cancel_check.is_valid() and cancel_check.call():
+				return []
+			if solutions.size() != 1:
+				puzzle[idx] = backup
+				removed_count -= 1
+				continue
 
 		var clues_remaining := s.cell_count - removed_count
 		if clues_remaining <= target_clues:

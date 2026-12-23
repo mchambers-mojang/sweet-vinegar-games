@@ -146,9 +146,8 @@ static func count_solutions(width: int, height: int, anchors: Dictionary, max_co
 ## Phase 2 — Cell-ownership elimination: for each uncovered cell, compute which
 ## distinct anchors have at least one valid candidate containing that cell. If
 ## only one anchor can cover a cell, restrict that anchor's candidates to those
-## containing the cell.  When this yields a single candidate, place it; when it
-## yields >1 candidates, record the required cell in the entry so subsequent
-## Phase 1 passes can use the narrowed candidate set.
+## containing the cell. Phase 1 places any resulting single candidates on
+## the next pass.
 ##
 ## Candidates for every anchor are pre-computed once on the empty grid
 ## (_enumerate_rects_for_anchor_empty, no coverage check) and then filtered by
@@ -177,13 +176,8 @@ static func is_human_solvable(width: int, height: int, anchors: Dictionary, canc
 ## Intended for the generator's per-anchor minimisation loop, which calls
 ## is_human_solvable dozens of times with only one anchor changed each call.
 ##
-## Per-pass: Phase 1 rebuilds each anchor's candidate list from base_candidates
-## (applying _rect_is_clear, _passes_anchor_at, area_limit, and required_cells).
-## The filtered result is cached in work_cands[i] so Phase 2's owner_map building
-## and restriction step can reuse it without a second base_candidates scan —
-## a ~5× speedup on Phase 2 for large grids.  Phase 2 restriction accumulates
-## required_cells rather than permanently narrowing work_cands, so the next
-## Phase 1 pass applies all constraints simultaneously and correctly.
+## Within one solve coverage and required cells only grow. A rejected candidate
+## cannot become feasible again, so each pass filters the previous survivors.
 static func _is_human_solvable_from_entries(
 		width: int, height: int,
 		entries: Array[Dictionary],
@@ -197,12 +191,7 @@ static func _is_human_solvable_from_entries(
 	var placed := PackedByteArray()
 	placed.resize(n)
 	placed.fill(0)
-	# Work entries: local copy so required_cells do not bleed between calls.
-	var work_entries: Array[Dictionary] = []
-	for e in entries:
-		work_entries.append({"pos": e["pos"], "anchor": e["anchor"]})
-
-	# anchor_at: 1 for cells that have an unplaced anchor; cleared when placed.
+	# Placed anchors are covered, so this index never needs rebuilding.
 	var anchor_at := PackedByteArray()
 	anchor_at.resize(width * height)
 	anchor_at.fill(0)
@@ -214,9 +203,9 @@ static func _is_human_solvable_from_entries(
 	var fixed_area_remaining := 0
 	var unconstrained_count := 0
 	for j in range(n):
-		var ap: Vector2i = work_entries[j]["pos"]
+		var ap: Vector2i = entries[j]["pos"]
 		anchor_at[ap.y * width + ap.x] = 1
-		var j_area: int = int(work_entries[j]["anchor"].get("area", 0))
+		var j_area: int = int(entries[j]["anchor"].get("area", 0))
 		anchor_areas[j] = j_area
 		if j_area > 0:
 			fixed_area_remaining += j_area
@@ -225,11 +214,8 @@ static func _is_human_solvable_from_entries(
 			unconstrained_count += 1
 			unconstrained_flags[j] = 1
 
-	# work_cands: Phase 1 result cache, reused throughout Phase 2 so ownership
-	# honors coverage, anchor conflicts, area limits, and required_cells.
-	var work_cands: Array = []
-	for _i in range(n):
-		work_cands.append([])
+	# Replace each inner list rather than mutating the generator's cached lists.
+	var work_cands := base_candidates.duplicate()
 
 	var changed := true
 	while changed:
@@ -241,25 +227,18 @@ static func _is_human_solvable_from_entries(
 
 		# ------------------------------------------------------------------
 		# Phase 1: Forced single candidate
-		# Rebuild valid_rects from base_candidates each pass so all changes
-		# (coverage, anchor_at, area_limit, required_cells) are reflected.
-		# Cache the result in work_cands[i] for Phase 2 reuse.
 		# ------------------------------------------------------------------
 		for i in range(n):
 			if placed[i] != 0:
 				continue
-			var pos: Vector2i = work_entries[i]["pos"]
+			var pos: Vector2i = entries[i]["pos"]
 			var is_unc: bool = unconstrained_flags[i] != 0
 			var valid_rects: Array[Rect2i] = []
-			for rect in base_candidates[i]:
+			for rect in work_cands[i]:
 				if is_unc and rect.size.x * rect.size.y > area_limit:
 					break  # base_candidates area-sorted ascending for unconstrained
-				if not _rect_is_clear(rect, width, covered):
-					continue
-				if not _passes_anchor_at(rect, pos, anchor_at, width):
-					continue
-				valid_rects.append(rect)
-			valid_rects = _apply_required_cells(valid_rects, work_entries[i])
+				if _rect_is_feasible(rect, pos, anchor_at, covered, width):
+					valid_rects.append(rect)
 			work_cands[i] = valid_rects
 			if valid_rects.size() == 1:
 				_mark_covered(valid_rects[0], width, covered, 1)
@@ -269,7 +248,6 @@ static func _is_human_solvable_from_entries(
 					unconstrained_count -= 1
 				else:
 					fixed_area_remaining -= anchor_areas[i]
-				anchor_at[pos.y * width + pos.x] = 0
 				area_limit = uncovered_count - fixed_area_remaining - maxi(0, unconstrained_count - 1)
 				changed = true
 			elif valid_rects.is_empty():
@@ -294,16 +272,10 @@ static func _is_human_solvable_from_entries(
 		owner_map.resize(width * height)
 		owner_map.fill(-1)
 
-		var al := uncovered_count - fixed_area_remaining - maxi(0, unconstrained_count - 1)
 		for i in range(n):
 			if placed[i] != 0:
 				continue
-			var is_unc_i: bool = unconstrained_flags[i] != 0
 			for rect in work_cands[i]:
-				if is_unc_i and rect.size.x * rect.size.y > al:
-					break
-				if not _rect_is_clear(rect, width, covered):
-					continue
 				for r in range(rect.position.y, rect.position.y + rect.size.y):
 					for c in range(rect.position.x, rect.position.x + rect.size.x):
 						var idx := r * width + c
@@ -315,50 +287,23 @@ static func _is_human_solvable_from_entries(
 			if do_cancel and cancel_check.call():
 				return false
 
-		# For each cell with a unique owner, use the Phase-1 candidate cache
-		# (work_cands, which includes required_cells narrowing) + _rect_is_clear
-		# to handle coverage changes from within-Phase-2 forced placements.
-		# Accumulate required_cells; Phase 1 on the next pass applies them.
+		# Intersect all ownership requirements in place on the local lists.
+		# Leave placement to Phase 1 so coverage is stable throughout Phase 2.
 		for cell_idx in range(owner_map.size()):
 			if covered[cell_idx] != 0:
 				continue
 			var owner_idx := owner_map[cell_idx]
-			if owner_idx < 0:
-				continue  # -1 (none) or -2 (multiple owners)
-			if placed[owner_idx] != 0:
+			if owner_idx == -1:
+				return false
+			if owner_idx == -2:
 				continue
 			var cell := Vector2i(cell_idx % width, cell_idx / width)
-			var opos: Vector2i = work_entries[owner_idx]["pos"]
-			var is_unc_o: bool = unconstrained_flags[owner_idx] != 0
-			# Restrict using work_cands (Phase-1 cache with required_cells applied);
-			# re-check _rect_is_clear for mid-Phase-2 coverage changes.
-			var restricted: Array[Rect2i] = []
-			for rect in work_cands[owner_idx]:
-				if is_unc_o and rect.size.x * rect.size.y > al:
-					break
-				if not _rect_is_clear(rect, width, covered):
-					continue
-				if rect.has_point(cell):
-					restricted.append(rect)
-			if restricted.size() == 1:
-				_mark_covered(restricted[0], width, covered, 1)
-				placed[owner_idx] = 1
-				uncovered_count -= restricted[0].size.x * restricted[0].size.y
-				if is_unc_o:
-					unconstrained_count -= 1
-				else:
-					fixed_area_remaining -= anchor_areas[owner_idx]
-				anchor_at[opos.y * width + opos.x] = 0
-				al = uncovered_count - fixed_area_remaining - maxi(0, unconstrained_count - 1)
-				changed = true
-			elif restricted.size() > 1:
-				if not work_entries[owner_idx].has("required_cells"):
-					work_entries[owner_idx]["required_cells"] = []
-				var req: Array = work_entries[owner_idx]["required_cells"] as Array
-				if not req.has(cell):
-					req.append(cell)
+			var candidates: Array[Rect2i] = work_cands[owner_idx]
+			for j in range(candidates.size() - 1, -1, -1):
+				if not candidates[j].has_point(cell):
+					candidates.remove_at(j)
 					changed = true
-			elif restricted.is_empty():
+			if candidates.is_empty():
 				return false
 
 	for i in range(placed.size()):
@@ -370,38 +315,6 @@ static func _is_human_solvable_from_entries(
 	for i in covered.size():
 		if covered[i] == 0:
 			return false
-	return true
-
-
-## Filter [param rects] to those containing every cell in [param entry]'s
-## "required_cells" list.  Returns [param rects] unchanged when the list is empty.
-static func _apply_required_cells(rects: Array[Rect2i], entry: Dictionary) -> Array[Rect2i]:
-	var req_cells: Array = entry.get("required_cells", [])
-	if req_cells.is_empty():
-		return rects
-	var filtered: Array[Rect2i] = []
-	for rect in rects:
-		var ok := true
-		for cell in req_cells:
-			if not rect.has_point(cell as Vector2i):
-				ok = false
-				break
-		if ok:
-			filtered.append(rect)
-	return filtered
-
-
-## Single-rect variant of _filter_with_anchor_at: returns true when [param rect]
-## does not contain any unplaced anchor other than [param self_pos].
-## Used by _is_human_solvable_from_entries for a combined filter pass that
-## avoids allocating the intermediate all_rects array.
-static func _passes_anchor_at(rect: Rect2i, self_pos: Vector2i, anchor_at: PackedByteArray, grid_width: int) -> bool:
-	for r in range(rect.position.y, rect.position.y + rect.size.y):
-		for c in range(rect.position.x, rect.position.x + rect.size.x):
-			if c == self_pos.x and r == self_pos.y:
-				continue  # own anchor cell — never a conflict
-			if anchor_at[r * grid_width + c] != 0:
-				return false
 	return true
 
 

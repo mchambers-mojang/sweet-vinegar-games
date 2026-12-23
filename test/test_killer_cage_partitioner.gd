@@ -31,6 +31,17 @@ func test_partition_rejects_cages_with_duplicate_source_digits() -> void:
 		assert_true(_cage_digits_are_unique(cage["cells"]))
 
 
+func test_cancellation_during_partition_does_not_return_partial_or_fallback_cages() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+	var polls := [0]
+	var cancel := func() -> bool:
+		polls[0] += 1
+		return polls[0] > 1
+	var cages := KillerCagePartitionerScript.partition_with_rng(FULL_GRID, SudokuSolver.Difficulty.EASY, rng, cancel)
+	assert_true(cages.is_empty())
+
+
 func _covered_cell_count(cages: Array) -> int:
 	var total := 0
 	for cage in cages:

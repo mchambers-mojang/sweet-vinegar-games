@@ -335,9 +335,8 @@ static func _single_survivor(
 ## dead; none of these ever rejects a genuinely completable position.
 static func _state_invalid(state: _SolverState) -> bool:
 	return state.head_is_premature_endpoint() \
-			or not state.head_reaches_all_free() \
-			or not state.degree_condition_ok() \
-			or not state.parity_ok()
+			or not state.parity_ok() \
+			or not state.remaining_graph_ok()
 
 
 # --- Private: solution counting DFS ---
@@ -522,7 +521,9 @@ class _SolverState:
 	var width: int
 	var height: int
 	var checkpoints: Array[Dictionary]
-	var barriers: Array[Dictionary]
+	var checkpoint_index: Dictionary[Vector2i, int] = {}
+	var next_cp_index := 0
+	var neighbors: Dictionary[Vector2i, Array] = {}
 	var path: Array[Vector2i]
 	var visited: PackedByteArray
 
@@ -530,15 +531,34 @@ class _SolverState:
 		width = w
 		height = h
 		checkpoints = cps
-		barriers = bs
+		for i in cps.size():
+			var cp := Vector2i(int(cps[i].get("x", -1)), int(cps[i].get("y", -1)))
+			checkpoint_index[cp] = i
+		# Rollouts change visited cells, but never the board's edges.
+		for y in h:
+			for x in w:
+				var cell := Vector2i(x, y)
+				var adjacent: Array[Vector2i] = []
+				for dir in [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]:
+					var nb: Vector2i = cell + dir
+					if nb.x >= 0 and nb.y >= 0 and nb.x < w and nb.y < h:
+						adjacent.append(nb)
+				neighbors[cell] = adjacent
+		for barrier in bs:
+			var dir := int(barrier.get("dir", -1))
+			if dir != NumberPathLogic.DIR_RIGHT and dir != NumberPathLogic.DIR_DOWN:
+				continue
+			var a := Vector2i(int(barrier.get("c", -1)), int(barrier.get("r", -1)))
+			var b := a + (Vector2i.RIGHT if dir == NumberPathLogic.DIR_RIGHT else Vector2i.DOWN)
+			if neighbors.has(a) and neighbors.has(b):
+				neighbors[a].erase(b)
+				neighbors[b].erase(a)
 		path = []
 		visited = PackedByteArray()
 		visited.resize(w * h)
 		visited.fill(0)
 		if not cps.is_empty():
-			var start := Vector2i(int(cps[0].get("x", 0)), int(cps[0].get("y", 0)))
-			path.append(start)
-			visited[start.y * w + start.x] = 1
+			extend(NumberPathSolver._get_start_cell(cps))
 
 	func get_head() -> Vector2i:
 		if path.is_empty():
@@ -556,22 +576,17 @@ class _SolverState:
 	func extend(cell: Vector2i) -> void:
 		path.append(cell)
 		visited[cell.y * width + cell.x] = 1
+		if checkpoint_index.has(cell):
+			next_cp_index += 1
 
 	func remaining_unvisited() -> int:
 		return width * height - path.size()
 
 	func free_neighbors(cell: Vector2i) -> Array[Vector2i]:
 		var result: Array[Vector2i] = []
-		var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
-		for d in dirs:
-			var nb := cell + d
-			if nb.x < 0 or nb.y < 0 or nb.x >= width or nb.y >= height:
-				continue
-			if visited[nb.y * width + nb.x] != 0:
-				continue
-			if NumberPathSolver._has_barrier(barriers, cell, nb):
-				continue
-			result.append(nb)
+		for nb: Vector2i in neighbors.get(cell, []):
+			if visited[nb.y * width + nb.x] == 0:
+				result.append(nb)
 		return result
 
 	func free_neighbor_count_after_extend(cell: Vector2i) -> int:
@@ -582,17 +597,12 @@ class _SolverState:
 		return count
 
 	func is_checkpoint_valid_next(cell: Vector2i) -> bool:
-		var cp_idx := NumberPathSolver._checkpoint_at(cell, checkpoints)
-		if cp_idx < 0:
-			return true
-		var expected := NumberPathSolver._next_cp_index(path, checkpoints)
-		return cp_idx == expected
+		return checkpoint_index.get(cell, next_cp_index) == next_cp_index
 
 	func next_checkpoint() -> Vector2i:
-		var idx := NumberPathSolver._next_cp_index(path, checkpoints)
-		if idx >= checkpoints.size():
+		if next_cp_index >= checkpoints.size():
 			return Vector2i(-1, -1)
-		var cp: Dictionary = checkpoints[idx]
+		var cp: Dictionary = checkpoints[next_cp_index]
 		return Vector2i(int(cp.get("x", -1)), int(cp.get("y", -1)))
 
 	func can_reach_from_head(target: Vector2i) -> bool:
@@ -609,24 +619,16 @@ class _SolverState:
 			var cur: Vector2i = queue.pop_front()
 			if cur == target:
 				return true
-			for nb in free_neighbors(cur):
-				if seen[nb.y * width + nb.x] == 0:
-					seen[nb.y * width + nb.x] = 1
+			for nb: Vector2i in neighbors[cur]:
+				var idx := nb.y * width + nb.x
+				if visited[idx] == 0 and seen[idx] == 0:
+					seen[idx] = 1
 					queue.append(nb)
 		return false
 
 	func is_adjacent_reachable_from_head(cell: Vector2i) -> bool:
 		var head := get_head()
-		if head == Vector2i(-1, -1):
-			return false
-		var diff := cell - head
-		if abs(diff.x) + abs(diff.y) != 1:
-			return false
-		if visited[cell.y * width + cell.x] != 0:
-			return false
-		if NumberPathSolver._has_barrier(barriers, head, cell):
-			return false
-		return true
+		return neighbors.has(head) and neighbors[head].has(cell) and visited[cell.y * width + cell.x] == 0
 
 	func would_isolate_cell_if_not_extended_to(other: Vector2i) -> bool:
 		# Check if 'other' has only one free neighbor (degree 1) in current state
@@ -640,6 +642,8 @@ class _SolverState:
 		while path.size() > size:
 			var cell: Vector2i = path.pop_back()
 			visited[cell.y * width + cell.x] = 0
+			if checkpoint_index.has(cell):
+				next_cp_index -= 1
 
 	func _last_checkpoint() -> Vector2i:
 		if checkpoints.is_empty():
@@ -655,110 +659,47 @@ class _SolverState:
 			return false
 		return get_head() == last_cp and remaining_unvisited() > 0
 
-	## Every unvisited cell must remain reachable from the head through free cells.
-	func head_reaches_all_free() -> bool:
+	## Check connectivity and degree in one traversal. Only the head and
+	## final checkpoint may have fewer than two remaining edges.
+	func remaining_graph_ok() -> bool:
 		var remaining := remaining_unvisited()
 		if remaining == 0:
 			return true
 		var head := get_head()
 		if head == Vector2i(-1, -1):
 			return false
+		var last_cp := _last_checkpoint()
 		var seen := PackedByteArray()
 		seen.resize(width * height)
 		seen.fill(0)
 		seen[head.y * width + head.x] = 1
 		var queue: Array[Vector2i] = [head]
 		var reached := 0
-		var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 		while not queue.is_empty():
 			var cur: Vector2i = queue.pop_front()
-			for d in dirs:
-				var nb := cur + d
-				if nb.x < 0 or nb.y < 0 or nb.x >= width or nb.y >= height:
-					continue
+			var degree := 0
+			for nb: Vector2i in neighbors[cur]:
 				var idx: int = nb.y * width + nb.x
-				if visited[idx] != 0 or seen[idx] != 0:
+				if visited[idx] != 0 and nb != head:
 					continue
-				if NumberPathSolver._has_barrier(barriers, cur, nb):
+				degree += 1
+				if seen[idx] != 0:
 					continue
 				seen[idx] = 1
 				reached += 1
 				queue.append(nb)
+			if degree < (1 if cur == head or cur == last_cp else 2):
+				return false
 		return reached == remaining
 
-	## Degree of `cell` within the remaining graph (unvisited cells + the head,
-	## which is the sole visited cell a future path segment can still connect to).
-	func _remaining_degree(cell: Vector2i) -> int:
-		var head := get_head()
-		var deg := 0
-		var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
-		for d in dirs:
-			var nb := cell + d
-			if nb.x < 0 or nb.y < 0 or nb.x >= width or nb.y >= height:
-				continue
-			if NumberPathSolver._has_barrier(barriers, cell, nb):
-				continue
-			var idx: int = nb.y * width + nb.x
-			if visited[idx] == 0 or nb == head:
-				deg += 1
-		return deg
-
-	## In a Hamiltonian path from head to the final checkpoint, the two endpoints
-	## (head and final checkpoint) need degree >= 1 and every other unvisited cell
-	## needs degree >= 2 in the remaining graph. A violation proves impossibility.
-	func degree_condition_ok() -> bool:
-		var remaining := remaining_unvisited()
-		if remaining == 0:
-			return true
-		var head := get_head()
-		if _remaining_degree(head) < 1:
-			return false
-		var last_cp := _last_checkpoint()
-		for y in range(height):
-			for x in range(width):
-				if visited[y * width + x] != 0:
-					continue
-				var cell := Vector2i(x, y)
-				var deg := _remaining_degree(cell)
-				if cell == last_cp:
-					if deg < 1:
-						return false
-				elif deg < 2:
-					return false
-		return true
-
-	## Bipartite (checkerboard) parity: a path of T nodes from the head alternates
-	## colors, so the remaining cells' color counts and the final checkpoint's
-	## color are fully determined. A mismatch proves impossibility.
+	## Every extension alternates colors, so the prefix never changes the
+	## parity test. Odd rectangles have one extra cell of the origin's color.
 	func parity_ok() -> bool:
-		var remaining := remaining_unvisited()
-		if remaining == 0:
+		if path.is_empty() or remaining_unvisited() == 0:
 			return true
+		var first_color := (path[0].x + path[0].y) & 1
 		var last_cp := _last_checkpoint()
-		if last_cp == Vector2i(-1, -1):
-			return true
-		# If the terminal checkpoint has already been consumed, this cut cannot
-		# reason about the endpoint colour; defer to the other conditions.
-		if visited[last_cp.y * width + last_cp.x] != 0:
-			return true
-		var head := get_head()
-		var head_color: int = (head.x + head.y) & 1
-		# Nodes remaining to place: the head plus every unvisited cell.
-		var total := remaining + 1
-		var color_count := [0, 0]
-		color_count[head_color] += 1
-		for y in range(height):
-			for x in range(width):
-				if visited[y * width + x] != 0:
-					continue
-				color_count[(x + y) & 1] += 1
-		var expected_head := (total + 1) / 2
-		var expected_other := total / 2
-		if color_count[head_color] != expected_head:
-			return false
-		if color_count[1 - head_color] != expected_other:
-			return false
-		# The final checkpoint sits at position total-1 of the alternating path.
-		var last_pos := total - 1
-		var expected_last := head_color if (last_pos & 1) == 0 else 1 - head_color
-		return ((last_cp.x + last_cp.y) & 1) == expected_last
+		var last_color := (last_cp.x + last_cp.y) & 1
+		if (width * height) & 1:
+			return first_color == 0 and last_color == 0
+		return first_color != last_color

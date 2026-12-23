@@ -238,18 +238,20 @@ const SIZE_WEIGHTS := {
 ## Each unique shape (ignoring rotations) has equal chance within its size class.
 ## A random rotation is applied after selection.
 static func pick_random(count: int, rng: RandomNumberGenerator = null) -> Array[Array]:
-	var all := get_all_shapes()
-
-	# Deduplicate: group by normalized canonical key (smallest rotation)
-	var canonical_map: Dictionary = {}  # canonical_key -> shape
-	for shape in all:
-		var key := _canonical_key(shape)
-		if not canonical_map.has(key):
-			canonical_map[key] = shape
-
-	# Group unique shapes by size
+	# Index rotations only for the first occurrence of each shape. Keep that
+	# original orientation and insertion order for deterministic seeded deals.
+	var seen := {}
 	var by_size: Dictionary = {}  # int -> Array of shapes
-	for shape in canonical_map.values():
+	for shape in get_all_shapes():
+		var key := normalize(shape)
+		key.sort()
+		if seen.has(key):
+			continue
+		seen[key] = true
+		for _r in 3:
+			key = rotate_clockwise(key)
+			key.sort()
+			seen[key] = true
 		var sz: int = shape.size()
 		if not by_size.has(sz):
 			by_size[sz] = []
@@ -289,27 +291,6 @@ static func pick_random(count: int, rng: RandomNumberGenerator = null) -> Array[
 			shape = rotate_clockwise(shape)
 		result.append(shape)
 	return result
-
-
-## Generate a canonical key for deduplication (normalized, smallest rotation)
-static func _canonical_key(shape: Array) -> String:
-	var best := ""
-	var current: Array = normalize(shape)
-	for _r in 4:
-		var sorted_cells := current.duplicate()
-		sorted_cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-			if a.y != b.y:
-				return a.y < b.y
-			return a.x < b.x
-		)
-		var key := ""
-		for cell in sorted_cells:
-			var c: Vector2i = cell
-			key += "%d,%d;" % [c.x, c.y]
-		if best == "" or key < best:
-			best = key
-		current = rotate_clockwise(current)
-	return best
 
 
 ## Normalize a shape so its minimum x/y offset is 0
