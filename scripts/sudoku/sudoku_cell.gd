@@ -367,21 +367,23 @@ func _draw_variant_clues(background: Color) -> void:
 	var center := size * 0.5
 	var ink := Color.BLACK if background.get_luminance() > 0.45 else Color.WHITE
 	if show_diagonals:
-		var line := Color(ink, 0.33)
+		var line := background.lerp(ink, 0.10)
 		if row == col:
-			draw_line(Vector2.ZERO, size, line, 2.0, true)
+			draw_line(Vector2.ONE, size - Vector2.ONE, line, 1.0, true)
 		if row + col == 8:
-			draw_line(Vector2(0, size.y), Vector2(size.x, 0), line, 2.0, true)
+			draw_line(Vector2(1, size.y - 1), Vector2(size.x - 1, 1), line, 1.0, true)
 	if thermo_in != Vector2.ZERO or thermo_out != Vector2.ZERO:
-		var stem := Color(ink, 0.24)
-		var width := size.x * 0.25
+		# Use a solid tint so overlapping strokes don't darken bends or tips.
+		var stem := background.lerp(ink, 0.19)
+		var width := size.x * 0.13
 		for direction in [thermo_in, thermo_out]:
 			if direction != Vector2.ZERO:
-				draw_line(center, center + direction * center, stem, width, true)
+				draw_line(center, center + direction * (center - Vector2.ONE), stem, width, true)
 		if thermo_in == Vector2.ZERO:
-			draw_circle(center, size.x * 0.33, stem, true, -1.0, true)
-			draw_circle(center, size.x * 0.33, Color(ink, 0.55), false, 1.5, true)
-		elif thermo_out == Vector2.ZERO:
+			var radius := size.x * 0.30
+			draw_circle(center, radius, background.lerp(ink, 0.07), true, -1.0, true)
+			draw_circle(center, radius, background.lerp(ink, 0.38), false, 1.5, true)
+		elif thermo_in != -thermo_out:
 			draw_circle(center, width / 2.0, stem, true, -1.0, true)
 	if dots[SIDE_LEFT]:
 		_draw_dot(Vector2(-1, center.y), dots[SIDE_LEFT])
