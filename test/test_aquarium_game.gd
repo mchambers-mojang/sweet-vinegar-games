@@ -55,6 +55,29 @@ func test_taps_ignore_clues_and_emulated_mouse_events() -> void:
 	assert_eq(tapped, [0, 48])
 
 
+func test_replay_seek_interrupts_filling_and_shows_the_recorded_waterline() -> void:
+	var playback := AquariumReplayAdapter.new()
+	var initial := AquariumGenerator.generate(5, 12)
+	var board := playback.setup_playback(initial) as AquariumBoard
+	add_child_autofree(board)
+	playback.reset_to_state(initial, board)
+	var tank := board.logic.tanks[0]
+	var empty := board.logic.levels[tank]
+	var frame := {"input_event": {"type": "level_changed", "payload": {"tank": tank, "level": 0}}}
+	playback.apply_frame(frame, board)
+	var rise := board._tweens[tank]
+	rise.custom_step(0.1)
+	var levels: PackedFloat32Array = board._surface.get_shader_parameter("levels")
+	assert_between(levels[tank], 0.01, float(empty) - 0.01)
+
+	frame["input_event"]["payload"]["level"] = 1
+	playback.apply_frame(frame, board, true)
+	assert_false(rise.is_valid())
+	assert_eq(board._surface.get_shader_parameter("levels")[tank], 1.0)
+	playback.reset_to_state(initial, board)
+	assert_eq(board._surface.get_shader_parameter("levels")[tank], float(empty))
+
+
 func _make_screen(scene: PackedScene, replays: ReplayStore, saves: AquariumSaveAdapter, stats: StatsStore) -> GameScreen:
 	var screen := scene.instantiate() as GameScreen
 	add_child_autofree(screen)

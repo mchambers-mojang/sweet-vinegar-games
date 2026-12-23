@@ -3,30 +3,91 @@ extends Control
 
 signal cell_tapped(index: int)
 
+const TANK_SHADER := preload("res://scripts/aquarium/aquarium_tanks.gdshader")
 const TINTS: Array[Color] = [
-	Color("ffb38b"), Color("87e5c2"), Color("c1a6fa"),
-	Color("ffe27f"), Color("8ecafa"), Color("ff9ebc"),
-	Color("c4e889"), Color("79e5eb"), Color("edacf0"),
+	Color("ffad76"), Color("73edb4"), Color("b29afe"),
+	Color("ffdf66"), Color("86c4ff"), Color("ff8fa6"),
+	Color("c7e96c"), Color("60e1e1"), Color("eb99ed"),
 ]
-const WALL := Color("101828")
-const WATER := Color("093960")
-const SURFACE := Color("6deaff")
+const WALL := Color("08192d")
 
 var logic: AquariumLogic
+var _glass := ColorRect.new()
+var _surface := ShaderMaterial.new()
+var _levels := PackedFloat32Array()
+var _tweens: Array[Tween] = []
+
+
+func _init() -> void:
+	_surface.shader = TANK_SHADER
+	_surface.set_shader_parameter("tints", PackedColorArray(TINTS))
+	_glass.material = _surface
+	_glass.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_glass.hide()
+	add_child(_glass)
+	resized.connect(_layout_grid)
 
 
 func _ready() -> void:
-	AppTheme.bind_theme_changed(self, queue_redraw, false)
+	AppTheme.bind_theme_changed(self, _apply_theme)
+	PlatformSettings.settings_changed.connect(_apply_theme)
+
+
+func _apply_theme() -> void:
+	_surface.set_shader_parameter("neon", AppTheme.is_neon)
+	_surface.set_shader_parameter("bubbles", PlatformSettings.particle_effects_enabled)
+	queue_redraw()
 
 
 func setup(model: AquariumLogic) -> void:
+	for tween in _tweens:
+		if tween:
+			tween.kill()
 	logic = model
+	_tweens.clear()
+	_tweens.resize(logic.levels.size())
+	_levels = PackedFloat32Array(logic.levels)
+	var ids := PackedInt32Array(logic.tanks)
+	# Both board sizes share the same fixed shader uniform capacity.
+	ids.resize(49)
+	_levels.resize(TINTS.size())
+	_surface.set_shader_parameter("side", logic.size)
+	_surface.set_shader_parameter("tank_ids", ids)
+	_surface.set_shader_parameter("levels", _levels)
+	_layout_grid()
 	queue_redraw()
+
+
+func _layout_grid() -> void:
+	if logic:
+		var grid := grid_rect()
+		_glass.position = grid.position
+		_glass.size = grid.size
+		_glass.visible = grid.has_area()
+
+
+func update_level(tank: int, animate: bool = true) -> void:
+	if _tweens[tank]:
+		_tweens[tank].kill()
+	var target := float(logic.levels[tank])
+	if animate and is_inside_tree():
+		var duration := minf(0.45, 0.2 + 0.08 * absf(target - _levels[tank]))
+		var tween := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tween.tween_method(_set_surface.bind(tank), _levels[tank], target, duration)
+		_tweens[tank] = tween
+	else:
+		_set_surface(target, tank)
+	queue_redraw()
+
+
+func _set_surface(level: float, tank: int) -> void:
+	_levels[tank] = level
+	_surface.set_shader_parameter("levels", _levels)
 
 
 func _get_cell_size() -> float:
 	# Reserve a header cell along the top and left for current / target.
-	return floorf((minf(size.x, size.y) - 6.0) / (logic.size + 1))
+	return maxf(0.0, floorf((minf(size.x, size.y) - 6.0) / (logic.size + 1)))
 
 
 func grid_rect() -> Rect2:
@@ -59,72 +120,34 @@ func _draw() -> void:
 	var cs := _get_cell_size()
 	var grid := grid_rect()
 	var n := logic.size
-	var wall_width := maxf(3.0, roundf(cs * 0.065))
-	var rim := roundf(cs * 0.14)
-	draw_rect(grid.grow(wall_width * 0.5 + 1.0), Color("a4b3c7"))
+	var tray := StyleBoxFlat.new()
+	tray.bg_color = WALL
+	tray.set_corner_radius_all(roundi(cs * 0.21))
+	tray.set_border_width_all(1)
+	tray.border_color = Color("45677d")
+	tray.shadow_color = Color(0.0, 0.05, 0.13, 0.23)
+	tray.shadow_size = 9
+	tray.shadow_offset = Vector2(0, 4)
+	draw_style_box(tray, grid.grow(3.0))
 	for i in n:
-		_draw_count(grid.position + Vector2(-0.5, i + 0.5) * cs, cs,
+		_draw_count(grid.position + Vector2(-0.60, i + 0.5) * cs, cs,
 				logic.row_counts[i], logic.row_targets[i])
 		_draw_count(grid.position + Vector2(i + 0.5, -0.5) * cs, cs,
 				logic.column_counts[i], logic.column_targets[i])
 
-	var walls := PackedVector2Array()
-	for index in logic.tanks.size():
-		var row := index / n
-		var col := index % n
-		var tank := logic.tanks[index]
-		var cell := Rect2(grid.position + Vector2(col, row) * cs, Vector2.ONE * cs)
-		var top := row == 0 or logic.tanks[index - n] != tank
-		var left := col == 0 or logic.tanks[index - 1] != tank
-		var bottom := row == n - 1 or logic.tanks[index + n] != tank
-		var right := col == n - 1 or logic.tanks[index + 1] != tank
-		# Limit the bright area feeding the neon theme's additive glow.
-		var tint := TINTS[tank].darkened(0.26) if AppTheme.is_neon else TINTS[tank]
-		draw_rect(cell, tint)
-		if logic.is_wet(index):
-			# Keep a colored rim at walls, even between two completely full tanks.
-			var surface := row == logic.levels[tank]
-			var water := cell.grow_individual(-rim if left else 0.0,
-					-rim if top or surface else 0.0, -rim if right else 0.0, -rim if bottom else 0.0)
-			draw_rect(water, WATER.darkened(0.3) if AppTheme.is_neon else WATER)
-			if surface:
-				draw_rect(Rect2(water.position, Vector2(water.size.x, 3.0)), SURFACE)
-			_draw_waves(cell.get_center(), cs)
-		if top:
-			walls.append(cell.position - Vector2.RIGHT * wall_width * 0.5)
-			walls.append(cell.position + Vector2.RIGHT * (cs + wall_width * 0.5))
-		if left:
-			walls.append(cell.position - Vector2.DOWN * wall_width * 0.5)
-			walls.append(cell.position + Vector2.DOWN * (cs + wall_width * 0.5))
-		var seam := Color(Color.WHITE, 0.25) if logic.is_wet(index) else Color(WALL, 0.32)
-		draw_rect(cell, seam, false, 1.0)
-	draw_multiline(walls, WALL, wall_width)
-	draw_rect(grid, WALL, false, wall_width)
-
-
-func _draw_waves(center: Vector2, cs: float) -> void:
-	var wave := PackedVector2Array()
-	for i in 25:
-		var t := i / 24.0
-		wave.append(center + Vector2((t - 0.5) * 0.55, sin(t * TAU * 2.0) * 0.038 - 0.06) * cs)
-	var stroke := maxf(1.8, cs * 0.04)
-	draw_polyline(wave, Color.WHITE, stroke, true)
-	for i in wave.size():
-		wave[i].y += cs * 0.13
-	draw_polyline(wave, SURFACE, stroke, true)
-
 
 func _draw_count(center: Vector2, cs: float, current: int, target: int) -> void:
-	var ink := AppTheme.get_color("text_primary")
+	var ink := Color("c6def0") if AppTheme.is_dark else Color("263e55")
+	var badge := StyleBoxFlat.new()
+	badge.bg_color = Color("102940") if AppTheme.is_dark else Color("d8e9f2")
 	if current >= target:
-		var badge := StyleBoxFlat.new()
-		badge.bg_color = Color("68dfbe") if current == target else Color("ffac98")
+		badge.bg_color = Color("65e6bd") if current == target else Color("ff9b86")
 		if AppTheme.is_neon:
-			badge.bg_color = badge.bg_color.darkened(0.27)
-		badge.set_corner_radius_all(roundi(cs * 0.16))
-		var extent := Vector2(cs * 0.86, cs * 0.65)
-		draw_style_box(badge, Rect2(center - extent * 0.5, extent))
+			badge.bg_color = badge.bg_color.darkened(0.24)
 		ink = WALL
+	badge.set_corner_radius_all(roundi(cs * 0.18))
+	var extent := Vector2(cs * 0.86, cs * 0.65)
+	draw_style_box(badge, Rect2(center - extent * 0.5, extent))
 	var font := ThemeDB.fallback_font
 	var font_size := mini(26, floori(cs * 0.37))
 	var text := "%d/%d" % [current, target]

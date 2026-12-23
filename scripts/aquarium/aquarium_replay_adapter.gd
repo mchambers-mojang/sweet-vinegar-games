@@ -29,7 +29,7 @@ func should_include_frame(frame: Dictionary) -> bool:
 		and AquariumLogic.is_integer(payload.get("level"))
 
 
-func apply_frame(frame: Dictionary, visual: Control, _suppress_effects: bool = false) -> void:
+func apply_frame(frame: Dictionary, visual: Control, suppress_effects: bool = false) -> void:
 	var board := visual as AquariumBoard
 	if board.logic == null or not should_include_frame(frame):
 		return
@@ -40,4 +40,4 @@ func apply_frame(frame: Dictionary, visual: Control, _suppress_effects: bool = f
 		push_warning("Aquarium: invalid replay water level")
 		return
 	board.logic.set_level(tank, level)
-	board.queue_redraw()
+	board.update_level(tank, not suppress_effects)
