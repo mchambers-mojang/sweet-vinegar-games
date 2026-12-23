@@ -9,7 +9,7 @@ extends RefCounted
 # Shape type
 # ---------------------------------------------------------------------------
 
-enum Shape { CIRCLE, POLYGON }
+enum Shape { CIRCLE, POLYGON, STAR }
 
 # ---------------------------------------------------------------------------
 # Identity
@@ -24,7 +24,7 @@ var id: int = 0
 var position: Dictionary         ## FPVec2
 var velocity: Dictionary         ## FPVec2
 
-## Circle: collision radius (FP).
+## Circle radius or polygon circumradius (FP), used to bound collision checks.
 var radius: int = 0
 
 ## Polygon: vertices in local (body) space as Array of FPVec2 Dictionaries.

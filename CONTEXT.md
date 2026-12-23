@@ -41,7 +41,7 @@ _Avoid_: Replay controller (that's the player/scrubber), replay renderer
 
 ## Carom
 
-_Design principle: Carom is a **real-physics game**. All motion — Projectile travel, Puck deflection, wall bounces — is resolved by the physics engine (RigidBody3D collisions), never faked with tweens, animations, or scripted movement._
+_Design principle: Carom is a **real-physics game**. The same fixed-point Sim resolves Projectile travel, Puck deflection, and wall bounces offline and online. The 3D scene interpolates the Sim's positions and rotations; it does not script the motion._
 
 **Carom**:
 A physics-based arena Game inspired by the board game Crossfire. Two Turrets face off across an Arena, firing Projectiles to push Pucks into the opponent's Goal. First to a target score wins.
@@ -57,14 +57,14 @@ A physics body fired from a Turret. Bounces off walls, Pucks, and other Projecti
 _Avoid_: Bullet (implies destruction)
 
 **Puck**:
-The scoring object. Irregularly shaped so momentum is unpredictable. Pushed by Projectile collisions toward a Goal. Multiple Pucks may be in play simultaneously.
+One of two scoring objects in a Match: a triangle and a six-point star. Both spin, rebound off each other, and score the same way. Projectiles can strike faces and tips or enter a notch between the star's points.
 _Avoid_: Ball (shape is intentionally non-spherical for gameplay)
 
 **Goal**:
 The scoring zone behind each Turret. A Puck entering a Goal scores a point for the opposing player.
 
 **Match**:
-A single competitive session of Carom — from kickoff to one side reaching the score target. A Match has exactly two Turrets, one or more Pucks, and a Difficulty Tier governing the AI.
+A single competitive session of Carom — from kickoff to one side reaching the score target. A Match has two Turrets, two Pucks, and a Difficulty Tier governing the AI.
 
 **AI Controller**:
 The state-machine brain driving the AI Turret. Cycles through behaviors (Attack, Defend, Reload Pressure, Trick Shot) based on Puck state and ammo.

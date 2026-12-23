@@ -72,10 +72,10 @@ func _ready() -> void:
 		input = CaromHumanInput.new()
 
 
-func setup_ai(difficulty: CaromAIDifficulty, puck: CaromPuck, opponent: CaromTurret, midfield_z: float, own_goal_z: float) -> void:
+func setup_ai(difficulty: CaromAIDifficulty, pucks: Array[CaromPuck], opponent: CaromTurret, midfield_z: float, own_goal_z: float) -> void:
 	var ai := CaromAI.new(difficulty)
 	ai.configure_arena(midfield_z, own_goal_z)
-	ai.set_puck(puck)
+	ai.set_pucks(pucks)
 	ai.set_opponent(opponent)
 	ai_controller = ai
 	input = ai

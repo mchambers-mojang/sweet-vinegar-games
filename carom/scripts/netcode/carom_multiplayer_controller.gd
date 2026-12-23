@@ -211,11 +211,7 @@ func advance_with_input(aim_angle_rad: float, fire: bool, reload: bool) -> void:
 			var north_aim_deg: float = _fp_aim_to_offset_degrees(north_input.aim, north_turret.base_yaw_degrees, north_turret.aim_arc_degrees)
 			north_turret.apply_tick(north_aim_deg, north_input.fire, north_input.reload, TICK_DT)
 
-		# Advance sim AFTER both turrets have fired (projectiles now registered)
-		_rollback.advance_frame(local_packed, remote_packed, true)
-		if _bridge != null:
-			_bridge.tick_external()
-		_local_frame += 1
+		_advance_frame(local_packed, remote_packed, true)
 		return
 
 	# --- Non-lockstep (online with latency) ---
@@ -245,17 +241,16 @@ func advance_with_input(aim_angle_rad: float, fire: bool, reload: bool) -> void:
 			_remote_turret.aim_arc_degrees
 		)
 
-	_rollback.advance_frame(local_packed, remote_input, confirmed)
-
-	# Drive the bridge tick (advances sim + updates render state)
-	if _bridge != null:
-		_bridge.tick_external()
-
-	_local_frame += 1
+	_advance_frame(local_packed, remote_input, confirmed)
 
 	# Execute any pending rollback after advancing
 	if _rollback.needs_rollback():
 		_rollback.execute_rollback()
+
+
+func _advance_frame(local_input: int, remote_input: int, confirmed: bool) -> void:
+	_bridge.tick_external(_rollback.advance_frame.bind(local_input, remote_input, confirmed))
+	_local_frame += 1
 
 
 ## Shut down the multiplayer session.

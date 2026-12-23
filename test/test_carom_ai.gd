@@ -5,6 +5,7 @@ extends GutTest
 const AIDifficultyScript := preload("res://carom/scripts/carom_ai_difficulty.gd")
 const TurretScript := preload("res://carom/scripts/carom_turret.gd")
 const PuckScript := preload("res://carom/scripts/carom_puck.gd")
+const CaromTestHarness := preload("res://test/helpers/carom_test_harness.gd")
 
 var AIScript: GDScript
 
@@ -94,7 +95,7 @@ func _create_turret() -> Node3D:
 	return turret
 
 
-func _create_ai(turret, difficulty = null):
+func _create_ai(turret, difficulty = null) -> CaromAI:
 	if difficulty == null:
 		difficulty = AIDifficultyScript.medium()
 	var ai = AIScript.new(difficulty)
@@ -118,6 +119,29 @@ func test_ai_reset_restores_attack_state() -> void:
 	assert_eq(ai.current_state, 0)  # ATTACK
 
 
+func test_offline_ai_tracks_the_puck_closer_to_its_goal_without_inheriting_velocity() -> void:
+	var h := CaromTestHarness.new()
+	await h.setup_arena(self)
+	await h.spawn_entities(self, 2)
+	var turret := h.get_ai_turret()
+	var ai := turret.ai_controller
+	ai.difficulty.decision_quality = 1.0
+	ai.difficulty.aim_spread_degrees = 0.0
+	ai.reset()
+	assert_eq(ai.puck, h.setup.pucks[0], "The triangle starts closer to the north goal")
+
+	var star := h.setup.pucks[1]
+	star.global_position.z = 7.0
+	var commands := ai.process(0.3, turret._get_turret_state())
+	assert_eq(ai.puck, star)
+	assert_gt(commands.aim_target, 0.0, "Aim should follow the star on the opposite side")
+	assert_eq(ai.current_state, CaromAI.State.ATTACK, "Changing target isn't motion toward the goal")
+
+	star.global_position.z = 14.0
+	turret.reset_for_round()
+	assert_eq(ai.puck, h.setup.pucks[0])
+
+
 func test_ai_defends_when_puck_approaches_goal() -> void:
 	var turret = _create_turret()
 	add_child_autofree(turret)
@@ -130,7 +154,7 @@ func test_ai_defends_when_puck_approaches_goal() -> void:
 	add_child_autofree(puck)
 	puck.global_position = Vector3(0, 0, 20)  # In AI's half (past midfield 13)
 
-	ai.set_puck(puck)
+	ai.set_pucks([puck])
 	ai._puck_velocity_estimate = Vector3(0, 0, 5.0)
 	ai._last_puck_position = puck.global_position
 
@@ -154,7 +178,7 @@ func test_ai_reloads_when_low_ammo_and_puck_far() -> void:
 	add_child_autofree(puck)
 	puck.global_position = Vector3(0, 0, 5)  # Opponent's half
 
-	ai.set_puck(puck)
+	ai.set_pucks([puck])
 	ai._puck_velocity_estimate = Vector3(0, 0, -2.0)
 
 	ai._update_state_transitions(turret.current_ammo, turret.clip_size)
@@ -176,7 +200,7 @@ func test_ai_attacks_when_puck_in_opponent_half() -> void:
 	add_child_autofree(puck)
 	puck.global_position = Vector3(0, 0, 5)  # Opponent's half
 
-	ai.set_puck(puck)
+	ai.set_pucks([puck])
 	ai._puck_velocity_estimate = Vector3(0, 0, -1.0)
 
 	ai._update_state_transitions(turret.current_ammo, turret.clip_size)

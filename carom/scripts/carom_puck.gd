@@ -1,7 +1,7 @@
 class_name CaromPuck
 extends Node3D
 
-## Triangular prism puck — render adapter.
+## Render adapter for the triangle and six-point star.
 ## Position and rotation are driven by CaromSimBridge each frame via
 ## interpolation between deterministic sim ticks (30 Hz → display rate).
 ## All visual logic (tension pulse, material effects) reads from node state
@@ -11,6 +11,23 @@ extends Node3D
 @export var stall_nudge_force: float = 0.18
 @export var stall_speed_threshold: float = 1.8
 @export var reset_height: float = 0.0
+@export var is_star: bool = false
+
+## Clockwise XZ outlines shared with the sim. Every fourth star vertex
+## belongs to the same equilateral triangle, starting at tips 0 and 2.
+const RADIUS := 0.5
+const HALF_WIDTH := 0.433
+const TRIANGLE: Array[Vector2] = [
+	Vector2(0, RADIUS), Vector2(HALF_WIDTH, -0.25), Vector2(-HALF_WIDTH, -0.25),
+]
+const STAR: Array[Vector2] = [
+	Vector2(0, RADIUS), Vector2(HALF_WIDTH / 3, 0.25),
+	Vector2(HALF_WIDTH, 0.25), Vector2(2 * HALF_WIDTH / 3, 0),
+	Vector2(HALF_WIDTH, -0.25), Vector2(HALF_WIDTH / 3, -0.25),
+	Vector2(0, -RADIUS), Vector2(-HALF_WIDTH / 3, -0.25),
+	Vector2(-HALF_WIDTH, -0.25), Vector2(-2 * HALF_WIDTH / 3, 0),
+	Vector2(-HALF_WIDTH, 0.25), Vector2(-HALF_WIDTH / 3, 0.25),
+]
 
 const EMISSION_BASE: float = 1.5
 const EMISSION_PEAK: float = 4.0
@@ -22,7 +39,7 @@ var _player_goal: Vector3 = Vector3.ZERO
 var _goal_targets: Array[Vector3] = []
 var _arena_length: float = 30.0
 var _reset_position: Vector3 = Vector3.ZERO
-var _puck_material: StandardMaterial3D = null
+var _puck_material := StandardMaterial3D.new()
 var _pulse_time: float = 0.0
 
 ## Set by CaromSimBridge.register_puck() — null until registered.
@@ -30,32 +47,38 @@ var _bridge: CaromSimBridge = null
 
 
 func _ready() -> void:
-	_setup_emission_material()
+	_puck_material.emission_enabled = true
+	_puck_material.roughness = 0.2
+	_update_pulse(0.0)
+	var rim := MeshInstance3D.new()
+	rim.position.y = 0.09
+	rim.mesh = _build_rim(get_outline())
+	rim.material_override = _puck_material
+	add_child(rim)
 
 
-func _setup_emission_material() -> void:
-	# Grab the existing material from the first mesh (shared SubResource in .tscn)
-	# and modify it in place — creating a new one doesn't reliably override the scene material.
-	for child in get_children():
-		if child is MeshInstance3D:
-			var mesh_inst := child as MeshInstance3D
-			if _puck_material == null and mesh_inst.material_override != null:
-				_puck_material = mesh_inst.material_override.duplicate() as StandardMaterial3D
-				_puck_material.emission_enabled = true
-				_puck_material.emission = Color(0.8, 1.0, 1.0, 1)
-				_puck_material.emission_energy_multiplier = EMISSION_BASE
-			if _puck_material != null:
-				mesh_inst.material_override = _puck_material
-	if _puck_material == null:
-		_puck_material = StandardMaterial3D.new()
-		_puck_material.albedo_color = Color(0.02, 0.08, 0.1, 1)
-		_puck_material.emission_enabled = true
-		_puck_material.emission = Color(0.8, 1.0, 1.0, 1)
-		_puck_material.emission_energy_multiplier = EMISSION_BASE
-		_puck_material.roughness = 0.2
-		for child in get_children():
-			if child is MeshInstance3D:
-				(child as MeshInstance3D).material_override = _puck_material
+func get_outline() -> Array[Vector2]:
+	return STAR if is_star else TRIANGLE
+
+
+## Extrude one continuous neon rim so corners meet without seams or overhang.
+func _build_rim(outline: Array[Vector2]) -> ArrayMesh:
+	const HEIGHT := Vector3(0, 0.12, 0)
+	const INNER_SCALE := 0.76
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_smooth_group(-1)
+	for i in outline.size():
+		var a := Vector3(outline[i - 1].x, 0, outline[i - 1].y)
+		var b := Vector3(outline[i].x, 0, outline[i].y)
+		var inner_a := a * INNER_SCALE
+		var inner_b := b * INNER_SCALE
+		surface.add_triangle_fan([a + HEIGHT, inner_a + HEIGHT, inner_b + HEIGHT, b + HEIGHT])
+		surface.add_triangle_fan([a, a + HEIGHT, b + HEIGHT, b])
+		surface.add_triangle_fan([inner_a, inner_b, inner_b + HEIGHT, inner_a + HEIGHT])
+		surface.add_triangle_fan([a, b, inner_b, inner_a])
+	surface.generate_normals()
+	return surface.commit()
 
 
 func configure(goal_targets: Array[Vector3], reset_position: Vector3) -> void:
@@ -102,9 +125,6 @@ func _process(delta: float) -> void:
 
 
 func _update_pulse(delta: float) -> void:
-	if _puck_material == null:
-		return
-
 	# Only pulse when puck is near the PLAYER's goal (danger zone)
 	var dist := _get_player_goal_distance()
 	var fraction := dist / _arena_length if _arena_length > 0.0 else 1.0
