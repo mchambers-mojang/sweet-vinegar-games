@@ -427,6 +427,39 @@ func test_sudoku_menu_script_loads() -> void:
 	assert_not_null(menu_script, "Sudoku Game Menu script must parse and load")
 
 
+func test_sudoku_matrix_combines_extras_but_only_one_chess_rule() -> void:
+	var menu = load(Scenes.SUDOKU_MENU).instantiate()
+	add_child_autofree(menu)
+	menu._chess_rules.get_child(1).button_pressed = true
+	menu._chess_rules.get_child(2).button_pressed = true
+	menu._extra_rules.get_child(0).button_pressed = true
+	menu._extra_rules.get_child(2).button_pressed = true
+	var mix := SudokuVariants.ANTI_KING | SudokuVariants.X | SudokuVariants.KROPKI
+	assert_eq(menu._build_launch_params(1).rule_set, mix)
+	assert_false(menu._chess_rules.get_child(1).button_pressed)
+	menu._board_rules.get_child(1).button_pressed = true
+	assert_true(menu._chess_rules.get_child(1).disabled)
+	assert_true(menu._extra_rules.get_child(0).disabled)
+	assert_eq(menu._build_launch_params(1).rule_set, SudokuVariants.KILLER)
+	menu._board_rules.get_child(0).button_pressed = true
+	assert_eq(menu._build_launch_params(1).rule_set, mix)
+	menu._extra_rules.get_child(2).button_pressed = false
+	assert_eq(menu._build_launch_params(1).rule_set, SudokuVariants.ANTI_KING | SudokuVariants.X)
+
+
+func test_sudoku_rule_keeps_its_selected_border_under_the_mouse() -> void:
+	var menu = load(Scenes.SUDOKU_MENU).instantiate()
+	add_child_autofree(menu)
+	var rule: Button = menu._extra_rules.get_child(1)
+	rule.button_pressed = true
+	for state in ["pressed", "hover_pressed"]:
+		var style := rule.get_theme_stylebox(state) as StyleBoxFlat
+		assert_not_null(style, state)
+		if style:
+			assert_gt(style.border_width_left, 0, state)
+			assert_gt(style.border_color.a, 0.0, state)
+
+
 func test_sudoku_game_screen_script_loads() -> void:
 	var game_script := load("res://scripts/sudoku/sudoku_game_screen.gd")
 	assert_not_null(game_script, "Sudoku Game Screen script must parse and load")

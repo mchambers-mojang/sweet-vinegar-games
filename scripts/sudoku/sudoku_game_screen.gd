@@ -89,6 +89,10 @@ func _get_help_topic() -> String:
 	return SudokuVariants.help_topic(rule_set)
 
 
+func _show_help() -> void:
+	SudokuHelp.show_for(self, rule_set, false)
+
+
 func _is_initialized() -> bool:
 	return logic != null and not logic.puzzle.is_empty()
 

@@ -12,7 +12,9 @@ A multi-game collection built with Godot 4.6, published on iOS, Android, and Win
 
 ### Sudoku
 Classic number puzzle with pencil marks, cell coloring, difficulty tiers, error modes, and undo/redo.
-On Standard, Anti-Knight, or Anti-King boards, combine any of these extra rules from Easy through Expert:
+In the Sudoku menu, choose a board, a chess rule and any extra rules. **How to Play** explains your selections first, then the other options. During a puzzle, tap **?** for just the active rules and controls.
+
+On a Standard board, choose **None**, **Anti-Knight** (equal digits cannot be a chess knight's move apart), or **Anti-King** (equal digits cannot touch diagonally). From Easy through Expert you can add any combination of:
 
 - **X:** Each long diagonal contains 1–9 once.
 - **Thermo:** Digits increase from the round bulb to the tip.

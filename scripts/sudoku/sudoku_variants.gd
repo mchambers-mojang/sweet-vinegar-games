@@ -30,6 +30,9 @@ static func help_topic(rules: int) -> String:
 		ANTI_KING: return "sudoku_anti_king"
 		KILLER: return "sudoku_killer"
 		MINI: return "sudoku_mini"
+		X: return "sudoku_x"
+		THERMO: return "sudoku_thermo"
+		KROPKI: return "sudoku_kropki"
 		_: return "sudoku_variants"
 
 

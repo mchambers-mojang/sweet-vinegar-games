@@ -4,5 +4,5 @@
 
 [resource]
 script = ExtResource("1")
-title = "Sudoku variants"
-body = "Use 1–9 once per row, column and box. All selected rules apply together.\n\nX: Each long diagonal also contains 1–9 once.\n\nThermo: Digits increase strictly from the round bulb to the tip. They may skip numbers.\n\nKropki: White dots join consecutive digits. Black dots mean one digit is double the other. No dot means no extra restriction.\n\nAnti-Knight: Equal digits cannot be a knight's move apart.\n\nAnti-King: Equal digits cannot touch diagonally."
+title = "Combining rules"
+body = "On Standard, choose one chess rule or None, then add any extra rules. All selected rules apply together. Killer and Mini stand alone."

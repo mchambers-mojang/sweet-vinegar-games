@@ -928,7 +928,7 @@ func test_mixed_sudoku_launch_resume_and_replay_keep_rules_and_clues() -> void:
 	var menu = load(Scenes.SUDOKU_MENU).instantiate()
 	add_child_autofree(menu)
 	menu.get_node("%DifficultyButton").selected = 4
-	menu._rule_set_button.select(SudokuVariants.ANTI_KNIGHT)
+	menu._chess_rules.get_child(1).button_pressed = true
 	for toggle in menu._extra_rules.get_children():
 		toggle.button_pressed = true
 	var params: LaunchParams = menu._build_launch_params(menu._get_current_option_value())
@@ -968,10 +968,10 @@ func test_mixed_sudoku_launch_resume_and_replay_keep_rules_and_clues() -> void:
 		var horizontal: bool = dot[1] - dot[0] == 1
 		assert_eq(board.cells[dot[0]].dots[SIDE_RIGHT if horizontal else SIDE_BOTTOM], dot[2])
 		assert_eq(board.cells[dot[1]].dots[SIDE_LEFT if horizontal else SIDE_TOP], dot[2])
-	menu._on_rule_set_changed(SudokuVariants.MINI)
-	assert_false(menu._extra_rules.visible)
+	menu._board_rules.get_child(2).button_pressed = true
+	assert_true(menu._extra_rules.get_child(0).disabled)
 	assert_eq(menu._build_launch_params(3).rule_set, SudokuVariants.MINI)
-	menu._on_rule_set_changed(SudokuVariants.KILLER)
+	menu._board_rules.get_child(1).button_pressed = true
 	assert_eq(menu._build_launch_params(3).rule_set, SudokuVariants.KILLER)
 
 
