@@ -1,6 +1,6 @@
 extends GutTest
 
-## Unit and scene tests for GameStatsScreen and all 6 concrete puzzle stats screens.
+## Unit and scene tests for GameStatsScreen and the concrete puzzle stats screens.
 ## Uses an injected MockStatsStore so global GameStatsManager state is never mutated.
 
 
@@ -489,6 +489,8 @@ func test_all_packed_stats_scenes_set_title_label_from_display_name() -> void:
 		Scenes.CROWN_GRID_STATS: "Crown Grid Statistics",
 		Scenes.ECLIPSE_GRID_STATS: "Eclipse Grid Statistics",
 		Scenes.NUMBER_PATH_STATS: "Number Path Statistics",
+		Scenes.AKARI_STATS: "Akari Statistics",
+		Scenes.AQUARIUM_STATS: "Aquarium Statistics",
 	}
 	for scene_path in expected.keys():
 		var packed := load(scene_path) as PackedScene

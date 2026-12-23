@@ -4,5 +4,5 @@
 
 [resource]
 script = ExtResource("1")
-title = "Killer Sudoku"
-body = "Fill the 9x9 grid so every row, column, and 3x3 box contains the digits 1-9 exactly once.\n\nSpecial rules:\n- Digits in each outlined cage must add up to its small target sum\n- A digit cannot repeat within a cage\n\n- Tap a cell, then tap a number to place it\n- Use Notes mode to mark possible candidates\n- In Strict mode, 3 wrong answers ends the game\n- Double-tap a cell to highlight its row/column/box"
+title = "Killer"
+body = "Each cage adds up to its corner number, with no repeats. A two-cell cage totaling 4 needs 1 and 3."

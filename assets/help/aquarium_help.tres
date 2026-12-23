@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Aquarium"
+body = "Match the number of wet cells in every row and column. A clue like 2/3 means two cells are wet and the target is three. An exclamation mark means there is too much water.\n\nEach colored area inside a thick outline is one tank. Water stays level across the whole tank, even around corners. Count the row with the waterline and every cell below it in that tank.\n\nTap a dry cell to fill that row and every row below it in the same tank. Tap a wet cell to drain that row and everything above it in the tank.\n\nTry starting with a zero: every cell in that line must stay dry."

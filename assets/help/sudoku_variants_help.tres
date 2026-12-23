@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Combining rules"
+body = "On Standard, choose one chess rule or None, then add any extra rules. All selected rules apply together. Killer and Mini stand alone."

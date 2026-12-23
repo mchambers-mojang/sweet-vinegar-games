@@ -2,7 +2,7 @@ class_name SudokuConstraint
 extends RefCounted
 
 ## Base class for composable Sudoku variant constraints.
-## Subclass and override the three methods to implement any variant rule
+## Subclass and override the methods to implement any variant rule
 ## (Anti-Knight, Anti-King, Killer, etc.).
 ## An empty constraints array reproduces standard Sudoku behaviour exactly.
 
@@ -18,6 +18,12 @@ func is_valid(grid: Array[int], index: int, value: int) -> bool:
 ## Used by the UI for error-highlighting when a violation is detected.
 func get_affected_indices(index: int) -> Array[int]:
 	return []
+
+
+## Called only for linked, occupied cells. Flash the pair involved in this
+## move, not a neighbor that happens to conflict with a different clue.
+func conflicts_with(_index: int, value: int, _peer: int, peer_value: int) -> bool:
+	return value == peer_value
 
 
 ## Unique string identifier used for serialisation.

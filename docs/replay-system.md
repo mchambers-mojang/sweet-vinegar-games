@@ -67,6 +67,8 @@ The active (in-progress) replay is snapshotted to `user://active_replay.json` fo
 
 | Game         | Adapter file                                          |
 |--------------|-------------------------------------------------------|
+| Akari        | `scripts/akari/akari_replay_adapter.gd`               |
+| Aquarium     | `scripts/aquarium/aquarium_replay_adapter.gd`         |
 | Blockudoku   | `scripts/blockudoku/blockudoku_replay_adapter.gd`     |
 | Crown Grid   | `scripts/crown_grid/crown_grid_replay_adapter.gd`     |
 | Eclipse Grid | `scripts/eclipse_grid/eclipse_grid_replay_adapter.gd` |
@@ -101,6 +103,16 @@ func get_visual_event_types() -> Array[String]
 
 ## Game-mode support
 
+### Akari
+
+- Starts from the saved wall layout and cell states.
+- Bulbs, marks, hints, undo, and redo record the changed cell and its resulting value. Playback recomputes illumination and conflicts.
+
+### Aquarium
+
+- Starts from the tank layout, row and column targets, and water levels.
+- Taps, undo, and redo record `level_changed` with the tank and resulting water level. Playback recalculates the wet cells and line counts.
+
 ### Blockudoku
 
 - Seeded RNG for piece dealing (deterministic sequence)
@@ -109,7 +121,7 @@ func get_visual_event_types() -> Array[String]
 
 ### Sudoku
 
-- Seeded puzzle generation
+- The initial state stores the puzzle, grid size ID and rule set. Mixed 9×9 puzzles also store ordered thermometer paths and Kropki edges, so playback does not depend on regenerating the puzzle.
 - Records: cell selections, number inputs, hints, erase, color actions
 - Visual event types: `number_input` (non-notes), `hint_pressed`
 

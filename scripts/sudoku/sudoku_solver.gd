@@ -244,7 +244,7 @@ static func _backtrack_mrv(grid: Array[int], solutions: Array[Array], max_soluti
 ## Pass p_constraints to filter candidates and propagate constraint side-effects
 ## after each placement; an empty array reproduces standard behaviour.
 ## Pass p_spec to use a non-9×9 grid; defaults to standard_9×9 when null.
-func solve_logic(grid: Array[int], p_constraints: Array = [], p_spec: SudokuGridSpec = null) -> bool:
+func solve_logic(grid: Array[int], p_constraints: Array = [], p_spec: SudokuGridSpec = null, cancel_check: Callable = Callable()) -> bool:
 	var s := p_spec if p_spec != null else SudokuGridSpec.STANDARD_9X9
 	techniques_used.clear()
 	# Validate any pre-filled cells (givens) against constraints before solving.
@@ -268,7 +268,9 @@ func solve_logic(grid: Array[int], p_constraints: Array = [], p_spec: SudokuGrid
 			candidates[i] = []
 
 	var progress := true
-	while progress:
+	while progress and grid.has(0):
+		if cancel_check.is_valid() and cancel_check.call():
+			return false
 		progress = false
 
 		# Naked singles
@@ -342,23 +344,27 @@ static func _eliminate_candidates(candidates: Array[Array], grid: Array[int], in
 		candidates[br * n + bc].erase(val)
 
 
-## Standard elimination plus re-evaluation of any cells linked by constraints.
-## Constraint-affected cells are re-computed from scratch so that multi-value
-## constraint effects (e.g. Anti-Knight neighbours) are handled correctly.
+## Recheck only the candidates still in play. Rebuilding a linked cell from
+## scratch would bring back digits already eliminated by pairs or other logic.
 static func _update_candidates_after_placement(candidates: Array[Array], grid: Array[int], index: int, val: int, p_constraints: Array, spec: SudokuGridSpec = null) -> void:
 	_eliminate_candidates(candidates, grid, index, val, spec)
 	for c in p_constraints:
 		for affected_idx in c.get_affected_indices(index):
-			if grid[affected_idx] == 0:
-				candidates[affected_idx] = get_candidates(grid, affected_idx, p_constraints, spec)
+			var remaining := candidates[affected_idx]
+			for i in range(remaining.size() - 1, -1, -1):
+				if not c.is_valid(grid, affected_idx, remaining[i]):
+					remaining.remove_at(i)
 
 
 ## Hidden singles: a value can only go in one place in a row/col/box
 func _apply_hidden_singles(grid: Array[int], candidates: Array[Array], p_constraints: Array = [], spec: SudokuGridSpec = null) -> bool:
 	var s := spec if spec != null else SudokuGridSpec.STANDARD_9X9
 	var found := false
-	# Check each unit (row, col, box)
-	for unit in _get_all_units(s):
+	var units := _get_all_units(s)
+	for constraint in p_constraints:
+		if constraint is DiagonalConstraint:
+			units.append_array(DiagonalConstraint.UNITS)
+	for unit in units:
 		for val in range(s.sym_min, s.sym_max + 1):
 			var positions: Array[int] = []
 			for idx in unit:

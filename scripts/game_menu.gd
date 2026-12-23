@@ -54,6 +54,10 @@ func _get_help_topic() -> String:
 	return config.help_topic if config else ""
 
 
+func _show_help() -> void:
+	HowToPlay.show_for(self, _get_help_topic())
+
+
 ## Whether this menu supports save/continue flow
 func _has_save_support() -> bool:
 	return config.has_save_support if config else true
@@ -275,7 +279,7 @@ func _ready() -> void:
 		var btn := Button.new()
 		btn.text = "How to Play"
 		btn.custom_minimum_size = Vector2(0, 50)
-		btn.pressed.connect(func() -> void: HowToPlay.show_for(self, _get_help_topic()))
+		btn.pressed.connect(_show_help)
 		settings_btn.get_parent().add_child(btn)
 		settings_btn.get_parent().move_child(btn, settings_btn.get_index())
 

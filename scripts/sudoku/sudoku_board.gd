@@ -168,6 +168,28 @@ func get_cell_colors_dict() -> Dictionary:
 	return result
 
 
+func set_variant_clues(rules: int, clues: Dictionary) -> void:
+	for cell in cells:
+		cell.show_diagonals = bool(rules & SudokuVariants.X)
+		cell.thermo_in = Vector2.ZERO
+		cell.thermo_out = Vector2.ZERO
+		cell.dots.fill(0)
+		cell.queue_redraw()
+	for path: Array in clues.get("thermos", []):
+		for i in range(1, path.size()):
+			var a := cells[int(path[i - 1])]
+			var b := cells[int(path[i])]
+			var direction := Vector2(b.col - a.col, b.row - a.row)
+			a.thermo_out = direction
+			b.thermo_in = -direction
+	# Both cells reserve room for notes; only the right/lower cell draws the dot.
+	for dot: Array in clues.get("dots", []):
+		var a := int(dot[0])
+		var b := int(dot[1])
+		cells[a].dots[SIDE_RIGHT if b - a == 1 else SIDE_BOTTOM] = int(dot[2])
+		cells[b].dots[SIDE_LEFT if b - a == 1 else SIDE_TOP] = int(dot[2])
+
+
 ## Apply killer cage data.  Clears cage visuals when called with an empty array.
 ## cage_dicts: Array of { "cells": Array[int], "sum": int } or with optional "anchor": int.
 ## When "anchor" is absent it is computed as the minimum cell index in the cage.
@@ -337,31 +359,14 @@ func _draw() -> void:
 	var thick_color := tm.get_color("grid_line_thick")
 	var neon_mode := tm.is_neon
 
-	var n := spec.size
-	var ox := _grid_rect.position.x
-	var oy := _grid_rect.position.y
-	var gw := _grid_rect.size.x
-	var gh := _grid_rect.size.y
-	var thick := THICK_LINE
-	var thin := THIN_LINE
-
-	# Fill entire grid rect with thick color (outer border + box dividers show through)
+	# Cells cover each region's fill, leaving thin lines only inside the box.
 	draw_rect(_grid_rect, thick_color)
-
-	# Draw thin lines between cells within each region
-	for r in range(1, n):
-		var is_region_boundary := r % spec.region_h == 0
-		if is_region_boundary:
-			continue
-		var y := _row_positions[r] - thin
-		draw_rect(Rect2(Vector2(ox, y), Vector2(gw, thin)), thin_color)
-
-	for c in range(1, n):
-		var is_region_boundary := c % spec.region_w == 0
-		if is_region_boundary:
-			continue
-		var x := _col_positions[c] - thin
-		draw_rect(Rect2(Vector2(x, oy), Vector2(thin, gh)), thin_color)
+	var region_size := Vector2(
+		spec.region_w * _cell_w + (spec.region_w - 1) * THIN_LINE,
+		spec.region_h * _cell_h + (spec.region_h - 1) * THIN_LINE)
+	for r in range(0, spec.size, spec.region_h):
+		for c in range(0, spec.size, spec.region_w):
+			draw_rect(Rect2(Vector2(_col_positions[c], _row_positions[r]), region_size), thin_color)
 
 	# Killer Sudoku: dashed cage outlines drawn on top of cell backgrounds
 	if not cage_data.is_empty() and not _cell_cage_map.is_empty():
@@ -370,7 +375,7 @@ func _draw() -> void:
 	# Neon outer glow
 	if neon_mode:
 		var glow := Color(thick_color.r * 0.4, thick_color.g * 0.4, thick_color.b * 0.4, 0.25)
-		draw_rect(Rect2(Vector2(ox - 3, oy - 3), Vector2(gw + 6, gh + 6)), glow, false, 6.0)
+		draw_rect(_grid_rect.grow(3.0), glow, false, 6.0)
 
 
 ## Draw dashed outlines along cage boundaries.

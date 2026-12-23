@@ -583,6 +583,8 @@ func test_all_game_screen_scripts_compile() -> void:
 		"res://scripts/crown_grid/crown_grid_game_screen.gd",
 		"res://scripts/eclipse_grid/eclipse_grid_game_screen.gd",
 		"res://scripts/number_path/number_path_game_screen.gd",
+		"res://scripts/akari/akari_game_screen.gd",
+		"res://scripts/aquarium/aquarium_game_screen.gd",
 		"res://scripts/shikaku/shikaku_game_screen.gd",
 		"res://scripts/sudoku/sudoku_game_screen.gd",
 		"res://carom/scripts/carom_arena.gd",
@@ -901,12 +903,12 @@ func test_lifecycle_transition_failed_generation_redirect() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Killer generation thread lifecycle
+# Background Sudoku generation
 # ---------------------------------------------------------------------------
 
 ## Instantiate the packed Sudoku scene with mocked services so @onready bindings
 ## resolve cleanly when added to the scene tree, while exercising the real
-## production _run_killer_generation() and _exit_tree() teardown paths.
+## production generation and _exit_tree() teardown paths.
 func _create_thread_lifecycle_sudoku_screen():
 	var s = load(Scenes.SUDOKU_GAME).instantiate()
 	s._recorder = MockRecorder.new()
@@ -920,6 +922,70 @@ func _create_thread_lifecycle_sudoku_screen():
 	s._haptic = MockHaptic.new()
 	s._suppress_auto_resume = true
 	return s
+
+
+func test_mixed_sudoku_launch_resume_and_replay_keep_rules_and_clues() -> void:
+	var menu = load(Scenes.SUDOKU_MENU).instantiate()
+	add_child_autofree(menu)
+	menu.get_node("%DifficultyButton").selected = 4
+	menu._chess_rules.get_child(1).button_pressed = true
+	for toggle in menu._extra_rules.get_children():
+		toggle.button_pressed = true
+	var params: LaunchParams = menu._build_launch_params(menu._get_current_option_value())
+	assert_eq(params.rule_set, SudokuVariants.ANTI_KNIGHT | SudokuVariants.X | SudokuVariants.THERMO | SudokuVariants.KROPKI)
+	assert_eq(params.option_value, SudokuSolver.Difficulty.EXPERT)
+	var entries: Dictionary = menu._get_leaderboard_entries()
+	var screen = _create_thread_lifecycle_sudoku_screen()
+	add_child_autofree(screen)
+	screen._save_adapter = null
+	screen.launch(params)
+	await wait_until(func() -> bool: return screen._is_initialized(), 3.0)
+	assert_true(screen._is_initialized())
+	assert_eq(screen.logic.constraints.size(), 4)
+	assert_eq(screen._get_help_topic(), "sudoku_variants")
+	assert_eq(menu._get_help_topic(), screen._get_help_topic())
+	assert_eq(screen._get_leaderboard_mode(), "antiknight_x_thermo_kropki_expert")
+	assert_eq(entries.modes[entries.selected_index], screen._get_leaderboard_mode())
+	var data: Dictionary = screen._serialize_state()
+	assert_true(SudokuSaveAdapter.new()._can_resume_from(data))
+	var resumed = _create_thread_lifecycle_sudoku_screen()
+	add_child_autofree(resumed)
+	resumed._save_adapter = null
+	resumed.resume_game(data)
+	assert_eq(resumed.logic.constraints.size(), 4)
+	assert_eq(resumed.logic.variant_clues, screen.logic.variant_clues)
+	assert_eq(resumed._get_leaderboard_mode(), screen._get_leaderboard_mode())
+	var adapter := SudokuReplayAdapter.new()
+	var state: Dictionary = JSON.parse_string(JSON.stringify(screen._get_initial_state()))
+	var replay := adapter.setup_playback(state) as SudokuBoard
+	add_child_autofree(replay)
+	adapter.reset_to_state(state, replay)
+	for board: SudokuBoard in [screen.board, resumed.board, replay]:
+		assert_true(board.cells[40].show_diagonals)
+		var tip: int = data.variant_clues.thermos[0].back()
+		assert_ne(board.cells[tip].thermo_in, Vector2.ZERO)
+		var dot: Array = data.variant_clues.dots[0]
+		var horizontal: bool = dot[1] - dot[0] == 1
+		assert_eq(board.cells[dot[0]].dots[SIDE_RIGHT if horizontal else SIDE_BOTTOM], dot[2])
+		assert_eq(board.cells[dot[1]].dots[SIDE_LEFT if horizontal else SIDE_TOP], dot[2])
+	menu._board_rules.get_child(2).button_pressed = true
+	assert_true(menu._extra_rules.get_child(0).disabled)
+	assert_eq(menu._build_launch_params(3).rule_set, SudokuVariants.MINI)
+	menu._board_rules.get_child(1).button_pressed = true
+	assert_eq(menu._build_launch_params(3).rule_set, SudokuVariants.KILLER)
+
+
+func test_mixed_sudoku_bests_are_separate_and_a_slower_finish_does_not_replace_them() -> void:
+	var screen = _create_thread_lifecycle_sudoku_screen()
+	add_child_autofree(screen)
+	screen.rule_set = SudokuVariants.THERMO | SudokuVariants.X
+	screen._record_sudoku_completion(1, 85.0, true, true)
+	screen._record_sudoku_completion(1, 103.0, true, true)
+	assert_eq(screen._get_best_time(1), 85.0)
+	screen.rule_set = SudokuVariants.THERMO
+	assert_eq(screen._get_best_time(1), -1.0)
+	screen.rule_set = SudokuVariants.STANDARD
+	assert_eq(screen._get_best_time(1), -1.0)
 
 
 ## Seconds to wait after starting the thread before triggering teardown.
@@ -945,7 +1011,9 @@ func test_exit_tree_joins_killer_generation_thread_and_sets_cancelled() -> void:
 	# Flush the scene-instantiation frame so create_timer() below measures real
 	# wait time instead of expiring immediately on the large initial frame delta.
 	await wait_process_frames(1)
-	s._start_killer_generation()
+	var params := LaunchParams.new()
+	params.rule_set = s.RULE_SET_KILLER
+	s.launch(params)
 
 	# Wait for the thread to be scheduled and reach the solver loops before
 	# triggering teardown.
@@ -982,7 +1050,7 @@ func test_exit_tree_sets_cancelled_flag_when_no_thread_running() -> void:
 
 
 func test_killer_generation_complete_is_noop_when_cancelled() -> void:
-	# Regression: _on_killer_generation_complete must not call begin_session()
+	# Regression: _on_generation_complete must not call begin_session()
 	# or _abort_generation_failure() when the cancellation flag is set, guarding
 	# against a deferred callback queued just before scene exit.
 	var s := TestSudokuFailScreen.new(
@@ -993,7 +1061,7 @@ func test_killer_generation_complete_is_noop_when_cancelled() -> void:
 
 	# An empty result dict means no 81-cell puzzle array is present.
 	# The normal (non-cancelled) path checks puzzle size and calls _abort_generation_failure.
-	s._on_killer_generation_complete({}, 0)
+	s._on_generation_complete({}, 0)
 
 	assert_false(s.abort_called,
 			"_abort_generation_failure must not run when generation is cancelled")

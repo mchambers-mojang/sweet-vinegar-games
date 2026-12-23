@@ -13,7 +13,7 @@ config_version=5
 config/name="Sweet Vinegar Games"
 run/main_scene="res://scenes/game_picker.tscn"
 config/features=PackedStringArray("4.6")
-config/icon="res://icon.svg"
+config/icon="res://assets/icons/red_cap.png"
 
 [autoload]
 

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="1688" viewBox="0 0 390 844">
+  <defs>
+    <linearGradient id="kelp" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#208b98"/><stop offset="1" stop-color="#073351"/>
+    </linearGradient>
+    <linearGradient id="sand" x1="0" y1="0" x2=".15" y2="1">
+      <stop stop-color="#103d58"/><stop offset="1" stop-color="#071832"/>
+    </linearGradient>
+  </defs>
+  <!-- A shoal in the distance -->
+  <g fill="#68dfeb" opacity=".36">
+    <path d="M23 147Q32 133 47 140Q44 144 38 145L34 149L33 146Q28 147 23 147L17 153L17 143Z"/>
+    <path d="M49 124Q56 116 65 120Q59 126 49 124L44 129L44 121Z"/>
+    <path d="M51 159Q59 150 71 155Q61 161 51 159L45 164L45 155Z"/>
+    <path d="M365 185Q352 169 337 177Q342 182 348 183L353 188L354 184L365 185L373 193L372 181Z"/>
+    <path d="M339 203Q329 192 319 198Q324 203 339 203L344 208L344 200Z"/>
+    <path d="M379 154Q373 146 362 149Q370 155 379 154L384 159L384 151Z"/>
+  </g>
+  <g fill="none" stroke="#9aeef8" stroke-width="1.2" opacity=".27">
+    <circle cx="35" cy="198" r="3.5"/><circle cx="27" cy="215" r="2"/>
+    <circle cx="346" cy="111" r="4"/><circle cx="357" cy="97" r="2.5"/>
+    <circle cx="353" cy="128" r="1.5"/><circle cx="41" cy="675" r="2"/>
+    <circle cx="32" cy="701" r="4.5"/><circle cx="44" cy="719" r="3"/>
+    <circle cx="372" cy="679" r="3"/><circle cx="367" cy="663" r="1.5"/>
+  </g>
+  <!-- Distant ridges and ribbon grass -->
+  <path fill="#246182" opacity=".45" d="M0 764Q67 780 105 799T224 807Q307 776 390 758V844H0Z"/>
+  <path fill="url(#kelp)" opacity=".72" d="M0 806V680Q26 708 12 746T25 795Q17 777 32 756T37 727Q54 740 40 763T35 802Q40 782 56 777T71 755Q80 777 60 789T48 812Z"/>
+  <path fill="url(#kelp)" d="M390 806L362 813Q369 780 352 756T350 711Q347 735 365 752T374 785Q393 763 379 742T390 694Z"/>
+  <path fill="#104663" d="M390 811L311 829Q306 796 322 779Q319 803 328 804Q346 789 336 765Q357 790 342 808Q373 792 390 773Z"/>
+  <path fill="url(#sand)" d="M0 793Q39 775 94 805Q166 829 234 821Q316 812 390 786V844H0Z"/>
+  <!-- Branching coral -->
+  <g fill="none" stroke="#388e9a" stroke-linecap="round" opacity=".8">
+    <path stroke-width="5" d="M60 828Q55 807 47 797T44 768M50 798Q60 790 57 774M43 784Q33 780 30 769M55 809Q71 805 74 790"/>
+    <path stroke-width="3" d="M57 786Q67 782 67 774M72 798L82 794M43 777L50 767M35 777L36 767"/>
+  </g>
+  <g fill="none" stroke="#657bb7" stroke-linecap="round" opacity=".85">
+    <path stroke-width="5" d="M350 829Q364 810 360 790L362 778M361 800Q376 797 377 780M359 793Q349 789 348 777"/>
+    <path stroke-width="3" d="M376 791L385 785M360 786L369 778M350 785L342 781"/>
+  </g>
+  <path fill="#0b2542" d="M0 779Q24 786 29 810Q58 799 75 820Q87 813 101 824Q163 839 206 835Q241 829 276 833Q291 815 311 819Q338 808 345 815Q357 800 370 803L390 797V844H0Z"/>
+  <path fill="#071832" d="M0 802Q60 844 139 835T276 838Q310 838 332 829T390 815V844H0Z"/>
+  <g fill="#1e6581">
+    <path d="M93 835Q95 813 78 800Q96 805 100 825Q102 801 113 791Q105 810 108 824Q115 808 131 810Q115 819 115 835Z"/>
+    <path d="M282 842Q281 816 265 803Q282 806 288 830Q291 811 302 803Q294 821 297 830Q304 816 319 815Q305 823 302 840Z"/>
+  </g>
+  <g fill="#9be9ed" opacity=".4">
+    <circle cx="124" cy="788" r="1.4"/><circle cx="132" cy="780" r="1"/>
+    <circle cx="217" cy="816" r="1.7"/><circle cx="247" cy="792" r="1.3"/>
+    <circle cx="320" cy="771" r="1.5"/><circle cx="338" cy="741" r="1"/>
+    <circle cx="71" cy="180" r="1"/><circle cx="317" cy="123" r="1.4"/>
+    <circle cx="98" cy="102" r="1.6"/><circle cx="122" cy="118" r="1"/>
+  </g>
+</svg>

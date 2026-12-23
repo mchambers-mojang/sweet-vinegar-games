@@ -28,6 +28,8 @@ var auto_remove_pencil_marks: bool = true
 ## passed automatically to the generator and solver during game setup.
 ## An empty array (default) reproduces standard Sudoku behaviour exactly.
 var constraints: Array[SudokuConstraint] = []
+var variant_rules := 0
+var variant_clues: Dictionary = {}
 
 # Killer Sudoku state
 ## True when this game uses killer cage constraints.
@@ -105,6 +107,7 @@ class UndoRedoResult:
 	var cell_index: int = -1
 	var restored_value: int = 0
 	var restored_pencil_marks: Array = []
+	var updated_peers: Array[int] = []
 	var restored_color: Color = Color.TRANSPARENT
 
 
@@ -140,6 +143,17 @@ func init_from_killer_data(data: Dictionary) -> void:
 	is_killer = true
 
 
+func init_from_variant_data(data: Dictionary) -> void:
+	_setup_from_arrays(data["difficulty"], data["puzzle"], data["solution"])
+	_load_variant_rules(data)
+
+
+func _load_variant_rules(data: Dictionary) -> void:
+	variant_rules = int(data.get("rule_set", 0))
+	variant_clues = data.get("variant_clues", {}).duplicate(true)
+	constraints = SudokuVariants.constraints(variant_rules, variant_clues)
+
+
 ## Restore state from a save dictionary (same format as serialize()).
 ## The spec is read from the save's grid_spec_id (defaults to standard_9×9 for legacy saves).
 func init_from_save(data: Dictionary) -> void:
@@ -150,6 +164,8 @@ func init_from_save(data: Dictionary) -> void:
 		push_warning("SudokuLogic: unknown grid_spec_id '%s' — not resumable" % spec_id)
 		return
 	spec = saved_spec
+	if int(data.get("rule_set", 0)) >= SudokuVariants.X:
+		_load_variant_rules(data)
 
 	difficulty = data.get("difficulty", 0)
 	strikes = data.get("strikes", 0)
@@ -235,6 +251,9 @@ func serialize() -> Dictionary:
 		"hints_used": hints_used,
 	}
 
+	if variant_rules != 0:
+		result["rule_set"] = variant_rules
+		result["variant_clues"] = variant_clues.duplicate(true)
 	if is_killer:
 		result["is_killer"] = true
 		var cages_serialized: Array = []
@@ -282,7 +301,7 @@ func place_number(cell_index: int, number: int) -> PlaceResult:
 		return result
 
 	# Valid placement — update state
-	_push_undo(cell_index)
+	var move := _push_undo(cell_index)
 	current_grid[cell_index] = number
 	pencil_marks[cell_index] = []
 	colors[cell_index] = Color.TRANSPARENT
@@ -291,14 +310,19 @@ func place_number(cell_index: int, number: int) -> PlaceResult:
 
 	if auto_remove_pencil_marks:
 		result.pencil_marks_removed = _remove_pencil_marks_for_number(cell_index, number)
+		move["removed_marks"] = result.pencil_marks_removed
 
 	# Detect constraint conflicts for error highlighting (free mode only).
 	# In strict mode this path is only reached for correct placements, so
 	# constraint conflicts would imply a broken puzzle — skip the check.
 	if not strict_mode and not constraints.is_empty():
 		for c: SudokuConstraint in constraints:
+			if c.is_valid(current_grid, cell_index, number):
+				continue
 			for idx in c.get_affected_indices(cell_index):
-				if current_grid[idx] == number and not idx in result.constraint_conflicts:
+				if current_grid[idx] == 0 or idx in result.constraint_conflicts:
+					continue
+				if c.conflicts_with(cell_index, number, idx, current_grid[idx]):
 					result.constraint_conflicts.append(idx)
 
 	result.units_completed = _get_completed_units(cell_index)
@@ -373,7 +397,7 @@ func use_hint(cell_index: int) -> HintResult:
 
 	result.number = solution[cell_index]
 
-	_push_undo(cell_index)
+	var move := _push_undo(cell_index)
 	current_grid[cell_index] = solution[cell_index]
 	pencil_marks[cell_index] = []
 	colors[cell_index] = Color.TRANSPARENT
@@ -383,6 +407,7 @@ func use_hint(cell_index: int) -> HintResult:
 
 	if auto_remove_pencil_marks:
 		result.pencil_marks_removed = _remove_pencil_marks_for_number(cell_index, solution[cell_index])
+		move["removed_marks"] = result.pencil_marks_removed
 
 	result.units_completed = _get_completed_units(cell_index)
 
@@ -415,40 +440,39 @@ func use_hint_auto(preferred_index: int) -> HintResult:
 
 ## Revert the most recent undoable action. Returns the restored cell state.
 func undo() -> UndoRedoResult:
-	var result := UndoRedoResult.new()
 	if not _undo_stack.can_undo():
-		return result
-
-	var state: Dictionary = _undo_stack.undo()
-	var index: int = state["index"]
-
-	# Replace the auto-moved redo entry with the current state (captured before restore).
-	_undo_stack.replace_redo_top(_capture_cell_state(index))
-
-	current_grid[index] = state["value"]
-	pencil_marks[index] = (state["pencil_marks"] as Array).duplicate()
-	colors[index] = state["color"]
-
-	result.success = true
-	result.cell_index = index
-	result.restored_value = state["value"]
-	result.restored_pencil_marks = (state["pencil_marks"] as Array).duplicate()
-	result.restored_color = state["color"]
-
-	return result
+		return UndoRedoResult.new()
+	return _restore_move(_undo_stack.undo(), true)
 
 
 ## Re-apply a previously undone action. Returns the restored cell state.
 func redo() -> UndoRedoResult:
-	var result := UndoRedoResult.new()
 	if not _undo_stack.can_redo():
-		return result
+		return UndoRedoResult.new()
+	return _restore_move(_undo_stack.redo(), false)
 
-	var state: Dictionary = _undo_stack.redo()
+
+func _restore_move(state: Dictionary, undoing: bool) -> UndoRedoResult:
+	var result := UndoRedoResult.new()
 	var index: int = state["index"]
+	var inverse := _capture_cell_state(index)
+	if state.has("removed_marks"):
+		inverse["removed_marks"] = state["removed_marks"]
+		for mark: Dictionary in state["removed_marks"]:
+			var peer: int = mark["index"]
+			var marks: Array = pencil_marks[peer]
+			if undoing:
+				marks.append(mark["number"])
+				marks.sort()
+			else:
+				marks.erase(mark["number"])
+			if peer not in result.updated_peers:
+				result.updated_peers.append(peer)
 
-	# Replace the auto-moved undo entry with the current state (captured before restore).
-	_undo_stack.replace_undo_top(_capture_cell_state(index))
+	if undoing:
+		_undo_stack.replace_redo_top(inverse)
+	else:
+		_undo_stack.replace_undo_top(inverse)
 
 	current_grid[index] = state["value"]
 	pencil_marks[index] = (state["pencil_marks"] as Array).duplicate()
@@ -567,25 +591,14 @@ func pick_unsolved_cell() -> int:
 	return candidates[0]
 
 
-## Returns all cell indices (non-given, non-empty) that violate any active
-## constraint relative to another placed cell.  Intended for free-mode error
-## highlighting; returns an empty array when no constraints are active.
+## Free-mode highlighting also catches impossible values on partially empty clues.
 func get_constraint_errors() -> Array[int]:
-	if constraints.is_empty():
-		return []
-	var errors: Dictionary = {}
-	for i in spec.cell_count:
-		if current_grid[i] == 0:
-			continue
-		var val := current_grid[i]
-		for constraint in constraints:
-			for j in constraint.get_affected_indices(i):
-				if current_grid[j] == val:
-					errors[i] = true
-					errors[j] = true
 	var result: Array[int] = []
-	for idx in errors.keys():
-		result.append(int(idx))
+	if constraints.is_empty():
+		return result
+	for i in spec.cell_count:
+		if current_grid[i] != 0 and not _is_constraint_valid(i, current_grid[i]):
+			result.append(i)
 	return result
 
 
@@ -626,8 +639,10 @@ func _init_colors() -> void:
 		colors[i] = Color.TRANSPARENT
 
 
-func _push_undo(cell_index: int) -> void:
-	_undo_stack.push(_capture_cell_state(cell_index))
+func _push_undo(cell_index: int) -> Dictionary:
+	var move := _capture_cell_state(cell_index)
+	_undo_stack.push(move)
+	return move
 
 
 func _capture_cell_state(cell_index: int) -> Dictionary:
@@ -647,7 +662,7 @@ func _check_win() -> bool:
 	return true
 
 
-## Remove all pencil marks for number in the same row, column and region as placed_index.
+## Remove notes excluded by the placement, including linked variant clues.
 ## Returns an Array of {index, number} for each mark removed (no duplicates).
 func _remove_pencil_marks_for_number(placed_index: int, number: int) -> Array:
 	var removed: Array = []
@@ -675,6 +690,13 @@ func _remove_pencil_marks_for_number(placed_index: int, number: int) -> Array:
 			marks.erase(number)
 			removed.append({"index": idx, "number": number})
 
+	if variant_rules != 0:
+		for constraint in constraints:
+			for idx in constraint.get_affected_indices(placed_index):
+				for mark in pencil_marks[idx].duplicate():
+					if not constraint.is_valid(current_grid, idx, mark):
+						pencil_marks[idx].erase(mark)
+						removed.append({"index": idx, "number": mark})
 	return removed
 
 

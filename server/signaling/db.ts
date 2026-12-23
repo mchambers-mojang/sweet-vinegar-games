@@ -84,8 +84,22 @@ export const BOARD_CONFIG: Record<string, BoardConfigEntry> = {
   'number_path:medium':   { sort: 'asc',  min: 4,   max: 3600   },
   'number_path:hard':     { sort: 'asc',  min: 6,   max: 3600   },
   'number_path:expert':   { sort: 'asc',  min: 8,   max: 3600   },
+  'akari:5':              { sort: 'asc',  min: 2,   max: 3600   },
+  'akari:7':              { sort: 'asc',  min: 4,   max: 3600   },
+  'akari:9':              { sort: 'asc',  min: 8,   max: 3600   },
+  'aquarium:5':           { sort: 'asc',  min: 2,   max: 3600   },
+  'aquarium:7':           { sort: 'asc',  min: 4,   max: 3600   },
   'blockudoku:standard':  { sort: 'desc', min: 0,   max: 999999 },
 };
+
+// Match the canonical base + extra rule order used by SudokuVariants.
+for (const base of ['', 'antiknight_', 'antiking_']) {
+  for (const extras of ['x', 'thermo', 'kropki', 'x_thermo', 'x_kropki', 'thermo_kropki', 'x_thermo_kropki']) {
+    for (const difficulty of ['easy', 'medium', 'hard', 'expert']) {
+      BOARD_CONFIG[`sudoku:${base}${extras}_${difficulty}`] = { ...BOARD_CONFIG[`sudoku:${difficulty}`] };
+    }
+  }
+}
 
 export interface ScoreEntry {
   device_id: string;

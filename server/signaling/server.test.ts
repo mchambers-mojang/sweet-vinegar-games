@@ -1099,6 +1099,8 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'crown_grid:easy', 'crown_grid:medium', 'crown_grid:hard', 'crown_grid:expert',
     'eclipse_grid:4', 'eclipse_grid:6', 'eclipse_grid:8', 'eclipse_grid:10',
     'number_path:easy', 'number_path:medium', 'number_path:hard', 'number_path:expert',
+    'akari:5', 'akari:7', 'akari:9',
+    'aquarium:5', 'aquarium:7',
     'sudoku:mini',
     'shikaku:shapes_5', 'shikaku:shapes_7', 'shikaku:shapes_8',
     'shikaku:shapes_10', 'shikaku:shapes_12', 'shikaku:shapes_15',
@@ -1153,11 +1155,28 @@ describe('Logic Games Integration — score submission', () => {
       { game: 'crown_grid', mode: 'expert', value: 90 },
       { game: 'eclipse_grid', mode: '4', value: 15 },
       { game: 'number_path', mode: 'easy', value: 30 },
+      { game: 'akari', mode: '9', value: 120 },
+      { game: 'aquarium', mode: '7', value: 65 },
     ];
     for (const c of cases) {
       const res = await httpRequest({ method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, ...c } });
       expect(res.status).toBe(200);
       expect((res.body as Record<string, unknown>).accepted).toBe(true);
+    }
+  });
+
+  test('keeps mixed Sudoku scores separate and rejects incompatible rules', async () => {
+    const submit = (mode: string) => httpRequest({
+      method: 'POST', port, path: '/scores',
+      body: { device_id: TEST_UUID, game: 'sudoku', mode, value: 120 },
+    });
+    for (const mode of ['x_hard', 'thermo_medium', 'kropki_easy', 'x_thermo_kropki_medium', 'antiknight_x_thermo_kropki_expert', 'antiking_thermo_easy']) {
+      const result = await submit(mode);
+      expect(result.status).toBe(200);
+      expect(result.body).toMatchObject({ accepted: true });
+    }
+    for (const mode of ['mini_x_easy', 'killer_thermo_easy', 'thermo_x_hard', 'x_evil']) {
+      expect((await submit(mode)).status).toBe(400);
     }
   });
 

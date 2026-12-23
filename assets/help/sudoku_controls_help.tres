@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Playing"
+body = "Tap a cell and a number to fill it. Turn on Notes to mark possibilities. Double-tap a cell to highlight its row, column and box.\n\nIn Strict mode, the fourth mistake ends the game."

@@ -1,0 +1,90 @@
+extends GutTest
+
+
+func _bent_tank() -> AquariumLogic:
+	var logic := AquariumLogic.new()
+	logic.setup({
+		"size": 3,
+		"tanks": [0, 1, 0, 0, 1, 0, 0, 0, 0],
+		"row_targets": [2, 3, 3],
+		"column_targets": [3, 2, 3],
+		"levels": [3, 2],
+	})
+	return logic
+
+
+func test_fill_and_drain_reach_disjoint_cells_on_the_same_level() -> void:
+	var logic := _bent_tank()
+	logic.tap(3)
+	assert_eq(logic.row_counts, [0, 2, 3])
+	assert_eq(logic.column_counts, [2, 1, 2])
+	assert_true(logic.is_wet(5))
+	assert_false(logic.is_wet(4))
+	logic.tap(2)
+	assert_eq(logic.row_counts, [2, 2, 3])
+	logic.tap(5)
+	assert_eq(logic.row_counts, [0, 0, 3])
+	logic.tap(6)
+	assert_eq(logic.row_counts, [0, 0, 0])
+
+
+func test_undo_redo_and_new_branch_change_whole_tanks() -> void:
+	var logic := _bent_tank()
+	logic.tap(0)
+	logic.tap(3)
+	logic.undo()
+	assert_eq(logic.row_counts, [2, 2, 3])
+	logic.redo()
+	assert_eq(logic.row_counts, [0, 0, 3])
+	logic.undo()
+	logic.tap(1)
+	assert_false(logic.history.can_redo())
+	assert_false(logic.is_completed)
+	logic.tap(1)
+	assert_true(logic.is_completed)
+	assert_eq(logic.tap(0), -1)
+	assert_eq(logic.undo(), -1)
+
+
+func test_solver_counts_only_distinct_water_lines_and_checks_both_axes() -> void:
+	var logic := _bent_tank()
+	assert_eq(AquariumSolver.solve(logic), [[0, 1]])
+	logic.column_targets.assign([2, 3, 3])
+	assert_true(AquariumSolver.solve(logic).is_empty())
+	logic.setup({
+		"size": 2, "tanks": [0, 1, 2, 3], "levels": [1, 1, 2, 2],
+		"row_targets": [1, 1], "column_targets": [1, 1],
+	})
+	assert_eq(AquariumSolver.solve(logic).size(), 2)
+
+
+func test_generated_boards_are_connected_unique_and_playable() -> void:
+	for n: int in AquariumLogic.TANK_COUNTS:
+		for puzzle_seed in [0, 1, 9, 42, 1701, 123456789]:
+			var puzzle := AquariumGenerator.generate(n, puzzle_seed)
+			assert_eq(puzzle, AquariumGenerator.generate(n, puzzle_seed))
+			var logic := AquariumLogic.new()
+			logic.setup(puzzle)
+			assert_eq(logic.recount(), 0)
+			var solutions := AquariumSolver.solve(logic)
+			assert_eq(solutions.size(), 1)
+			for tank in logic.levels.size():
+				var first := logic.tanks.find(tank)
+				var seen := [first]
+				var i := 0
+				while i < seen.size():
+					for neighbor in AquariumLogic.neighbors(seen[i], n):
+						if logic.tanks[neighbor] == tank and neighbor not in seen:
+							seen.append(neighbor)
+					i += 1
+				assert_eq(seen.size(), logic.tanks.count(tank))
+				var rows := {}
+				var cols := {}
+				for index: int in seen:
+					rows[index / n] = true
+					cols[index % n] = true
+				assert_lt(seen.size(), rows.size() * cols.size(), "Every tank must have a bend")
+				var level: int = solutions[0][tank]
+				if level < logic.levels[tank]:
+					logic.tap(logic.tanks.find(tank, level * n))
+			assert_true(logic.is_completed)

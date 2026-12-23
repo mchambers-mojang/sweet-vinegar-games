@@ -61,7 +61,7 @@ func _build_game_buttons() -> void:
 	for entry: GameEntry in GameRegistry.ENTRIES:
 		var btn := Button.new()
 		btn.text = entry.title
-		btn.custom_minimum_size = Vector2(0, 60)
+		btn.custom_minimum_size = Vector2(0, 56)
 		btn.visible = entry.unlock_rule != "secret_tap"
 		btn.pressed.connect(func() -> void:
 			if ResourceLoader.exists(entry.menu_scene_path):

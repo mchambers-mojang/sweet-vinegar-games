@@ -6,16 +6,33 @@
 [node name="SudokuMenu" instance=ExtResource("1")]
 script = ExtResource("2")
 
+[node name="MarginContainer" parent="." index=0]
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 26
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 26
+
+[node name="VBoxContainer" parent="MarginContainer" index=0]
+theme_override_constants/separation = 12
+
+[node name="Spacer1" parent="MarginContainer/VBoxContainer" index=1]
+custom_minimum_size = Vector2(0, 0)
+
+[node name="Spacer2" parent="MarginContainer/VBoxContainer" index=3]
+custom_minimum_size = Vector2(0, 0)
+
 [node name="DifficultyRow" type="HBoxContainer" parent="MarginContainer/VBoxContainer" index=6]
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-alignment = 1
 
 [node name="DifficultyLabel" type="Label" parent="MarginContainer/VBoxContainer/DifficultyRow"]
 layout_mode = 2
-text = "Difficulty: "
+size_flags_horizontal = 3
+text = "Difficulty"
 
 [node name="DifficultyButton" type="OptionButton" parent="MarginContainer/VBoxContainer/DifficultyRow"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(146, 0)
 layout_mode = 2
 item_count = 5
 popup/item_0/text = "Easy"
@@ -28,3 +45,25 @@ popup/item_3/id = 3
 popup/item_4/text = "Evil"
 popup/item_4/id = 4
 selected = 1
+
+[node name="MiniDifficulty" type="Label" parent="MarginContainer/VBoxContainer/DifficultyRow"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(146, 0)
+layout_mode = 2
+text = "Single level"
+horizontal_alignment = 1
+
+[node name="RuleMatrix" type="VBoxContainer" parent="MarginContainer/VBoxContainer" index=7]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="RuleHint" type="Label" parent="MarginContainer/VBoxContainer" index=8]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 66)
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3

@@ -8,6 +8,13 @@ const GAMES: Array[String] = [
 	"sudoku_anti_king",
 	"sudoku_killer",
 	"sudoku_mini",
+	"sudoku_variants",
+	"sudoku_x",
+	"sudoku_thermo",
+	"sudoku_kropki",
+	"sudoku_controls",
+	"akari",
+	"aquarium",
 	"shikaku",
 	"shikaku_shapes",
 	"blockudoku",
@@ -39,6 +46,50 @@ func test_all_help_resources_have_non_empty_body() -> void:
 
 func test_sudoku_help_title_is_correct() -> void:
 	assert_eq(_load("sudoku").title, "Sudoku")
+
+
+func _open_guide(screen: Control, caption: String) -> String:
+	for button: Button in screen.find_children("*", "Button", true, false):
+		if button.text == caption:
+			button.pressed.emit()
+			break
+	var dialogs := screen.find_children("*", "AcceptDialog", true, false)
+	assert_eq(dialogs.size(), 1)
+	if dialogs.is_empty():
+		return ""
+	var guide := dialogs[0] as AcceptDialog
+	var lines := PackedStringArray()
+	for label: Label in guide.find_children("*", "Label", true, false):
+		lines.append(label.text)
+	guide.confirmed.emit()
+	return "\n".join(lines)
+
+
+func test_sudoku_guide_distinguishes_current_rules_from_other_choices() -> void:
+	var menu = load(Scenes.SUDOKU_MENU).instantiate()
+	add_child_autofree(menu)
+	menu._extra_rules.get_child(1).button_pressed = true
+	var text := _open_guide(menu, "How to Play")
+	assert_string_contains(text, "Other rules")
+	assert_string_contains(text.get_slice("Other rules", 0), "bulb")
+	assert_false(text.get_slice("Other rules", 0).contains("Kropki"))
+	assert_string_contains(text.get_slice("Other rules", 1), "Kropki")
+	assert_string_contains(text, "No dot")
+	assert_string_contains(text, "knight's move")
+
+
+func test_sudoku_in_game_guide_only_explains_the_active_combination() -> void:
+	var game = load(Scenes.SUDOKU_GAME).instantiate()
+	game._suppress_auto_resume = true
+	add_child_autofree(game)
+	game.rule_set = SudokuVariants.ANTI_KING | SudokuVariants.X | SudokuVariants.KROPKI
+	var text := _open_guide(game, "?")
+	assert_string_contains(text, "Anti-King")
+	assert_string_contains(text, "diagonals")
+	assert_string_contains(text, "Black dots")
+	assert_false(text.contains("Thermo"))
+	assert_false(text.contains("Anti-Knight"))
+	assert_false(text.contains("Other rules"))
 
 
 func test_sudoku_variant_help_describes_special_rules() -> void:

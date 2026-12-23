@@ -15,8 +15,7 @@ func get_difficulty() -> int:
 	return int(restore().get("difficulty", 0))
 
 
-## Return the saved rule set index (0 = Standard, 1 = Anti-Knight, 2 = Anti-King,
-## 3 = Killer, 4 = Mini), or 0 if no save.
+## Return the saved base rule set and any SudokuVariants flags, or 0 if no save.
 func get_rule_set() -> int:
 	return int(restore().get("rule_set", 0))
 
@@ -89,6 +88,9 @@ func _can_resume_from(data: Dictionary) -> bool:
 	# Mini is incompatible with Killer (is_killer=true).
 	const RULE_SET_MINI := 4
 	var saved_rule_set: int = int(data.get("rule_set", -1))
+	if data.has("rule_set") and not SudokuVariants.supported(saved_rule_set):
+		push_warning("SudokuSaveAdapter: unsupported rule set")
+		return false
 	if spec_id == "mini_6x6":
 		if saved_rule_set != RULE_SET_MINI:
 			push_warning("SudokuSaveAdapter: Mini save must have rule_set=4, got %d — not resumable" % saved_rule_set)
@@ -113,6 +115,14 @@ func _can_resume_from(data: Dictionary) -> bool:
 				push_warning("SudokuSaveAdapter: corrupted save — symbol %d out of range [%d, %d] for '%s'" % [vi, spec.sym_min, spec.sym_max, spec_id])
 				return false
 
+	if saved_rule_set >= SudokuVariants.X:
+		if not _valid_variant(data, saved_rule_set):
+			push_warning("SudokuSaveAdapter: inconsistent Sudoku variant clues or solution")
+			return false
+	elif data.has("variant_clues"):
+		push_warning("SudokuSaveAdapter: variant clues without active rules")
+		return false
+
 	# Validate cage data for killer saves
 	if data.get("is_killer", false):
 		var cages = data.get("killer_cages", null)
@@ -120,3 +130,19 @@ func _can_resume_from(data: Dictionary) -> bool:
 			push_warning("SudokuSaveAdapter: corrupted killer save — missing cage data")
 			return false
 	return true
+
+
+func _valid_variant(data: Dictionary, rules: int) -> bool:
+	var diff := int(data.get("difficulty", -1))
+	if data.get("is_killer", false) or diff < 0 or diff > SudokuSolver.Difficulty.EXPERT:
+		return false
+	if not SudokuVariants.valid_clues(rules, data.get("variant_clues")):
+		return false
+	var solution: Array[int] = []
+	for i in 81:
+		var digit := int(data.solution[i])
+		var given := int(data.puzzle[i])
+		if digit == 0 or (given != 0 and (given != digit or int(data.current_grid[i]) != digit)):
+			return false
+		solution.append(digit)
+	return SudokuSolver.is_complete_grid_valid(solution, SudokuVariants.constraints(rules, data.variant_clues))

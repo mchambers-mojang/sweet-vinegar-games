@@ -481,6 +481,10 @@ func navigate_to_menu(menu_scene: String) -> void:
 
 # --- Help Button ---
 
+func _show_help() -> void:
+	HowToPlay.show_for(self, _get_help_topic())
+
+
 func _setup_help_button() -> void:
 	var settings_btn := _find_settings_button()
 	if not settings_btn:
@@ -490,7 +494,7 @@ func _setup_help_button() -> void:
 	var btn := Button.new()
 	btn.text = "?"
 	btn.custom_minimum_size = Vector2(36, 0)
-	btn.pressed.connect(func() -> void: HowToPlay.show_for(self, _get_help_topic()))
+	btn.pressed.connect(_show_help)
 	var parent := settings_btn.get_parent()
 	if parent:
 		parent.add_child(btn)

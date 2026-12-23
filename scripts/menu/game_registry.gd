@@ -13,6 +13,8 @@ static var ENTRIES: Array[GameEntry] = [
 	preload("res://assets/menu/crown_grid_entry.tres"),
 	preload("res://assets/menu/eclipse_grid_entry.tres"),
 	preload("res://assets/menu/number_path_entry.tres"),
+	preload("res://assets/menu/akari_entry.tres"),
+	preload("res://assets/menu/aquarium_entry.tres"),
 	preload("res://assets/menu/carom_entry.tres"),
 ]
 

@@ -22,7 +22,7 @@ Add a single quick-play 6×6 standard Sudoku Mode while replacing hard-coded 9×
 
 ## Player Experience
 
-Mini Sudoku reuses Sudoku's cell selection, number-first/cell-first input, pencil marks, coloring, strict/free assistance, auto-removal, timer, hints, pause, completion flow, and Game Menu. The Game Menu exposes Mini as a standard rule-set/grid option without presenting irrelevant 9×9 difficulty or variant combinations.
+Mini Sudoku reuses Sudoku's cell selection, number-first/cell-first input, pencil marks, coloring, strict/free assistance, auto-removal, timer, hints, pause, completion flow, and Game Menu. Selecting Mini replaces the difficulty picker with “Single level” in the same row and disables incompatible rules. Returning to Standard restores the previous difficulty without moving the board buttons.
 
 A hint immediately places one solver-supported digit and records hint use.
 

@@ -30,6 +30,10 @@ var cell_color: Color = Color.TRANSPARENT  # User-applied color coding
 ## Killer Sudoku: target sum label shown in the top-left corner.
 ## 0 = not a cage anchor; positive = display this sum.
 var cage_anchor_sum: int = 0
+var show_diagonals := false
+var thermo_in := Vector2.ZERO
+var thermo_out := Vector2.ZERO
+var dots: Array[int] = [0, 0, 0, 0]
 
 var _bounce_tween: Tween
 var _flash_tween: Tween
@@ -276,9 +280,12 @@ func _draw() -> void:
 		bg_color = bg_color.lerp(_flash_base_color, _flash_alpha)
 
 	draw_rect(Rect2(Vector2.ZERO, cell_size), bg_color)
+	_draw_variant_clues(bg_color)
 
 	# Determine if we need contrasting text (when cell has a user-applied color)
 	var has_custom_color := cell_color != Color.TRANSPARENT
+	var on_clue := thermo_in != Vector2.ZERO or thermo_out != Vector2.ZERO \
+			or (show_diagonals and (row == col or row + col == 8))
 
 	# Draw number or pencil marks
 	if value != 0:
@@ -299,6 +306,8 @@ func _draw() -> void:
 		var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
 		var pos := (cell_size - text_size) / 2.0
 		pos.y += text_size.y * 0.85
+		if on_clue:
+			draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 2, bg_color)
 		draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
 	elif pencil_marks.size() > 0:
 		var pencil_font := ThemeDB.fallback_font
@@ -308,6 +317,8 @@ func _draw() -> void:
 			pencil_color = Color(0.2, 0.2, 0.2) if bg_color.get_luminance() > 0.5 else Color(0.85, 0.85, 0.85)
 		else:
 			pencil_color = tm.get_color("text_pencil")
+		if on_clue:
+			pencil_color = pencil_color.lerp(Color.BLACK if bg_color.get_luminance() > 0.5 else Color.WHITE, 0.45)
 		# Pencil-mark grid: 3 columns, ceil(sym_count/3) rows.
 		var pm_cols := 3
 		var pm_rows := int(ceil(float(sym_count) / float(pm_cols)))
@@ -325,6 +336,17 @@ func _draw() -> void:
 			# Nudge mark 1 (top-left grid cell) right when the cage sum label is present
 			if mark == 1 and cage_anchor_sum > 0:
 				px += sum_label_w * 0.5
+			# Keep the four middle-edge notes clear of Kropki dots.
+			if mark == 4 and dots[SIDE_LEFT]:
+				px += cell_w * 0.25
+			elif mark == 6 and dots[SIDE_RIGHT]:
+				px -= cell_w * 0.25
+			elif mark == 2 and dots[SIDE_TOP]:
+				py += cell_h * 0.3
+			elif mark == 8 and dots[SIDE_BOTTOM]:
+				py -= cell_h * 0.3
+			if on_clue:
+				draw_string_outline(pencil_font, Vector2(px, py), pencil_text, HORIZONTAL_ALIGNMENT_LEFT, -1, pencil_size, 1, bg_color)
 			draw_string(pencil_font, Vector2(px, py), pencil_text, HORIZONTAL_ALIGNMENT_LEFT, -1, pencil_size, pencil_color)
 
 	# Killer Sudoku: sum label in the top-left corner of the anchor cell
@@ -339,3 +361,39 @@ func _draw() -> void:
 			sum_color = Color(0.85, 0.85, 1.0, 0.85)
 		draw_string(sum_font, Vector2(2.0, sum_font_size + 1.0), sum_text,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, sum_font_size, sum_color)
+
+
+func _draw_variant_clues(background: Color) -> void:
+	var center := size * 0.5
+	var ink := Color.BLACK if background.get_luminance() > 0.45 else Color.WHITE
+	if show_diagonals:
+		var line := background.lerp(ink, 0.10)
+		if row == col:
+			draw_line(Vector2.ONE, size - Vector2.ONE, line, 1.0, true)
+		if row + col == 8:
+			draw_line(Vector2(1, size.y - 1), Vector2(size.x - 1, 1), line, 1.0, true)
+	if thermo_in != Vector2.ZERO or thermo_out != Vector2.ZERO:
+		# Use a solid tint so overlapping strokes don't darken bends or tips.
+		var stem := background.lerp(ink, 0.19)
+		var width := size.x * 0.13
+		for direction in [thermo_in, thermo_out]:
+			if direction != Vector2.ZERO:
+				draw_line(center, center + direction * (center - Vector2.ONE), stem, width, true)
+		if thermo_in == Vector2.ZERO:
+			var radius := size.x * 0.30
+			draw_circle(center, radius, background.lerp(ink, 0.07), true, -1.0, true)
+			draw_circle(center, radius, background.lerp(ink, 0.38), false, 1.5, true)
+		elif thermo_in != -thermo_out:
+			draw_circle(center, width / 2.0, stem, true, -1.0, true)
+	if dots[SIDE_LEFT]:
+		_draw_dot(Vector2(-1, center.y), dots[SIDE_LEFT])
+	if dots[SIDE_TOP]:
+		_draw_dot(Vector2(center.x, -1), dots[SIDE_TOP])
+
+
+func _draw_dot(pos: Vector2, kind: int) -> void:
+	var radius := maxf(4.5, size.x * 0.125)
+	var fill := Color.WHITE if kind == KropkiConstraint.WHITE else Color.BLACK
+	draw_circle(pos, radius + 1.0, fill, true, -1.0, true)
+	draw_circle(pos, radius, fill.inverted(), true, -1.0, true)
+	draw_circle(pos, radius - 1.5, fill, true, -1.0, true)
