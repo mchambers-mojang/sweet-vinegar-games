@@ -16,6 +16,13 @@ const KNIGHT_OFFSETS: Array = [
 	[ 2, -1], [ 2, 1],
 ]
 
+var _neighbors: Array[Array] = []
+
+
+func _init() -> void:
+	for index in 81:
+		_neighbors.append(get_affected_indices(index))
+
 
 func get_id() -> String:
 	return "anti_knight"
@@ -23,7 +30,7 @@ func get_id() -> String:
 
 ## Returns true when no knight-reachable cell already contains val.
 func is_valid(grid: Array[int], index: int, val: int) -> bool:
-	for idx in get_affected_indices(index):
+	for idx in _neighbors[index]:
 		if grid[idx] == val:
 			return false
 	return true

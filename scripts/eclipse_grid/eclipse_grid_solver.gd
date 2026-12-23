@@ -289,20 +289,25 @@ static func _mask_plus_count(mask: int, size: int) -> int:
 
 ## Run the human-logic solver and return an Analysis.
 ## cells should be the given/partial board (0=Empty, 1=PLUS, 2=MINUS).
+## valid_masks may reuse the complete result of _valid_line_masks(size).
 ## Returns Analysis with steps in order and max_rank found.
 static func analyze(
 		size: int,
 		initial_cells: Array[int],
 		h_relations: Dictionary,
 		v_relations: Dictionary,
-		cancel_check: Callable = Callable()) -> Analysis:
+		cancel_check: Callable = Callable(),
+		valid_masks: Array[int] = []) -> Analysis:
 	var result := Analysis.new()
 	var cells: Array[int] = initial_cells.duplicate()
-	var valid_masks := _valid_line_masks(size)
+	if valid_masks.is_empty():
+		valid_masks = _valid_line_masks(size)
 
 	while true:
 		if cancel_check.is_valid() and cancel_check.call():
 			return result
+		if not cells.has(EMPTY):
+			break
 		var step: SolverStep = _find_next_step(
 				size, cells, h_relations, v_relations, valid_masks)
 		if step == null:
@@ -312,17 +317,11 @@ static func analyze(
 		if step.rank > result.max_rank:
 			result.max_rank = step.rank
 
-	# Check if solved
-	var all_filled := true
-	for v in cells:
-		if v == EMPTY:
-			all_filled = false
-			break
 	# If the human solver (using only forced deductions) fills the board completely
 	# and it validates, the solution is unique: every step was logically forced, so
 	# no alternative assignment exists.  A separate count_solutions call is still
 	# available for callers that need an independent uniqueness guarantee.
-	if all_filled and validate(size, cells, h_relations, v_relations):
+	if validate(size, cells, h_relations, v_relations):
 		result.is_unique = true
 	return result
 
@@ -341,7 +340,7 @@ static func can_recover_cells(
 		cancel_check: Callable = Callable(),
 		valid_masks: Array[int] = []) -> bool:
 	var cells: Array[int] = initial_cells.duplicate()
-	if valid_masks.is_empty():
+	if max_rank >= RANK_4 and valid_masks.is_empty():
 		valid_masks = _valid_line_masks(size)
 	while true:
 		var recovered := true
@@ -353,9 +352,14 @@ static func can_recover_cells(
 			return true
 		if cancel_check.is_valid() and cancel_check.call():
 			return false
+		# Minimization only needs to know whether the targets are forced,
+		# not the individual hint steps. Apply independent line deductions
+		# together before asking for a more expensive step.
+		if max_rank >= RANK_1 and _fill_rank1_lines(size, cells):
+			continue
 		var step: SolverStep = _find_next_step(
-				size, cells, h_relations, v_relations, valid_masks)
-		if step == null or step.rank > max_rank:
+				size, cells, h_relations, v_relations, valid_masks, max_rank)
+		if step == null:
 			return false
 		cells[step.affected_cells[0]] = step.result_value
 	return false
@@ -367,7 +371,10 @@ static func _find_next_step(
 		cells: Array[int],
 		h_relations: Dictionary,
 		v_relations: Dictionary,
-		valid_masks: Array[int] = []) -> SolverStep:
+		valid_masks: Array[int] = [],
+		max_rank: int = RANK_4) -> SolverStep:
+	if max_rank < RANK_1:
+		return null
 	# Rank 1 techniques
 	var step: SolverStep
 
@@ -393,6 +400,8 @@ static func _find_next_step(
 		return step
 
 	# Rank 2 techniques
+	if max_rank < RANK_2:
+		return null
 	# Combined local: pair + quota in same line forces one or more cells
 	step = _combined_local(size, cells, h_relations, v_relations)
 	if step:
@@ -410,22 +419,61 @@ static func _find_next_step(
 		return step
 
 	# Rank 3 techniques
+	if max_rank < RANK_3:
+		return null
 	step = _relation_chain_rank3(size, cells, h_relations, v_relations)
 	if step:
 		return step
 
 	# Rank 4 techniques
-	step = _global_quota_chain(
+	if max_rank < RANK_4:
+		return null
+	return _global_quota_chain(
 			size, cells, h_relations, v_relations, valid_masks)
-	if step:
-		return step
-
-	return null
 
 
 # ---------------------------------------------------------------------------
 # Rank 1 techniques
 # ---------------------------------------------------------------------------
+
+static func _fill_rank1_lines(size: int, cells: Array[int]) -> bool:
+	var changed := false
+	for line in range(2 * size):
+		var start := line * size if line < size else line - size
+		var stride := 1 if line < size else size
+		var plus := 0
+		var minus := 0
+		var plus_count := 0
+		var minus_count := 0
+		for i in size:
+			var value := cells[start + i * stride]
+			if value == PLUS:
+				plus |= 1 << i
+				plus_count += 1
+			elif value == MINUS:
+				minus |= 1 << i
+				minus_count += 1
+		var empty := ((1 << size) - 1) & ~(plus | minus)
+		if not empty:
+			continue
+		var force_minus := empty if plus_count == size / 2 else empty & _third_positions(plus)
+		var force_plus := empty if minus_count == size / 2 else empty & _third_positions(minus)
+		if not (force_minus | force_plus):
+			continue
+		for i in size:
+			if force_minus & (1 << i):
+				cells[start + i * stride] = MINUS
+			elif force_plus & (1 << i):
+				cells[start + i * stride] = PLUS
+		changed = true
+	return changed
+
+
+## Positions that would form a triple with a pair on the left, on the
+## right, or on either side (sandwich).
+static func _third_positions(mask: int) -> int:
+	return ((mask << 1) & (mask << 2)) | ((mask >> 1) & (mask >> 2)) | ((mask << 1) & (mask >> 1))
+
 
 static func _quota_completion(size: int, cells: Array[int]) -> SolverStep:
 	var half := size / 2
@@ -993,7 +1041,6 @@ static func _global_quota_chain(
 		h_relations: Dictionary,
 		v_relations: Dictionary,
 		valid_masks: Array[int] = []) -> SolverStep:
-	var half := size / 2
 	if valid_masks.is_empty():
 		valid_masks = _valid_line_masks(size)
 	# Row analysis: lines with 3 or more empty cells.
@@ -1005,8 +1052,7 @@ static func _global_quota_chain(
 		if empties.size() < 3:
 			continue
 		var step := _line_completion_rank4(
-				size, cells, h_relations, v_relations, r, empties, true,
-				half, valid_masks)
+				size, cells, h_relations, v_relations, r, empties, true, valid_masks)
 		if step:
 			return step
 	# Column analysis: lines with 3 or more empty cells.
@@ -1018,8 +1064,7 @@ static func _global_quota_chain(
 		if empties.size() < 3:
 			continue
 		var step := _line_completion_rank4(
-				size, cells, h_relations, v_relations, c, empties, false,
-				half, valid_masks)
+				size, cells, h_relations, v_relations, c, empties, false, valid_masks)
 		if step:
 			return step
 	return null
@@ -1098,8 +1143,8 @@ static func _check_perp_feasibility(
 ##
 ## Validity of a candidate assignment is determined by two checks:
 ##
-##   (a) In-line (_check_partial_line): quota, no-three, and all EQ/NEQ
-##       relation clues within the primary line.
+##   (a) In-line: precomputed balanced, no-three masks filtered by the
+##       fixed cells and EQ/NEQ relation clues within the primary line.
 ##
 ##   (b) Cross-line (_check_perp_feasibility): each assigned cell is also
 ##       tested against its perpendicular line, including a quota-cascade
@@ -1108,8 +1153,7 @@ static func _check_perp_feasibility(
 ##       per-cell check — e.g. a v-rel NEQ between two cells that are both
 ##       forced to MINUS after the primary assignment exhausts column quota.
 ##
-## Capped at k≤10 (2^10 = 1024 combos) to bound work; returns null for
-## wider lines.  Does NOT modify cells[].
+## Restores cells[] before returning.
 static func _line_completion_rank4(
 		size: int,
 		cells: Array[int],
@@ -1118,123 +1162,59 @@ static func _line_completion_rank4(
 		line: int,
 		empties: Array[int],
 		is_row: bool,
-		half: int,
 		valid_masks: Array[int]) -> SolverStep:
-	var k := empties.size()
-	if k > 10:
+	if empties.size() > 10 or size % 2 != 0:
 		return null
-	# Count the quota already satisfied by fixed (non-empty) cells.
-	var plus_fixed := 0
-	var minus_fixed := 0
+	var need_plus := 0
+	var need_minus := 0
+	var equal := 0
+	var different := 0
+	var relations := h_relations if is_row else v_relations
 	for i in size:
-		var v: int = cells[line * size + i] if is_row else cells[i * size + line]
-		if v == PLUS:
-			plus_fixed += 1
-		elif v == MINUS:
-			minus_fixed += 1
-	var plus_needed  := half - plus_fixed
-	var minus_needed := half - minus_fixed
-	if plus_needed < 0 or minus_needed < 0 or plus_needed + minus_needed != k:
-		return null
-	# Track which values appear across all valid assignments per position.
-	var can_plus:  Array[bool] = []
-	var can_minus: Array[bool] = []
-	for _i in k:
-		can_plus.append(false)
-		can_minus.append(false)
-	# Candidate values are restored before each iteration completes, so the
-	# caller's working board can safely serve as the trial buffer.
-	var trial: Array[int] = cells
-	# Each primary-line cell belongs to a distinct perpendicular line, so its
-	# perpendicular feasibility depends only on that cell's value. Compute the
-	# two possibilities once instead of repeating them for every combination.
-	var perp_plus: Array[bool] = []
-	var perp_minus: Array[bool] = []
-	for i in k:
-		var idx: int = line * size + empties[i] if is_row else empties[i] * size + line
-		var perp := empties[i]
-		trial[idx] = PLUS
-		perp_plus.append(_check_perp_feasibility(
-				trial, size, perp, not is_row, h_relations, v_relations))
-		trial[idx] = MINUS
-		perp_minus.append(_check_perp_feasibility(
-				trial, size, perp, not is_row, h_relations, v_relations))
-		trial[idx] = EMPTY
-	var combos: Array[int] = []
-	if k >= 7:
-		for mask in valid_masks:
-			var matches := true
-			var combo := 0
-			for i in size:
-				var idx: int = line * size + i if is_row else i * size + line
-				var value := PLUS if mask & (1 << i) else MINUS
-				if cells[idx] != EMPTY and cells[idx] != value:
-					matches = false
-					break
-			if not matches:
-				continue
-			for i in k:
-				if mask & (1 << empties[i]):
-					combo |= 1 << i
-			combos.append(combo)
-	else:
-		for combo in (1 << k):
-			if _mask_plus_count(combo, k) == plus_needed:
-				combos.append(combo)
-	for combo in combos:
-		# Place this assignment into the trial copy.
-		for i in k:
-			var idx: int = line * size + empties[i] if is_row else empties[i] * size + line
-			trial[idx] = PLUS if ((combo >> i) & 1) else MINUS
-		# In-line validation: quota, no-three, and all in-line relation clues.
-		var ok := _check_partial_line(trial, size, line, is_row, h_relations, v_relations)
-		# Cross-line validation: each assigned cell must also be consistent
-		# with its perpendicular line.  _check_perp_feasibility extends the
-		# immediate quota/no-three/relation check with a cascade step: if the
-		# new value exhausts the perpendicular line's quota, the remaining
-		# empties are forced to the opposite type and the resulting state is
-		# re-validated — catching relation violations that only emerge after
-		# propagating those forced consequences.
-		if ok:
-			for i in k:
-				var feasible := perp_plus[i] if (combo >> i) & 1 else perp_minus[i]
-				if not feasible:
-					ok = false
-					break
-		# Restore trial before using the result.
-		for i in k:
-			var idx: int = line * size + empties[i] if is_row else empties[i] * size + line
-			trial[idx] = EMPTY
-		if not ok:
+		var idx := line * size + i if is_row else i * size + line
+		var bit := 1 << i
+		if cells[idx] == PLUS:
+			need_plus |= bit
+		elif cells[idx] == MINUS:
+			need_minus |= bit
+		else:
+			# Each position has its own perpendicular line. An infeasible
+			# value rules out every completion containing it at this position.
+			cells[idx] = PLUS
+			if not _check_perp_feasibility(cells, size, i, not is_row, h_relations, v_relations):
+				need_minus |= bit
+			cells[idx] = MINUS
+			if not _check_perp_feasibility(cells, size, i, not is_row, h_relations, v_relations):
+				need_plus |= bit
+			cells[idx] = EMPTY
+		if i + 1 < size:
+			var pos := Vector2i(i, line) if is_row else Vector2i(line, i)
+			match relations.get(pos, 0):
+				EQ: equal |= bit
+				NEQ: different |= bit
+
+	var can_plus := 0
+	var can_minus := 0
+	for mask in valid_masks:
+		if (mask & need_plus) != need_plus or (mask & need_minus) != 0:
 			continue
-		# Record which values this valid assignment uses.
-		for i in k:
-			if (combo >> i) & 1:
-				can_plus[i] = true
-			else:
-				can_minus[i] = true
-		var all_unforced := true
-		for i in k:
-			if not can_plus[i] or not can_minus[i]:
-				all_unforced = false
-				break
-		if all_unforced:
-			return null
-	# Return the first position forced to a single value.
+		# Bit i compares positions i and i+1.
+		var differences := mask ^ (mask >> 1)
+		if (differences & equal) != 0 or (differences & different) != different:
+			continue
+		can_plus |= mask
+		can_minus |= ~mask
+	# A bit is forced only if exactly one value was seen there.
+	var forced := can_plus ^ can_minus
 	var ltype := "row" if is_row else "col"
-	for i in k:
-		if can_plus[i] and not can_minus[i]:
-			var idx: int = line * size + empties[i] if is_row else empties[i] * size + line
-			var af: Array[int] = [idx]
+	for i in empties:
+		if forced & (1 << i):
+			var idx := line * size + i if is_row else i * size + line
+			var value := PLUS if can_plus & (1 << i) else MINUS
 			return SolverStep.new(
-				"Rank-4 %s %d pos %d: all valid completions force PLUS" % [ltype, line, empties[i]],
-				af, PLUS, RANK_4)
-		if can_minus[i] and not can_plus[i]:
-			var idx: int = line * size + empties[i] if is_row else empties[i] * size + line
-			var af: Array[int] = [idx]
-			return SolverStep.new(
-				"Rank-4 %s %d pos %d: all valid completions force MINUS" % [ltype, line, empties[i]],
-				af, MINUS, RANK_4)
+				"Rank-4 %s %d pos %d: all valid completions force %s" % [
+					ltype, line, i, "PLUS" if value == PLUS else "MINUS"],
+				[idx], value, RANK_4)
 	return null
 
 

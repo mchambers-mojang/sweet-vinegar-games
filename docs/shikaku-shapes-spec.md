@@ -64,6 +64,8 @@ The actual typed representation is an implementation choice, but absence must no
 
 The solver must support candidate-rectangle enumeration, fixed-candidate placement, cell ownership elimination, overlap/exact-cover propagation, area constraints, and shape constraints. Exact algorithms are flexible.
 
+Both Modes prove uniqueness by completing the board with forced deductions alone. Every placement must hold in every solution, so a complete cover leaves no alternative. Standard also validates the generated partition against the clues. Exhaustive counting is an independent test check, not a generation step.
+
 ## Technical Boundaries
 
 This feature may edit:

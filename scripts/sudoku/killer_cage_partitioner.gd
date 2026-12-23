@@ -26,7 +26,7 @@ static func partition(grid: Array[int], difficulty: int, seed: int = -1) -> Arra
 	return partition_with_rng(grid, difficulty, rng)
 
 
-static func partition_with_rng(grid: Array[int], difficulty: int, rng: RandomNumberGenerator) -> Array:
+static func partition_with_rng(grid: Array[int], difficulty: int, rng: RandomNumberGenerator, cancel_check: Callable = Callable()) -> Array:
 	for _attempt in MAX_ATTEMPTS:
 		var target_sizes := _build_target_sizes(difficulty, rng)
 		target_sizes.sort()
@@ -37,12 +37,17 @@ static func partition_with_rng(grid: Array[int], difficulty: int, rng: RandomNum
 		var cage_cells: Array = []
 		var success := true
 		for target_size in target_sizes:
+			if cancel_check.is_valid() and cancel_check.call():
+				return []
+			# Failed shapes restore the same available cells. Retry the random
+			# draw without rescanning the board for every attempt.
+			var starts := _start_cells(available, int(target_size))
+			if starts.is_empty():
+				success = false
+				break
 			var placed := false
 			for _shape_attempt in MAX_SHAPE_CANDIDATES * SHAPE_ATTEMPT_MULTIPLIER:
-				var start := _pick_start_cell(available, rng, int(target_size))
-				if start < 0:
-					success = false
-					break
+				var start := starts[rng.randi_range(0, starts.size() - 1)]
 				var cells := _grow_shape(start, int(target_size), available, rng)
 				if cells.size() != int(target_size):
 					continue
@@ -76,21 +81,21 @@ static func partition_with_rng(grid: Array[int], difficulty: int, rng: RandomNum
 	return _build_simple_row_partition(grid, difficulty)
 
 
-static func _pick_start_cell(available: Array[bool], rng: RandomNumberGenerator, min_neighbors: int = 1) -> int:
+static func _start_cells(available: Array[bool], min_neighbors: int) -> Array[int]:
 	var remaining: Array[int] = []
+	var best := -1
 	for index in available.size():
-		if available[index]:
-			var neighbor_count := 0
-			for neighbor in _neighbors(index):
-				if available[neighbor]:
-					neighbor_count += 1
-			if neighbor_count >= min_neighbors:
-				remaining.append(index)
-	if remaining.is_empty() and min_neighbors > 0:
-		return _pick_start_cell(available, rng, min_neighbors - 1)
-	if remaining.is_empty():
-		return -1
-	return remaining[rng.randi_range(0, remaining.size() - 1)]
+		if not available[index]:
+			continue
+		# If no cell meets the minimum, use the best available count instead
+		# of rescanning the grid once for each lower threshold.
+		var score := mini(min_neighbors, _available_neighbor_count(index, available))
+		if score > best:
+			best = score
+			remaining.clear()
+		if score == best:
+			remaining.append(index)
+	return remaining
 
 
 static func _build_target_sizes(difficulty: int, rng: RandomNumberGenerator) -> Array[int]:
@@ -172,23 +177,18 @@ static func _collect_frontier(shape: Array[int], available: Array[bool], in_shap
 
 
 static func _remaining_components_valid(available: Array[bool]) -> bool:
-	var visited: Dictionary = {}
+	# A component has size one exactly when its only cell has no neighbor.
 	for index in available.size():
-		if not available[index] or visited.has(index):
-			continue
-		var size := 0
-		var stack: Array[int] = [index]
-		visited[index] = true
-		while not stack.is_empty():
-			var cell := int(stack.pop_back())
-			size += 1
-			for neighbor in _neighbors(cell):
-				if available[neighbor] and not visited.has(neighbor):
-					visited[neighbor] = true
-					stack.append(neighbor)
-		if size == 1:
+		if available[index] and _available_neighbor_count(index, available) == 0:
 			return false
 	return true
+
+
+static func _available_neighbor_count(index: int, available: Array[bool]) -> int:
+	return (int(index >= 9 and available[index - 9])
+			+ int(index < GRID_CELLS - 9 and available[index + 9])
+			+ int(index % 9 > 0 and available[index - 1])
+			+ int(index % 9 < 8 and available[index + 1]))
 
 
 static func _neighbors(index: int) -> Array[int]:

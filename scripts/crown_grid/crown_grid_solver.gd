@@ -365,32 +365,25 @@ static func _is_solved(size: int, crowns_by_row: Array) -> bool:
 # ---------------------------------------------------------------------------
 
 static func _try_rank1_singles(size: int, regions: PackedInt32Array, cands: Dictionary) -> SolveStep:
-	# A. Only one candidate in a row
-	for r in range(size):
-		var row_cands := _cands_in_row(cands, r)
-		if row_cands.size() == 1:
-			return SolveStep.new(
-				"Only one candidate cell in row %d" % r,
-				row_cands, CELL_CROWN, RANK_SINGLE)
-
-	# B. Only one candidate in a column
-	for c in range(size):
-		var col_cands := _cands_in_col(cands, c, size)
-		if col_cands.size() == 1:
-			return SolveStep.new(
-				"Only one candidate cell in column %d" % c,
-				col_cands, CELL_CROWN, RANK_SINGLE)
-
-	# C. Only one candidate in a region
-	for reg in range(size):
-		var reg_cands := _cands_in_region(cands, reg, size, regions)
-		if reg_cands.size() == 1:
-			return SolveStep.new(
-				"Only one candidate cell in region %d" % reg,
-				reg_cands, CELL_CROWN, RANK_SINGLE)
-
-	# D. Adjacency exclusion already applied during candidate building,
-	#    but if placing a crown creates a naked single elsewhere, that's still rank 1.
+	# Count all units in one pass, preserving row, column, then region priority.
+	var counts := PackedInt32Array()
+	counts.resize(3 * size)
+	var last: Array[Vector2i] = []
+	last.resize(3 * size)
+	for cell: Vector2i in cands:
+		var col := size + cell.x
+		var reg := 2 * size + regions[cell.y * size + cell.x]
+		counts[cell.y] += 1
+		counts[col] += 1
+		counts[reg] += 1
+		last[cell.y] = cell
+		last[col] = cell
+		last[reg] = cell
+	var single := counts.find(1)
+	if single >= 0:
+		var unit: String = ["row", "column", "region"][single / size]
+		return SolveStep.new("Only one candidate cell in %s %d" % [unit, single % size],
+				[last[single]], CELL_CROWN, RANK_SINGLE)
 	return null
 
 
@@ -912,7 +905,7 @@ static func _exclude_from_crown(
 
 static func _cands_in_row(cands: Dictionary, r: int) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
-	for cell in cands.keys():
+	for cell in cands:
 		if (cell as Vector2i).y == r:
 			result.append(cell)
 	return result
@@ -920,7 +913,7 @@ static func _cands_in_row(cands: Dictionary, r: int) -> Array[Vector2i]:
 
 static func _cands_in_col(cands: Dictionary, c: int, _size: int) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
-	for cell in cands.keys():
+	for cell in cands:
 		if (cell as Vector2i).x == c:
 			result.append(cell)
 	return result
@@ -928,7 +921,7 @@ static func _cands_in_col(cands: Dictionary, c: int, _size: int) -> Array[Vector
 
 static func _cands_in_region(cands: Dictionary, reg: int, size: int, regions: PackedInt32Array) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
-	for cell in cands.keys():
+	for cell in cands:
 		var v := cell as Vector2i
 		if regions[v.y * size + v.x] == reg:
 			result.append(v)

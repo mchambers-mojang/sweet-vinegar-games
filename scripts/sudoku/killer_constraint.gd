@@ -64,7 +64,7 @@ func is_valid(grid: Array[int], index: int, value: int) -> bool:
 	if cage.is_empty():
 		return true
 
-	var used_digits: Array[int] = [value]
+	var used_digits := 1 << value
 	var sum_so_far := value
 	var empty_count := 0
 
@@ -75,29 +75,33 @@ func is_valid(grid: Array[int], index: int, value: int) -> bool:
 		if digit == 0:
 			empty_count += 1
 			continue
-		if digit in used_digits:
+		if used_digits & (1 << digit):
 			return false
-		used_digits.append(digit)
+		used_digits |= 1 << digit
 		sum_so_far += digit
 
-	var target_sum := int(cage["sum"])
-	if sum_so_far > target_sum:
-		return false
+	return remaining_sum_possible(used_digits, int(cage["sum"]) - sum_so_far, empty_count)
+
+
+## Bound the sum by the smallest and largest unused digits without building
+## an array for each candidate and each branch of cage enumeration.
+static func remaining_sum_possible(used_digits: int, remaining_sum: int, empty_count: int) -> bool:
 	if empty_count == 0:
-		return sum_so_far == target_sum
+		return remaining_sum == 0
 
-	var available_digits: Array[int] = []
-	for digit in range(1, 10):
-		if not digit in used_digits:
-			available_digits.append(digit)
-	if available_digits.size() < empty_count:
-		return false
-
-	var min_possible := 0
-	var max_possible := 0
-	for i in empty_count:
-		min_possible += available_digits[i]
-		max_possible += available_digits[available_digits.size() - 1 - i]
-
-	var remaining_sum := target_sum - sum_so_far
-	return remaining_sum >= min_possible and remaining_sum <= max_possible
+	var low := 1
+	var high := 9
+	var min_sum := 0
+	var max_sum := 0
+	for _i in empty_count:
+		while low <= 9 and used_digits & (1 << low):
+			low += 1
+		if low > 9:
+			return false
+		while used_digits & (1 << high):
+			high -= 1
+		min_sum += low
+		max_sum += high
+		low += 1
+		high -= 1
+	return remaining_sum >= min_sum and remaining_sum <= max_sum

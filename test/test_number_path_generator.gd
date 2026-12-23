@@ -178,6 +178,20 @@ func test_expert_puzzle_solver_max_rank_is_rank_global() -> void:
 				"Expert tier must require exactly Rank 4 (RANK_GLOBAL)")
 
 
+func test_expert_generation_within_budget() -> void:
+	var deadline := Time.get_ticks_msec() + 3000
+	var expired := func() -> bool: return Time.get_ticks_msec() >= deadline
+	var result := NumberPathGenerator.generate(NumberPathLogic.TIER_EXPERT, 42, expired)
+	assert_false(result.is_empty() or expired.call(), "Expert seed 42 must generate within three seconds")
+	if not result.is_empty():
+		assert_eq(result["solver_max_rank"], NumberPathSolver.RANK_GLOBAL)
+		var steps: Array = result["solver_steps"]
+		var path: Array = result["solution_path"]
+		assert_eq(steps.size(), path.size() - 1)
+		for i in steps.size():
+			assert_eq(steps[i]["result"], Vector2i(path[i + 1]["x"], path[i + 1]["y"]))
+
+
 func test_solver_max_rank_field_present() -> void:
 	var result := _generate_required(NumberPathLogic.TIER_EASY, 13)
 	if not result.is_empty():
