@@ -79,6 +79,8 @@ Replays, Achievements and Settings use `CollectionPage` for safe margins, a fixe
 
 Blockudoku uses `blockudoku_glass.gdshader` for the Pinpoints board, Tube pieces, and three independent tray controls. Adjacent occupied cells with the same saved color share an outline. A valid drop preview is translucent in the shader input only, so it stays separate from matching pieces and never enters saves or replays.
 
+Tune the shader's **Tube** group on a 0–100 scale: `rim`, `glow`, `seams`, `corners`, `gap`, and `grid_glow`. Edit the uniform defaults to update gameplay, the tray, and replays together. A material override only affects that instance; `grid_glow` only affects the board.
+
 ## Notable Game-Internal Seams
 
 | Seam | Location | Responsibility |

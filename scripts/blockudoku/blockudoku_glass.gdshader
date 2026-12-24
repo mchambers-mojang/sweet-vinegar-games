@@ -8,6 +8,14 @@ uniform vec4 tiles[81] : source_color;
 uniform bool tray;
 uniform vec2 dimensions = vec2(9.0);
 
+group_uniforms Tube;
+uniform float rim : hint_range(0, 100, 1) = 30.0;
+uniform float glow : hint_range(0, 100, 1) = 75.0;
+uniform float seams : hint_range(0, 100, 1) = 21.0;
+uniform float corners : hint_range(0, 100, 1) = 26.0;
+uniform float gap : hint_range(0, 100, 1) = 39.0;
+uniform float grid_glow : hint_range(0, 100, 1) = 58.0;
+
 const int PREVIEW_REGION = 1 << 24; // Outside the packed RGB range.
 
 // Saves contain cell colors rather than piece IDs. Join adjacent matching colors.
@@ -34,30 +42,42 @@ vec3 pinpoints(vec2 p, vec2 seam, float pixel) {
 	// Only the nine boxes have continuous borders. Dots mark the other intersections.
 	vec2 box_edge = min(abs(p - 3.0), abs(p - 6.0));
 	float distance_to_box = min(box_edge.x, box_edge.y);
-	float divider = 1.0 - smoothstep(0.007, 0.007 + pixel, distance_to_box);
-	glass += accent * (0.047 * exp(-distance_to_box * 12.0) + 0.22 * divider);
-	glass += vec3(0.10, 0.10, 0.18) * divider;
+	float power = grid_glow * 0.01;
+	float divider = 1.0 - smoothstep(0.01, 0.01 + pixel, distance_to_box);
+	float frame = 4.5 - max(abs(p.x - 4.5), abs(p.y - 4.5));
+	float halo = exp(-min(frame, distance_to_box) * mix(24.0, 7.0, power));
+	glass += accent * power * (0.11 * halo + 0.31 * divider);
+	glass += vec3(0.11, 0.17, 0.25) * divider;
 	float dot_radius = max(0.029, pixel * 0.85);
 	float point = 1.0 - smoothstep(dot_radius - 0.5 * pixel, dot_radius + 0.5 * pixel, length(seam));
-	if (max(abs(p.x - 4.5), abs(p.y - 4.5)) < 4.0) {
+	if (frame > 0.5) {
 		glass = mix(glass, vec3(0.29, 0.37, 0.54), point);
 	}
 	float crosshair = 1.0 - smoothstep(0.11, 0.11 + pixel, max(box_edge.x, box_edge.y));
 	return mix(glass, vec3(0.76, 0.94, 1.0), divider * crosshair);
 }
 
-vec3 tube(vec4 tile, vec3 glass, vec2 p, float edge, float seam, float pixel) {
+vec3 tube(vec4 tile, vec3 glass, vec2 p, float edge, float seam, float pixel, float pitch) {
 	vec3 tint = tile.rgb;
+	float strength = rim * 0.01;
+	float bloom = glow * 0.01;
+	float lines = seams * 0.01;
 	float stripe = fract((p.x + 0.5 * p.y) * 0.36);
 	float shine = smoothstep(0.08, 0.49, stripe) * (1.0 - smoothstep(0.49, 0.51, stripe));
-	float light = exp(-abs(edge) * 8.0);
-	vec3 face = vec3(0.084, 0.074, 0.104) + tint * (0.19 + 0.24 * light);
+	float light = bloom * exp(-abs(edge) * mix(15.0, 6.0, bloom));
+	vec3 face = vec3(0.084, 0.074, 0.104) + tint * (0.19 + 0.32 * light);
 	face += vec3(0.022) * shine;
-	float line = 1.0 - smoothstep(0.0, pixel * 1.1, seam);
-	face = mix(face, vec3(0.65) + 0.30 * tint, 0.18 * line);
-	float rim = 1.0 - smoothstep(0.01, 0.016 + pixel, abs(edge));
-	vec3 ink = tile.a < 1.0 ? vec3(0.76, 1.0, 1.0) : tint * 0.61 + vec3(0.19);
-	return mix(mix(glass, face, tile.a), ink, rim);
+
+	float seam_width = (0.75 + 1.65 * lines) / pitch;
+	float line = 1.0 - smoothstep(-0.5 * pixel, 0.5 * pixel, seam - 0.5 * seam_width);
+	face = mix(face, vec3(0.57) + 0.39 * tint, lines * 0.85 * line);
+	float rim_width = (1.0 + 3.0 * strength) / pitch;
+	float stroke = 1.0 - smoothstep(0.0, max(rim_width, pixel), abs(edge));
+	vec3 ink = tint * (0.48 + 0.18 * bloom) + vec3(0.09 + 0.36 * strength);
+	if (tile.a < 1.0) {
+		ink = vec3(0.76, 1.0, 1.0);
+	}
+	return mix(mix(glass, face, tile.a), ink, stroke);
 }
 
 void fragment() {
@@ -69,10 +89,16 @@ void fragment() {
 	float alpha = 0.0;
 	int region = region_at(cell);
 	if (region >= 0) {
-		// In cell units, keep the same narrow gap and rounded silhouette at every scale.
-		float edge = glass_edge(cell, region, fract(p), 0.35, 0.10) - 0.04;
-		vec3 face = tube(tiles[cell.y * 9 + cell.x], glass, p, edge, min(seam.x, seam.y), pixel);
-		alpha = smoothstep(-0.033 - pixel * 0.5, -0.033 + pixel * 0.5, edge);
+		// Convert the study's logical pixels to cell units, independent of screen density.
+		float pitch = tray ? 32.0 : 352.0 / 9.0;
+		float inset = gap * 0.01 * 5.0 / pitch;
+		// Match the quadratic corners with circular arcs. Inner bends stay in occupied cells.
+		float radius = (1.0 - 2.0 * inset) * (0.025 + 0.44 * corners * 0.01) * 0.85;
+		float fillet = clamp(0.72 * radius - inset, 0.0, 2.4 * inset);
+		float edge = glass_edge(cell, region, fract(p), inset + radius, fillet) - inset;
+		vec3 face = tube(tiles[cell.y * 9 + cell.x], glass, p, edge, min(seam.x, seam.y), pixel, pitch);
+		float spread = (0.5 + glow * 0.01) / pitch;
+		alpha = smoothstep(-pixel * 0.5, pixel * 0.5, edge + spread);
 		glass = tray ? face : mix(glass, face, alpha);
 	}
 	if (tray) {
