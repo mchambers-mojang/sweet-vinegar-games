@@ -1,6 +1,8 @@
 class_name SkyscrapersBoard
 extends DeductionBoard
 
+signal note_requested(index: int, mask: int)
+
 const INK := Color("101734")
 const GOLD := Color("ffcf80")
 const ERROR := Color("ff899f")
@@ -10,9 +12,17 @@ const PALETTE: Array[Color] = [
 ]
 const DIRECTIONS := [Vector2.DOWN, Vector2.LEFT, Vector2.UP, Vector2.RIGHT]
 
+var notes_mode := false
 var _city: SkyscrapersLogic
 var _selected := -1
 var _bold := MenuStyle.bold()
+
+
+func set_notes_mode(enabled: bool) -> void:
+	if notes_mode == enabled:
+		return
+	notes_mode = enabled
+	queue_redraw()
 
 
 func setup(model: DeductionPuzzle) -> void:
@@ -28,16 +38,13 @@ func setup(model: DeductionPuzzle) -> void:
 		grab_focus()
 
 
-func refresh(highlight_index := -1) -> void:
-	super.refresh(highlight_index)
-	if not _city or highlight_index < 0 or highlight_index >= _city.values.size():
-		return
-	_selected = highlight_index
-	for i in _city.clues.size():
-		if _city.clues[i] == 1 and _city.lines[i][0] == highlight_index:
-			set_notice("A clue of 1 means the tallest tower comes first.")
-			return
-	set_notice("Hint: height %d goes in the outlined square." % _city.values[highlight_index])
+func refresh(highlight_index := -1, hint_reason := "") -> void:
+	if _city and highlight_index >= 0 and highlight_index < _city.values.size():
+		_selected = highlight_index
+	var reason := hint_reason
+	if _city and highlight_index >= 0 and highlight_index < _city.values.size() and reason.is_empty():
+		reason = "Hint: height %d goes in the outlined square." % _city.values[highlight_index]
+	super.refresh(highlight_index, reason)
 
 
 func _city_rect() -> Rect2:
@@ -113,6 +120,20 @@ func _gui_input(event: InputEvent) -> void:
 func _enter(height: int) -> void:
 	if _selected < 0:
 		set_notice("Choose a square first.")
+		return
+	if notes_mode:
+		if height == 0:
+			if _city.can_clear_notes(_selected):
+				note_requested.emit(_selected, 0)
+			elif _city.can_set(_selected, 0):
+				move_requested.emit(_selected, 0)
+		elif _city.values[_selected] != 0:
+			set_notice("Clear this tower before adding notes.")
+		elif _city.can_toggle_note(_selected, height):
+			note_requested.emit(_selected, _city.notes[_selected] ^ (1 << (height - 1)))
+		return
+	if height == 0 and _city.values[_selected] == 0 and _city.can_clear_notes(_selected):
+		note_requested.emit(_selected, 0)
 	elif _city.can_set(_selected, height):
 		move_requested.emit(_selected, height)
 
@@ -176,7 +197,11 @@ func _draw_cell(index: int, rect: Rect2) -> void:
 	draw_style_box(box, rect.grow(-side * 0.03))
 	var height := _city.values[index]
 	if height == 0:
-		draw_circle(center, side * 0.044, GOLD if active else Color("777da2"), true, -1, true)
+		var mask := _city.notes[index] if index < _city.notes.size() else 0
+		if mask == 0:
+			draw_circle(center, side * 0.044, GOLD if active else Color("777da2"), true, -1, true)
+		else:
+			_draw_notes(rect, mask, fill)
 		return
 	var h := side * (0.4 + 0.4 * height / _city.n)
 	var tower := Rect2(rect.position + Vector2(0.22, 0.89) * side - Vector2.DOWN * h, Vector2(side * 0.56, h))
@@ -196,17 +221,55 @@ func _draw_cell(index: int, rect: Rect2) -> void:
 		_label(badge, "!", side * 0.205, Color.WHITE if ThemePalette.is_dark_color(error_color) else INK)
 
 
+func _draw_notes(rect: Rect2, mask: int, fill: Color) -> void:
+	var cols := 2 if _city.n <= 4 else 3
+	var rows := 2
+	var inner := rect.grow(-rect.size.x * 0.11)
+	var cell_w := inner.size.x / cols
+	var cell_h := inner.size.y / rows
+	var note_color := AppTheme.custom_color("text_secondary", Color("dce8ff"))
+	if ThemePalette.contrast_ratio(note_color, fill) < 4.5:
+		note_color = Color.WHITE if ThemePalette.is_dark_color(fill) else INK
+	var px := maxi(1, roundi(minf(cell_w, cell_h) * 0.82))
+	var ascent := (_bold.get_ascent(px) - _bold.get_descent(px)) * 0.5
+	for h in range(1, _city.n + 1):
+		if (mask & (1 << (h - 1))) == 0:
+			continue
+		var slot := h - 1
+		var gx := slot % cols
+		var gy := slot / cols
+		var pos := inner.position + Vector2((gx + 0.5) * cell_w, (gy + 0.5) * cell_h)
+		draw_string(_bold, Vector2(pos.x - cell_w * 0.5, pos.y + ascent), str(h),
+				HORIZONTAL_ALIGNMENT_CENTER, cell_w, px, note_color)
+
+
 func _draw_keys() -> void:
 	var keys := _keys_rect()
 	var width := keys.size.x / (_city.n + 1)
 	var h := keys.size.y
+	var note_accent := AppTheme.custom_color("text_secondary", GOLD)
 	for i in _city.n + 1:
 		var key := Rect2(keys.position + Vector2.RIGHT * width * i, Vector2(width, h))
 		var center := key.get_center()
-		var box := MenuStyle.panel(Color("37324e"), roundi(h * 0.2), Color("ffffff42"))
+		var noted := notes_mode and i < _city.n and _selected >= 0 \
+				and _city.values[_selected] == 0 and _city.has_note(_selected, i + 1)
+		var fill := Color("37324e")
+		var border := Color("ffffff42")
+		if notes_mode:
+			border = note_accent if noted else Color(note_accent, 0.55)
+			if noted:
+				fill = fill.lerp(note_accent, 0.24)
+		var box := MenuStyle.panel(fill, roundi(h * 0.2), border)
+		if noted:
+			box.set_border_width_all(2)
 		draw_style_box(box, key.grow(-h * 0.05))
 		if i < _city.n:
-			_label(center, i + 1, h * 0.52, PALETTE[i + 1])
+			var digit_color := PALETTE[i + 1]
+			if notes_mode:
+				digit_color = note_accent if noted else Color("dce8ff")
+				if ThemePalette.contrast_ratio(digit_color, fill) < 4.5:
+					digit_color = Color.WHITE if ThemePalette.is_dark_color(fill) else INK
+			_label(center, i + 1, h * (0.44 if notes_mode else 0.52), digit_color)
 		else:
 			draw_set_transform(center, 0.0, Vector2.ONE * h)
 			draw_polyline([Vector2(-0.26, 0.05), Vector2(0.04, -0.25), Vector2(0.26, -0.03),

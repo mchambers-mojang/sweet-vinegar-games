@@ -146,3 +146,184 @@ func test_board_requests_moves_without_mutation_and_preview_ignores_input() -> v
 	board._gui_input(tap)
 	board._gui_input(key)
 	assert_eq(edits.size(), 2)
+
+
+func test_explainable_hints_cover_mistakes_clues_singles_and_sightlines() -> void:
+	var game := SkyscrapersLogic.from_puzzle(STARTER, 0)
+
+	# 1. Clue of 1 forces tallest tower N first.
+	var h1 := game.hint_with_reason()
+	assert_eq(Vector2i(h1.index, h1.value), Vector2i(0, 4))
+	assert_string_contains(h1.reason.to_lower(), "clue of 1")
+	assert_eq(game.last_hint_reason, h1.reason)
+
+	# 2. Mistaken duplicate tower is explained and fixed first.
+	game.move(0, 3)
+	assert_eq(game.status_role(), "text_error")
+	var mistake := game.hint_with_reason()
+	assert_eq(Vector2i(mistake.index, mistake.value), Vector2i(0, 4))
+	assert_string_contains(mistake.reason.to_lower(), "repeat")
+	game.move(0, 4)
+
+	# 3. Clue of N (right row 0 clue = 4 at index 4) forces ascending 1..4 from the right.
+	for i in game.clues.size():
+		if game.clues[i] == 1:
+			var first: int = game.lines[i][0]
+			if game.values[first] == 0:
+				game.move(first, game.solution[first])
+	var h_n := game.hint_with_reason()
+	assert_string_contains(h_n.reason.to_lower(), "clue of 4")
+
+	# 4. Last empty cell in a row.
+	var row_test := SkyscrapersLogic.from_puzzle(STARTER, 0)
+	for i in row_test.clues.size():
+		if row_test.clues[i] == 1 or row_test.clues[i] == 4:
+			for c: int in row_test.lines[i]:
+				if row_test.values[c] == 0:
+					row_test.move(c, row_test.solution[c])
+	for c in range(8, 11):
+		if row_test.values[c] == 0:
+			row_test.move(c, row_test.solution[c])
+	if row_test.values[10] != 0:
+		row_test.move(10, 0)
+	var last_in_row := row_test.hint_with_reason()
+	assert_eq(last_in_row.index, 10)
+	assert_string_contains(last_in_row.reason.to_lower(), "only tower left")
+
+	# 5. Sightline elimination on a puzzle with no 1 or N clues.
+	var sight_data := {
+		"clues": [3, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0],
+		"givens": [0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0],
+	}
+	var sight_game := SkyscrapersLogic.from_puzzle(sight_data, 0)
+	assert_not_null(sight_game)
+	var s_hint := sight_game.hint_with_reason()
+	assert_gte(s_hint.index, 0)
+	assert_string_contains(s_hint.reason.to_lower(), "sightline")
+
+
+func test_pencil_marks_toggle_auto_clear_undo_redo_reset_and_save_resume() -> void:
+	var game := SkyscrapersLogic.from_puzzle(STARTER, 0)
+	# Given cell (index 1) rejects notes.
+	assert_false(game.can_toggle_note(1, 2))
+	assert_false(game.toggle_note(1, 2))
+
+	# Toggle notes on empty cells (0, 2 in row 0; 4 in col 0).
+	assert_true(game.toggle_note(0, 2))
+	assert_true(game.toggle_note(0, 4))
+	assert_eq(game.note_heights(0), [2, 4])
+	assert_true(game.has_note(0, 2))
+	assert_true(game.has_note(0, 4))
+	assert_true(game.toggle_note(2, 4))
+	assert_true(game.toggle_note(4, 4))
+	assert_true(game.toggle_note(4, 1))
+
+	# Toggling off removes one candidate; undo restores it.
+	assert_true(game.toggle_note(0, 2))
+	assert_eq(game.note_heights(0), [4])
+	assert_true(game.undo())
+	assert_eq(game.note_heights(0), [2, 4])
+	assert_true(game.redo())
+	assert_eq(game.note_heights(0), [4])
+
+	# Placing tower 4 in cell 0 clears cell 0's notes AND removes 4 from peers (cell 2 & cell 4).
+	assert_true(game.move(0, 4))
+	assert_eq(game.notes[0], 0)
+	assert_false(game.has_note(2, 4))
+	assert_false(game.has_note(4, 4))
+	assert_true(game.has_note(4, 1), "Unrelated candidate note on peer must survive")
+
+	# Undoing that placement restores both cell 0's notes and peer notes.
+	assert_true(game.undo())
+	assert_eq(game.values[0], 0)
+	assert_eq(game.note_heights(0), [4])
+	assert_true(game.has_note(2, 4))
+	assert_true(game.has_note(4, 4))
+
+	# Redoing re-applies the placement and peer pruning.
+	assert_true(game.redo())
+	assert_eq(game.values[0], 4)
+	assert_eq(game.notes[0], 0)
+	assert_false(game.has_note(2, 4))
+	assert_false(game.has_note(4, 4))
+	assert_true(game.has_note(4, 1))
+
+	# Save and resume preserves notes and undo history.
+	var saved := JSON.parse_string(JSON.stringify(game.serialize())) as Dictionary
+	assert_true(saved.has("notes"))
+	var restored := SkyscrapersLogic.from_puzzle(saved.puzzle, 0)
+	assert_true(restored.restore_history(saved))
+	assert_eq(restored.values, game.values)
+	assert_eq(restored.notes, game.notes)
+	assert_true(restored.undo())
+	assert_eq(restored.note_heights(0), [4])
+	assert_true(restored.has_note(2, 4))
+
+	# Reset clears both towers and notes; undoing reset restores both.
+	assert_true(restored.reset())
+	assert_eq(restored.values, restored.initial)
+	assert_eq(restored.notes[0], 0)
+	assert_eq(restored.notes[4], 0)
+	assert_true(restored.undo())
+	assert_eq(restored.note_heights(0), [4])
+	assert_true(restored.has_note(4, 1))
+
+	# Legacy save without "notes" field still resumes cleanly.
+	var legacy := SkyscrapersLogic.from_puzzle(STARTER, 0)
+	legacy.move(0, 4)
+	var legacy_data := legacy.serialize()
+	legacy_data.erase("notes")
+	var legacy_restored := SkyscrapersLogic.from_puzzle(legacy_data.puzzle, 0)
+	assert_true(legacy_restored.restore_history(legacy_data))
+	assert_eq(legacy_restored.values[0], 4)
+	assert_eq(legacy_restored.notes[0], 0)
+
+
+func test_board_notes_mode_routes_keys_and_preserves_placed_towers() -> void:
+	var game := SkyscrapersLogic.from_puzzle(STARTER, 0)
+	var board := SkyscrapersBoard.new()
+	board.size = Vector2(480, 480)
+	add_child_autofree(board)
+	board.setup(game)
+	var note_edits: Array[Vector2i] = []
+	var move_edits: Array[Vector2i] = []
+	board.note_requested.connect(func(i: int, mask: int) -> void:
+		note_edits.append(Vector2i(i, mask))
+		game.set_note_mask(i, mask)
+	)
+	board.move_requested.connect(func(i: int, h: int) -> void:
+		move_edits.append(Vector2i(i, h))
+		game.move(i, h)
+	)
+	board.set_notes_mode(true)
+	board._selected = 0
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = KEY_3
+	board._gui_input(key)
+	assert_eq(note_edits, [Vector2i(0, 1 << 2)])
+	assert_true(move_edits.is_empty())
+	assert_true(game.has_note(0, 3))
+
+	# Backspace clears notes on an empty cell.
+	var bs := InputEventKey.new()
+	bs.pressed = true
+	bs.keycode = KEY_BACKSPACE
+	board._gui_input(bs)
+	assert_eq(game.notes[0], 0)
+
+	# Notes mode refuses to overwrite a placed tower with a digit.
+	game.move(0, 4)
+	board._gui_input(key)
+	assert_eq(game.values[0], 4)
+	assert_string_contains(board.notice.to_lower(), "clear")
+
+
+func test_generator_honors_cooperative_cancel_check() -> void:
+	var checks := {"count": 0}
+	var cancelled := SkyscrapersGenerator.generate(2, 42, func() -> bool:
+		checks.count += 1
+		return true
+	)
+	assert_null(cancelled)
+	assert_gt(checks.count, 0)

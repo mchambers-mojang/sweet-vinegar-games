@@ -121,6 +121,133 @@ func status_text() -> String:
 	return "Tap a route or drag between islands."
 
 
+func hint_with_reason() -> Dictionary:
+	if solved():
+		return _make_hint(-1, 0, "")
+	# 1. Remove incorrect or blocking bridges before adding new ones.
+	for i in values.size():
+		if values[i] > 0 and solution[i] == 0 and can_set(i, 0):
+			for other: int in crossings[i]:
+				if solution[other] > 0:
+					return _make_hint(i, 0, "This bridge blocks a crossing route. Remove it.")
+	for i in values.size():
+		if values[i] > 0 and solution[i] == 0 and can_set(i, 0):
+			return _make_hint(i, 0, "This route shouldn't have a bridge. Remove it.")
+	for i in values.size():
+		if values[i] > solution[i] and can_set(i, solution[i]):
+			return _make_hint(i, solution[i], "Too many bridges on this route. Reduce it to 1.")
+
+	# 2. Direct island-capacity deductions.
+	var pigeonhole_fallback := {}
+	for u in points.size():
+		var rem := needs[u] - count_at(u)
+		if rem <= 0:
+			continue
+		var open_routes: Array[int] = []
+		var caps: Array[int] = []
+		var total_cap := 0
+		for r: int in incident[u]:
+			var pair := routes[r]
+			var v := pair.y if pair.x == u else pair.x
+			var cap := 0 if (values[r] == 0 and blocked(r)) else mini(2 - values[r], needs[v] - count_at(v))
+			if cap > 0:
+				open_routes.append(r)
+				caps.append(cap)
+				total_cap += cap
+		if open_routes.size() == 1:
+			var r := open_routes[0]
+			if values[r] < solution[r] and can_set(r, solution[r]):
+				var desc := "two bridges" if solution[r] == 2 else "a bridge"
+				return _make_hint(r, solution[r],
+						"Island %d has only one open neighbor left, so it needs %s here." % [needs[u], desc])
+		if total_cap == rem and open_routes.size() > 1:
+			for r in open_routes:
+				if values[r] < solution[r] and can_set(r, solution[r]):
+					var desc := "a double bridge" if solution[r] == 2 else "a bridge"
+					return _make_hint(r, solution[r],
+							"Island %d needs %d more across %d open slots, forcing %s here." % [
+									needs[u], rem, total_cap, desc])
+		if total_cap - rem == 1 and open_routes.size() > 1:
+			for idx in open_routes.size():
+				var r := open_routes[idx]
+				if caps[idx] == 2 and values[r] == 0 and solution[r] > 0 and can_set(r, solution[r]):
+					if solution[r] == 1:
+						return _make_hint(r, 1,
+								"Island %d needs %d more across %d open slots, forcing at least 1 bridge here." % [
+										needs[u], rem, total_cap])
+					if pigeonhole_fallback.is_empty():
+						pigeonhole_fallback = {
+							"index": r,
+							"value": solution[r],
+							"reason": "Island %d leaves only 1 spare slot, so this route must be bridged (2 total)." % needs[u],
+						}
+
+	if not pigeonhole_fallback.is_empty():
+		return _make_hint(pigeonhole_fallback.index, pigeonhole_fallback.value, pigeonhole_fallback.reason)
+
+	# 3. Avoid disconnected sub-networks (isolated pairs or cut-bridges).
+	if points.size() > 2:
+		for u in points.size():
+			var rem := needs[u] - count_at(u)
+			if rem <= 0 or count_at(u) != 0 or needs[u] > 2:
+				continue
+			var isolating_route := -1
+			var other_routes: Array[int] = []
+			for r: int in incident[u]:
+				var pair := routes[r]
+				var v := pair.y if pair.x == u else pair.x
+				var cap := 0 if (values[r] == 0 and blocked(r)) else mini(2 - values[r], needs[v] - count_at(v))
+				if cap <= 0:
+					continue
+				if needs[v] == needs[u] and count_at(v) == 0 and isolating_route < 0:
+					isolating_route = r
+				else:
+					other_routes.append(r)
+			if isolating_route >= 0 and not other_routes.is_empty():
+				for r in other_routes:
+					if values[r] < solution[r] and can_set(r, solution[r]):
+						return _make_hint(r, solution[r],
+								"Bridging only matching %d-islands would isolate a sub-network, so connect here." % needs[u])
+
+	for r in routes.size():
+		if values[r] == 0 and solution[r] > 0 and can_set(r, solution[r]) and _is_cut_route(r):
+			return _make_hint(r, solution[r],
+					"Without a bridge here, the islands would split into separate networks.")
+
+	# 4. General multi-step fallback.
+	for i in values.size():
+		if values[i] != solution[i] and can_set(i, solution[i]):
+			if solution[i] == 2:
+				return _make_hint(i, 2, "Nearby island counts and crossings force 2 bridges on this route.")
+			if solution[i] == 1:
+				return _make_hint(i, 1, "Nearby island counts and crossings force 1 bridge on this route.")
+			return _make_hint(i, 0, "This route must stay empty so the other islands can connect.")
+	return _make_hint(-1, 0, "")
+
+
+func _is_cut_route(excluded: int) -> bool:
+	var seen := PackedByteArray()
+	seen.resize(points.size())
+	var queue: Array[int] = [0]
+	seen[0] = 1
+	var visited := 1
+	while not queue.is_empty():
+		var u: int = queue.pop_back()
+		for r: int in incident[u]:
+			if r == excluded:
+				continue
+			var pair := routes[r]
+			var v := pair.y if pair.x == u else pair.x
+			if seen[v]:
+				continue
+			if values[r] == 0 and (blocked(r) or count_at(u) >= needs[u] or count_at(v) >= needs[v]):
+				continue
+			seen[v] = 1
+			visited += 1
+			queue.append(v)
+	return visited < points.size()
+
+
 ## Search from the clues alone. Starter generation allows just the root
 ## deductions; a larger budget also checks alternatives for uniqueness.
 func solve_unique(budget := 1024) -> bool:

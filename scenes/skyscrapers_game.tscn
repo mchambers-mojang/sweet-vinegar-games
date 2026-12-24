@@ -4,6 +4,10 @@
 [ext_resource type="Script" path="res://scripts/skyscrapers/skyscrapers_game_screen.gd" id="2"]
 [ext_resource type="Script" path="res://scripts/skyscrapers/skyscrapers_board.gd" id="3"]
 [ext_resource type="Texture2D" path="res://assets/menu/gallery/skyscrapers_banner.svg" id="4"]
+[ext_resource type="Texture2D" path="res://assets/icons/pencil.svg" id="5"]
+
+[sub_resource type="FontVariation" id="Bold"]
+variation_embolden = 0.7
 
 [node name="SkyscrapersGame" instance=ExtResource("1")]
 script = ExtResource("2")
@@ -17,3 +21,17 @@ text = "Skyscrapers"
 
 [node name="PuzzleBoard" parent="MarginContainer/Layout/BoardArea" index=1]
 script = ExtResource("3")
+
+[node name="SecondTool" parent="MarginContainer/Layout/Deck/Tools" index=1]
+size_flags_stretch_ratio = 1.35
+
+[node name="NotesButton" type="Button" parent="MarginContainer/Layout/Deck/Tools"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 54)
+size_flags_horizontal = 3
+theme_override_fonts/font = SubResource("Bold")
+toggle_mode = true
+tooltip_text = "Toggle candidate height notes (N)"
+text = "Notes"
+icon = ExtResource("5")

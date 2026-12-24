@@ -28,14 +28,15 @@ func setup(model: DeductionPuzzle) -> void:
 	super.setup(model)
 
 
-func refresh(highlight_index := -1) -> void:
+func refresh(highlight_index := -1, hint_reason := "") -> void:
 	_stop_tracking()
 	_hover = MISS
 	_selected = -1
-	super.refresh(highlight_index)
-	if logic and highlight >= 0 and highlight < logic.values.size():
-		var count := logic.values[highlight]
-		set_notice(["Hint: leave this route empty.", "Hint: one bridge here.", "Hint: two bridges here."][count])
+	var reason := hint_reason
+	if logic and highlight_index >= 0 and highlight_index < logic.values.size() and reason.is_empty():
+		var count := logic.values[highlight_index]
+		reason = ["Hint: leave this route empty.", "Hint: one bridge here.", "Hint: two bridges here."][count]
+	super.refresh(highlight_index, reason)
 
 
 func _notification(what: int) -> void:

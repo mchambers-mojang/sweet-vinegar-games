@@ -2,17 +2,22 @@
 class_name DeductionGameScreen
 extends GameScreen
 
+const ICON_BOOKMARK := preload("res://assets/icons/replays/bookmark.svg")
+const ICON_BOOKMARKED := preload("res://assets/icons/replays/bookmarked.svg")
+const ICON_REVERT := preload("res://assets/icons/undo.svg")
+
 var config: MenuConfig
 var progress_unit: String
 var logic: DeductionPuzzle
 var is_paused := false
 var _generation_seed: int
+var _generator := AsyncPuzzleGenerator.new()
 
 @onready var board: DeductionBoard = %PuzzleBoard
 @onready var status: Label = %Status
 
 
-@abstract func _generate(tier: int, puzzle_seed: int) -> DeductionPuzzle
+@abstract func _generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> DeductionPuzzle
 
 
 func _get_game_id() -> String:
@@ -47,7 +52,13 @@ func _on_game_screen_ready() -> void:
 	%UndoButton.pressed.connect(_act.bind("undo_applied"))
 	%RedoButton.pressed.connect(_act.bind("redo_applied"))
 	%FirstTool.pressed.connect(_act.bind("board_reset"))
+	%SecondTool.pressed.connect(_on_checkpoint)
 	%HintButton.pressed.connect(_on_hint)
+
+
+func _exit_tree() -> void:
+	_generator.cancel()
+	super._exit_tree()
 
 
 func _apply_game_theme() -> void:
@@ -61,24 +72,48 @@ func launch(params: LaunchParams) -> void:
 
 func start_new_game(tier: int, preset_seed := -1) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
 	if tier < 0 or tier >= config.leaderboard_modes.size():
+		logic = null
+		board.setup(null)
 		push_warning("%s: unknown difficulty %d" % [config.display_name, tier])
-		status.text = "Unknown difficulty. Choose a puzzle from the menu."
+		%Layout.set_status("Unknown difficulty. Choose a puzzle from the menu.", "text_error")
+		_refresh()
 		return
+	logic = null
+	is_paused = false
+	%PauseButton.text = "Pause"
+	%Paused.hide()
+	board.setup(null)
+	_refresh()
 	_generation_seed = preset_seed if preset_seed >= 0 else _create_session_seed()
-	logic = _generate(tier, _generation_seed)
-	if not logic:
+	var puzzle_seed := _generation_seed
+	%Layout.set_status("Generating puzzle", "")
+	_generator.animate_label(self, status, "Generating puzzle")
+	_generator.start(
+		func(cancel_check: Callable) -> DeductionPuzzle:
+			return _generate(tier, puzzle_seed, cancel_check),
+		_on_generated
+	)
+
+
+func _on_generated(puzzle: DeductionPuzzle) -> void:
+	if not puzzle:
 		push_error("%s: could not generate puzzle" % config.display_name)
-		status.text = "Could not generate a puzzle. Return to the menu to try again."
+		%Layout.set_status("Could not generate a puzzle. Return to the menu to try again.", "text_error")
+		_refresh()
 		return
+	logic = puzzle
 	begin_session({}, _generation_seed)
 
 
 func resume_game(data: Dictionary) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
 	logic = (_save_adapter as DeductionSaveAdapter).decode(data)
 	if not logic:
-		status.text = "Could not load this board. Start a new puzzle."
+		%Layout.set_status("Could not load this board. Start a new puzzle.", "text_error")
+		_refresh()
 		return
 	begin_session(data)
 
@@ -131,39 +166,96 @@ func _on_move(index: int, value: int) -> void:
 	_act("puzzle_edit", {"index": index, "value": value})
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
+# Handled in _shortcut_input (after board _gui_input, before GameScreen._unhandled_key_input)
+# so unhandled desktop shortcuts like Pause/Hint pass straight through to GameScreen.
+func _shortcut_input(event: InputEvent) -> void:
 	if not _should_tick_timer():
 		return
 	if event.is_action_pressed("ui_undo", false, true):
 		_act("undo_applied")
 	elif event.is_action_pressed("ui_redo", false, true):
 		_act("redo_applied")
-	else:
+	elif not _handle_shortcut_key(event):
 		return
 	get_viewport().set_input_as_handled()
+
+
+func _handle_shortcut_key(_event: InputEvent) -> bool:
+	return false
 
 
 func _on_hint() -> void:
 	if not _should_tick_timer():
 		return
-	var step := logic.hint()
-	if step.x < 0:
+	var info := logic.hint_with_reason()
+	var index := int(info.get("index", -1))
+	var value := int(info.get("value", 0))
+	if index < 0:
 		push_error("%s: no hint available for unfinished puzzle" % config.display_name)
-		status.text = "No hint available. Undo your last move and try again."
+		%Layout.set_status("No hint available. Undo your last move and try again.", "text_error")
 		return
-	_act("hint_applied", {"index": step.x, "value": step.y})
+	var reason := str(info.get("reason", ""))
+	_act("hint_applied", {"index": index, "value": value}, reason)
 
 
-func _act(event: String, payload: Dictionary = {}) -> void:
+func _on_checkpoint() -> void:
+	if not _should_tick_timer():
+		return
+	var history := logic.history
+	if history.can_revert_to_checkpoint():
+		_revert_to_checkpoint()
+		return
+	if history.has_checkpoint() and history.undo_size() == history.checkpoint_depth():
+		history.clear_checkpoint()
+		board.set_notice("Checkpoint cleared.")
+	else:
+		var moved := history.has_checkpoint()
+		history.set_checkpoint()
+		board.set_notice(
+				"Checkpoint moved here. Make moves, then tap Revert to return." if moved
+				else "Checkpoint saved. Make moves, then tap Revert to return.",
+				"text_secondary")
+	_sound.play_select()
+	_haptic.vibrate_light()
+	_save_current_state()
+
+
+func _revert_to_checkpoint() -> void:
+	if not _should_tick_timer() or not logic.history.can_revert_to_checkpoint():
+		return
+	var target := logic.history.checkpoint_depth()
+	var steps := 0
+	while logic.history.undo_size() > target:
+		if not logic.apply_action("undo_applied", {}):
+			break
+		GameEvents.move_made.emit(config.game_id, {
+			"event_type": "undo_applied",
+			"elapsed_time": elapsed_time,
+		})
+		steps += 1
+	if steps == 0:
+		return
+	board.refresh()
+	board.set_notice("Reverted %d move%s to checkpoint. Redo to revisit." % [
+			steps, "" if steps == 1 else "s"], "text_secondary")
+	_sound.play_erase()
+	_haptic.vibrate_medium()
+	_save_current_state()
+
+
+func _act(event: String, payload: Dictionary = {}, hint_reason := "") -> void:
 	if not _should_tick_timer() or not logic.apply_action(event, payload):
 		return
 	payload.merge({"event_type": event, "elapsed_time": elapsed_time})
 	GameEvents.move_made.emit(config.game_id, payload)
-	board.refresh(payload.index if event == "hint_applied" else -1)
+	board.refresh(payload.index if event == "hint_applied" else -1,
+			hint_reason if event == "hint_applied" else "")
 	if logic.is_completed:
 		_handle_win()
 		return
-	if event in ["undo_applied", "board_reset"] or payload.get("value", 1) == 0:
+	if event == "note_edit":
+		_sound.play_pencil()
+	elif event in ["undo_applied", "board_reset"] or payload.get("value", 1) == 0:
 		_sound.play_erase()
 	else:
 		_sound.play_place()
@@ -174,27 +266,54 @@ func _act(event: String, payload: Dictionary = {}) -> void:
 	_save_current_state()
 
 
+func _refresh_extra_controls(_active: bool) -> void:
+	pass
+
+
+func _refresh_checkpoint_button() -> void:
+	var btn: Button = %SecondTool
+	if not logic or not logic.history.has_checkpoint():
+		btn.text = "Checkpoint"
+		btn.icon = ICON_BOOKMARK
+		btn.tooltip_text = "Bookmark this board state to revert back later"
+	elif logic.history.can_revert_to_checkpoint():
+		btn.text = "Revert"
+		btn.icon = ICON_REVERT
+		btn.tooltip_text = "Undo back to your saved branch checkpoint"
+	elif logic.history.undo_size() == logic.history.checkpoint_depth():
+		btn.text = "Unmark"
+		btn.icon = ICON_BOOKMARKED
+		btn.tooltip_text = "Clear the current branch checkpoint"
+	else:
+		btn.text = "Checkpoint"
+		btn.icon = ICON_BOOKMARK
+		btn.tooltip_text = "Move branch checkpoint to the current board state"
+
+
 func _refresh() -> void:
 	var active := _should_tick_timer()
 	%SettingsButton.disabled = not logic or logic.is_completed
 	%PauseButton.disabled = not logic or logic.is_completed
 	%UndoButton.disabled = not active or not logic.history.can_undo()
 	%RedoButton.disabled = not active or not logic.history.can_redo()
-	%FirstTool.disabled = not active or logic.values == logic.initial
+	%FirstTool.disabled = not active or not logic.can_reset()
+	%SecondTool.disabled = not active
 	%HintButton.disabled = not active
+	_refresh_checkpoint_button()
+	_refresh_extra_controls(active)
 	if not logic:
 		return
 	var counts := logic.progress()
 	%Layout.set_progress("%d / %d %s" % [counts.x, counts.y, progress_unit], counts.x, counts.y,
 			DeductionPuzzle.mode_name(config.leaderboard_modes, logic.tier))
 	if is_paused:
-		status.text = "Tap Resume to continue."
+		%Layout.set_status("Tap Resume to continue.")
 	elif logic.is_completed:
-		status.text = "Puzzle solved!"
+		%Layout.set_status("Puzzle solved!")
 	elif not board.notice.is_empty():
-		status.text = board.notice
+		%Layout.set_status(board.notice, board.notice_role)
 	else:
-		status.text = logic.status_text()
+		%Layout.set_status(logic.status_text(), logic.status_role())
 
 
 func _on_pause() -> void:
@@ -208,6 +327,7 @@ func _on_pause() -> void:
 
 
 func _on_back() -> void:
+	_generator.cancel()
 	if logic and not logic.is_completed:
 		_save_current_state()
 	navigate_to_menu(config.menu_scene_path)

@@ -14,6 +14,7 @@ var values: Array[int]
 var solution: Array[int]
 var history := UndoStack.new()
 var hints_used := 0
+var last_hint_reason := ""
 var is_completed: bool:
 	get:
 		return solved()
@@ -46,7 +47,15 @@ func progress() -> Vector2i:
 	return Vector2i(values.size() - values.count(0), values.size())
 
 
+func can_reset() -> bool:
+	return values != initial
+
+
 func status_text() -> String:
+	return ""
+
+
+func status_role() -> String:
 	return ""
 
 
@@ -54,15 +63,25 @@ func puzzle_data() -> Dictionary:
 	return {}
 
 
-func hint() -> Vector2i:
+func _make_hint(index: int, value: int, reason: String) -> Dictionary:
+	last_hint_reason = reason
+	return {"index": index, "value": value, "reason": reason}
+
+
+func hint_with_reason() -> Dictionary:
 	# Remove conflicting placements before adding anything they could block.
 	for i in values.size():
 		if values[i] != 0 and values[i] != solution[i] and can_set(i, solution[i]):
-			return Vector2i(i, solution[i])
+			return _make_hint(i, solution[i], "Clear this conflicting move first.")
 	for i in values.size():
 		if values[i] != solution[i] and can_set(i, solution[i]):
-			return Vector2i(i, solution[i])
-	return Vector2i(-1, 0)
+			return _make_hint(i, solution[i], "This move is forced by the puzzle clues.")
+	return _make_hint(-1, 0, "")
+
+
+func hint() -> Vector2i:
+	var info := hint_with_reason()
+	return Vector2i(int(info.get("index", -1)), int(info.get("value", 0)))
 
 
 func move(index: int, value: int) -> bool:
@@ -74,9 +93,9 @@ func move(index: int, value: int) -> bool:
 
 
 func reset() -> bool:
-	if is_completed or values == initial:
+	if is_completed or not can_reset():
 		return false
-	history.push({"index": -1, "before": values})
+	history.push({"index": -1, "before": values.duplicate()})
 	values = initial.duplicate()
 	return true
 
@@ -86,7 +105,7 @@ func undo() -> bool:
 		return false
 	var entry := history.undo()
 	if entry.index == -1:
-		values = entry.before
+		values = entry.before.duplicate()
 	else:
 		values[entry.index] = entry.before
 	return true
@@ -123,6 +142,19 @@ func apply_action(event: String, payload: Dictionary) -> bool:
 	return false
 
 
+func _encode_history_entry(entry: Dictionary) -> Array:
+	return [] if entry.index == -1 else [entry.index, entry.value]
+
+
+func _replay_history_action(action: Array) -> bool:
+	if action.is_empty():
+		return reset()
+	if action.size() != 2 or not in_range(action[0], 0, values.size() - 1) \
+			or not in_range(action[1], min_value(), max_value()):
+		return false
+	return move(int(action[0]), int(action[1])) and not is_completed
+
+
 func serialize() -> Dictionary:
 	# A replay started after resuming must still be able to undo earlier edits.
 	var actions := []
@@ -131,26 +163,29 @@ func serialize() -> Dictionary:
 	future.reverse()
 	entries.append_array(future)
 	for entry in entries:
-		actions.append([] if entry.index == -1 else [entry.index, entry.value])
-	return {"tier": tier, "puzzle": puzzle_data(), "actions": actions,
+		actions.append(_encode_history_entry(entry))
+	var data := {"tier": tier, "puzzle": puzzle_data(), "actions": actions,
 			"cursor": history.undo_size(), "hints_used": hints_used}
+	if history.has_checkpoint():
+		data["checkpoint"] = history.get_checkpoint_depth()
+	return data
 
 
 func restore_history(data: Dictionary) -> bool:
 	if not data.get("actions") is Array or not in_range(data.get("cursor"), 0, data.actions.size()) \
 			or not in_range(data.get("hints_used"), 0, 0x7fffffff):
 		return false
+	var checkpoint := -1
+	if data.has("checkpoint"):
+		if not in_range(data.get("checkpoint"), -1, data.actions.size()):
+			return false
+		checkpoint = int(data.checkpoint)
 	for action in data.actions:
-		if not action is Array:
+		if not action is Array or not _replay_history_action(action):
 			return false
-		if action.is_empty():
-			if not reset():
-				return false
-		elif action.size() != 2 or not in_range(action[0], 0, values.size() - 1) \
-				or not in_range(action[1], min_value(), max_value()) or not move(int(action[0]), int(action[1])) or is_completed:
-			return false
-	while history.undo_size() > data.cursor:
+	while history.undo_size() > int(data.cursor):
 		undo()
+	history.set_checkpoint_depth(checkpoint)
 	hints_used = int(data.hints_used)
 	return true
 
