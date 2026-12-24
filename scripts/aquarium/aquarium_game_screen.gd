@@ -10,6 +10,7 @@ var _water_redraw_accum: float = 0.0
 @onready var board: AquariumBoard = %AquariumBoard
 @onready var undo_button: Button = %UndoButton
 @onready var redo_button: Button = %RedoButton
+@onready var hint_button: Button = %HintButton
 @onready var pause_button: Button = %PauseButton
 
 
@@ -52,6 +53,7 @@ func _on_game_screen_ready() -> void:
 	board.cell_tapped.connect(_on_cell_tapped)
 	undo_button.pressed.connect(_on_undo)
 	redo_button.pressed.connect(_on_redo)
+	hint_button.pressed.connect(_on_hint)
 	pause_button.pressed.connect(_on_pause)
 	%BackButton.pressed.connect(_on_back)
 	_refresh()
@@ -100,7 +102,7 @@ func _get_analytics_params() -> Dictionary:
 
 func _get_crash_state() -> Dictionary:
 	return {"game": _get_game_id(), "size": _size, "elapsed_time": elapsed_time,
-			"is_paused": is_paused, "is_completed": logic.is_completed}
+			"hints_used": logic.hints_used, "is_paused": is_paused, "is_completed": logic.is_completed}
 
 
 func _setup_game(saved_data: Dictionary) -> void:
@@ -134,9 +136,29 @@ func _on_redo() -> void:
 		_after_move(logic.redo())
 
 
+func _on_hint() -> void:
+	if not _can_play():
+		return
+	var tank := logic.use_hint()
+	if tank < 0:
+		return
+	_recorder.record_input(elapsed_time, "level_changed", {"tank": tank, "level": logic.levels[tank]})
+	board.highlight_tank = -1 if logic.is_completed else tank
+	board.update_level(tank)
+	_refresh()
+	if logic.is_completed:
+		_handle_win()
+	else:
+		%Layout.set_status(logic.last_hint_reason, "text_secondary")
+		_haptic.vibrate_medium()
+		_sound.play_cue(&"hint")
+		_save_current_state()
+
+
 func _after_move(tank: int) -> void:
 	if tank < 0:
 		return
+	board.highlight_tank = -1
 	_recorder.record_input(elapsed_time, "level_changed", {"tank": tank, "level": logic.levels[tank]})
 	board.update_level(tank)
 	_refresh()
@@ -177,6 +199,7 @@ func _on_back() -> void:
 func _refresh() -> void:
 	undo_button.disabled = not _can_play() or not logic.history.can_undo()
 	redo_button.disabled = not _can_play() or not logic.history.can_redo()
+	hint_button.disabled = not _can_play()
 	pause_button.disabled = not _is_initialized() or logic.is_completed
 	if not _is_initialized():
 		return
@@ -205,6 +228,8 @@ func _handle_win() -> void:
 
 func _show_win_dialog() -> void:
 	var body := "%s solved in %s!" % [AquariumLogic.SIZE_NAMES[_size], TimeFormat.format_time(elapsed_time, true)]
+	if logic.hints_used > 0:
+		body += "\nHints used: %d" % logic.hints_used
 	show_completion_dialog("Puzzle solved!", body, Scenes.AQUARIUM_MENU, _play_again)
 
 

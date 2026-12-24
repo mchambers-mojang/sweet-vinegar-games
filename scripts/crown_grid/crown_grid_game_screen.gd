@@ -414,9 +414,11 @@ func _on_hint() -> void:
 
 	if board:
 		_refresh_board()
-		if logic.rule_set == CrownGridLogic.RULE_DOUBLE and not result.game_won:
-			%Layout.set_status(result.reason, "text_secondary")
+		if not result.game_won:
+			if not result.reason.is_empty():
+				%Layout.set_status(result.reason, "text_secondary")
 			board.hint_cells.assign([result.cell] if result.cell.x >= 0 else result.changed_cells)
+			board.queue_redraw()
 
 	_crash.register_user_action("crown_grid_hint_used")
 

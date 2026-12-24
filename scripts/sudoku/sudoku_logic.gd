@@ -96,6 +96,7 @@ class HintResult:
 	var success: bool = false
 	var cell_index: int = -1
 	var number: int = 0
+	var reason: String = ""
 	var pencil_marks_removed: Array = []  # Array of {index, number}
 	var units_completed: Array = []       # Array of {type, unit_index, cells}
 	var game_won: bool = false
@@ -396,6 +397,7 @@ func use_hint(cell_index: int) -> HintResult:
 		return result
 
 	result.number = solution[cell_index]
+	result.reason = _explain_hint(cell_index, result.number)
 
 	var move := _push_undo(cell_index)
 	current_grid[cell_index] = solution[cell_index]
@@ -419,7 +421,8 @@ func use_hint(cell_index: int) -> HintResult:
 
 
 ## Select and fill a hint cell automatically.
-## Prefers preferred_index if it is unsolved and editable; otherwise picks a random unsolved cell.
+## Prefers preferred_index if it is unsolved and editable; otherwise picks a logically
+## deducible naked/hidden single (or wrong-digit repair) before falling back to a random cell.
 ## Returns a result with success=false when no unsolved cell exists.
 func use_hint_auto(preferred_index: int) -> HintResult:
 	var index := -1
@@ -427,14 +430,9 @@ func use_hint_auto(preferred_index: int) -> HintResult:
 		if _is_unsolved_editable(preferred_index):
 			index = preferred_index
 	if index < 0:
-		var candidates: Array[int] = []
-		for i in spec.cell_count:
-			if _is_unsolved_editable(i):
-				candidates.append(i)
-		if candidates.is_empty():
+		index = _pick_hint_cell()
+		if index < 0:
 			return HintResult.new()
-		candidates.shuffle()
-		index = candidates[0]
 	return use_hint(index)
 
 
@@ -770,3 +768,290 @@ func _is_constraint_valid(cell_index: int, number: int) -> bool:
 		if not c.is_valid(current_grid, cell_index, number):
 			return false
 	return true
+
+
+func _pick_hint_cell() -> int:
+	var wrong_cells: Array[int] = []
+	var empty_cells: Array[int] = []
+	for i in spec.cell_count:
+		if not _is_unsolved_editable(i):
+			continue
+		if current_grid[i] != 0:
+			wrong_cells.append(i)
+		else:
+			empty_cells.append(i)
+	if not wrong_cells.is_empty():
+		return wrong_cells[0]
+	if empty_cells.is_empty():
+		return -1
+
+	var active := _get_hint_constraints()
+	var naked_singles: Array[int] = []
+	var hidden_singles: Array[int] = []
+	for i in empty_cells:
+		var answer := solution[i]
+		var legal := _legal_candidates(i, active)
+		if not (answer in legal):
+			continue
+		if legal.size() == 1:
+			naked_singles.append(i)
+		elif _has_hidden_single(i, answer, active):
+			hidden_singles.append(i)
+	if not naked_singles.is_empty():
+		return naked_singles[0]
+	if not hidden_singles.is_empty():
+		return hidden_singles[0]
+	empty_cells.shuffle()
+	return empty_cells[0]
+
+
+func _explain_hint(cell_index: int, answer: int) -> String:
+	var n := spec.size
+	var row := cell_index / n
+	var col := cell_index % n
+	var r := row + 1
+	var c := col + 1
+	var b := _box_index(row, col) + 1
+
+	if current_grid[cell_index] != 0:
+		if current_grid[cell_index] != answer:
+			return "Replaced incorrect %d at Row %d, Col %d with %d." % [
+				current_grid[cell_index], r, c, answer,
+			]
+		return "%d is already placed at Row %d, Col %d." % [answer, r, c]
+
+	var active := _get_hint_constraints()
+	var std_cands := _standard_candidates(cell_index)
+	if not (answer in std_cands):
+		return "Placed %d at Row %d, Col %d from the unique solution." % [answer, r, c]
+	var legal_cands := _legal_candidates(cell_index, active)
+	if not (answer in legal_cands):
+		return "Placed %d at Row %d, Col %d from the unique solution." % [answer, r, c]
+
+	if legal_cands.size() == 1:
+		if std_cands.size() == 1:
+			return "%d is the only legal digit for Row %d, Col %d." % [answer, r, c]
+		var cage_reason := _killer_last_cell_reason(cell_index, answer, r, c)
+		if not cage_reason.is_empty():
+			return cage_reason
+		var eliminators: Array[String] = []
+		for d in std_cands:
+			if d == answer:
+				continue
+			for con in active:
+				if not con.is_valid(current_grid, cell_index, d):
+					var label := _constraint_label(con)
+					if not label.is_empty() and label not in eliminators:
+						eliminators.append(label)
+		if not eliminators.is_empty():
+			return "%d is the only legal digit for Row %d, Col %d under %s rules." % [
+				answer, r, c, _join_labels(eliminators),
+			]
+		return "%d is the only legal digit for Row %d, Col %d." % [answer, r, c]
+
+	var box_check := _check_hidden_single_unit(cell_index, answer, _box_cells(row, col), active)
+	if box_check["found"]:
+		var elim: Array[String] = box_check["eliminators"]
+		if elim.is_empty():
+			return "%d can only go in Row %d, Col %d within Box %d." % [answer, r, c, b]
+		return "%d can only go in Row %d, Col %d within Box %d under %s rules." % [
+			answer, r, c, b, _join_labels(elim),
+		]
+
+	var row_check := _check_hidden_single_unit(cell_index, answer, _row_cells(row), active)
+	if row_check["found"]:
+		var elim: Array[String] = row_check["eliminators"]
+		if elim.is_empty():
+			return "%d can only go in Row %d, Col %d within Row %d." % [answer, r, c, r]
+		return "%d can only go in Row %d, Col %d within Row %d under %s rules." % [
+			answer, r, c, r, _join_labels(elim),
+		]
+
+	var col_check := _check_hidden_single_unit(cell_index, answer, _col_cells(col), active)
+	if col_check["found"]:
+		var elim: Array[String] = col_check["eliminators"]
+		if elim.is_empty():
+			return "%d can only go in Row %d, Col %d within Column %d." % [answer, r, c, c]
+		return "%d can only go in Row %d, Col %d within Column %d under %s rules." % [
+			answer, r, c, c, _join_labels(elim),
+		]
+
+	for con in active:
+		if con.get_id() == "x":
+			for diag in DiagonalConstraint.UNITS:
+				if cell_index in diag:
+					var diag_cells: Array[int] = []
+					diag_cells.assign(diag)
+					var diag_check := _check_hidden_single_unit(cell_index, answer, diag_cells, active)
+					if diag_check["found"]:
+						return "%d can only go in Row %d, Col %d along the X diagonal." % [answer, r, c]
+
+	return "Placed %d at Row %d, Col %d from the unique solution." % [answer, r, c]
+
+
+func _has_hidden_single(cell_index: int, answer: int, active: Array[SudokuConstraint]) -> bool:
+	var n := spec.size
+	var row := cell_index / n
+	var col := cell_index % n
+	if _check_hidden_single_unit(cell_index, answer, _box_cells(row, col), active)["found"]:
+		return true
+	if _check_hidden_single_unit(cell_index, answer, _row_cells(row), active)["found"]:
+		return true
+	if _check_hidden_single_unit(cell_index, answer, _col_cells(col), active)["found"]:
+		return true
+	for con in active:
+		if con.get_id() == "x":
+			for diag in DiagonalConstraint.UNITS:
+				if cell_index in diag:
+					var diag_cells: Array[int] = []
+					diag_cells.assign(diag)
+					if _check_hidden_single_unit(cell_index, answer, diag_cells, active)["found"]:
+						return true
+	return false
+
+
+func _get_hint_constraints() -> Array[SudokuConstraint]:
+	var active: Array[SudokuConstraint] = []
+	var has_killer := false
+	for con in constraints:
+		active.append(con)
+		if con.get_id() == "killer":
+			has_killer = true
+	if is_killer and not has_killer and not killer_cages.is_empty():
+		active.append(KillerConstraint.new(killer_cages))
+	return active
+
+
+func _killer_last_cell_reason(cell_index: int, answer: int, r: int, c: int) -> String:
+	if not is_killer:
+		return ""
+	for cage_raw in killer_cages:
+		var cage: Dictionary = cage_raw
+		var cage_cells: Array = cage.get("cells", [])
+		if not (cell_index in cage_cells):
+			continue
+		var total := 0
+		var empty_count := 0
+		for other in cage_cells:
+			var idx := int(other)
+			if current_grid[idx] == 0:
+				empty_count += 1
+			else:
+				total += current_grid[idx]
+		var target_sum := int(cage.get("sum", 0))
+		if empty_count == 1 and target_sum - total == answer:
+			return "Killer cage sum (%d) forces %d at Row %d, Col %d." % [target_sum, answer, r, c]
+		return ""
+	return ""
+
+
+func _standard_candidates(index: int) -> Array[int]:
+	var n := spec.size
+	var row := index / n
+	var col := index % n
+	var used := 0
+	for c in n:
+		var idx := row * n + c
+		if idx != index and current_grid[idx] != 0:
+			used |= 1 << current_grid[idx]
+	for r in n:
+		var idx := r * n + col
+		if idx != index and current_grid[idx] != 0:
+			used |= 1 << current_grid[idx]
+	var box_row := (row / spec.region_h) * spec.region_h
+	var box_col := (col / spec.region_w) * spec.region_w
+	for r in range(box_row, box_row + spec.region_h):
+		for c in range(box_col, box_col + spec.region_w):
+			var idx := r * n + c
+			if idx != index and current_grid[idx] != 0:
+				used |= 1 << current_grid[idx]
+	var result: Array[int] = []
+	for d in range(spec.sym_min, spec.sym_max + 1):
+		if (used & (1 << d)) == 0:
+			result.append(d)
+	return result
+
+
+func _legal_candidates(index: int, active: Array[SudokuConstraint]) -> Array[int]:
+	var result: Array[int] = []
+	for d in _standard_candidates(index):
+		var ok := true
+		for con in active:
+			if not con.is_valid(current_grid, index, d):
+				ok = false
+				break
+		if ok:
+			result.append(d)
+	return result
+
+
+func _check_hidden_single_unit(cell_index: int, answer: int, unit_cells: Array[int],
+		active: Array[SudokuConstraint]) -> Dictionary:
+	var eliminators: Array[String] = []
+	for other in unit_cells:
+		if other == cell_index:
+			continue
+		if current_grid[other] == answer:
+			return {"found": false, "eliminators": eliminators}
+		if current_grid[other] != 0:
+			continue
+		if answer in _legal_candidates(other, active):
+			return {"found": false, "eliminators": eliminators}
+		if answer in _standard_candidates(other):
+			for con in active:
+				if not con.is_valid(current_grid, other, answer):
+					var label := _constraint_label(con)
+					if not label.is_empty() and label not in eliminators:
+						eliminators.append(label)
+	return {"found": true, "eliminators": eliminators}
+
+
+func _box_index(row: int, col: int) -> int:
+	return (row / spec.region_h) * (spec.size / spec.region_w) + (col / spec.region_w)
+
+
+func _row_cells(row: int) -> Array[int]:
+	var cells: Array[int] = []
+	var n := spec.size
+	for c in n:
+		cells.append(row * n + c)
+	return cells
+
+
+func _col_cells(col: int) -> Array[int]:
+	var cells: Array[int] = []
+	var n := spec.size
+	for r in n:
+		cells.append(r * n + col)
+	return cells
+
+
+func _box_cells(row: int, col: int) -> Array[int]:
+	var cells: Array[int] = []
+	var n := spec.size
+	var box_row := (row / spec.region_h) * spec.region_h
+	var box_col := (col / spec.region_w) * spec.region_w
+	for r in range(box_row, box_row + spec.region_h):
+		for c in range(box_col, box_col + spec.region_w):
+			cells.append(r * n + c)
+	return cells
+
+
+static func _constraint_label(con: SudokuConstraint) -> String:
+	match con.get_id():
+		"anti_knight": return "Anti-Knight"
+		"anti_king": return "Anti-King"
+		"x": return "X diagonal"
+		"thermo": return "Thermo"
+		"kropki": return "Kropki"
+		"killer": return "Killer cage"
+		_: return ""
+
+
+static func _join_labels(labels: Array[String]) -> String:
+	if labels.size() <= 1:
+		return labels[0] if labels.size() == 1 else ""
+	if labels.size() == 2:
+		return "%s and %s" % [labels[0], labels[1]]
+	var head := PackedStringArray(labels.slice(0, labels.size() - 1))
+	return "%s, and %s" % [", ".join(head), labels[labels.size() - 1]]
