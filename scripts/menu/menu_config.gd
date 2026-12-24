@@ -94,6 +94,23 @@ func resume_game(data: Dictionary) -> void:
 ## Fallback value used when abandon_stat_save_key is absent from save data.
 @export var abandon_stat_default: int = 0
 
+
+## Record abandonment statistics and reset streaks for a saved session, matching
+## GameMenu / ShikakuMenu / CrownGridMenu counter keys when quitting from the Hub.
+func record_abandon(save_data: Dictionary) -> void:
+	if abandon_stat_prefix.is_empty():
+		return
+	var stat_val: int = int(save_data.get(abandon_stat_save_key, abandon_stat_default))
+	var key := abandon_stat_prefix + str(stat_val)
+	if game_id == "shikaku" and int(save_data.get("mode", ShikakuLogic.RULE_SET_STANDARD)) == ShikakuLogic.RULE_SET_SHAPES:
+		key = "abandoned_shapes_s" + str(stat_val)
+	elif game_id == "crown_grid":
+		var rules := int(save_data.get("rule_set", CrownGridLogic.RULE_CLASSIC))
+		key = ("abandoned_double_t%d" if rules == CrownGridLogic.RULE_DOUBLE else "abandoned_t%d") % stat_val
+	GameStatsManager.increment_counter(game_id, key)
+	GameStatsManager.set_counter(game_id, "current_streak", 0)
+	GameStatsManager.set_counter("general", "current_win_streak", 0)
+
 # --- Theme ---
 
 ## AppTheme color key applied to the TitleLabel font color.

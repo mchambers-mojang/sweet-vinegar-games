@@ -5,6 +5,7 @@ extends Control
 ## this script never needs editing.
 
 const GameCard := preload("res://scripts/menu/game_card.gd")
+const HubResumeDrawerScript := preload("res://scripts/menu/resume_drawer.gd")
 const THREE_COLUMN_WIDTH := 520
 const FOUR_COLUMN_WIDTH := 840
 
@@ -17,9 +18,12 @@ const FOUR_COLUMN_WIDTH := 840
 @onready var replays_button: Button = %Footer/ReplaysButton
 @onready var achievements_button: Button = %Footer/AchievementsButton
 var resume_button: GameCard
+var resume_drawer: HubResumeDrawer
 
 ## Buttons created for each game entry, keyed by entry id.
 var _game_buttons: Dictionary = {}
+var _resume_section: VBoxContainer
+var _resumables: Array[Dictionary] = []
 
 ## Per-entry tap timestamps for "secret_tap" unlock, keyed by entry id.
 var _mouse_taps: Dictionary = {}
@@ -97,20 +101,148 @@ func _apply_game_order() -> void:
 
 
 func _build_resume() -> void:
-	var entry := GameRegistry.get_entry(GameSaveManager.get_last_played())
-	if not entry or not entry.unlock_rule.is_empty() or not entry.menu_config or not entry.menu_config.has_save_support:
+	_resumables = _collect_resumable_saves()
+	_sync_in_progress_badges()
+	if _resumables.is_empty():
 		return
-	var adapter := GameRegistry.create_save_adapter(entry.id)
-	if not adapter:
-		return
-	var data := adapter.restore_if_resumable()
-	if data.is_empty():
-		return
+
+	_resume_section = VBoxContainer.new()
+	_resume_section.name = "ResumeSection"
+	_resume_section.size_flags_horizontal = SIZE_EXPAND_FILL
+	_resume_section.mouse_filter = MOUSE_FILTER_PASS
+	_resume_section.add_theme_constant_override("separation", 8)
+	%Cards.add_child(_resume_section)
+	%Cards.move_child(_resume_section, 0)
+
+	_mount_hero_resume(_resumables[0])
+	if _resumables.size() > 1:
+		_ensure_resume_drawer()
+		resume_drawer.set_entries(_resumables.slice(1))
+
+
+func _collect_resumable_saves() -> Array[Dictionary]:
+	var by_id: Dictionary = {}
+	var registry_ids: Array[String] = []
+	for entry: GameEntry in GameRegistry.ENTRIES:
+		if not entry or not entry.unlock_rule.is_empty() or not entry.menu_config or not entry.menu_config.has_save_support:
+			continue
+		var adapter := GameRegistry.create_save_adapter(entry.id)
+		if not adapter:
+			continue
+		var data := adapter.restore_if_resumable()
+		if data.is_empty():
+			continue
+		by_id[entry.id] = {"entry": entry, "data": data}
+		registry_ids.append(entry.id)
+
+	var ordered: Array[Dictionary] = []
+	var seen: Dictionary = {}
+	for game_id: String in GameSaveManager.get_recent_played():
+		if by_id.has(game_id) and not seen.has(game_id):
+			ordered.append(by_id[game_id])
+			seen[game_id] = true
+	for game_id: String in registry_ids:
+		if not seen.has(game_id):
+			ordered.append(by_id[game_id])
+			seen[game_id] = true
+	return ordered
+
+
+func _sync_in_progress_badges() -> void:
+	var active_ids: Dictionary = {}
+	for item in _resumables:
+		active_ids[(item["entry"] as GameEntry).id] = true
+	for game_id: String in _game_buttons:
+		var card := _game_buttons[game_id] as GameCard
+		if card:
+			card.set_in_progress(active_ids.has(game_id))
+
+
+func _mount_hero_resume(item: Dictionary) -> void:
+	var entry := item["entry"] as GameEntry
+	var data := item["data"] as Dictionary
 	resume_button = GameCard.new(entry, data)
 	resume_button.add_theme_font_override("font", title_label.get_theme_font("font"))
 	resume_button.pressed.connect(entry.menu_config.resume_game.bind(data))
-	%Cards.add_child(resume_button)
-	%Cards.move_child(resume_button, 0)
+	_resume_section.add_child(resume_button)
+	_resume_section.move_child(resume_button, 0)
+
+
+func _ensure_resume_drawer() -> void:
+	if resume_drawer:
+		return
+	resume_drawer = HubResumeDrawerScript.new()
+	resume_drawer.resume_requested.connect(_on_drawer_resume_requested)
+	resume_drawer.quit_requested.connect(_on_drawer_quit_requested)
+	resume_drawer.layout_changed.connect(_on_resume_layout_changed)
+	_resume_section.add_child(resume_drawer)
+
+
+func _on_drawer_resume_requested(entry: GameEntry, data: Dictionary) -> void:
+	if entry and entry.menu_config:
+		entry.menu_config.resume_game(data)
+
+
+func _on_drawer_quit_requested(entry: GameEntry, data: Dictionary) -> void:
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Quit %s?" % entry.title
+	dialog.dialog_text = "Quit %s?\nYou'll lose your current progress." % entry.title
+	dialog.ok_button_text = "Quit game"
+	dialog.cancel_button_text = "Cancel"
+	MenuStyle.destructive_confirmation(self, dialog, func() -> void:
+		var adapter := GameRegistry.create_save_adapter(entry.id)
+		var saved: Dictionary = adapter.restore() if adapter else GameSaveManager.load_game(entry.id)
+		if saved.is_empty():
+			saved = data
+		if entry.menu_config:
+			entry.menu_config.record_abandon(saved)
+		ReplaySystem.abandon_saved_session(saved)
+		if adapter:
+			adapter.clear()
+		else:
+			GameSaveManager.clear_save(entry.id)
+		_dismiss_resumable(entry.id)
+	)
+
+
+func _dismiss_resumable(game_id: String) -> void:
+	for i in range(_resumables.size() - 1, -1, -1):
+		if (_resumables[i]["entry"] as GameEntry).id == game_id:
+			_resumables.remove_at(i)
+	_sync_in_progress_badges()
+
+	if _resumables.is_empty():
+		if resume_button:
+			resume_button.queue_free()
+			resume_button = null
+		if resume_drawer:
+			resume_drawer.queue_free()
+			resume_drawer = null
+		if _resume_section:
+			_resume_section.queue_free()
+			_resume_section = null
+		_on_resume_layout_changed()
+		return
+
+	var primary := _resumables[0]
+	if not resume_button or resume_button.entry.id != (primary["entry"] as GameEntry).id:
+		if resume_button:
+			_resume_section.remove_child(resume_button)
+			resume_button.queue_free()
+			resume_button = null
+		_mount_hero_resume(primary)
+
+	if _resumables.size() > 1:
+		_ensure_resume_drawer()
+		resume_drawer.set_entries(_resumables.slice(1))
+	elif resume_drawer:
+		resume_drawer.set_entries([])
+	_on_resume_layout_changed()
+
+
+func _on_resume_layout_changed() -> void:
+	_size_cards()
+	_update_scroll_cue.call_deferred()
 
 
 func _layout_gallery() -> void:
@@ -140,6 +272,8 @@ func _size_cards() -> void:
 		var banner_height := clampf(game_scroll.size.x * 0.51, 144, 194) if columns == 2 else 166.0
 		resume_button.custom_minimum_size.y = banner_height
 		available -= banner_height + gap
+		if resume_drawer and resume_drawer.visible:
+			available -= _resume_drawer_height() + 8.0
 	var visible_count := 0
 	for button: Button in game_buttons_container.get_children():
 		if button.visible:
@@ -149,11 +283,18 @@ func _size_cards() -> void:
 	var min_height := maxf(114, floorf(width * 0.8))
 	var height := floorf((available + gap) / rows - gap)
 	if height < min_height:
-		var full_rows := floorf((available + gap) / (width + gap))
+		var full_rows := maxf(0.0, floorf((available + gap) / (width + gap)))
 		height = floorf((available + gap) / (full_rows + 0.6) - gap)
 	height = clampf(height, min_height, maxf(min_height, width))
 	for button: Button in game_buttons_container.get_children():
 		button.custom_minimum_size.y = height
+
+
+func _resume_drawer_height() -> float:
+	if not resume_drawer or not resume_drawer.visible:
+		return 0.0
+	var h := resume_drawer.get_combined_minimum_size().y
+	return h if h > 0.0 else 44.0
 
 
 func _update_scroll_cue() -> void:
@@ -168,11 +309,16 @@ func _apply_theme() -> void:
 	add_theme_stylebox_override("panel", style)
 	$Sky.visible = neon
 	# Keep illustrated highlights below the neon environment's bloom threshold.
-	%Content.modulate = Color(0.81, 0.81, 0.81) if AppTheme.is_neon else Color.WHITE
+	%Content.modulate = Color(0.81, 0.81, 0.81) if AppTheme.uses_glow() else Color.WHITE
 	%ScrollCue.modulate = style.bg_color
 	title_label.add_theme_color_override("font_color", MenuStyle.ink())
 	subtitle_label.add_theme_color_override("font_color", MenuStyle.accent())
 	MenuStyle.circle(settings_button)
+	if resume_drawer:
+		resume_drawer.apply_theme()
+	for card in _game_buttons.values():
+		if card is GameCard and (card as GameCard).in_progress:
+			(card as GameCard).queue_redraw()
 
 
 func _on_title_gui_input(event: InputEvent) -> void:
