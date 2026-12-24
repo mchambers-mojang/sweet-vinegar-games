@@ -1,0 +1,464 @@
+extends GutTest
+
+const TUTORIAL_SCENE := preload("res://scenes/components/micro_tutorial.tscn")
+const ROOT := "user://test_micro_tutorial/"
+
+var _settings_path: String
+var _save_path: String
+var _mode_backup: String
+var _custom_palettes_backup: Array
+var _active_custom_backup: int
+var _particle_backup: bool
+var _sound_backup: bool
+var _haptic_backup: bool
+
+
+func before_each() -> void:
+	_settings_path = PlatformSettings.save_path
+	_save_path = GameSaveManager.save_path
+	_mode_backup = AppTheme.palette.get_mode()
+	_custom_palettes_backup = AppTheme.palette.custom_palettes.duplicate(true)
+	_active_custom_backup = AppTheme.palette.active_custom_palette_index
+	_particle_backup = PlatformSettings.particle_effects_enabled
+	_sound_backup = PlatformSettings.sound_enabled
+	_haptic_backup = PlatformSettings.haptic_enabled
+
+	PlatformSettings.save_path = ROOT + "settings.cfg"
+	GameSaveManager.save_path = ROOT + "saves.cfg"
+	PlatformSettings.sound_enabled = false
+	PlatformSettings.haptic_enabled = false
+	PlatformSettings.save_settings()
+
+
+func after_each() -> void:
+	SceneTransition.cancel_transition()
+	AppTheme.palette.custom_palettes = _custom_palettes_backup.duplicate(true)
+	AppTheme.palette.active_custom_palette_index = _active_custom_backup
+	AppTheme.palette.set_mode(_mode_backup)
+	PlatformSettings.particle_effects_enabled = _particle_backup
+	PlatformSettings.sound_enabled = _sound_backup
+	PlatformSettings.haptic_enabled = _haptic_backup
+	PlatformSettings.save_path = _settings_path
+	GameSaveManager.save_path = _save_path
+	PlatformSettings.load_settings()
+
+	var dir := DirAccess.open(ROOT)
+	if dir:
+		for filename in dir.get_files():
+			DirAccess.remove_absolute(ROOT + filename)
+		DirAccess.remove_absolute(ROOT)
+
+
+func _mount_tutorial(game_id: String, vp_size := Vector2i(390, 844)) -> MicroTutorial:
+	var viewport := SubViewport.new()
+	viewport.size = vp_size
+	add_child_autofree(viewport)
+	viewport.notify_mouse_entered()
+	var tutorial := TUTORIAL_SCENE.instantiate() as MicroTutorial
+	tutorial.reduce_motion = true
+	viewport.add_child(tutorial)
+	assert_true(tutorial.setup(game_id), "Should initialize tutorial for %s" % game_id)
+	return tutorial
+
+
+func _click(control: Control, local_pos: Vector2) -> void:
+	var pt := control.get_global_transform() * local_pos
+	var vp := control.get_viewport()
+	vp.push_input(GutInputFactory.mouse_left_button_down(pt), true)
+	vp.push_input(GutInputFactory.mouse_left_button_up(pt), true)
+
+
+func _right_click(control: Control, local_pos: Vector2) -> void:
+	var pt := control.get_global_transform() * local_pos
+	var vp := control.get_viewport()
+	vp.push_input(GutInputFactory.mouse_right_button_down(pt), true)
+	vp.push_input(GutInputFactory.mouse_right_button_up(pt), true)
+
+
+func _drag_mouse(control: Control, from_pos: Vector2, to_pos: Vector2) -> void:
+	var vp := control.get_viewport()
+	var a := control.get_global_transform() * from_pos
+	var b := control.get_global_transform() * to_pos
+	vp.push_input(GutInputFactory.mouse_left_button_down(a), true)
+	var motion := GutInputFactory.mouse_motion(b)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	vp.push_input(motion, true)
+	vp.push_input(GutInputFactory.mouse_left_button_up(b), true)
+
+
+func _touch_tap(control: Control, local_pos: Vector2) -> void:
+	var pt := control.get_global_transform() * local_pos
+	var vp := control.get_viewport()
+	var down := InputEventScreenTouch.new()
+	down.index = 0
+	down.pressed = true
+	down.position = pt
+	vp.push_input(down, true)
+	var up := InputEventScreenTouch.new()
+	up.index = 0
+	up.pressed = false
+	up.position = pt
+	vp.push_input(up, true)
+
+
+func _touch_drag(control: Control, from_pos: Vector2, to_pos: Vector2) -> void:
+	var vp := control.get_viewport()
+	var a := control.get_global_transform() * from_pos
+	var b := control.get_global_transform() * to_pos
+	var down := InputEventScreenTouch.new()
+	down.index = 0
+	down.pressed = true
+	down.position = a
+	vp.push_input(down, true)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = b
+	vp.push_input(drag, true)
+	var up := InputEventScreenTouch.new()
+	up.index = 0
+	up.pressed = false
+	up.position = b
+	vp.push_input(up, true)
+
+
+func _slitherlink_edge_mid(tutorial: MicroTutorial, edge_idx: int) -> Vector2:
+	return tutorial._slitherlink_edge_midpoint(edge_idx)
+
+
+func test_slitherlink_tutorial_steps_nudges_completion_and_replay() -> void:
+	var tutorial := _mount_tutorial("slitherlink")
+	await wait_process_frames(3)
+	var board := tutorial.active_board as SlitherlinkBoard
+	var logic := tutorial.active_logic as SlitherlinkLogic
+	assert_not_null(board)
+	assert_not_null(logic)
+	assert_eq(tutorial.steps.size(), 3)
+	assert_eq(tutorial.step_index, 0)
+	assert_false(logic.solved())
+
+	# Tapping an off-target edge gently nudges without mutating logic state
+	var wrong_edge := MicroTutorial._find_slitherlink_edge(logic, 0, 1)
+	var before_values := logic.values.duplicate()
+	_click(board, _slitherlink_edge_mid(tutorial, wrong_edge))
+	await wait_process_frames(1)
+	assert_eq(tutorial.step_index, 0, "Off-target tap should not advance step")
+	assert_eq(logic.values, before_values, "Off-target tap should not mutate board")
+	assert_true(tutorial.get_node("%NudgeCard").visible, "Nudge card should appear on off-target move")
+	assert_false(tutorial.last_nudge.is_empty())
+
+	# Right-clicking the target edge nudges rather than placing an X
+	var edge0 := int(tutorial.steps[0]["edge"])
+	_right_click(board, _slitherlink_edge_mid(tutorial, edge0))
+	await wait_process_frames(1)
+	assert_eq(tutorial.step_index, 0)
+	assert_eq(logic.values[edge0], SlitherlinkLogic.EMPTY)
+
+	# Complete all 3 real moves through SlitherlinkBoard input
+	watch_signals(tutorial)
+	for i in 3:
+		var target_edge := int(tutorial.steps[i]["edge"])
+		_click(board, _slitherlink_edge_mid(tutorial, target_edge))
+		await wait_process_frames(2)
+		assert_eq(logic.values[target_edge], SlitherlinkLogic.LINE)
+		assert_eq(tutorial.step_index, i + 1)
+
+	assert_true(logic.solved(), "Slitherlink mini-board should be genuinely solved")
+	assert_true(tutorial.is_completed)
+	assert_signal_emitted(tutorial, "completed")
+	assert_true(tutorial.get_node("%CompleteCard").visible)
+	assert_false(tutorial.get_node("%NudgeCard").visible)
+
+	# Replay resets back to move 1 cleanly
+	tutorial.get_node("%ReplayButton").pressed.emit()
+	await wait_process_frames(2)
+	assert_false(tutorial.is_completed)
+	assert_eq(tutorial.step_index, 0)
+	assert_false((tutorial.active_logic as SlitherlinkLogic).solved())
+	assert_true(tutorial.get_node("%CoachCard").visible)
+	assert_false(tutorial.get_node("%CompleteCard").visible)
+
+
+func test_charge_grid_tutorial_drag_tap_touch_and_mistake_nudge() -> void:
+	var tutorial := _mount_tutorial("charge_grid")
+	await wait_process_frames(3)
+	var board := tutorial.active_board as ChargeGridBoard
+	var logic := tutorial.active_logic as ChargeGridLogic
+	assert_not_null(board)
+	assert_not_null(logic)
+	assert_eq(Vector2i(logic.width, logic.height), Vector2i(4, 3))
+
+	# Classic beginner mistake: moving 4 -> A first would strand 3
+	var before := logic.values.duplicate()
+	_drag_mouse(board, board.cell_rect(1).get_center(), board.cell_rect(0).get_center())
+	await wait_process_frames(1)
+	assert_eq(tutorial.step_index, 0)
+	assert_eq(logic.values, before)
+	assert_string_contains(tutorial.last_nudge, "stranded")
+
+	# Move 1 via mouse drag: 3 (cell 5) -> 4 (cell 1) = 7, leaving cell 5 dark (0)
+	_drag_mouse(board, board.cell_rect(5).get_center(), board.cell_rect(1).get_center())
+	await wait_process_frames(2)
+	assert_eq(tutorial.step_index, 1)
+	assert_eq(logic.values[1], 7)
+	assert_eq(logic.values[5], 0)
+	assert_false(tutorial.get_node("%NudgeCard").visible)
+
+	# Move 2 via tap-source then tap-target: 7 (cell 1) -> Battery A (cell 0)
+	_click(board, board.cell_rect(1).get_center())
+	await wait_process_frames(1)
+	assert_eq(board.selected, 1)
+	_click(board, board.cell_rect(0).get_center())
+	await wait_process_frames(2)
+	assert_eq(tutorial.step_index, 2)
+	assert_eq(logic.values[0], 0, "Battery A should be completely filled")
+	assert_eq(tutorial.get_node("%MeterA").value, 7.0)
+
+	# Move 3 via touch drag: 5 (cell 7) -> Battery B (cell 11)
+	_touch_drag(board, board.cell_rect(7).get_center(), board.cell_rect(11).get_center())
+	await wait_process_frames(2)
+	assert_true(logic.is_completed)
+	assert_true(tutorial.is_completed)
+	assert_eq(tutorial.get_node("%MeterB").value, 5.0)
+	assert_true(tutorial.get_node("%CompleteCard").visible)
+
+
+func test_domino_weave_tutorial_touch_tap_rotate_and_drag() -> void:
+	var tutorial := _mount_tutorial("domino_weave")
+	await wait_process_frames(3)
+	var board := tutorial.active_board as DominoWeaveBoard
+	var logic := tutorial.active_logic as DominoWeaveLogic
+	assert_not_null(board)
+	assert_not_null(logic)
+	assert_eq(logic.placed_count, 1, "Anchor domino should start placed")
+	assert_true(tutorial.get_node("%RotateButton").visible)
+
+	# Trying to place wrong domino (slot 2) into top region nudges without mutating
+	_drag_mouse(board, board.tray_rect(2).get_center(),
+			board.cell_rect(1).merge(board.cell_rect(2)).get_center())
+	await wait_process_frames(1)
+	assert_eq(tutorial.step_index, 0)
+	assert_eq(logic.placed_count, 1)
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+
+	# Move 1 via touch tap-to-place: tap slot 0 in tray, then tap cell 1 in Region 7
+	_touch_tap(board, board.tray_rect(0).get_center())
+	await wait_process_frames(1)
+	assert_eq(board.selected, 0)
+	_touch_tap(board, board.cell_rect(1).get_center())
+	await wait_process_frames(2)
+	assert_eq(tutorial.step_index, 1)
+	assert_eq(logic.placed_count, 2)
+	assert_eq(logic.placements[0], Vector2i(1, 2))
+
+	# Move 2: trying to drop [3|3] horizontally across (7, 8) nudges to rotate vertical first
+	# and keeps slot 1 selected so either Rotate or a single tap on the tile turns it vertical
+	_drag_mouse(board, board.tray_rect(1).get_center(),
+			board.cell_rect(7).merge(board.cell_rect(8)).get_center())
+	await wait_process_frames(1)
+	assert_eq(tutorial.step_index, 1)
+	assert_eq(board.selected, 1)
+	assert_false(board.vertical)
+	assert_string_contains(tutorial.last_nudge, "Rotate")
+
+	# Tapping the selected tile turns it vertical, and Rotate cycles it back and forth
+	_touch_tap(board, board.tray_rect(1).get_center())
+	await wait_process_frames(1)
+	assert_true(board.vertical, "Tapping selected domino should turn it vertical")
+	tutorial.get_node("%RotateButton").pressed.emit()
+	await wait_process_frames(1)
+	assert_false(board.vertical, "Rotate button should turn domino back horizontal")
+	tutorial.get_node("%RotateButton").pressed.emit()
+	await wait_process_frames(1)
+	assert_true(board.vertical, "Rotate button should turn selected domino vertical again")
+	_touch_tap(board, board.cell_rect(8).get_center())
+	await wait_process_frames(2)
+	assert_eq(tutorial.step_index, 2)
+	assert_eq(logic.placed_count, 3)
+
+	# Move 3 via mouse drag from tray slot 2 onto Region 5 (cells 6, 7)
+	_drag_mouse(board, board.tray_rect(2).get_center(),
+			board.cell_rect(6).merge(board.cell_rect(7)).get_center())
+	await wait_process_frames(2)
+	assert_true(logic.is_completed)
+	assert_true(tutorial.is_completed)
+	assert_true(tutorial.get_node("%CompleteCard").visible)
+
+
+func test_persistence_skip_and_start_playing_cta() -> void:
+	for gid in MicroTutorial.SUPPORTED_GAMES:
+		assert_false(MicroTutorial.has_seen(gid), "%s should default to unseen" % gid)
+
+	# Present on a host and click Skip -> marks seen, calls finish callback, cleans up overlay
+	var host := Control.new()
+	add_child_autofree(host)
+	var called := [false]
+	var skip_emitted := [false]
+	var tutorial := MicroTutorial.present(host, "slitherlink", func() -> void: called[0] = true)
+	assert_not_null(tutorial)
+	tutorial.skipped.connect(func() -> void: skip_emitted[0] = true)
+	await wait_process_frames(2)
+	tutorial.get_node("%SkipButton").pressed.emit()
+	await wait_process_frames(2)
+	assert_true(skip_emitted[0], "Skip should emit skipped signal")
+	assert_true(called[0], "Skip should invoke continuation callback")
+	assert_true(MicroTutorial.has_seen("slitherlink"), "Skip should persist seen_slitherlink")
+	assert_false(MicroTutorial.has_seen("charge_grid"), "Other games remain unseen")
+	assert_false(is_instance_valid(tutorial), "Overlay should free cleanly on skip")
+	assert_null(host.get_node_or_null(MicroTutorial.LAYER_NAME), "CanvasLayer wrapper should free cleanly")
+
+	# Escape key also skips cleanly without trapping the player
+	var esc_called := [false]
+	var dw := MicroTutorial.present(host, "domino_weave", func() -> void: esc_called[0] = true)
+	await wait_process_frames(2)
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	dw._unhandled_input(esc)
+	await wait_process_frames(2)
+	assert_true(esc_called[0], "Escape should skip and invoke continuation callback")
+	assert_true(MicroTutorial.has_seen("domino_weave"))
+
+	# Present Charge Grid, complete all 3 moves, click Start Playing -> persists seen
+	var done_called := [false]
+	var cg := MicroTutorial.present(host, "charge_grid", func() -> void: done_called[0] = true)
+	await wait_process_frames(2)
+	for step in cg.steps:
+		cg._on_charge_grid_move_requested(int(step["source"]), int(step["target"]))
+	await wait_process_frames(2)
+	assert_true(cg.is_completed)
+	cg.get_node("%StartPlayingButton").pressed.emit()
+	await wait_process_frames(2)
+	assert_true(done_called[0], "Start Playing CTA should invoke continuation callback")
+	assert_true(MicroTutorial.has_seen("charge_grid"))
+
+
+func test_how_to_play_shows_interactive_guide_only_for_supported_games_and_launches() -> void:
+	var host := Control.new()
+	add_child_autofree(host)
+
+	# Unsupported game: no interactive guide action button
+	HowToPlay.show_for(host, "sudoku", "sudoku")
+	await wait_process_frames(2)
+	var sudoku_dialog := host.find_children("*", "GameDialog", true, false)[0] as GameDialog
+	var sudoku_guide_btn := _find_button_by_text(sudoku_dialog, "Interactive guide (3 moves)")
+	assert_null(sudoku_guide_btn, "Unsupported games should not show interactive guide button")
+	sudoku_dialog.confirmed.emit()
+	await wait_process_frames(2)
+
+	# Supported games: button appears and launches real MicroTutorial
+	for gid in MicroTutorial.SUPPORTED_GAMES:
+		HowToPlay.show_for(host, gid, gid)
+		await wait_process_frames(2)
+		var dialogs := host.find_children("*", "GameDialog", true, false)
+		assert_eq(dialogs.size(), 1, "Dialog should open for %s" % gid)
+		var dialog := dialogs[0] as GameDialog
+		var guide_btn := _find_button_by_text(dialog, "Interactive guide (3 moves)")
+		assert_not_null(guide_btn, "%s How to Play should offer Interactive guide button" % gid)
+		guide_btn.pressed.emit()
+		await wait_process_frames(2)
+		var tutorials := host.find_children("*", "MicroTutorial", true, false)
+		assert_eq(tutorials.size(), 1, "Clicking interactive guide should launch MicroTutorial for %s" % gid)
+		var tut := tutorials[0] as MicroTutorial
+		assert_eq(tut.game_id, gid)
+		tut.skip_tutorial()
+		await wait_process_frames(2)
+
+
+func test_first_play_menu_flow_for_slitherlink_and_domino_weave() -> void:
+	for pair in [
+		{"scene": Scenes.SLITHERLINK_MENU, "id": "slitherlink"},
+		{"scene": Scenes.DOMINO_WEAVE_MENU, "id": "domino_weave"},
+	]:
+		var game_id: String = pair["id"]
+		MicroTutorial.mark_seen(game_id, false)
+		var menu := (load(pair["scene"]) as PackedScene).instantiate() as GameMenu
+		add_child_autofree(menu)
+		await wait_process_frames(2)
+
+		# First play with no save opens the micro-tutorial instead of navigating directly
+		menu._on_new_game_pressed()
+		await wait_process_frames(2)
+		var tutorials := menu.find_children("*", "MicroTutorial", true, false)
+		assert_eq(tutorials.size(), 1, "%s menu should show tutorial on first New Game" % game_id)
+		var tut := tutorials[0] as MicroTutorial
+		assert_eq(tut.game_id, game_id)
+
+		# Prevent actual SceneTransition scene swap from tearing down the test runner
+		tut.closed.disconnect(tut.closed.get_connections()[0]["callable"])
+		tut.skip_tutorial()
+		await wait_process_frames(2)
+		assert_true(MicroTutorial.has_seen(game_id), "Closing tutorial should mark %s seen" % game_id)
+		menu.queue_free()
+		await wait_process_frames(2)
+
+
+func test_responsive_layout_portrait_and_wide_plus_theme_contrast() -> void:
+	var dark_custom := AppTheme.palette.add_custom_palette(
+		"TestDarkCustom",
+		Color(0.06, 0.04, 0.14),
+		Color(0.0, 1.8, 1.6),
+		Color(2.0, 0.35, 1.5),
+		Color(2.0, 0.15, 0.25)
+	)
+	var light_custom := AppTheme.palette.add_custom_palette(
+		"TestLightCustom",
+		Color(0.95, 0.94, 0.91),
+		Color(0.10, 0.28, 0.55),
+		Color(0.58, 0.14, 0.42),
+		Color(0.72, 0.12, 0.14)
+	)
+
+	for gid in MicroTutorial.SUPPORTED_GAMES:
+		var tutorial := _mount_tutorial(gid, Vector2i(390, 844))
+		var vp := tutorial.get_viewport() as SubViewport
+		for vp_size: Vector2i in [Vector2i(390, 844), Vector2i(1280, 844)]:
+			vp.size = vp_size
+			await wait_process_frames(3)
+			var bounds := Rect2(Vector2.ZERO, Vector2(vp_size))
+			for node_path in ["%TopBar", "%CoachPanel", "%StatusStrip", "%BoardFrame", "%FooterBar"]:
+				var ctrl := tutorial.get_node(node_path) as Control
+				assert_true(bounds.encloses(ctrl.get_global_rect()),
+						"%s %s should fit inside %s (got %s)" % [gid, node_path, str(vp_size), str(ctrl.get_global_rect())])
+			var board_rect: Rect2 = tutorial.get_node("%BoardFrame").get_global_rect()
+			var coach_rect: Rect2 = tutorial.get_node("%CoachPanel").get_global_rect()
+			assert_false(board_rect.intersects(coach_rect),
+					"%s board and coach panel must not overlap at %s" % [gid, str(vp_size)])
+			assert_gt(tutorial.active_board.grid_rect().size.x, 160.0,
+					"%s board should remain generous at %s" % [gid, str(vp_size)])
+
+		# Verify live theme switching across Light, Dark, Neon, Dark Custom, Light Custom
+		for mode_cfg in [
+			{"mode": "light", "idx": -1, "glow": false},
+			{"mode": "dark", "idx": -1, "glow": false},
+			{"mode": "neon", "idx": -1, "glow": true},
+			{"mode": "custom", "idx": dark_custom, "glow": true},
+			{"mode": "custom", "idx": light_custom, "glow": false},
+		]:
+			if int(mode_cfg["idx"]) >= 0:
+				AppTheme.palette.active_custom_palette_index = int(mode_cfg["idx"])
+			AppTheme.set_theme_mode(str(mode_cfg["mode"]))
+			await wait_process_frames(2)
+
+			var expected_tint := Color(0.7, 0.7, 0.7) if bool(mode_cfg["glow"]) else Color.WHITE
+			assert_eq(tutorial.get_node("%CoachPanel").modulate, expected_tint,
+					"Chrome tint should follow AppTheme.uses_glow() for %s" % str(mode_cfg))
+			assert_eq(tutorial.get_node("%BoardFrame").modulate, Color.WHITE,
+					"Board container should not double-tint GlassBoard")
+
+			# Check WCAG >= 4.5:1 contrast on Coach instruction & why text against card surface
+			var bg: Color = tutorial.get_node("%Backdrop").color
+			var coach_box := tutorial.get_node("%CoachCard").get_theme_stylebox("panel") as StyleBoxFlat
+			var surface := bg.blend(coach_box.bg_color)
+			var inst_color: Color = tutorial.get_node("%CoachInstruction").get_theme_color("font_color")
+			var why_color: Color = tutorial.get_node("%CoachWhy").get_theme_color("font_color")
+			assert_gte(ThemePalette.contrast_ratio(inst_color, surface), 4.5,
+					"Instruction contrast >= 4.5:1 in %s" % str(mode_cfg))
+			assert_gte(ThemePalette.contrast_ratio(why_color, surface), 4.5,
+					"Why text contrast >= 4.5:1 in %s" % str(mode_cfg))
+
+
+func _find_button_by_text(root: Node, text: String) -> Button:
+	for btn: Button in root.find_children("*", "Button", true, false):
+		if btn.text == text:
+			return btn
+	return null
