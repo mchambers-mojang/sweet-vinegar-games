@@ -142,9 +142,10 @@ func use_hint() -> int:
 			if step.required < Solver.AREA:
 				hint_cell = step.required
 			match step.rank:
-				1: hint_text = "Only this tile fits the highlighted square."
-				2: hint_text = "This tile has just one possible position."
-				3: hint_text = "Other fits would strand an odd number of squares."
+				Solver.RANK_SQUARE: hint_text = "Only this tile fits the highlighted square."
+				Solver.RANK_TILE: hint_text = "This tile has just one possible position."
+				Solver.RANK_ISLAND: hint_text = "Other fits would strand an odd number of squares."
+				Solver.RANK_CHAIN: hint_text = "Other fits force a dead end within a few moves."
 			return move(step.slot, step.cells)
 	return -1
 

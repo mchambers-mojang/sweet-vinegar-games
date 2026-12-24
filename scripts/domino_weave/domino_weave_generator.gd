@@ -5,7 +5,7 @@ extends RefCounted
 ## a complete forced-move trace. No scene tree or global RNG.
 const Solver := preload("res://scripts/domino_weave/domino_weave_solver.gd")
 const Clue := Solver.Clue
-const ATTEMPTS := 32
+const ATTEMPTS := 64
 
 var _rng := RandomNumberGenerator.new()
 var _tray: Array[Vector2i] = []
@@ -38,7 +38,7 @@ func generate(count: int, puzzle_seed: int, cancel := Callable()) -> DominoWeave
 		if not _deducible():
 			continue
 		_partition()
-		if _stopped() or _linked_squares() < count or not _relax():
+		if _stopped() or _linked_squares() < count or not _relax() or not _challenging():
 			continue
 		if _solver.count_solutions(_clues) == 1 and _solver.solutions[0] == _answer and not _stopped():
 			return DominoWeaveLogic.new(_board, _tray, _clues, _steps)
@@ -51,6 +51,20 @@ func _deducible() -> bool:
 		return false
 	_steps = trace
 	return true
+
+
+## At least a third of placements must need more than a single-square
+## deduction. Larger trays also require more short chains of reasoning.
+func _challenging() -> bool:
+	var direct := 0
+	var chains := 0
+	for step in _steps:
+		if step.rank == Solver.RANK_SQUARE:
+			direct += 1
+		elif step.rank == Solver.RANK_CHAIN:
+			chains += 1
+	var min_chains := 1 + (_tray.size() - DominoWeaveLogic.MIN_TILES) / 2
+	return direct * 3 <= _tray.size() * 2 and chains >= min_chains
 
 
 func _stopped() -> bool:
@@ -150,8 +164,7 @@ func _partition() -> void:
 
 func _relax() -> bool:
 	_shuffle(_clues)
-	# Loosen singletons first. Reject early if more than a quarter of
-	# the board would be revealed by single-square totals.
+	# Loosen singletons first so we can reject giveaway-heavy boards early.
 	_clues.sort_custom(func(a: Clue, b: Clue) -> bool: return a.cells.size() < b.cells.size())
 	var givens := 0
 	var has_free := false
@@ -161,34 +174,36 @@ func _relax() -> bool:
 		var sum_clue := _clues[i]
 		var cells := sum_clue.cells
 		var total := sum_clue.target
+		var maximum := cells.size() * 6
 		var options: Array[Clue] = []
-		if 0 < total and total < cells.size() * 6 - 1:
-			options.append(Clue.new(cells, "less", total + 1))
-		if 1 < total and total < cells.size() * 6:
-			options.append(Clue.new(cells, "more", total - 1))
+		# Even at the extremes, leave at least two possible totals.
+		if total < maximum - 1:
+			options.append(Clue.new(cells, "less", maxi(2, total + 1)))
+		if 1 < total:
+			options.append(Clue.new(cells, "more", mini(maximum - 2, total - 1)))
 		if not has_free and (cells.size() == 1 or _linked_squares() - cells.size() >= _tray.size()):
 			options.append(Clue.new(cells, "free"))
+		_shuffle(options)
 		if cells.size() > 1:
 			var values := {}
 			for cell in cells:
 				values[_pips[cell]] = true
 			if values.size() == 1:
-				options.append(Clue.new(cells, "same"))
+				options.push_front(Clue.new(cells, "same"))
 			elif values.size() == cells.size():
-				options.append(Clue.new(cells, "distinct"))
-		_shuffle(options)
-		# Try both bounds on single squares to avoid too many given faces.
+				options.push_front(Clue.new(cells, "distinct"))
 		for option in options:
 			_clues[i] = option
 			if _deducible():
 				has_free = has_free or option.kind == "free"
 				break
 			_clues[i] = sum_clue
-			if cells.size() > 1 or _stopped():
+			if _stopped():
 				break
-		if cells.size() == 1 and _clues[i] == sum_clue:
-			givens += 1
-			if givens > _tray.size() / 2:
+		# A zero or maximum sum gives away every face in the region.
+		if _clues[i] == sum_clue and (cells.size() == 1 or total == 0 or total == maximum):
+			givens += cells.size()
+			if givens > _tray.size() / 3:
 				return false
 	return true
 

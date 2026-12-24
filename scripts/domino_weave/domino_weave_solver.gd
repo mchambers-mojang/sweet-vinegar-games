@@ -12,6 +12,8 @@ const LEFT_EDGE := BOARD_BITS / ((1 << WIDTH) - 1)
 const RIGHT_EDGE := LEFT_EDGE << (WIDTH - 1)
 const UNVERIFIED := -1
 
+enum { RANK_SQUARE = 1, RANK_TILE, RANK_ISLAND, RANK_CHAIN }
+
 
 class Clue:
 	const KINDS := ["sum", "less", "more", "same", "distinct", "free"]
@@ -251,7 +253,8 @@ func _search(free: int, pool: Array[Move]) -> void:
 			return
 
 
-## No search or planted answer here. A partial trace means deductions stalled.
+## Use the simplest available deduction, never the planted answer or the
+## solution counter. A partial trace means deductions stalled.
 func deduce(clues: Array[Clue]) -> Array[Dictionary]:
 	_reset(clues)
 	var steps: Array[Dictionary] = []
@@ -263,7 +266,7 @@ func deduce(clues: Array[Clue]) -> Array[Dictionary]:
 		pool = _legal(free, pool)
 		var required := _fewest(free, pool)
 		var choice := _forced(required, pool)
-		var rank := 1 if required < AREA else 2
+		var rank := RANK_SQUARE if required < AREA else RANK_TILE
 		if not choice:
 			var viable: Array[Move] = []
 			for move in pool:
@@ -273,7 +276,10 @@ func deduce(clues: Array[Clue]) -> Array[Dictionary]:
 			# should be justifiable from its visible board, not hidden history.
 			required = _fewest(free, viable)
 			choice = _forced(required, viable)
-			rank = 3
+			rank = RANK_ISLAND
+			if not choice:
+				choice = _supported_fit(free, required, viable)
+				rank = RANK_CHAIN
 		if not choice:
 			break
 		steps.append({"rank": rank, "required": required, "slot": choice.slot, "cells": choice.cells})
@@ -290,3 +296,43 @@ func _forced(required: int, moves: Array[Move]) -> Move:
 				return null
 			only = move
 	return only
+
+
+## Compare at most three fits. An alternative is impossible if it strands a
+## square or tile immediately or after a short chain of forced placements.
+func _supported_fit(free: int, required: int, moves: Array[Move]) -> Move:
+	var options: Array[Move] = []
+	for move in moves:
+		if (1 << required) & move.cover:
+			options.append(move)
+			if options.size() > 3:
+				return null
+	var only: Move
+	for move in options:
+		if _cancel.is_valid() and _cancel.call():
+			return null
+		if _has_support(free, move, moves, 2):
+			if only:
+				return null
+			only = move
+	return only
+
+
+func _has_support(free: int, move: Move, pool: Array[Move], depth: int) -> bool:
+	var remaining := free ^ move.cover
+	if not remaining:
+		return true
+	if not _even_islands(remaining & BOARD_BITS):
+		return false
+	_put(move)
+	var moves := _legal(remaining, pool)
+	var supported := 0
+	for other in moves:
+		supported |= other.cover
+	var possible := supported == remaining
+	if possible and depth > 0:
+		var forced := _forced(_fewest(remaining, moves), moves)
+		if forced:
+			possible = _has_support(remaining, forced, moves, depth - 1)
+	_remove(move)
+	return possible

@@ -1,7 +1,7 @@
 extends GameScreen
 
 const Logic := preload("res://scripts/domino_weave/domino_weave_logic.gd")
-const BASE_BUDGET_MS := 250
+const BASE_BUDGET_MS := 600
 
 var logic: DominoWeaveLogic
 var is_paused := false

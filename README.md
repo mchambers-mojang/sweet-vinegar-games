@@ -35,7 +35,9 @@ Fill two batteries exactly on a 4×3, 4×4 or 5×4 circuit. Drag a number onto a
 Choose **Classic** for one crown per row, column and outlined region, or **Double Crown** for two of each on an 8×8, 9×9 or 10×10 board. Crowns cannot touch, even diagonally. Tap to cycle through a mark, a crown and an empty square. Swipe from an empty square to mark a path or from a mark to erase. In Double Crown, right-click to toggle a crown directly. Both variants share one save slot but have separate best times and leaderboards.
 
 ### Domino Weave
-Choose 8, 9, 10, 11 or 12 dominoes and fit them across colored regions. Match pip totals, strict inequalities, equal faces or all-different faces. Drag either end to its square, or select a tile and tap the board or swipe across two squares. Tap the selected tile again, use Rotate (R), or right-click while dragging to turn it 90 degrees. Flip swaps its ends; Return puts it back in the tray. Every generated board has one physical solution and a sequence of forced moves.
+Choose 8, 9, 10, 11 or 12 dominoes and fit them across colored regions. Match pip totals, strict inequalities, equal faces or all-different faces. When two tiles fit, follow what each would force in the neighboring regions. One choice may leave another tile with nowhere to go. Larger trays require more of these deductions. Every generated board has one physical solution and a sequence of forced moves.
+
+Drag either end to its square, or select a tile and tap the board or swipe across two squares. Tap the selected tile again, use Rotate (R), or right-click while dragging to turn it 90 degrees. Flip swaps its ends; Return puts it back in the tray.
 
 ### Shikaku
 Rectangle-partitioning puzzle with multiple grid sizes and timed play.

@@ -37,6 +37,27 @@ func test_blank_orientation_doubles_and_strict_clues() -> void:
 	assert_eq(Clue.new([0, 1, 2], "same").status(partial), Clue.CONFLICT)
 
 
+func test_chain_rules_out_a_fit_that_leaves_another_tile_nowhere_to_go() -> void:
+	# Both 0-3 and 2-3 fit the left column. With 0-3 there, the middle
+	# column needs two threes and the right total of 2 rules out the 1-2.
+	var clues: Array[Clue] = [
+		Clue.new([0, 1], "sum", 3), Clue.new([2, 7], "sum", 2),
+		Clue.new([5], "sum", 3), Clue.new([6], "sum", 3),
+	]
+	var pieces: Array[Vector2i] = [Vector2i(0, 3), Vector2i(2, 3), Vector2i(1, 2)]
+	var board := 0b00111_00111
+	var solver := Solver.new(board, pieces)
+	var steps := solver.deduce(clues)
+	assert_eq(steps.size(), 3)
+	assert_eq(steps[0].rank, Solver.RANK_CHAIN)
+	var game := DominoWeaveLogic.new(board, pieces, clues, steps)
+	assert_eq(game.use_hint(), 1)
+	assert_eq(game.placements[1], Vector2i(0, 5))
+	assert_false(game.hint_text.is_empty())
+	assert_eq(solver.count_solutions(clues), 1)
+	assert_eq(solver.solutions[0][1], game.placements[1])
+
+
 func test_every_size_generates_repeatable_unique_boards_solved_by_hints() -> void:
 	var generator := DominoWeaveGenerator.new()
 	for count in [8, 9, 10, 11, 12]:
@@ -49,6 +70,16 @@ func test_every_size_generates_repeatable_unique_boards_solved_by_hints() -> voi
 			assert_eq(logic.pieces.size(), count)
 			assert_eq(generator.generate(count, sample).board_state(), state)
 			assert_eq(DominoWeaveLogic.from_board_state(state).board_state(), state)
+			var revealed := 0
+			for clue in logic.clues:
+				var domain := clue.domain(logic.pips)
+				if (domain & (domain - 1)) == 0:
+					revealed += clue.cells.size()
+			assert_lte(revealed, count / 3)
+			var direct := logic.steps.filter(func(step): return step.rank == Solver.RANK_SQUARE)
+			var chains := logic.steps.filter(func(step): return step.rank == Solver.RANK_CHAIN)
+			assert_lte(direct.size(), count * 2 / 3)
+			assert_gte(chains.size(), {8: 1, 9: 1, 10: 2, 11: 2, 12: 3}[count])
 			var solver := Solver.new(logic.board, logic.pieces)
 			assert_eq(solver.count_solutions(logic.clues), 1)
 			for i in count:
