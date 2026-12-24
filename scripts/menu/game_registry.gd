@@ -21,6 +21,35 @@ static var ENTRIES: Array[GameEntry] = [
 ]
 
 
+static func default_hub_order() -> Array[String]:
+	var ids: Array[String] = []
+	for entry in ENTRIES:
+		if entry.unlock_rule.is_empty():
+			ids.append(entry.id)
+	return ids
+
+
+## Unseen games lead in registry order. Remember them even if the player
+## never edits the order, so a later release can put its own additions first.
+static func hub_order() -> Array[String]:
+	var saved: Variant = PlatformSettings.get_section_value("hub", "game_order", [])
+	var unseen := default_hub_order()
+	var known: Array[String] = []
+	if saved is Array or saved is PackedStringArray:
+		for id in saved:
+			if id is String and id in unseen:
+				known.append(id)
+				unseen.erase(id)
+	unseen.append_array(known)
+	if not saved is Array or saved != unseen:
+		save_hub_order(unseen)
+	return unseen
+
+
+static func save_hub_order(ids: Array[String]) -> Error:
+	return PlatformSettings.set_section_value("hub", "game_order", ids)
+
+
 ## Return the GameEntry matching game_id, or null if not registered.
 static func get_entry(game_id: String) -> GameEntry:
 	if game_id.is_empty():

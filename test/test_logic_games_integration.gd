@@ -9,6 +9,7 @@ extends GutTest
 
 const ReplayPlayerScript := preload("res://scripts/replays/replay_player.gd")
 const SudokuStatsScreenScript := preload("res://scripts/sudoku/sudoku_stats_screen.gd")
+const HUB_SETTINGS := "user://test_hub_settings.cfg"
 
 const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid"]
 
@@ -31,6 +32,21 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"domino_weave": ["8", "9", "10", "11", "12"],
 	"charge_grid": ["easy", "medium", "hard"],
 }
+
+var _settings_path: String
+
+
+func before_each() -> void:
+	_settings_path = PlatformSettings.save_path
+	PlatformSettings.save_path = HUB_SETTINGS
+	if FileAccess.file_exists(HUB_SETTINGS):
+		DirAccess.remove_absolute(HUB_SETTINGS)
+
+
+func after_each() -> void:
+	PlatformSettings.save_path = _settings_path
+	if FileAccess.file_exists(HUB_SETTINGS):
+		DirAccess.remove_absolute(HUB_SETTINGS)
 
 
 # ---------------------------------------------------------------------------
@@ -103,6 +119,58 @@ func test_portrait_hub_shows_public_games_above_the_footer() -> void:
 		assert_true(visible_area.encloses(button.get_global_rect()), entry.title)
 	assert_lte(visible_area.end.y, hub.games_button.global_position.y)
 	assert_lte(hub.achievements_button.get_global_rect().end.y, 844.0)
+
+
+func test_hub_initializes_game_order_in_existing_settings() -> void:
+	PlatformSettings.set_section_value("display", "show_timer", false)
+	_portrait_hub()
+	assert_eq(PlatformSettings.get_section_value("hub", "game_order"), GameRegistry.default_hub_order())
+	assert_eq(PlatformSettings.get_section_value("display", "show_timer"), false)
+
+
+func test_hub_prepends_only_unseen_games_and_remembers_them_across_updates() -> void:
+	PlatformSettings.set_section_value("hub", "game_order",
+			["blockudoku", "retired", "carom", "blockudoku", 42, "shikaku"])
+	var hub := _portrait_hub()
+	var expected := GameRegistry.default_hub_order()
+	expected.erase("blockudoku")
+	expected.erase("shikaku")
+	expected.append_array(["blockudoku", "shikaku"])
+	assert_eq(PlatformSettings.get_section_value("hub", "game_order"), expected)
+	assert_false(hub._game_buttons.carom.visible)
+	for i in expected.size():
+		assert_eq(hub.game_buttons_container.get_child(i).entry.id, expected[i])
+
+	var extra := GameRegistry.get_entry("sudoku").duplicate() as GameEntry
+	extra.id = "later_release"
+	GameRegistry.ENTRIES.append(extra)
+	var updated := _portrait_hub()
+	GameRegistry.ENTRIES.pop_back()
+	expected.push_front(extra.id)
+	assert_eq(PlatformSettings.get_section_value("hub", "game_order"), expected)
+	for i in expected.size():
+		assert_eq(updated.game_buttons_container.get_child(i).entry.id, expected[i])
+
+
+func test_returning_from_settings_reorders_existing_cards_without_replacing_resume() -> void:
+	var hub := _portrait_hub("aquarium", _unfinished_aquarium())
+	var viewport := hub.get_viewport()
+	var resume: Button = hub.resume_button
+	var favorite: Button = hub._game_buttons.blockudoku
+	await wait_process_frames(3)
+	hub.game_scroll.scroll_vertical = 100
+	viewport.remove_child(hub)
+	var order := GameRegistry.hub_order()
+	order.erase("blockudoku")
+	order.push_front("blockudoku")
+	GameRegistry.save_hub_order(order)
+	viewport.add_child(hub)
+	await wait_process_frames(3)
+	assert_eq(hub.game_buttons_container.get_child(0), favorite)
+	assert_eq(hub.game_scroll.scroll_vertical, 0)
+	assert_eq(hub.resume_button, resume)
+	assert_eq(resume.get_index(), 0)
+	assert_eq(_portrait_hub().game_buttons_container.get_child(0).entry.id, "blockudoku")
 
 
 func test_games_tab_starts_selected_and_stays_selected_when_tapped_to_scroll_up() -> void:

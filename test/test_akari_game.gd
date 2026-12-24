@@ -185,7 +185,7 @@ func test_save_rejects_invalid_tiles_history_and_finished_games() -> void:
 	assert_false(adapter.can_resume())
 
 
-func test_menu_quit_requires_confirmation_and_preserves_other_saves() -> void:
+func test_menu_abandon_and_quit_default_to_cancel_and_preserve_other_saves() -> void:
 	var data := AkariLogic.new(AkariGenerator.generate(5, 42)).serialize()
 	data.merge({"elapsed_time": 12.0, "random_seed": 42})
 	GameSaveManager.save_game("other", {"score": 20}, true)
@@ -193,15 +193,30 @@ func test_menu_quit_requires_confirmation_and_preserves_other_saves() -> void:
 	var menu := load(Scenes.AKARI_MENU).instantiate() as GameMenu
 	add_child_autofree(menu)
 	var quit := menu.get_node("%QuitButton") as Button
-	assert_true(quit.is_visible_in_tree())
+	for action: Button in [menu.get_node("%NewGameButton"), quit]:
+		assert_true(action.is_visible_in_tree())
+		action.pressed.emit()
+		var prompt := menu.find_children("*", "ConfirmationDialog", false, false)[0] as ConfirmationDialog
+		await wait_process_frames(2)
+		assert_true(prompt.borderless)
+		var confirm := prompt.get_ok_button()
+		var cancel := prompt.get_cancel_button()
+		assert_true(cancel.has_focus())
+		assert_eq(confirm.size, cancel.size)
+		assert_gte(confirm.size.y, 48.0)
+		assert_gte(absf(confirm.position.x - cancel.position.x) - confirm.size.x, 8.0)
+		for choice: Button in [confirm, cancel]:
+			var resting := choice.get_theme_stylebox("normal") as StyleBoxFlat
+			assert_gt(resting.bg_color.a, 0.0, "Both actions must look tappable without focus or hover")
+		cancel.pressed.emit()
+		await wait_process_frames(2)
+		assert_false(is_instance_valid(prompt))
+		assert_eq(GameSaveManager.get_last_played(), "akari")
+		assert_eq(AkariSaveAdapter.new().restore(), data)
+		assert_eq(GameStatsManager.get_counter("akari", "abandoned_s5"), 0)
+
 	quit.pressed.emit()
 	var dialog := menu.find_children("*", "ConfirmationDialog", false, false)[0] as ConfirmationDialog
-	dialog.canceled.emit()
-	await wait_process_frames(1)
-	assert_eq(GameSaveManager.get_last_played(), "akari")
-	assert_eq(AkariSaveAdapter.new().restore(), data)
-	quit.pressed.emit()
-	dialog = menu.find_children("*", "ConfirmationDialog", false, false)[0] as ConfirmationDialog
 	dialog.confirmed.emit()
 	SceneTransition.cancel_transition()
 	assert_false(GameSaveManager.has_saved_game("akari"))

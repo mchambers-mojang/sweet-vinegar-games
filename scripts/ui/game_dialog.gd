@@ -8,7 +8,9 @@ const INSET := 18
 const PRIMARY_HEIGHT := 48
 const BUTTON_GAP := 12
 
+var height_limit := 660
 var _layout := VBoxContainer.new()
+var _scroll := MenuScroll.new()
 var _content := VBoxContainer.new()
 var _actions := HBoxContainer.new()
 var _message: Label
@@ -20,7 +22,7 @@ func setup(host: Node, game_id: String, heading: String, primary: String, captio
 	_accent = MenuStyle.game_accent(entry)
 	title = heading
 	borderless = true
-	transparent_bg = not AppTheme.is_neon
+	transparent_bg = not AppTheme.uses_glow()
 	dialog_autowrap = true
 	ok_button_text = primary
 	var panel := MenuStyle.panel(MenuStyle.background(), 20, Color(_accent, 0.4))
@@ -48,13 +50,12 @@ func setup(host: Node, game_id: String, heading: String, primary: String, captio
 		_label(titles, tag.to_upper(), 12, _accent, true)
 	_label(titles, heading, 22, MenuStyle.ink(), true)
 
-	var scroll := MenuScroll.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_layout.add_child(scroll)
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_layout.add_child(_scroll)
 	var inset := MarginContainer.new()
 	inset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inset.add_theme_constant_override("margin_right", 6)
-	scroll.add_child(inset)
+	_scroll.add_child(inset)
 	_content.add_theme_constant_override("separation", 12)
 	inset.add_child(_content)
 	_actions.add_theme_constant_override("separation", 10)
@@ -116,7 +117,7 @@ func _target_size() -> Vector2i:
 		add_theme_constant_override("buttons_min_width", button_width)
 	var height := ceili(_layout.get_combined_minimum_size().y + _content.get_combined_minimum_size().y)
 	height += 2 * INSET + BUTTON_GAP + PRIMARY_HEIGHT
-	return Vector2i(width, mini(height, mini(660, available.y)))
+	return Vector2i(width, mini(height, mini(height_limit, available.y)))
 
 
 func _fit() -> void:

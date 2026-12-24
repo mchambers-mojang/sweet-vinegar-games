@@ -44,6 +44,9 @@ func _ready() -> void:
 		return
 
 	_build_game_buttons()
+	_apply_game_order()
+	# Settings is pushed over the Hub. On return the same cards re-enter the tree.
+	tree_entered.connect(_apply_game_order)
 	_build_resume()
 	%Content.resized.connect(_layout_gallery)
 	game_scroll.resized.connect(_size_cards)
@@ -82,6 +85,15 @@ func _build_game_buttons() -> void:
 		if entry.unlock_rule == "secret_tap":
 			_mouse_taps[entry.id] = []
 			_touch_taps[entry.id] = []
+
+
+func _apply_game_order() -> void:
+	var order := GameRegistry.hub_order()
+	for index in order.size():
+		var card := _game_buttons[order[index]] as GameCard
+		if card.get_index() != index:
+			game_buttons_container.move_child(card, index)
+			game_scroll.scroll_vertical = 0
 
 
 func _build_resume() -> void:

@@ -199,6 +199,83 @@ func test_game_picker_renders_no_game_specific_section() -> void:
 	assert_null(_find_row_control(screen, "Checkpoint Style"))
 
 
+func _open_order(screen: SettingsScreenScript) -> GameDialog:
+	(_find_row_control(screen, "Game order") as Button).pressed.emit()
+	return screen.find_children("*", "AcceptDialog", true, false).front() as GameDialog
+
+
+func _order_button(dialog: GameDialog, caption: String) -> Button:
+	for button: Button in dialog.find_children("*", "Button", true, false):
+		if button.accessibility_name == caption or button.text == caption:
+			return button
+	return null
+
+
+func test_game_order_moves_favorites_and_only_commits_on_save() -> void:
+	var screen := _open_phone(Scenes.GAME_PICKER)
+	(screen.get_viewport() as SubViewport).size = Vector2i(320, 568)
+	var dialog := _open_order(screen)
+	await wait_process_frames(4)
+	assert_null(_order_button(dialog, "Carom"))
+	var defaults := GameRegistry.default_hub_order()
+	var favorite := _order_button(dialog, "Blockudoku")
+	dialog._scroll.ensure_control_visible(favorite)
+	await wait_process_frames(2)
+	assert_gt(dialog._scroll.scroll_vertical, 0)
+	favorite.pressed.emit()
+	await wait_process_frames(2)
+	assert_eq(dialog._scroll.scroll_vertical, 0)
+	assert_true(_order_button(dialog, "Move Blockudoku up").disabled)
+	var down := _order_button(dialog, "Move Shikaku down")
+	var up := _order_button(dialog, "Move Sudoku up")
+	var shikaku_rank := down.get_parent().get_index()
+	var sudoku_rank := up.get_parent().get_index()
+	down.pressed.emit()
+	up.pressed.emit()
+	assert_eq(_read_persisted_value("hub", "game_order"), defaults)
+	dialog.confirmed.emit()
+	await wait_process_frames(2)
+	var saved: Array = _read_persisted_value("hub", "game_order")
+	assert_eq(saved.front(), "blockudoku")
+	assert_eq(saved.find("shikaku"), shikaku_rank + 1)
+	assert_eq(saved.find("sudoku"), sudoku_rank - 1)
+
+	dialog = _open_order(screen)
+	_order_button(dialog, "Reset").pressed.emit()
+	_order_button(dialog, "Cancel").pressed.emit()
+	await wait_process_frames(2)
+	assert_eq(_read_persisted_value("hub", "game_order"), saved)
+	dialog = _open_order(screen)
+	_order_button(dialog, "Reset").pressed.emit()
+	dialog.confirmed.emit()
+	assert_eq(_read_persisted_value("hub", "game_order"), defaults)
+
+
+func test_game_order_keeps_edits_for_retry_when_saving_fails() -> void:
+	var screen := _open_phone(Scenes.GAME_PICKER)
+	(screen.get_viewport() as SubViewport).size = Vector2i(320, 568)
+	var dialog := _open_order(screen)
+	await wait_process_frames(4)
+	_order_button(dialog, "Blockudoku").pressed.emit()
+	await wait_process_frames(2)
+	dialog._scroll.scroll_vertical = 200
+	# The existing settings file cannot also be a directory.
+	PlatformSettings.save_path = TEST_SETTINGS_PATH.path_join("unwritable.cfg")
+	dialog.confirmed.emit()
+	PlatformSettings.save_path = TEST_SETTINGS_PATH
+	# Linux rejects the path on open; Windows rejects it on write.
+	assert_push_error("settings:")
+	await wait_process_frames(3)
+	assert_true(dialog.visible)
+	assert_string_contains(dialog._message.text, "Could not save your game order")
+	assert_true(dialog._scroll.get_global_rect().encloses(dialog._message.get_global_rect()))
+	assert_eq(_read_persisted_value("hub", "game_order"), GameRegistry.default_hub_order())
+	dialog.confirmed.emit()
+	await wait_process_frames(2)
+	assert_false(is_instance_valid(dialog))
+	assert_eq(_read_persisted_value("hub", "game_order").front(), "blockudoku")
+
+
 func test_shortcut_opens_the_game_section_after_layout() -> void:
 	var screen := _open_phone(Scenes.BLOCKUDOKU_MENU)
 	await screen.open_game_options("blockudoku")
@@ -308,6 +385,50 @@ func test_light_custom_background_does_not_bloom_and_low_contrast_actions_remain
 	apply.pressed.emit()
 	assert_true(AppTheme._world_env.is_inside_tree())
 	assert_eq(remove.get_theme_color("font_color"), AppTheme.get_color("text_error"))
+
+
+func test_game_dialogs_keep_applied_palette_roles_and_contrast() -> void:
+	var screen := _open_phone(Scenes.GAME_PICKER)
+	var menu := load(Scenes.AKARI_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	var light := {"bg": Color.WHITE, "accent": Color("132549"), "secondary": Color("006252"), "error": Color("707070")}
+	for colors: Dictionary in [light, ThemePalette.blue_and_gold_colors()]:
+		AppTheme.palette.active_custom_palette_index = AppTheme.palette.add_custom_palette(
+				"Test", colors.bg, colors.accent, colors.secondary, colors.error)
+		AppTheme.set_theme_mode("custom")
+		var order := _open_order(screen)
+		assert_eq(order.transparent_bg, not AppTheme.uses_glow())
+		assert_eq((order.get_theme_stylebox("panel") as StyleBoxFlat).bg_color, colors.bg)
+		assert_eq(_order_button(order, "Blockudoku").get_theme_color("font_color"), colors.accent)
+		var save := order.get_ok_button().get_theme_stylebox("normal") as StyleBoxFlat
+		assert_eq(save.bg_color, colors.secondary)
+		order.confirmed.emit()
+		await wait_process_frames(2)
+		var loaded := ThemePalette.new()
+		loaded.load()
+		assert_true(loaded.is_custom())
+		assert_eq(loaded.get_active_custom_palette(), AppTheme.palette.get_active_custom_palette())
+
+		menu._show_abandon_dialog()
+		var prompt := menu.find_children("*", "ConfirmationDialog", false, false)[0] as ConfirmationDialog
+		assert_eq(prompt.transparent_bg, not AppTheme.uses_glow())
+		assert_eq((prompt.get_theme_stylebox("panel") as StyleBoxFlat).bg_color, colors.bg)
+		assert_eq(prompt.get_label().get_theme_color("font_color"), colors.accent)
+		assert_eq(prompt.get_label().modulate, MenuStyle.content_tint())
+		var cancel := prompt.get_cancel_button()
+		assert_eq(cancel.get_theme_color("font_color"), colors.secondary)
+		assert_eq(Color((cancel.get_theme_stylebox("normal") as StyleBoxFlat).bg_color, 1.0), colors.secondary)
+		var confirm := prompt.get_ok_button()
+		assert_eq(confirm.modulate, MenuStyle.content_tint())
+		assert_eq(cancel.modulate, confirm.modulate)
+		var fill := (confirm.get_theme_stylebox("normal") as StyleBoxFlat).bg_color
+		assert_eq(Color(fill, 1.0), colors.error)
+		var text := confirm.get_theme_color("font_color")
+		assert_gte(ThemePalette.contrast_ratio(text, colors.bg.blend(fill)), 4.5)
+		if AppTheme.uses_glow():
+			assert_eq(text, colors.error)
+		prompt.canceled.emit()
+		await wait_process_frames(2)
 
 
 func test_deleting_the_active_palette_reverts_to_neon_and_leaves_a_saveable_draft() -> void:
