@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Nonograms · Picture Logic"
+body = "Fill squares to reveal the hidden picture.\n\nEach number beside a row or above a column tells you the length of an unbroken run of filled squares in that line, in order. Separate runs have at least one empty square between them.\n\nTap or drag to paint a continuous stroke. Dragging from an empty square fills or marks X; dragging from a filled or X square erases.\n\nSwitch between Fill and Mark X below the board, or right-click to place X marks that rule out empty squares. Completed lines dim with a checkmark; overfilled or impossible lines show a warning."

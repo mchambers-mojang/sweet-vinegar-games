@@ -15,6 +15,7 @@ extends Control
 
 const VisualMetrics := preload("res://tools/visual_verify/visual_metrics.gd")
 const NUMBER_PATH_SCENE := preload("res://scenes/number_path_game.tscn")
+const NONOGRAMS_SCENE := preload("res://scenes/nonograms_game.tscn")
 const SETTINGS_PATH := "user://settings.cfg"
 
 var _settings_existed: bool = false
@@ -169,6 +170,17 @@ func _apply_theme_for_capture(theme_name: String) -> void:
 		)
 		AppTheme.palette.active_custom_palette_index = idx
 		AppTheme.set_theme_mode("custom")
+	elif theme_name == "custom_light":
+		# Deterministic light-background custom palette (navy/purple/crimson on crisp paper)
+		var idx := AppTheme.palette.add_custom_palette(
+			"VerifyLight",
+			Color(0.96, 0.97, 0.99),
+			Color(0.07, 0.16, 0.45),
+			Color(0.42, 0.10, 0.56),
+			Color(0.72, 0.06, 0.18)
+		)
+		AppTheme.palette.active_custom_palette_index = idx
+		AppTheme.set_theme_mode("custom")
 	else:
 		AppTheme.set_theme_mode(theme_name)
 
@@ -195,6 +207,10 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		var setup := _setup_number_path_scenario(container, opts)
 		meta = setup["meta"]
 		rois = setup["rois"]
+	elif str(opts["scenario"]) == "nonograms":
+		var setup := _setup_nonograms_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
 	else:
 		push_error("VisualVerify: unknown scenario '%s'" % str(opts["scenario"]))
 
@@ -217,6 +233,19 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 			"w": cs * board_node.grid_width,
 			"h": cs * board_node.grid_height,
 			"cell_size": cs,
+		}
+	elif str(opts["scenario"]) == "nonograms" and meta.has("_board_ref"):
+		var board_node: NonogramsBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		rois = _collect_nonograms_rois(board_node)
+		var gpos := board_node.get_global_transform_with_canvas().origin
+		var grid := board_node.grid_rect()
+		meta["board_rect"] = {
+			"x": gpos.x + grid.position.x,
+			"y": gpos.y + grid.position.y,
+			"w": grid.size.x,
+			"h": grid.size.y,
+			"cell_size": board_node.get_cell_size(),
 		}
 
 	var img := get_viewport().get_texture().get_image()
@@ -252,6 +281,10 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 
 	# Analyze all ROIs
 	var thresholds := {"min_contrast": float(opts["min_contrast"])}
+	if str(opts["scenario"]) == "nonograms":
+		# Adjacent flat header clue strips share the header strip palette rather than
+		# floating as isolated circular badges on contrasting cells.
+		thresholds["min_badge_cell_contrast"] = 1.0
 	var roi_reports: Array = []
 	var min_contrast := 999.0
 	var max_washout := 0.0
@@ -472,6 +505,103 @@ func _collect_number_path_rois(board: NumberPathBoard) -> Array:
 			"is_head": is_head,
 			"cx": snappedf(screen_center.x, 0.01),
 			"cy": snappedf(screen_center.y, 0.01),
+			"radius": snappedf(radius, 0.01),
+		})
+	return rois
+
+
+func _setup_nonograms_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var screen := NONOGRAMS_SCENE.instantiate()
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+
+	var preset := str(opts["preset"]).to_lower()
+	var n := 10 if preset in ["challenge", "10", "10x10"] else (5 if preset in ["quick", "5", "5x5"] else 7)
+	var puzzle := NonogramsGenerator.fallback_puzzle(n)
+	var logic := NonogramsLogic.new(n, puzzle["row_clues"], puzzle["col_clues"], puzzle["solution"])
+	var sol: PackedByteArray = puzzle["solution"]
+
+	# Populate deterministic mid-game showcase state showing ALL visual cues at once:
+	# - Satisfied row (row 0 completely filled per solution)
+	# - Partial rows with filled cells & X marks
+	# - Overfilled / conflicted row (row 2 with an intentional extra fill)
+	# - Highlighted hint cell
+	for c in n:
+		logic.cells[c] = NonogramsLogic.FILLED if sol[c] == 1 else NonogramsLogic.MARKED_X
+	for c in n:
+		var idx := n + c
+		if sol[idx] == 1:
+			logic.cells[idx] = NonogramsLogic.FILLED
+		elif c < 2:
+			logic.cells[idx] = NonogramsLogic.MARKED_X
+	# Row 2: fill all solution cells plus force an extra fill on an empty cell for conflict
+	var forced_conflict := false
+	for c in n:
+		var idx := 2 * n + c
+		if sol[idx] == 1:
+			logic.cells[idx] = NonogramsLogic.FILLED
+		elif not forced_conflict:
+			logic.cells[idx] = NonogramsLogic.FILLED
+			forced_conflict = true
+	# Add some marks & fills in row 3
+	for c in mini(4, n):
+		var idx := 3 * n + c
+		logic.cells[idx] = NonogramsLogic.FILLED if sol[idx] == 1 else NonogramsLogic.MARKED_X
+	logic._recompute_status()
+
+	screen.logic = logic
+	screen._setup_game({})
+	screen.timer_label.text = "01:42"
+	var hint_cell := (n - 1) * n + (n / 2)
+	screen.board.show_hint(hint_cell)
+	screen._refresh_controls()
+
+	return {
+		"meta": {
+			"scenario": "nonograms",
+			"preset": preset,
+			"grid_size": n,
+			"_board_ref": screen.board,
+		},
+		"rois": [],
+	}
+
+
+func _collect_nonograms_rois(board: NonogramsBoard) -> Array:
+	var rois: Array = []
+	var xform := board.get_global_transform_with_canvas()
+	var n := board.logic.size
+	var cs := board.get_cell_size()
+	var radius := maxf(8.0, cs * 0.44)
+
+	# Sample representative row clues (normal, satisfied, conflicted)
+	for r in n:
+		var rect := board.get_row_clue_rect(r)
+		var state := "conflict" if board.logic.row_conflict[r] != 0 else (
+			"satisfied" if board.logic.row_satisfied[r] != 0 else "normal"
+		)
+		# Sample near the right side of the row clue strip where numbers sit
+		var local_pt := Vector2(rect.end.x - minf(rect.size.x * 0.35, cs * 0.45), rect.get_center().y)
+		var pt := xform * local_pt
+		rois.append({
+			"label": "row_%d_%s" % [r, state],
+			"cx": snappedf(pt.x, 0.01),
+			"cy": snappedf(pt.y, 0.01),
+			"radius": snappedf(radius, 0.01),
+		})
+
+	# Sample representative column clues
+	for c in n:
+		var rect := board.get_col_clue_rect(c)
+		var state := "conflict" if board.logic.col_conflict[c] != 0 else (
+			"satisfied" if board.logic.col_satisfied[c] != 0 else "normal"
+		)
+		var local_pt := Vector2(rect.get_center().x, rect.end.y - minf(rect.size.y * 0.35, cs * 0.45))
+		var pt := xform * local_pt
+		rois.append({
+			"label": "col_%d_%s" % [c, state],
+			"cx": snappedf(pt.x, 0.01),
+			"cy": snappedf(pt.y, 0.01),
 			"radius": snappedf(radius, 0.01),
 		})
 	return rois

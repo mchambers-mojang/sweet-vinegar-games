@@ -21,6 +21,7 @@ static var ENTRIES: Array[GameEntry] = [
 	preload("res://assets/menu/number_path_entry.tres"),
 	preload("res://assets/menu/blockudoku_entry.tres"),
 	preload("res://assets/menu/carom_entry.tres"),
+	preload("res://assets/menu/nonograms_entry.tres"),
 ]
 
 
