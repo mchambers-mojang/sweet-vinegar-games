@@ -121,20 +121,25 @@ static func attach_modal(host: Node, dialog: AcceptDialog) -> void:
 
 static func destructive_confirmation(host: Node, dialog: ConfirmationDialog, confirmed: Callable) -> void:
 	dialog.borderless = true
+	dialog.transparent_bg = not AppTheme.is_neon
 	dialog.min_size = Vector2i(320, 0)
 	dialog.dialog_autowrap = true
-	var box := panel(background().lerp(ink(), 0.06), 0, Color(ink(), 0.2))
+	var box := panel(background(), 20, Color(accent(), 0.4))
 	box.set_content_margin_all(18)
 	dialog.add_theme_stylebox_override("panel", box)
-	dialog.add_theme_constant_override("buttons_min_height", 46)
-	dialog.add_theme_constant_override("buttons_min_width", 110)
+	dialog.add_theme_constant_override("buttons_separation", 16)
+	dialog.add_theme_constant_override("buttons_min_height", 48)
+	dialog.add_theme_constant_override("buttons_min_width", 132)
 	dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dialog.get_label().add_theme_color_override("font_color", ink())
 	dialog.get_label().add_theme_font_size_override("font_size", 15)
-	button(dialog.get_ok_button(), Color("ff848d") if neon() else AppTheme.get_color("text_error"))
-	button(dialog.get_cancel_button(), ink(), Color(ink(), 0.1))
-	pad_button(dialog.get_ok_button(), 12, 10)
-	pad_button(dialog.get_cancel_button(), 18, 10)
+	dialog.get_label().modulate = content_tint()
+	var warning := Color("ff848d") if neon() else AppTheme.get_color("text_error").clamp()
+	for action: Button in [dialog.get_ok_button(), dialog.get_cancel_button()]:
+		var tint := warning if action == dialog.get_ok_button() else accent()
+		button(action, tint.lerp(ink(), 0.25), Color(tint, 0.14), Color(tint, 0.7))
+		action.add_theme_font_size_override("font_size", 15)
+		action.modulate = content_tint()
 	attach_modal(host, dialog)
 	dialog.confirmed.connect(confirmed)
 	dialog.confirmed.connect(dialog.queue_free)

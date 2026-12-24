@@ -185,8 +185,16 @@ func test_menu_abandon_and_quit_default_to_cancel_and_preserve_other_saves() -> 
 		var prompt := menu.find_children("*", "ConfirmationDialog", false, false)[0] as ConfirmationDialog
 		await wait_process_frames(2)
 		assert_true(prompt.borderless)
-		assert_true(prompt.get_cancel_button().has_focus())
-		prompt.get_cancel_button().pressed.emit()
+		var confirm := prompt.get_ok_button()
+		var cancel := prompt.get_cancel_button()
+		assert_true(cancel.has_focus())
+		assert_eq(confirm.size, cancel.size)
+		assert_gte(confirm.size.y, 48.0)
+		assert_gte(absf(confirm.position.x - cancel.position.x) - confirm.size.x, 8.0)
+		for choice: Button in [confirm, cancel]:
+			var resting := choice.get_theme_stylebox("normal") as StyleBoxFlat
+			assert_gt(resting.bg_color.a, 0.0, "Both actions must look tappable without focus or hover")
+		cancel.pressed.emit()
 		await wait_process_frames(2)
 		assert_false(is_instance_valid(prompt))
 		assert_eq(GameSaveManager.get_last_played(), "akari")
