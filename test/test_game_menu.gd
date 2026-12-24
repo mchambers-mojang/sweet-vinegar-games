@@ -628,6 +628,8 @@ func test_all_puzzle_menus_resolve_matching_save_adapter() -> void:
 		"res://scripts/number_path/number_path_menu.gd",
 		"res://scripts/akari/akari_menu.gd",
 		"res://scripts/aquarium/aquarium_menu.gd",
+		"res://scripts/domino_weave/domino_weave_menu.gd",
+		"res://scripts/charge_grid/charge_grid_menu.gd",
 	]
 	for script_path: String in menu_scripts:
 		var menu: GameMenu = load(script_path).new()
@@ -671,6 +673,73 @@ func test_game_menu_default_leaderboard_entries_filters_empty_modes() -> void:
 	assert_eq(Array(entries["labels"]), ["Easy", "Hard"])
 	assert_eq(int(entries["selected_index"]), 0)
 	menu.free()
+
+
+func test_domino_weave_tray_selection_matches_launch_and_leaderboard() -> void:
+	var entry := GameRegistry.get_entry("domino_weave")
+	var menu := (load(entry.menu_scene_path) as PackedScene).instantiate() as GameMenu
+	add_child_autofree(menu)
+	assert_same(menu.config, entry.menu_config)
+	assert_eq(menu._get_help_topic(), "domino_weave")
+	menu._update_details({"size": 7})
+	assert_eq(menu.get_node("%Details").text, "7 tiles")
+	var sizes := menu.get_node("%SizeButton") as MenuChoices
+	assert_eq(sizes.labels.size(), 5)
+	for i in 5:
+		sizes.selected = i
+		var params := menu._build_launch_params(menu._get_current_option_value())
+		var entries := menu._get_leaderboard_entries()
+		assert_eq(params.option_value, 8 + i)
+		assert_eq(entries.modes[entries.selected_index], str(params.option_value))
+		assert_eq(entries.labels[entries.selected_index], "%d tiles" % params.option_value)
+
+
+func test_charge_grid_continue_displays_rectangular_board_size() -> void:
+	var entry := GameRegistry.get_entry("charge_grid")
+	var menu := (load(entry.menu_scene_path) as PackedScene).instantiate() as GameMenu
+	add_child_autofree(menu)
+	menu._update_details({"width": 5, "height": 4})
+	assert_eq(menu.get_node("%Details").text, "5×4")
+
+
+func test_crown_grid_continue_distinguishes_same_size_saves_by_recorded_variant() -> void:
+	var menu := (load(Scenes.CROWN_GRID_MENU) as PackedScene).instantiate() as GameMenu
+	add_child_autofree(menu)
+	menu._update_details({"size": 8, "rule_set": CrownGridLogic.RULE_DOUBLE})
+	assert_eq(menu.get_node("%Details").text, "Double 8×8")
+	menu._update_details({"size": 8})
+	assert_eq(menu.get_node("%Details").text, "8×8")
+
+
+func test_double_crown_tile_switches_launch_help_and_leaderboard_together() -> void:
+	var original := PlatformSettings.save_path
+	PlatformSettings.save_path = "user://test_double_menu_tiles.cfg"
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	var scene := load(Scenes.CROWN_GRID_MENU) as PackedScene
+	var menu := scene.instantiate() as GameMenu
+	viewport.add_child(menu)
+	var modes := menu.get_node("%ModeButton") as MenuChoices
+	var tiers := menu.get_node("%DoubleTierButton") as MenuChoices
+	for tile: Button in [modes.get_child(1), tiers.get_child(2)]:
+		await wait_process_frames(3)
+		var center := tile.get_global_rect().get_center()
+		viewport.push_input(GutInputFactory.mouse_left_button_down(center), true)
+		viewport.push_input(GutInputFactory.mouse_left_button_up(center), true)
+		assert_true(tile.button_pressed)
+	var launch := menu._build_launch_params(menu._get_current_option_value())
+	assert_eq(launch.rule_set, CrownGridLogic.RULE_DOUBLE)
+	assert_eq(launch.option_value, 2)
+	assert_eq(menu._get_help_topic(), "crown_grid_double")
+	var entries := menu._get_leaderboard_entries()
+	assert_eq(entries.modes[entries.selected_index], "double_hard")
+	var reopened := scene.instantiate() as GameMenu
+	viewport.add_child(reopened)
+	assert_true(reopened.get_node("%ModeButton").get_child(1).button_pressed)
+	assert_true(reopened.get_node("%DoubleTierButton").get_child(2).button_pressed)
+	DirAccess.remove_absolute(PlatformSettings.save_path)
+	PlatformSettings.save_path = original
 
 
 func test_shikaku_menu_leaderboard_entries_include_shapes_modes() -> void:

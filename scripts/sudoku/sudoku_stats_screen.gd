@@ -40,7 +40,6 @@ func _populate_stats() -> void:
 		_get_time_history_for_rule_set(RULE_SET_MINI)
 	)
 	_add_stat_row("Completed", str(_stats.get_counter("sudoku", "completed_mini")))
-	_add_separator()
 
 	# Only show combinations the player has actually finished.
 	for extras in range(SudokuVariants.X, SudokuVariants.EXTRA_MASK + 1, SudokuVariants.X):
@@ -50,11 +49,10 @@ func _populate_stats() -> void:
 				var best: int = _stats.get_counter("sudoku", "best_%s_d%d" % [SudokuVariants.mode_prefix(rules), diff])
 				if best <= 0:
 					continue
-				_add_subheader(SudokuVariants.label(rules) + "\n" + DIFFICULTY_NAMES[diff])
+				_add_header(SudokuVariants.label(rules) + "\n" + DIFFICULTY_NAMES[diff], 16)
 				_add_time_summary(best, _get_filtered_time_history(func(entry: Dictionary) -> bool:
 					return entry.get("rule_set") == rules and entry.get("difficulty") == diff
 				))
-				_add_separator()
 
 
 func _get_time_history_for_difficulty(d: int) -> Array:

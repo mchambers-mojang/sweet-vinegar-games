@@ -319,20 +319,12 @@ func show_completion_dialog(
 	on_play_again: Callable,
 	ok_text: String = "Play Again"
 ) -> AcceptDialog:
-	var dialog := AcceptDialog.new()
-	dialog.title = title
-	dialog.dialog_text = body_text
-	dialog.ok_button_text = ok_text
-	dialog.add_button("Menu", true, "menu")
-	dialog.add_button("Save Replay", true, "bookmark")
-	dialog.min_size = Vector2i(300, 0)
-	if is_inside_tree():
-		var max_w := maxi(300, int(get_viewport_rect().size.x * 0.9))
-		dialog.max_size = Vector2i(max_w, 600)
-	add_child(dialog)
-	dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	if is_inside_tree():
-		dialog.popup_centered()
+	var dialog := GameDialog.new()
+	dialog.setup(self, _get_game_id(), title, ok_text)
+	dialog.set_result(body_text)
+	dialog.add_action("Menu", &"menu")
+	dialog.add_action("Save Replay", &"bookmark")
+	dialog.present()
 	dialog.confirmed.connect(func() -> void:
 		dialog.queue_free()
 		if on_play_again.is_valid():
@@ -344,7 +336,7 @@ func show_completion_dialog(
 			navigate_to_menu(menu_scene)
 		elif action == "bookmark":
 			var ok: bool = _storage.bookmark_latest_replay()
-			dialog.dialog_text += "\n\n" + ("✓ Replay bookmarked!" if ok else "✗ No replay to bookmark")
+			dialog.set_result(body_text + "\n\n" + ("✓ Replay bookmarked!" if ok else "✗ No replay to bookmark"))
 	)
 	return dialog
 
@@ -483,7 +475,7 @@ func navigate_to_menu(menu_scene: String) -> void:
 # --- Help Button ---
 
 func _show_help() -> void:
-	HowToPlay.show_for(self, _get_help_topic())
+	HowToPlay.show_for(self, _get_help_topic(), _get_game_id())
 
 
 func _setup_help_button() -> void:

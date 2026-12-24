@@ -49,7 +49,8 @@ func test_snapshot_includes_categories_with_general_first() -> void:
 		var category: String = str(achievement.get("category", ""))
 		if not categories.has(category):
 			categories.append(category)
-	assert_eq(categories, ["General", "Sudoku", "Blockudoku", "Shikaku", "Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium"])
+	assert_eq(categories, ["General", "Sudoku", "Blockudoku", "Shikaku", "Crown Grid",
+			"Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave", "Charge Grid"])
 
 
 func test_sudoku_win_tracking_unlocks_difficulty_and_time_achievements() -> void:
@@ -71,6 +72,21 @@ func test_sudoku_win_tracking_unlocks_difficulty_and_time_achievements() -> void
 	assert_true(bool(_get_achievement("sudoku_under_5").get("unlocked", false)))
 	assert_true(bool(_get_achievement("sudoku_under_3").get("unlocked", false)))
 	assert_eq(int(_get_achievement("sudoku_10_wins").get("current_value", 0)), 1)
+
+
+func test_hard_puzzle_rewards_require_the_matching_game_and_variant() -> void:
+	GameStatsManager.increment_counter("crown_grid", "completed_t2")
+	GameStatsManager.increment_counter("charge_grid", "games_won")
+	achievements.check_stats()
+	assert_true(_get_achievement("charge_grid_first_win").unlocked)
+	assert_false(_get_achievement("charge_grid_hard_win").unlocked)
+	assert_false(_get_achievement("crown_grid_double_hard").unlocked)
+
+	GameStatsManager.increment_counter("charge_grid", "completed_t2")
+	GameStatsManager.increment_counter("crown_grid", "completed_double_t2")
+	achievements.check_stats()
+	assert_true(_get_achievement("charge_grid_hard_win").unlocked)
+	assert_true(_get_achievement("crown_grid_double_hard").unlocked)
 
 
 func test_blockudoku_tracking_unlocks_score_and_clear_achievements() -> void:

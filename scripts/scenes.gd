@@ -50,6 +50,16 @@ const AQUARIUM_MENU := "res://scenes/aquarium_menu.tscn"
 const AQUARIUM_GAME := "res://scenes/aquarium_game.tscn"
 const AQUARIUM_STATS := "res://scenes/aquarium_stats.tscn"
 
+# Domino Weave
+const DOMINO_WEAVE_MENU := "res://scenes/domino_weave_menu.tscn"
+const DOMINO_WEAVE_GAME := "res://scenes/domino_weave_game.tscn"
+const DOMINO_WEAVE_STATS := "res://scenes/domino_weave_stats.tscn"
+
+# Charge Grid
+const CHARGE_GRID_MENU := "res://scenes/charge_grid_menu.tscn"
+const CHARGE_GRID_GAME := "res://scenes/charge_grid_game.tscn"
+const CHARGE_GRID_STATS := "res://scenes/charge_grid_stats.tscn"
+
 # Carom
 const CAROM_MENU := "res://scenes/carom_menu.tscn"
 const CAROM_ONLINE_MENU := "res://carom/scenes/carom_online_menu.tscn"

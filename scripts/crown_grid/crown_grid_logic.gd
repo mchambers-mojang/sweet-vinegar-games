@@ -8,9 +8,8 @@ extends RefCounted
 ##   CELL_EXCLUDED = 1  — player note (X mark)
 ##   CELL_CROWN    = 2  — player-placed crown
 ##
-## Auto-mark: when enabled, placing a Crown automatically marks all same-row,
-## same-column, same-region, and diagonally-adjacent cells as Excluded.
-## Those auto-marks are stored in the undo entry and reverted atomically.
+## Classic auto-marks are stored in the undo entry and reverted atomically.
+## Double Crown shows temporary exclusions separately from player notes.
 ##
 ## Assistance modes:
 ##   ASSISTANCE_FREE   = 0  — highlights contradictions (free mode)
@@ -23,9 +22,16 @@ const CELL_CROWN := 2
 const ASSISTANCE_FREE := 0
 const ASSISTANCE_STRICT := 1
 
+const RULE_CLASSIC := 0
+const RULE_DOUBLE := 1
+
+var rule_set := RULE_CLASSIC
+var quota: int:
+	get:
+		return 2 if rule_set == RULE_DOUBLE else 1
 var size: int = 0
 var regions: PackedInt32Array = PackedInt32Array()
-var solution: Array[int] = []  # crown_cols[row] = col
+var solution: Array[int] = []  # quota columns per row, in row-major order
 
 # Per-cell state: flat PackedByteArray, index = row*size+col
 var cells: PackedByteArray = PackedByteArray()
@@ -59,6 +65,7 @@ class PaintResult:
 
 class HintResult:
 	var applied: bool = false
+	var reason := ""
 	var cell: Vector2i = Vector2i(-1, -1)
 	var new_state: int = CELL_EMPTY
 	var auto_marked: Array[Vector2i] = []
@@ -75,7 +82,9 @@ class UndoRedoResult:
 # Initialisation
 # ---------------------------------------------------------------------------
 
-func init_new_game(p_size: int, p_regions: PackedInt32Array, p_solution: Array[int], p_auto_mark: bool = false, p_assistance: int = ASSISTANCE_FREE) -> void:
+func init_new_game(p_size: int, p_regions: PackedInt32Array, p_solution: Array[int],
+		p_auto_mark: bool = false, p_assistance: int = ASSISTANCE_FREE, p_rule_set := RULE_CLASSIC) -> void:
+	rule_set = p_rule_set
 	size = p_size
 	regions = p_regions.duplicate()
 	solution = p_solution.duplicate()
@@ -90,6 +99,7 @@ func init_new_game(p_size: int, p_regions: PackedInt32Array, p_solution: Array[i
 
 
 func init_from_save(data: Dictionary) -> void:
+	rule_set = int(data.get("rule_set", RULE_CLASSIC))
 	size = int(data.get("size", 6))
 	var reg_arr = data.get("regions", PackedInt32Array())
 	if reg_arr is Array:
@@ -125,6 +135,7 @@ func init_from_save(data: Dictionary) -> void:
 
 func serialize() -> Dictionary:
 	return {
+		"rule_set": rule_set,
 		"size": size,
 		"regions": Array(regions),
 		"solution": solution.duplicate(),
@@ -144,17 +155,31 @@ func serialize() -> Dictionary:
 
 ## Cycle the cell at (col, row): Empty → Excluded → Crown → Empty.
 ## In strict-mode, placing a Crown that is incorrect returns rejected=true.
-func tap_cell(col: int, row: int) -> TapResult:
+func tap_cell(col: int, row: int, direct_crown := false) -> TapResult:
+	var current := get_cell(col, row)
+	var next := _next_state(current)
+	if direct_crown:
+		next = CELL_EMPTY if current == CELL_CROWN else CELL_CROWN
+	return _set_cell(col, row, next)
+
+
+func _solution_contains(col: int, row: int) -> bool:
+	for i in range(row * quota, (row + 1) * quota):
+		if solution[i] == col:
+			return true
+	return false
+
+
+func _set_cell(col: int, row: int, next: int) -> TapResult:
 	var result := TapResult.new()
 	if is_completed or col < 0 or col >= size or row < 0 or row >= size:
 		return result
 	var idx := row * size + col
 	var current := int(cells[idx])
-	var next := _next_state(current)
 
 	# Strict assistance: reject incorrect crown
 	if next == CELL_CROWN and assistance_mode == ASSISTANCE_STRICT:
-		if solution.size() == size and int(solution[row]) != col:
+		if solution.size() == size * quota and not _solution_contains(col, row):
 			result.rejected = true
 			return result
 
@@ -168,7 +193,7 @@ func tap_cell(col: int, row: int) -> TapResult:
 	cells[idx] = next
 
 	var auto_marked: Array[Vector2i] = []
-	if next == CELL_CROWN and auto_mark:
+	if next == CELL_CROWN and auto_mark and rule_set == RULE_CLASSIC:
 		auto_marked = _apply_auto_marks(col, row)
 		for cell in auto_marked:
 			old_states[cell] = CELL_EMPTY
@@ -233,6 +258,61 @@ func use_hint() -> HintResult:
 	if is_completed:
 		return result
 
+	var step: CrownGridSolver.SolveStep
+	if rule_set == RULE_DOUBLE:
+		# Remove a mistaken note or crown before reasoning from the player's board.
+		for i in cells.size():
+			if cells[i] == CELL_EMPTY or (cells[i] == CELL_CROWN) == _solution_contains(i % size, i / size):
+				continue
+			result.cell = Vector2i(i % size, i / size)
+			result.reason = "Cleared a %s that blocked the solution." % ("crown" if cells[i] == CELL_CROWN else "mark")
+			result.applied = _set_cell(result.cell.x, result.cell.y, CELL_EMPTY).changed
+			hints_used += 1
+			return result
+		step = DoubleCrownSolver.new(size, regions).find_next_step(cells)
+	else:
+		step = _classic_hint()
+	if step == null:
+		return result
+
+	result.reason = step.reason
+	result.new_state = step.result
+	var old_states: Dictionary = {}
+	if step.result == CELL_CROWN:
+		var hint_cell := step.affected_cells[0]
+		result.cell = hint_cell
+		var idx := hint_cell.y * size + hint_cell.x
+		old_states[hint_cell] = int(cells[idx])
+		cells[idx] = CELL_CROWN
+		if auto_mark and rule_set == RULE_CLASSIC:
+			result.auto_marked = _apply_auto_marks(hint_cell.x, hint_cell.y)
+			for cell in result.auto_marked:
+				old_states[cell] = CELL_EMPTY
+		_undo_stack.push({
+			"action": "hint_crown",
+			"cell": hint_cell,
+			"auto_marked": result.auto_marked,
+			"old_states": old_states,
+		})
+	else:
+		for cell in step.affected_cells:
+			if get_cell(cell.x, cell.y) == CELL_EMPTY:
+				old_states[cell] = CELL_EMPTY
+				cells[cell.y * size + cell.x] = CELL_EXCLUDED
+				result.changed_cells.append(cell)
+		_undo_stack.push({
+			"action": "hint_exclude",
+			"changed": result.changed_cells,
+			"old_states": old_states,
+		})
+	hints_used += 1
+	result.applied = true
+	_recompute_completion()
+	result.game_won = is_completed
+	return result
+
+
+func _classic_hint() -> CrownGridSolver.SolveStep:
 	# Build current board state for solver.
 	# Only solution-confirmed Crown placements are forwarded so that wrong or
 	# contradictory free-mode Crowns cannot pollute the solver's deductions.
@@ -253,60 +333,13 @@ func use_hint() -> HintResult:
 	var skipped_excluded: Dictionary = {}
 	while true:
 		var step := CrownGridSolver.find_next_step(size, regions, crowns_by_row, skipped_excluded)
-		if step == null:
-			break
-
-		if step.result == CrownGridSolver.CELL_CROWN and not step.affected_cells.is_empty():
-			var hint_cell: Vector2i = step.affected_cells[0]
-			result.cell = hint_cell
-			result.new_state = CELL_CROWN
-			var old_states: Dictionary = {}
-			old_states[hint_cell] = int(cells[hint_cell.y * size + hint_cell.x])
-			cells[hint_cell.y * size + hint_cell.x] = CELL_CROWN
-			var auto_marked: Array[Vector2i] = []
-			if auto_mark:
-				auto_marked = _apply_auto_marks(hint_cell.x, hint_cell.y)
-				for cell in auto_marked:
-					old_states[cell] = CELL_EMPTY
-			result.auto_marked = auto_marked
-			_undo_stack.push({
-				"action": "hint_crown",
-				"cell": hint_cell,
-				"auto_marked": auto_marked,
-				"old_states": old_states,
-			})
-			hints_used += 1
-			result.applied = true
-			break
-		else:
-			var changed: Array[Vector2i] = []
-			var old_states: Dictionary = {}
-			for cell in step.affected_cells:
-				if cell.x >= 0 and cell.x < size and cell.y >= 0 and cell.y < size:
-					var idx := cell.y * size + cell.x
-					if int(cells[idx]) == CELL_EMPTY:
-						old_states[cell] = CELL_EMPTY
-						cells[idx] = CELL_EXCLUDED
-						changed.append(cell)
-			if not changed.is_empty():
-				result.changed_cells = changed
-				_undo_stack.push({
-					"action": "hint_exclude",
-					"changed": changed,
-					"old_states": old_states,
-				})
-				hints_used += 1
-				result.applied = true
-				break
-			else:
-				# All affected cells already excluded — accumulate them so the
-				# solver advances past this deduction on the next iteration.
-				for cell in step.affected_cells:
-					skipped_excluded[cell] = true
-
-	_recompute_completion()
-	result.game_won = is_completed
-	return result
+		if step == null or step.result == CELL_CROWN:
+			return step
+		for cell in step.affected_cells:
+			if get_cell(cell.x, cell.y) == CELL_EMPTY:
+				return step
+			skipped_excluded[cell] = true
+	return null
 
 
 func undo() -> UndoRedoResult:
@@ -359,35 +392,11 @@ func get_violations() -> Array[Vector2i]:
 	if assistance_mode != ASSISTANCE_FREE:
 		return result
 
-	# Collect crown positions
-	var crown_cells: Array[Vector2i] = []
-	for r in range(size):
-		for c in range(size):
-			if int(cells[r * size + c]) == CELL_CROWN:
-				crown_cells.append(Vector2i(c, r))
-
-	var violations: Dictionary = {}
-
-	# Check row/column/region uniqueness
-	for i in range(crown_cells.size()):
-		for j in range(i + 1, crown_cells.size()):
-			var a: Vector2i = crown_cells[i]
-			var b: Vector2i = crown_cells[j]
-			var conflict := false
-			if a.y == b.y:
-				conflict = true
-			if a.x == b.x:
-				conflict = true
-			if not regions.is_empty() and regions[a.y * size + a.x] == regions[b.y * size + b.x]:
-				conflict = true
-			if absi(a.y - b.y) == 1 and absi(a.x - b.x) == 1:
-				conflict = true
-			if conflict:
-				violations[a] = true
-				violations[b] = true
-
-	for cell in violations:
-		result.append(cell)
+	var counts := CrownGridSolver.group_counts(size, regions, cells)
+	var blocked := CrownGridSolver.blocked_cells(size, regions, cells, counts, quota)
+	for i in cells.size():
+		if cells[i] == CELL_CROWN and blocked[i]:
+			result.append(Vector2i(i % size, i / size))
 	return result
 
 
@@ -488,7 +497,7 @@ func _apply_redo_entry(entry: Dictionary) -> void:
 			var to: int = int(entry.get("to", CELL_EMPTY))
 			if cell.x >= 0:
 				cells[cell.y * size + cell.x] = to
-			if to == CELL_CROWN and auto_mark:
+			if to == CELL_CROWN:
 				var auto_marked: Array = entry.get("auto_marked", [])
 				for am in auto_marked:
 					var amc := am as Vector2i
@@ -497,11 +506,10 @@ func _apply_redo_entry(entry: Dictionary) -> void:
 			var cell: Vector2i = entry.get("cell", Vector2i(-1, -1))
 			if cell.x >= 0:
 				cells[cell.y * size + cell.x] = CELL_CROWN
-			if auto_mark:
-				var auto_marked: Array = entry.get("auto_marked", [])
-				for am in auto_marked:
-					var amc := am as Vector2i
-					cells[amc.y * size + amc.x] = CELL_EXCLUDED
+			var auto_marked: Array = entry.get("auto_marked", [])
+			for am in auto_marked:
+				var amc := am as Vector2i
+				cells[amc.y * size + amc.x] = CELL_EXCLUDED
 		"paint", "hint_exclude":
 			var changed: Array = entry.get("changed", [])
 			# Earlier saves only painted Xs and have no target state.
@@ -512,21 +520,18 @@ func _apply_redo_entry(entry: Dictionary) -> void:
 
 
 func _recompute_completion() -> void:
-	if regions.is_empty() or solution.is_empty():
+	if regions.is_empty() or solution.is_empty() or cells.count(CELL_CROWN) != size * quota:
 		is_completed = false
 		return
 	var crown_cols: Array[int] = []
-	crown_cols.resize(size)
-	crown_cols.fill(-1)
 	for r in range(size):
 		for c in range(size):
 			if int(cells[r * size + c]) == CELL_CROWN:
-				if crown_cols[r] >= 0:
-					# Two crowns in same row
-					is_completed = false
-					return
-				crown_cols[r] = c
-	is_completed = CrownGridSolver.validate_solution(size, regions, crown_cols)
+				crown_cols.append(c)
+		if crown_cols.size() != quota * (r + 1):
+			is_completed = false
+			return
+	is_completed = CrownGridSolver.validate_solution(size, regions, crown_cols, quota)
 
 
 # ---------------------------------------------------------------------------

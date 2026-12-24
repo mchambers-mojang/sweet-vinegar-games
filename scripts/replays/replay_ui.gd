@@ -36,6 +36,13 @@ static func details(replay: Dictionary) -> String:
 		"aquarium":
 			if AquariumLogic.SIZE_NAMES.has(width):
 				parts.append(AquariumLogic.SIZE_NAMES[width].get_slice(" ", 0))
+		"crown_grid":
+			if int(state.get("rule_set", final.get("rule_set", 0))) == CrownGridLogic.RULE_DOUBLE:
+				parts.append("Double Crown")
+		"domino_weave":
+			if DominoWeaveLogic.in_range(width, DominoWeaveLogic.MIN_SAVED_TILES, DominoWeaveLogic.MAX_TILES):
+				return "%d tiles" % width
+			return ""
 		"akari":
 			var labels := {5: "Quick", 7: "Classic", 9: "Hard"}
 			if labels.has(width):
@@ -113,28 +120,9 @@ static func toggle_bookmark(screen: Control, metadata: Dictionary, on_changed: C
 static func confirm_delete(screen: Control, message: String, confirmed: Callable) -> void:
 	var dialog := ConfirmationDialog.new()
 	dialog.title = "Delete replay?"
-	dialog.borderless = true
 	dialog.dialog_text = message
 	dialog.ok_button_text = "Delete replay"
-	dialog.min_size = Vector2i(320, 0)
-	var panel := MenuStyle.panel(MenuStyle.background().lerp(MenuStyle.ink(), 0.06), 0, Color(MenuStyle.ink(), 0.2))
-	panel.set_content_margin_all(18)
-	dialog.add_theme_stylebox_override("panel", panel)
-	dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dialog.get_label().add_theme_color_override("font_color", MenuStyle.ink())
-	dialog.get_label().add_theme_font_size_override("font_size", 15)
-	dialog.get_ok_button().custom_minimum_size = Vector2(140, 46)
-	dialog.get_cancel_button().custom_minimum_size = Vector2(110, 46)
-	MenuStyle.button(dialog.get_ok_button(), Color("ff848d") if MenuStyle.neon() else AppTheme.get_color("text_error"))
-	MenuStyle.button(dialog.get_cancel_button(), MenuStyle.ink(), Color(MenuStyle.ink(), 0.1))
-	MenuStyle.pad_button(dialog.get_ok_button(), 12, 10)
-	MenuStyle.pad_button(dialog.get_cancel_button(), 18, 10)
-	screen.add_child(dialog)
-	dialog.confirmed.connect(confirmed)
-	dialog.confirmed.connect(dialog.queue_free)
-	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered()
-	dialog.get_cancel_button().grab_focus()
+	MenuStyle.destructive_confirmation(screen, dialog, confirmed)
 
 
 static func toast(screen: Control, message: String) -> void:

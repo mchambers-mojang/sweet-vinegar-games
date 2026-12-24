@@ -28,6 +28,17 @@ Place bulbs to light every open square without two bulbs seeing each other. Numb
 ### Aquarium
 Fill the colored tanks to match the row and column counts. Water fills each outlined tank from the bottom up and stays level, even around corners. Choose Quick (5×5), Classic (7×7), Hard (9×9) or Expert (11×11). On Hard and Expert, every row and column has both wet and dry cells in the solution.
 
+### Charge Grid
+Fill two batteries exactly on a 4×3, 4×4 or 5×4 circuit. Drag a number onto a connected neighbor or tap the two squares in order. Numbers add up at the destination, even when they differ. The square you leave goes dark, so moving a 2 onto a 5 can leave a different route than moving the 5 onto the 2. A battery can take several deliveries but never more than its target. **Hint** previews a safe move; **Play hint** makes it. If you cut off the last route, undo the move or reset the board.
+
+### Crown Grid
+Choose **Classic** for one crown per row, column and outlined region, or **Double Crown** for two of each on an 8×8, 9×9 or 10×10 board. Crowns cannot touch, even diagonally. Tap to cycle through a mark, a crown and an empty square. Swipe from an empty square to mark a path or from a mark to erase. In Double Crown, right-click to toggle a crown directly. Both variants share one save slot but have separate best times and leaderboards.
+
+### Domino Weave
+Choose 8, 9, 10, 11 or 12 dominoes and fit them across colored regions. Match pip totals, strict inequalities, equal faces or all-different faces. When two tiles fit, follow what each would force in the neighboring regions. One choice may leave another tile with nowhere to go. Larger trays require more of these deductions. Every generated board has one physical solution and a sequence of forced moves.
+
+Drag either end to its square, or select a tile and tap the board or swipe across two squares. Tap the selected tile again, use Rotate (R), or right-click while dragging to turn it 90 degrees. Flip swaps its ends; Return puts it back in the tray.
+
 ### Shikaku
 Rectangle-partitioning puzzle with multiple grid sizes and timed play.
 
@@ -42,7 +53,7 @@ A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into 
 - **Themes** — Light, Dark, Neon, and a custom theme editor
 - **Replays** — Input-based recording with scrubbing and playback for all games
 - **Achievements** — Cross-game achievement system with per-game milestones
-- **Haptics & Effects** — Screen shake, particles, device haptics (all toggleable)
+- **Haptics & Effects** — Toggle screen shake, particles and device haptics. Turn off **Settings → Effects → Touch ripples** to hide the water effect and trail while dragging without changing particle effects.
 - **Save/Resume** — Mid-game persistence across all puzzle games
 - **Analytics** — Local-first event recording with pluggable sinks
 - **Crash Reporting** — On-device crash logs with clipboard export

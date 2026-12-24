@@ -1,10 +1,11 @@
 extends Container
 
-## Keep the board square and the controls within thumb reach in portrait.
+## Fit the board (including any tray) and keep controls within thumb reach.
 ## Wide screens put the same controls beside the board without reparenting it.
 @export var scenery: Texture2D
 @export var accent := Color("ffdf93")
 @export var board_gap := 22.0
+@export_range(1.0, 2.0) var portrait_board_ratio := 1.0
 
 
 func _notification(what: int) -> void:
@@ -27,12 +28,13 @@ func _notification(what: int) -> void:
 		%Deck.scale = Vector2.ONE * zoom
 	else:
 		var room := size.y - header.y - deck.y
-		var side := minf(size.x, room - board_gap * 2.0)
-		var left := (size.x - side) * 0.5
-		var top := (room - side - board_gap * 2.0) * 0.5
-		fit_child_in_rect(%Header, Rect2(left, top, side, header.y))
-		fit_child_in_rect(%BoardArea, Rect2(left, top + header.y + board_gap, side, side))
-		fit_child_in_rect(%Deck, Rect2(left, size.y - top - deck.y, side, deck.y))
+		var width := minf(size.x, (room - board_gap * 2.0) / portrait_board_ratio)
+		var height := width * portrait_board_ratio
+		var left := (size.x - width) * 0.5
+		var top := (room - height - board_gap * 2.0) * 0.5
+		fit_child_in_rect(%Header, Rect2(left, top, width, header.y))
+		fit_child_in_rect(%BoardArea, Rect2(left, top + header.y + board_gap, width, height))
+		fit_child_in_rect(%Deck, Rect2(left, size.y - top - deck.y, width, deck.y))
 	queue_redraw()
 
 

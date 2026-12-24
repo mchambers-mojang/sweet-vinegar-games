@@ -42,37 +42,65 @@ class SolveStep:
 ## Validate that the given crown positions are a complete, correct solution.
 ## size: board dimension
 ## regions: PackedInt32Array of length size*size, regions[r*size+c] = region_id
-## crown_cols: Array[int] of length size, crown_cols[row] = col (or -1 if not placed)
-static func validate_solution(size: int, regions: PackedInt32Array, crown_cols: Array) -> bool:
-	if crown_cols.size() != size:
+## crown_cols: one or two columns per row, in row-major order.
+static func validate_solution(size: int, regions: PackedInt32Array, crown_cols: Array, quota := 1) -> bool:
+	if crown_cols.size() != size * quota or regions.size() != size * size:
 		return false
-	# Check each row has exactly one crown
-	var col_used := PackedInt32Array()
+	var col_used := PackedByteArray()
+	var region_used := PackedByteArray()
 	col_used.resize(size)
-	col_used.fill(0)
-	var region_used := PackedInt32Array()
 	region_used.resize(size)
-	region_used.fill(0)
-	for r in range(size):
-		var c: int = int(crown_cols[r])
+	for i in crown_cols.size():
+		var r := i / quota
+		var c := int(crown_cols[i])
 		if c < 0 or c >= size:
 			return false
-		if col_used[c] != 0:
+		col_used[c] += 1
+		if col_used[c] > quota:
 			return false
-		col_used[c] = 1
 		var reg: int = regions[r * size + c]
 		if reg < 0 or reg >= size:
 			return false
-		if region_used[reg] != 0:
+		region_used[reg] += 1
+		if region_used[reg] > quota:
 			return false
-		region_used[reg] = 1
-	# Check no diagonal adjacency
-	for r in range(size - 1):
-		var c1: int = int(crown_cols[r])
-		var c2: int = int(crown_cols[r + 1])
-		if absi(c1 - c2) == 1:
-			return false
+		for j in range(maxi(0, (r - 1) * quota), i):
+			if absi(c - int(crown_cols[j])) <= 1:
+				return false
 	return true
+
+
+## Counts are indexed by row, then column, then region.
+static func group_counts(size: int, regions: PackedInt32Array, cells: PackedByteArray) -> PackedInt32Array:
+	var counts := PackedInt32Array()
+	counts.resize(3 * size)
+	for i in cells.size():
+		if cells[i] == CELL_CROWN:
+			counts[i / size] += 1
+			counts[size + i % size] += 1
+			counts[2 * size + regions[i]] += 1
+	return counts
+
+
+## A blocked empty cell is an automatic X. A blocked crown is a conflict:
+## discount the crown itself when checking whether its groups are already full.
+static func blocked_cells(size: int, regions: PackedInt32Array, cells: PackedByteArray,
+		counts: PackedInt32Array, quota: int) -> PackedByteArray:
+	var blocked := PackedByteArray()
+	blocked.resize(cells.size())
+	for i in cells.size():
+		var row := i / size
+		var col := i % size
+		var crown := cells[i] == CELL_CROWN
+		var limit := quota + int(crown)
+		if counts[row] >= limit or counts[size + col] >= limit or counts[2 * size + regions[i]] >= limit:
+			blocked[i] = 1
+		if crown:
+			for y in range(maxi(0, row - 1), mini(size, row + 2)):
+				for x in range(maxi(0, col - 1), mini(size, col + 2)):
+					if y != row or x != col:
+						blocked[y * size + x] = 1
+	return blocked
 
 
 ## Count solutions using backtracking. Returns 0, 1, or 2 (stops at 2 for speed).

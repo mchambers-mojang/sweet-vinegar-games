@@ -209,7 +209,8 @@ func test_drag_over_switch_reaches_last_row_without_toggling_then_reflows_on_des
 	viewport.push_input(motion, true)
 	viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
 	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
-	motion = GutInputFactory.mouse_relative_motion(Vector2(0, -180), motion)
+	var distance := delete.get_global_rect().end.y - area.end.y + 20.0
+	motion = GutInputFactory.mouse_relative_motion(Vector2(0, -distance), motion)
 	viewport.push_input(motion, true)
 	await wait_process_frames(2)
 	viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
@@ -261,6 +262,31 @@ func test_platform_and_local_only_submission_switches_persist() -> void:
 	assert_eq(_read_persisted_value("display", "show_timer"), not original_timer)
 	assert_eq(_read_persisted_value("profile", "data_enabled"), not _orig_submission)
 	PlatformSettings.show_timer = original_timer
+
+
+func test_touch_ripples_switch_clears_the_overlay_and_preserves_particles() -> void:
+	var original := PlatformSettings.touch_ripples_enabled
+	var particles := PlatformSettings.particle_effects_enabled
+	var screen := _open_settings(Scenes.GAME_PICKER)
+	var toggle := _find_row_control(screen, "Touch ripples") as CheckButton
+	toggle.button_pressed = true
+	var viewport := SubViewport.new()
+	add_child_autofree(viewport)
+	var effect := preload("res://scripts/effects/drag_effect.gd").new()
+	viewport.add_child(effect)
+	viewport.push_input(GutInputFactory.mouse_left_button_down(Vector2.ZERO), true)
+	viewport.push_input(GutInputFactory.mouse_motion(Vector2(40, 30)), true)
+	viewport.push_input(GutInputFactory.mouse_motion(Vector2(160, 30)), true)
+	await wait_process_frames(2)
+	assert_true(effect._ripple_rect.visible)
+	assert_true(effect._trail_canvas.visible)
+	toggle.button_pressed = false
+	assert_false(effect._ripple_rect.visible)
+	assert_false(effect._trail_canvas.visible)
+	assert_false(effect.is_processing_input())
+	assert_false(_read_persisted_value("effects", "touch_ripples"))
+	assert_eq(PlatformSettings.particle_effects_enabled, particles)
+	toggle.button_pressed = original
 
 
 func test_stop_tracking_result_refreshes_the_switch_without_another_write() -> void:

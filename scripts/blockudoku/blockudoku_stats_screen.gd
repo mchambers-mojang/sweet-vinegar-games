@@ -18,7 +18,7 @@ func _get_menu_scene_path() -> String:
 
 
 func _populate_stats() -> void:
-	_add_header("Blockudoku Stats")
+	_add_header("Overall")
 	var score_history: Array = _get_score_history()
 
 	var games_played: int = _stats.get_counter("blockudoku", "games_played")
@@ -44,7 +44,6 @@ func _populate_stats() -> void:
 		average_score_text = "%.1f" % _compute_average(score_history)
 	_add_stat_row("Average Score", average_score_text)
 
-	_add_separator()
 	_add_header("Score History (Last 30 Games)")
 
 	if score_history.is_empty():
@@ -54,9 +53,8 @@ func _populate_stats() -> void:
 		score_graph.custom_minimum_size = Vector2(0, 220)
 		score_graph.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		score_graph.set_scores(score_history)
-		stats_list.add_child(score_graph)
-
-	_add_separator()
+		score_graph.mouse_filter = MOUSE_FILTER_PASS
+		_section.add_child(score_graph)
 
 
 func _get_score_history() -> Array:

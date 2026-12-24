@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GameEntry" load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/menu/game_entry.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/domino_weave/domino_weave_save_adapter.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/domino_weave/domino_weave_replay_adapter.gd" id="3"]
+[ext_resource type="Resource" path="res://assets/menu/domino_weave_menu.tres" id="4"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/domino_weave.svg" id="5"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/domino_weave_banner.svg" id="6"]
+
+[resource]
+script = ExtResource("1")
+id = "domino_weave"
+title = "Domino Weave"
+menu_config = ExtResource("4")
+cover = ExtResource("5")
+banner = ExtResource("6")
+accent = Color(0.51, 1, 0.84, 1)
+save_adapter_script = ExtResource("2")
+replay_adapter_script = ExtResource("3")

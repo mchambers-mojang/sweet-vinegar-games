@@ -548,7 +548,9 @@ func test_show_completion_dialog_menu_navigates_and_frees() -> void:
 		"Done", "Great job!", Scenes.SHIKAKU_MENU, func() -> void: pass
 	)
 
-	dialog.custom_action.emit(&"menu")
+	for button: Button in dialog.find_children("*", "Button", true, false):
+		if button.text == "Menu":
+			button.pressed.emit()
 	assert_eq(host.last_navigated_menu, Scenes.SHIKAKU_MENU,
 			"menu action must call navigate_to_menu with menu_scene")
 	assert_true(dialog.is_queued_for_deletion(), "menu action must queue_free the dialog")
@@ -565,10 +567,17 @@ func test_show_completion_dialog_bookmark_action_updates_text() -> void:
 	var ok_dialog := host.show_completion_dialog(
 		"Done", "Body", Scenes.CROWN_GRID_MENU, func() -> void: pass
 	)
-	ok_dialog.custom_action.emit(&"bookmark")
+	for button: Button in ok_dialog.find_children("*", "Button", true, false):
+		if button.text == "Save Replay":
+			button.pressed.emit()
 	assert_true(storage.bookmarked, "bookmark action must call _storage.bookmark_latest_replay()")
 	assert_true(ok_dialog.dialog_text.contains("✓ Replay bookmarked!"),
 			"successful bookmark must append confirmation text")
+	var feedback_visible := false
+	for label: Label in ok_dialog.find_children("*", "Label", true, false):
+		if label.is_visible_in_tree() and label.text.contains("Replay bookmarked!"):
+			feedback_visible = true
+	assert_true(feedback_visible, "The visible result, not just the native dialog text, must update")
 	ok_dialog.hide()
 	ok_dialog.free()
 
@@ -593,6 +602,8 @@ func test_all_game_screen_scripts_compile() -> void:
 		"res://scripts/number_path/number_path_game_screen.gd",
 		"res://scripts/akari/akari_game_screen.gd",
 		"res://scripts/aquarium/aquarium_game_screen.gd",
+		"res://scripts/domino_weave/domino_weave_game_screen.gd",
+		"res://scripts/charge_grid/charge_grid_game_screen.gd",
 		"res://scripts/shikaku/shikaku_game_screen.gd",
 		"res://scripts/sudoku/sudoku_game_screen.gd",
 		"res://carom/scripts/carom_arena.gd",

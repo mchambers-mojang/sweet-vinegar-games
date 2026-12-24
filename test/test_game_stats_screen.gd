@@ -61,6 +61,7 @@ class StubStatsScreen extends GameStatsScreen:
 
 const BlockudokuStatsScript := preload("res://scripts/blockudoku/blockudoku_stats_screen.gd")
 const CrownGridStatsScript := preload("res://scripts/crown_grid/crown_grid_stats_screen.gd")
+const DominoWeaveStatsScript := preload("res://scripts/domino_weave/domino_weave_stats_screen.gd")
 const EclipseGridStatsScript := preload("res://scripts/eclipse_grid/eclipse_grid_stats_screen.gd")
 const NumberPathStatsScript := preload("res://scripts/number_path/number_path_stats_screen.gd")
 const ShikakuStatsScript := preload("res://scripts/shikaku/shikaku_stats_screen.gd")
@@ -71,26 +72,10 @@ const SudokuStatsScript := preload("res://scripts/sudoku/sudoku_stats_screen.gd"
 # Helpers
 # ---------------------------------------------------------------------------
 
-func _attach_synthetic_stats_list(screen: GameStatsScreen) -> VBoxContainer:
-	var back := Button.new()
-	back.name = "BackButton"
-	screen.add_child(back)
-	back.owner = screen
-	back.unique_name_in_owner = true
-
-	var vbox := VBoxContainer.new()
-	vbox.name = "StatsList"
-	screen.add_child(vbox)
-	vbox.owner = screen
-	vbox.unique_name_in_owner = true
-	screen.stats_list = vbox
-	return vbox
-
-
-func _collect_stat_rows(list: VBoxContainer) -> Array:
+func _collect_stat_rows(list: GridContainer) -> Array:
 	var rows: Array = []
-	for child in list.get_children():
-		if child is HBoxContainer and child.get_child_count() == 2:
+	for child in list.find_children("*", "HBoxContainer", true, false):
+		if child.get_child_count() == 2:
 			var k := child.get_child(0) as Label
 			var v := child.get_child(1) as Label
 			if k and v:
@@ -98,11 +83,11 @@ func _collect_stat_rows(list: VBoxContainer) -> Array:
 	return rows
 
 
-func _collect_headers(list: VBoxContainer) -> Array[String]:
+func _collect_headers(list: GridContainer) -> Array[String]:
 	var headers: Array[String] = []
-	for child in list.get_children():
-		if child is Label:
-			headers.append(child.text)
+	for label: Label in list.find_children("*", "Label", true, false):
+		if label.get_parent() is VBoxContainer:
+			headers.append(label.text)
 	return headers
 
 
@@ -113,10 +98,12 @@ func _find_row_value(rows: Array, label_text: String) -> String:
 	return ""
 
 
-func _mount_stats_screen(screen_script: GDScript, mock_stats: MockStatsStore) -> GameStatsScreen:
-	var screen := screen_script.new(mock_stats) as GameStatsScreen
-	assert_not_null(screen, "Script must extend GameStatsScreen")
-	_attach_synthetic_stats_list(screen)
+func _mount_stats_screen(screen_script: GDScript, mock_stats: MockStatsStore, populate := Callable()) -> GameStatsScreen:
+	var screen := preload("res://scenes/components/base_stats.tscn").instantiate()
+	screen.set_script(screen_script)
+	screen._stats = mock_stats
+	if populate.is_valid():
+		screen.populate_callback = populate
 	add_child_autofree(screen)
 	return screen
 
@@ -187,35 +174,31 @@ func test_overall_section_renders_counters_and_reset_button() -> void:
 	mock.set_counter("test_game", "current_streak", 3)
 	mock.set_counter("test_game", "best_streak", 7)
 
-	var screen := StubStatsScreen.new(mock)
-	var vbox := _attach_synthetic_stats_list(screen)
-	screen._build_stats_ui()
+	var screen := _mount_stats_screen(StubStatsScreen, mock)
+	var cards := screen.columns
 
-	var headers := _collect_headers(vbox)
+	var headers := _collect_headers(cards)
 	assert_eq(headers, ["Overall"])
 
-	var rows := _collect_stat_rows(vbox)
+	var rows := _collect_stat_rows(cards)
 	assert_eq(rows, [
 		["Total Games", "14"],
 		["Current Streak", "3"],
 		["Best Streak", "7"],
 	])
 
-	var last_child := vbox.get_child(vbox.get_child_count() - 1) as Button
-	assert_not_null(last_child, "Last child in stats_list must be the reset button")
+	var last_child := cards.get_child(-1) as Button
+	assert_not_null(last_child, "Reset must follow the last card")
 	assert_eq(last_child.text, "Reset All Statistics")
-	screen.free()
 
 
 func test_timed_bucket_section_empty_omits_graph_and_abandoned() -> void:
 	var mock := MockStatsStore.new()
-	var screen := StubStatsScreen.new(mock)
-	screen.populate_callback = func(s: StubStatsScreen) -> void:
+	var screen := _mount_stats_screen(StubStatsScreen, mock, func(s: StubStatsScreen) -> void:
 		s._add_timed_bucket_section("Easy", 0, [], 0, 0)
-	var vbox := _attach_synthetic_stats_list(screen)
-	screen._build_stats_ui()
+	)
 
-	var rows := _collect_stat_rows(vbox)
+	var rows := _collect_stat_rows(screen.columns)
 	assert_eq(rows, [
 		["Best Time", "--"],
 		["Average Time", "--"],
@@ -226,17 +209,15 @@ func test_timed_bucket_section_empty_omits_graph_and_abandoned() -> void:
 	# No time graph should be added when history is empty
 	var graph_script := preload("res://scripts/ui/time_history_graph.gd")
 	var graph_count := 0
-	for child in vbox.get_children():
+	for child in screen.columns.find_children("*", "Control", true, false):
 		if child.get_script() == graph_script:
 			graph_count += 1
 	assert_eq(graph_count, 0)
-	screen.free()
 
 
 func test_timed_bucket_section_populated_with_abandoned_extra_rows_and_subheader() -> void:
 	var mock := MockStatsStore.new()
-	var screen := StubStatsScreen.new(mock)
-	screen.populate_callback = func(s: StubStatsScreen) -> void:
+	var screen := _mount_stats_screen(StubStatsScreen, mock, func(s: StubStatsScreen) -> void:
 		s._add_timed_bucket_section(
 			"5×5",
 			65430,
@@ -247,15 +228,11 @@ func test_timed_bucket_section_populated_with_abandoned_extra_rows_and_subheader
 			[["Strict W/L", "2 / 1"]],
 			true
 		)
-	var vbox := _attach_synthetic_stats_list(screen)
-	screen._build_stats_ui()
+	)
 
-	var subheader := vbox.get_child(0) as Label
-	assert_not_null(subheader)
-	assert_eq(subheader.text, "5×5")
-	assert_eq(subheader.get_theme_font_size("font_size"), 16)
+	assert_eq(_collect_headers(screen.columns), ["5×5"])
 
-	var rows := _collect_stat_rows(vbox)
+	var rows := _collect_stat_rows(screen.columns)
 	assert_eq(rows, [
 		["Best Time", "01:05.43"],
 		["Average Time", "01:15.00"],
@@ -267,11 +244,10 @@ func test_timed_bucket_section_populated_with_abandoned_extra_rows_and_subheader
 
 	var graph_script := preload("res://scripts/ui/time_history_graph.gd")
 	var graph_count := 0
-	for child in vbox.get_children():
+	for child in screen.columns.find_children("*", "Control", true, false):
 		if child.get_script() == graph_script:
 			graph_count += 1
 	assert_eq(graph_count, 1)
-	screen.free()
 
 
 # ---------------------------------------------------------------------------
@@ -285,12 +261,10 @@ func test_reset_confirmation_clears_injected_store_and_rebuilds_ui() -> void:
 	mock.set_counter("test_game", "best_streak", 6)
 	mock.set_counter("other_game", "games_started", 99)
 
-	var screen := StubStatsScreen.new(mock)
-	var vbox := _attach_synthetic_stats_list(screen)
-	add_child_autofree(screen)
+	var screen := _mount_stats_screen(StubStatsScreen, mock) as StubStatsScreen
 
 	assert_eq(screen.populate_count, 1)
-	assert_eq(_find_row_value(_collect_stat_rows(vbox), "Total Games"), "9")
+	assert_eq(_find_row_value(_collect_stat_rows(screen.columns), "Total Games"), "9")
 
 	# Trigger reset dialog and verify its text includes display name
 	screen._on_reset_pressed()
@@ -311,9 +285,9 @@ func test_reset_confirmation_clears_injected_store_and_rebuilds_ui() -> void:
 	assert_eq(mock.get_counter("other_game", "games_started"), 99,
 		"Resetting one game must not touch another game's counters")
 	assert_eq(screen.populate_count, 2, "UI must rebuild after reset confirmation")
-	assert_eq(_find_row_value(_collect_stat_rows(vbox), "Total Games"), "0")
-	assert_eq(_find_row_value(_collect_stat_rows(vbox), "Current Streak"), "0")
-	assert_eq(_find_row_value(_collect_stat_rows(vbox), "Best Streak"), "0")
+	assert_eq(_find_row_value(_collect_stat_rows(screen.columns), "Total Games"), "0")
+	assert_eq(_find_row_value(_collect_stat_rows(screen.columns), "Current Streak"), "0")
+	assert_eq(_find_row_value(_collect_stat_rows(screen.columns), "Best Streak"), "0")
 
 
 # ---------------------------------------------------------------------------
@@ -336,7 +310,7 @@ func test_blockudoku_stats_screen_renders_with_mock_stats() -> void:
 	assert_eq(screen._get_display_name(), "Blockudoku")
 	assert_eq(screen._get_menu_scene_path(), Scenes.BLOCKUDOKU_MENU)
 
-	var rows := _collect_stat_rows(screen.stats_list)
+	var rows := _collect_stat_rows(screen.columns)
 	assert_eq(_find_row_value(rows, "Games Played"), "4")
 	assert_eq(_find_row_value(rows, "High Score"), "420")
 	assert_eq(_find_row_value(rows, "Best Turns"), "35")
@@ -348,7 +322,7 @@ func test_blockudoku_stats_screen_renders_with_mock_stats() -> void:
 
 	var score_graph_script := preload("res://scripts/blockudoku/score_history_graph.gd")
 	var has_score_graph := false
-	for child in screen.stats_list.get_children():
+	for child in screen.columns.find_children("*", "Control", true, false):
 		if child.get_script() == score_graph_script:
 			has_score_graph = true
 			break
@@ -358,7 +332,7 @@ func test_blockudoku_stats_screen_renders_with_mock_stats() -> void:
 func test_blockudoku_stats_screen_empty_history_shows_placeholder() -> void:
 	var mock := MockStatsStore.new()
 	var screen := _mount_stats_screen(BlockudokuStatsScript, mock)
-	var rows := _collect_stat_rows(screen.stats_list)
+	var rows := _collect_stat_rows(screen.columns)
 	assert_eq(_find_row_value(rows, "Best Turns"), "--")
 	assert_eq(_find_row_value(rows, "Average Turns"), "--")
 	assert_eq(_find_row_value(rows, "Average Score"), "--")
@@ -372,18 +346,46 @@ func test_crown_grid_stats_screen_renders_with_mock_stats() -> void:
 	mock.set_counter("crown_grid", "started_t0", 5)
 	mock.set_counter("crown_grid", "completed_t0", 4)
 	mock.record("crown_grid", {"tier": 0, "time": 42.5})
+	mock.set_counter("crown_grid", "best_double_t0", 96000)
+	mock.record("crown_grid", {"tier": 0, "rule_set": CrownGridLogic.RULE_DOUBLE, "time": 96.0})
 
 	var screen := _mount_stats_screen(CrownGridStatsScript, mock)
 	assert_eq(screen._get_game_id(), "crown_grid")
 	assert_eq(screen._get_display_name(), "Crown Grid")
 	assert_eq(screen._get_menu_scene_path(), Scenes.CROWN_GRID_MENU)
 
-	var headers := _collect_headers(screen.stats_list)
-	assert_eq(headers, ["Overall", "Easy (6×6)", "Medium (7×7)", "Hard (8×8)", "Expert (9×9)"])
+	var headers := _collect_headers(screen.columns)
+	assert_eq(headers, ["Overall", "Classic Easy (6×6)", "Classic Medium (7×7)",
+			"Classic Hard (8×8)", "Classic Expert (9×9)", "Double Crown Easy (8×8)",
+			"Double Crown Medium (9×9)", "Double Crown Hard (10×10)"])
 
-	var rows := _collect_stat_rows(screen.stats_list)
+	var rows := _collect_stat_rows(screen.columns)
 	assert_eq(_find_row_value(rows, "Total Games"), "5")
 	assert_eq(_find_row_value(rows, "Best Time"), "00:42.50")
+	assert_eq(_find_row_value(rows, "Average Time"), "00:42.50")
+	assert_has(rows, ["Best Time", "01:36.00"])
+	assert_has(rows, ["Average Time", "01:36.00"])
+
+
+func test_domino_weave_stats_group_times_and_counts_by_tray_size() -> void:
+	var mock := MockStatsStore.new()
+	mock.set_counter("domino_weave", "best_s6", 26500)
+	mock.set_counter("domino_weave", "started_s6", 3)
+	mock.set_counter("domino_weave", "completed_s6", 2)
+	mock.set_counter("domino_weave", "abandoned_s6", 1)
+	mock.record("domino_weave", {"size": 8, "time": 90.0})
+	mock.record("domino_weave", {"size": 6, "time": 26.5})
+	mock.record("domino_weave", {"size": 6, "time": 33.5})
+
+	var screen := _mount_stats_screen(DominoWeaveStatsScript, mock)
+	assert_eq(screen._get_menu_scene_path(), Scenes.DOMINO_WEAVE_MENU)
+	assert_eq(_collect_headers(screen.columns),
+			["Overall", "6 tiles", "8 tiles", "9 tiles", "10 tiles", "11 tiles", "12 tiles"])
+	var rows := _collect_stat_rows(screen.columns)
+	assert_eq(_find_row_value(rows, "Best Time"), "00:26.50")
+	assert_eq(_find_row_value(rows, "Average Time"), "00:30.00")
+	assert_eq(_find_row_value(rows, "Started / Completed"), "3 / 2")
+	assert_eq(_find_row_value(rows, "Abandoned"), "1")
 
 
 func test_eclipse_grid_stats_screen_renders_with_mock_stats() -> void:
@@ -399,10 +401,10 @@ func test_eclipse_grid_stats_screen_renders_with_mock_stats() -> void:
 	assert_eq(screen._get_display_name(), "Eclipse Grid")
 	assert_eq(screen._get_menu_scene_path(), Scenes.ECLIPSE_GRID_MENU)
 
-	var headers := _collect_headers(screen.stats_list)
+	var headers := _collect_headers(screen.columns)
 	assert_eq(headers, ["Overall", "Easy 4×4", "Medium 6×6", "Hard 8×8", "Expert 10×10"])
 
-	var rows := _collect_stat_rows(screen.stats_list)
+	var rows := _collect_stat_rows(screen.columns)
 	assert_eq(_find_row_value(rows, "Total Games"), "3")
 	assert_eq(_find_row_value(rows, "Best Time"), "00:19.00")
 
@@ -421,10 +423,10 @@ func test_number_path_stats_screen_renders_with_mock_stats() -> void:
 	assert_eq(screen._get_display_name(), "Number Path")
 	assert_eq(screen._get_menu_scene_path(), Scenes.NUMBER_PATH_MENU)
 
-	var headers := _collect_headers(screen.stats_list)
+	var headers := _collect_headers(screen.columns)
 	assert_eq(headers, ["Overall", "Easy (5×5)", "Medium (6×6)", "Hard (7×7)", "Expert (8×8)"])
 
-	var rows := _collect_stat_rows(screen.stats_list)
+	var rows := _collect_stat_rows(screen.columns)
 	assert_eq(_find_row_value(rows, "Total Games"), "6")
 	assert_eq(_find_row_value(rows, "Abandoned"), "2")
 
@@ -446,12 +448,11 @@ func test_shikaku_stats_screen_renders_with_mock_stats() -> void:
 	assert_eq(screen._get_display_name(), "Shikaku")
 	assert_eq(screen._get_menu_scene_path(), Scenes.SHIKAKU_MENU)
 
-	var headers := _collect_headers(screen.stats_list)
+	var headers := _collect_headers(screen.columns)
 	assert_true(headers.has("Overall"))
-	assert_true(headers.has("Standard"))
-	assert_true(headers.has("Shapes"))
-	# 3 major headers (Overall, Standard, Shapes) + 6 sizes * 2 modes = 15 labels
-	assert_eq(headers.size(), 15)
+	assert_has(headers, "Standard 5×5")
+	assert_has(headers, "Shapes 5×5")
+	assert_eq(headers.size(), 13)
 
 
 func test_sudoku_stats_screen_renders_with_mock_stats() -> void:
@@ -473,10 +474,10 @@ func test_sudoku_stats_screen_renders_with_mock_stats() -> void:
 	assert_eq(screen._get_display_name(), "Sudoku")
 	assert_eq(screen._get_menu_scene_path(), Scenes.SUDOKU_MENU)
 
-	var headers := _collect_headers(screen.stats_list)
+	var headers := _collect_headers(screen.columns)
 	assert_eq(headers, ["Overall", "Easy", "Medium", "Hard", "Expert", "Evil", "Mini 6×6"])
 
-	var rows := _collect_stat_rows(screen.stats_list)
+	var rows := _collect_stat_rows(screen.columns)
 	assert_eq(_find_row_value(rows, "Strict W/L"), "3 / 1")
 	assert_eq(_find_row_value(rows, "Completed"), "2")
 
@@ -491,6 +492,8 @@ func test_all_packed_stats_scenes_set_title_label_from_display_name() -> void:
 		Scenes.NUMBER_PATH_STATS: "Number Path Statistics",
 		Scenes.AKARI_STATS: "Akari Statistics",
 		Scenes.AQUARIUM_STATS: "Aquarium Statistics",
+		Scenes.DOMINO_WEAVE_STATS: "Domino Weave Statistics",
+		Scenes.CHARGE_GRID_STATS: "Charge Grid Statistics",
 	}
 	for scene_path in expected.keys():
 		var packed := load(scene_path) as PackedScene
@@ -499,7 +502,36 @@ func test_all_packed_stats_scenes_set_title_label_from_display_name() -> void:
 		assert_not_null(inst, "%s must instantiate as GameStatsScreen" % scene_path)
 		inst._stats = MockStatsStore.new()
 		add_child_autofree(inst)
-		var title := inst.get_node_or_null("%Title") as Label
-		assert_not_null(title, "%s must expose %%Title Label" % scene_path)
+		var title := inst.get_node_or_null("%PageTitle") as Label
+		assert_not_null(title, "%s must expose %%PageTitle Label" % scene_path)
 		assert_eq(title.text, expected[scene_path],
-				"%s %%Title.text must be set from _get_display_name()" % scene_path)
+				"%s %%PageTitle.text must be set from _get_display_name()" % scene_path)
+
+
+func test_dragging_a_stats_card_reaches_reset_and_cards_reflow_on_resize() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 660)
+	add_child_autofree(viewport)
+	var screen := load(Scenes.CROWN_GRID_STATS).instantiate() as GameStatsScreen
+	screen._stats = MockStatsStore.new()
+	viewport.add_child(screen)
+	await wait_process_frames(5)
+	var first := screen.columns.get_child(0) as Control
+	var second := screen.columns.get_child(1) as Control
+	var reset := screen.columns.get_child(-1) as Button
+	var area := screen.scroll.get_global_rect()
+	assert_gt(second.global_position.y, first.global_position.y)
+	assert_false(area.intersects(reset.get_global_rect()))
+	var motion := GutInputFactory.mouse_motion(first.get_global_rect().get_center())
+	viewport.push_input(motion, true)
+	viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	motion = GutInputFactory.mouse_relative_motion(Vector2(0, -screen.columns.size.y), motion)
+	viewport.push_input(motion, true)
+	viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
+	await wait_process_frames(2)
+	assert_true(area.encloses(reset.get_global_rect()))
+	viewport.size = Vector2i(1100, 800)
+	await wait_process_frames(5)
+	assert_eq(second.global_position.y, first.global_position.y)
+	assert_gt(second.global_position.x, first.global_position.x)

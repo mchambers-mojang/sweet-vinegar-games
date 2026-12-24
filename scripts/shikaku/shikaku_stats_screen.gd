@@ -21,11 +21,9 @@ func _get_menu_scene_path() -> String:
 func _populate_stats() -> void:
 	_add_overall_section()
 
-	_add_header("Standard")
 	for s in SIZES:
 		_add_size_section(s, ShikakuLogic.RULE_SET_STANDARD)
 
-	_add_header("Shapes")
 	for s in SIZES:
 		_add_size_section(s, ShikakuLogic.RULE_SET_SHAPES)
 
@@ -34,7 +32,7 @@ func _populate_stats() -> void:
 func _add_size_section(s: int, mode: int) -> void:
 	var mode_prefix := "shapes_" if mode == ShikakuLogic.RULE_SET_SHAPES else ""
 	_add_timed_bucket_section(
-		SIZE_NAMES[s],
+		("Shapes " if mode == ShikakuLogic.RULE_SET_SHAPES else "Standard ") + SIZE_NAMES[s],
 		_stats.get_counter("shikaku", "best_%ss%d" % [mode_prefix, s]),
 		_get_time_history_for_size_mode(s, mode),
 		_stats.get_counter("shikaku", "started_%ss%d" % [mode_prefix, s]),

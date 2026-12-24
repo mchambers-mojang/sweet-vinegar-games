@@ -128,6 +128,20 @@ func test_save_load_particles_disabled() -> void:
 	assert_false(s2.particle_effects_enabled)
 
 
+func test_touch_ripples_inherit_legacy_particles_until_saved_separately() -> void:
+	var config := ConfigFile.new()
+	config.set_value("effects", "particles", false)
+	var settings := _make_settings()
+	settings._load_from_config(config)
+	assert_false(settings.touch_ripples_enabled)
+	settings.touch_ripples_enabled = true
+	settings.save_settings()
+	var restored := _make_settings()
+	restored.load_settings()
+	assert_true(restored.touch_ripples_enabled)
+	assert_false(restored.particle_effects_enabled)
+
+
 func test_save_load_all_feedback_disabled() -> void:
 	var s := _make_settings()
 	s.sound_enabled = false

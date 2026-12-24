@@ -15,6 +15,10 @@ const GAMES: Array[String] = [
 	"sudoku_controls",
 	"akari",
 	"aquarium",
+	"domino_weave",
+	"charge_grid",
+	"crown_grid",
+	"crown_grid_double",
 	"shikaku",
 	"shikaku_shapes",
 	"blockudoku",
@@ -160,3 +164,23 @@ func test_load_help_returns_null_for_unknown_game() -> void:
 func test_load_help_returns_content_for_known_game() -> void:
 	var content := HowToPlay._load_help("sudoku")
 	assert_not_null(content, "Known game should return a HelpContent resource")
+
+
+func test_long_guide_scrolls_without_moving_dismiss_button_and_cleans_up_on_cancel() -> void:
+	var host := Control.new()
+	add_child_autofree(host)
+	SudokuHelp.show_for(host, SudokuVariants.STANDARD, true)
+	await wait_process_frames(6)
+	var dialog := host.find_children("*", "AcceptDialog", true, false)[0] as GameDialog
+	var scroll := dialog.find_children("*", "ScrollContainer", true, false)[0] as ScrollContainer
+	var button := dialog.get_ok_button()
+	var before := button.get_global_rect()
+	assert_true(dialog.get_visible_rect().encloses(before))
+	assert_gte(before.size.y, 44.0)
+	scroll.scroll_vertical = 1000
+	await wait_process_frames(2)
+	assert_gt(scroll.scroll_vertical, 0)
+	assert_eq(button.get_global_rect(), before)
+	dialog.canceled.emit()
+	await wait_process_frames(2)
+	assert_eq(host.get_child_count(), 0)

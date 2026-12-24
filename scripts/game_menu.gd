@@ -57,7 +57,7 @@ func _get_help_topic() -> String:
 
 
 func _show_help() -> void:
-	HowToPlay.show_for(self, _get_help_topic())
+	HowToPlay.show_for(self, _get_help_topic(), _get_game_id())
 
 
 ## Whether this menu supports save/continue flow
@@ -275,7 +275,7 @@ func _show_save(saved: Dictionary) -> void:
 
 
 func _update_details(saved: Dictionary) -> void:
-	%Details.text = GameCard.save_details(saved)
+	%Details.text = GameCard.save_details(saved, config)
 	%ContinueButton.accessibility_name = "Continue " + %Details.text
 
 

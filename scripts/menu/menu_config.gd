@@ -34,6 +34,9 @@ extends Resource
 ## Set false for games with no persistent save (e.g. Carom).
 @export var has_save_support: bool = true
 
+## Unit for saves whose size is a count rather than a board dimension.
+@export var save_size_unit: String = ""
+
 # --- Button wiring ---
 
 ## Unique-name of the start button in the scene tree.

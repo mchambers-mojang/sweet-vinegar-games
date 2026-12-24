@@ -23,13 +23,14 @@ func reset_to_state(initial_state: Dictionary, visual: Control) -> void:
 			regions.append(int(v))
 	elif regions_raw is PackedInt32Array:
 		regions = regions_raw as PackedInt32Array
-	board.setup(size, regions)
-	board.queue_redraw()
+	board.setup(size, regions, int(initial_state.get("rule_set", CrownGridLogic.RULE_CLASSIC)),
+			bool(initial_state.get("auto_mark", false)))
+	if initial_state.has("cells") and initial_state.cells.size() == size * size:
+		board.set_cells(PackedByteArray(initial_state.cells))
 
 
 func show_saved_board(data: Dictionary, visual: Control) -> void:
 	reset_to_state(data, visual)
-	(visual as CrownGridBoard).set_cells(PackedByteArray(data.cells))
 
 
 func apply_frame(frame: Dictionary, visual: Control, _suppress_effects: bool = false) -> void:
@@ -73,12 +74,13 @@ func apply_frame(frame: Dictionary, visual: Control, _suppress_effects: bool = f
 						board.cell_states[r * size + c] = target
 
 		"board_state_snapshot":
+			board.auto_mark = bool(payload.get("auto_mark", board.auto_mark))
 			var cells_raw: Array = payload.get("cells", [])
 			var total := size * size
 			for i in range(mini(cells_raw.size(), total)):
 				board.cell_states[i] = int(cells_raw[i])
 
-	board.queue_redraw()
+	board.refresh_counts()
 
 
 func should_include_frame(frame: Dictionary) -> bool:

@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Charge Grid"
+body = "Use every number to fill A and B exactly. Each battery can take several deliveries but cannot overflow.\n\nDrag a number along one wire, or tap it and then its neighbor. Moving 2 onto 5 makes 7 where the 5 was. The square you leave goes dark.\n\nHint shows a safe move. Follow the arrow or tap Play hint.\n\nStuck? Undo a move or Reset the board. Reset keeps the clock running and can be undone."

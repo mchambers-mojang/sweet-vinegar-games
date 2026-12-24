@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="MenuConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/menu/menu_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+game_id = "domino_weave"
+display_name = "Domino Weave"
+help_topic = "domino_weave"
+menu_scene_path = "res://scenes/domino_weave_menu.tscn"
+game_scene_path = "res://scenes/domino_weave_game.tscn"
+stats_scene_path = "res://scenes/domino_weave_stats.tscn"
+save_size_unit = "tiles"
+option_button_unique_name = "SizeButton"
+option_values = PackedInt32Array(8, 9, 10, 11, 12)
+abandon_stat_save_key = "size"
+abandon_stat_prefix = "abandoned_s"
+abandon_stat_default = 8
+leaderboard_modes = PackedStringArray("8", "9", "10", "11", "12")
+leaderboard_is_time_based = true

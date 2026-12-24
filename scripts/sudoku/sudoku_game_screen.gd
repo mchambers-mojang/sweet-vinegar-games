@@ -930,14 +930,12 @@ func _play_error_feedback() -> void:
 
 
 func _show_fail_dialog() -> void:
-	var dialog := AcceptDialog.new()
-	dialog.title = "Game Over"
-	dialog.dialog_text = "You've made %d mistakes." % SudokuLogic.FAIL_AT_STRIKES
-	dialog.ok_button_text = "Play Again"
-	dialog.add_button("Continue", true, "continue")
-	dialog.add_button("Menu", true, "menu")
-	add_child(dialog)
-	dialog.popup_centered()
+	var dialog := GameDialog.new()
+	dialog.setup(self, _get_game_id(), "Game Over", "Play Again")
+	dialog.set_result("You've made %d mistakes." % SudokuLogic.FAIL_AT_STRIKES)
+	dialog.add_action("Menu", &"menu")
+	dialog.add_action("Continue", &"continue")
+	dialog.present()
 	dialog.confirmed.connect(func() -> void:
 		var completed: Dictionary = _recorder.finish_session("failed", logic.count_filled_cells(), elapsed_time, {
 			"difficulty": difficulty,

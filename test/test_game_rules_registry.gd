@@ -203,6 +203,21 @@ func test_resolve_game_id_for_scene_and_reregistration_clears_stale_scenes() -> 
 	assert_eq(registry.resolve_game_id_for_scene("res://scenes/alpha_v2.tscn"), "alpha")
 
 
+func test_crown_grid_menu_and_board_share_assistance_preferences() -> void:
+	var registry := _make_registry(_make_store())
+	assert_eq(registry.resolve_game_id_for_scene(Scenes.CROWN_GRID_MENU), "crown_grid")
+	var config: MenuConfig = preload("res://assets/menu/crown_grid_menu.tres")
+	for key: String in config.game_rules:
+		assert_eq(registry.get_rule("crown_grid", key), config.game_rules[key])
+		registry.set_rule("crown_grid", key, true)
+	registry.save()
+	var fresh := _make_registry(_make_store())
+	var id: String = fresh.resolve_game_id_for_scene(Scenes.CROWN_GRID_GAME)
+	assert_eq(id, "crown_grid")
+	assert_true(fresh.get_rule(id, "auto_mark"))
+	assert_true(fresh.get_rule(id, "strict_assistance"))
+
+
 func test_builtin_schemas_register_sudoku_blockudoku_and_number_path() -> void:
 	var store := _make_store()
 	var registry := _make_registry(store)

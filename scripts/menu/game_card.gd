@@ -117,11 +117,15 @@ func _title(at: Vector2, width: float, font_size: int) -> void:
 	draw_string(font, at, entry.title, HORIZONTAL_ALIGNMENT_LEFT, width, font_size, Color.WHITE)
 
 
-static func save_details(data: Dictionary) -> String:
+static func save_details(data: Dictionary, config: MenuConfig = null) -> String:
 	var w := int(data.get("size", data.get("width", 0)))
 	if data.has("current_grid"):
 		w = roundi(sqrt(data.current_grid.size()))
 	var details := "%d×%d" % [w, int(data.get("height", w))] if w > 0 else ""
+	if w > 0 and config and not config.save_size_unit.is_empty():
+		details = "%d %s" % [w, config.save_size_unit]
+	if config and config.game_id == "crown_grid" and data.get("rule_set", 0) == CrownGridLogic.RULE_DOUBLE:
+		details = "Double " + details
 	if data.has("score"):
 		details = "Score: %d" % data.score
 	if PlatformSettings.show_timer and data.has("elapsed_time"):
@@ -138,7 +142,7 @@ func _draw_resume() -> void:
 	var y := roundf(size.y * 0.5) + (22 if wide else 0)
 	draw_string(font, Vector2(x, y - 52), "IN PROGRESS", HORIZONTAL_ALIGNMENT_LEFT, -1, 13 if wide else 11, entry.accent)
 	_title(Vector2(x, y - 14), size.x * (0.36 if wide else 0.445), 34 if wide else 31)
-	draw_string(font, Vector2(x, y + 9), save_details(_save), HORIZONTAL_ALIGNMENT_LEFT, -1, 16 if wide else 13, Color("d8f7ff"))
+	draw_string(font, Vector2(x, y + 9), save_details(_save, entry.menu_config), HORIZONTAL_ALIGNMENT_LEFT, -1, 16 if wide else 13, Color("d8f7ff"))
 	var bounds := Rect2(size * 0.5 - Vector2(68, 25), Vector2(136, 50)) if wide else Rect2(x, y + 21, 108, 42)
 	var chip := StyleBoxFlat.new()
 	chip.bg_color = entry.accent

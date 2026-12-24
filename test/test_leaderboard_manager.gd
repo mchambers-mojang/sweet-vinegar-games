@@ -166,4 +166,65 @@ func test_blockudoku_leaderboard_score_never_lowers_local_personal_best() -> voi
 	screen.call("_sync_personal_best", 1200.0)
 
 	assert_eq(stats.high_score, 1500)
+
 	screen.free()
+
+
+func test_phone_leaderboard_pins_own_rank_until_player_is_in_top_ten() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(360, 580)
+	add_child_autofree(viewport)
+	var screen := load(Scenes.LEADERBOARD).instantiate() as LeaderboardScreen
+	PlayerIdentity.device_id = "local"
+	var top := []
+	for i in range(1, 11):
+		top.append({"rank": i, "device_id": str(i), "display_name": "A long player name ".repeat(3), "value": 60 + i})
+	var now := Time.get_unix_time_from_system()
+	screen._cache["sudoku:hard"] = {"time": now, "data": {"top": top, "player_rank": 42, "player_score": 125}}
+	screen._cache["sudoku:easy"] = {"time": now, "data": {"top": [
+		{"rank": 1, "device_id": "local", "display_name": "Alex", "value": 15}
+	], "player_rank": 1, "player_score": 15}}
+	screen.setup("sudoku", ["easy", "hard"], ["Easy", "Hard"], true, 1, Scenes.SUDOKU_MENU)
+	viewport.add_child(screen)
+	await wait_process_frames(5)
+	assert_eq(screen._mode_dropdown.selected, 1)
+	assert_eq(screen._entry_list.get_child_count(), 10)
+	assert_true(screen._player_row.visible)
+	var pinned := screen._player_row.get_global_rect()
+	assert_true(viewport.get_visible_rect().encloses(pinned))
+	assert_has(_row_text(screen._player_row), "#42")
+	assert_has(_row_text(screen._player_row), "02:05")
+	var last := screen._entry_list.get_child(-1) as Control
+	screen.scroll.ensure_control_visible(last)
+	await wait_process_frames(2)
+	assert_true(screen.scroll.get_global_rect().encloses(last.get_global_rect()))
+	assert_eq(screen._player_row.get_global_rect(), pinned)
+	screen._mode_dropdown.item_selected.emit(0)
+	assert_false(screen._player_row.visible)
+	assert_has(_row_text(screen._entry_list), "You · Alex")
+	assert_has(_row_text(screen._entry_list), "00:15")
+	assert_eq(screen.scroll.scroll_vertical, 0)
+
+
+func test_score_leaderboard_replaces_results_with_empty_and_error_states() -> void:
+	var screen := load(Scenes.LEADERBOARD).instantiate() as LeaderboardScreen
+	add_child_autofree(screen)
+	screen._cache["blockudoku:standard"] = {"time": Time.get_unix_time_from_system(), "data": {
+		"top": [{"rank": 1, "display_name": "Alex", "value": 4000}]}}
+	screen.setup("blockudoku", ["standard"], ["Standard"], false, 0, Scenes.BLOCKUDOKU_MENU)
+	assert_false(screen._mode_dropdown.visible)
+	assert_has(_row_text(screen._entry_list), "4000")
+	screen._show_data({"top": []})
+	assert_eq(screen._status_label.text, "No scores yet")
+	assert_false(screen._entry_list.visible)
+	screen._on_request_completed(HTTPRequest.RESULT_TIMEOUT, 0, [], PackedByteArray())
+	assert_eq(screen._status_label.text, "Leaderboard unavailable")
+	assert_true(screen._status_label.visible)
+	assert_false(screen._player_row.visible)
+
+
+func _row_text(list: Control) -> Array[String]:
+	var text: Array[String] = []
+	for label: Label in list.find_children("*", "Label", true, false):
+		text.append(label.text)
+	return text

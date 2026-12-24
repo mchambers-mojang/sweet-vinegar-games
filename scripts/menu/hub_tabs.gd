@@ -5,8 +5,12 @@ var _active: Button
 
 
 func setup(current: String, scroll: ScrollContainer) -> void:
+	var group := ButtonGroup.new()
 	for tab: Button in get_children():
 		var path: String = DESTINATIONS[tab.get_index()]
+		tab.button_group = group
+		tab.toggle_mode = true
+		tab.button_pressed = current == path
 		if current == path:
 			_active = tab
 			tab.item_rect_changed.connect(queue_redraw)
