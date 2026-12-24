@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="MenuConfig" format=3]
+
+[ext_resource type="Script" path="res://scripts/menu/menu_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+game_id = "skyscrapers"
+display_name = "Skyscrapers"
+help_topic = "skyscrapers"
+menu_scene_path = "res://scenes/skyscrapers_menu.tscn"
+game_scene_path = "res://scenes/skyscrapers_game.tscn"
+stats_scene_path = "res://scenes/skyscrapers_stats.tscn"
+option_button_unique_name = "TierButton"
+option_values = PackedInt32Array(0, 1)
+abandon_stat_save_key = "tier"
+abandon_stat_prefix = "abandoned_t"
+leaderboard_modes = PackedStringArray("starter", "challenge")

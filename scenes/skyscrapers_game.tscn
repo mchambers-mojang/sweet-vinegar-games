@@ -1,0 +1,19 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/components/deduction_puzzle.tscn" id="1"]
+[ext_resource type="Script" path="res://scripts/skyscrapers/skyscrapers_game_screen.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/skyscrapers/skyscrapers_board.gd" id="3"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/skyscrapers_banner.svg" id="4"]
+
+[node name="SkyscrapersGame" instance=ExtResource("1")]
+script = ExtResource("2")
+
+[node name="Layout" parent="MarginContainer" index=0]
+scenery = ExtResource("4")
+accent = Color(1, 0.79, 0.5, 1)
+
+[node name="Title" parent="MarginContainer/Layout/Header" index=1]
+text = "Skyscrapers"
+
+[node name="PuzzleBoard" parent="MarginContainer/Layout/BoardArea" index=1]
+script = ExtResource("3")

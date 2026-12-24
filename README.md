@@ -28,6 +28,9 @@ Place bulbs to light every open square without two bulbs seeing each other. Numb
 ### Aquarium
 Fill the colored tanks to match the row and column counts. Water fills each outlined tank from the bottom up and stays level, even around corners. Choose Quick (5×5), Classic (7×7), Hard (9×9) or Expert (11×11). On Hard and Expert, every row and column has both wet and dry cells in the solution.
 
+### Bridges
+Connect all the numbered islands in one network. Each number counts the bridges touching that island. Tap a dotted route, tap two islands, or drag between them to build one or two bridges. Bridges cannot cross or skip islands. Choose Starter (5×5) or Challenge (7×7).
+
 ### Charge Grid
 Fill two batteries exactly on a 4×3, 4×4 or 5×4 circuit. Drag a number onto a connected neighbor or tap the two squares in order. Numbers add up at the destination, even when they differ. The square you leave goes dark, so moving a 2 onto a 5 can leave a different route than moving the 5 onto the 2. A battery can take several deliveries but never more than its target. **Hint** previews a safe move; **Play hint** makes it. If you cut off the last route, undo the move or reset the board.
 
@@ -41,6 +44,12 @@ Drag either end to its square, or select a tile and tap the board or swipe acros
 
 ### Shikaku
 Rectangle-partitioning puzzle with multiple grid sizes and timed play.
+
+### Skyscrapers
+Build a skyline with each height exactly once per row and column. Each arrow counts visible towers from that side; taller towers hide shorter ones. Select a square and tap or type a height. Starter (4×4) has two locked towers; Challenge (5×5) starts empty.
+
+### Slitherlink
+Draw a single loop without branches. Each number counts the edges of its square used by the loop. Tap between dots to cycle through line, X, and blank, or right-click to toggle an optional X. Choose Starter (4×4) or Challenge (5×5).
 
 ### Blockudoku
 Block-placement puzzle combining Sudoku grid logic with Tetris-style pieces. Line and region clears with combo scoring.

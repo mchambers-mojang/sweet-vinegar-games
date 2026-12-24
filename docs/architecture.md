@@ -35,7 +35,11 @@ sweet-vinegar-games/
 └── test/                 # GUT unit and integration tests (test_*.gd)
 ```
 
-Each puzzle Game (`sudoku`, `shikaku`, `blockudoku`, `crown_grid`, `eclipse_grid`, `number_path`, `akari`, `aquarium`, `domino_weave`, `charge_grid`) is colocated inside `scripts/<game>/` — including its save and replay adapters — and follows uniform naming (`scenes/<game>_{menu,game,stats}.tscn` and `scripts/<game>/<game>_menu.gd`). `carom/` is a standalone 3D Game directory whose deterministic rollback Sim (`carom/scripts/sim/` & `carom/scripts/netcode/`) uses pure fixed-point math without Godot scene-tree dependencies per `docs/adr/0001-custom-deterministic-physics-for-multiplayer.md`.
+Each puzzle Game (`sudoku`, `shikaku`, `blockudoku`, `crown_grid`, `eclipse_grid`, `number_path`, `akari`, `aquarium`, `domino_weave`, `charge_grid`, `bridges`, `slitherlink`, `skyscrapers`) is colocated inside `scripts/<game>/` — including its save and replay adapters — and follows uniform naming (`scenes/<game>_{menu,game,stats}.tscn` and `scripts/<game>/<game>_menu.gd`). `carom/` is a standalone 3D Game directory whose deterministic rollback Sim (`carom/scripts/sim/` & `carom/scripts/netcode/`) uses pure fixed-point math without Godot scene-tree dependencies per `docs/adr/0001-custom-deterministic-physics-for-multiplayer.md`.
+
+Bridges, Slitherlink and Skyscrapers share `DeductionPuzzle` for single-index edits, hints and history, and `DeductionGameScreen` for timed Starter and Challenge sessions. Their `DeductionBoard` controls emit move requests; only the model applies edits. `deduction_puzzle.tscn` extends the glass layout with an undoable Reset that keeps the timer running.
+
+Each generator uses a seeded local RNG and checks for one solution from the clues. Bridges constrains the capacity of each route and checks network connectivity. Slitherlink propagates cell and dot constraints and verifies a single nonempty loop. Skyscrapers intersects the permitted row and column permutations. Saves and [replays](replay-system.md) keep the clues and edit history, not a trusted solution.
 
 Charge Grid uses three rectangular circuits. A route exists if the remaining tiles can be split into two sets, each connected to its battery and totaling that battery's remaining capacity. Merging leaves toward their battery gives a legal move order. Different orders can solve the same board.
 

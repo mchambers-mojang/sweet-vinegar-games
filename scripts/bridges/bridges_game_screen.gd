@@ -1,0 +1,11 @@
+extends DeductionGameScreen
+
+
+func _init() -> void:
+	super()
+	config = preload("res://assets/menu/bridges_menu.tres")
+	progress_unit = "islands"
+
+
+func _generate(tier: int, puzzle_seed: int) -> DeductionPuzzle:
+	return BridgesGenerator.generate(tier, puzzle_seed)

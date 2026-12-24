@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="MenuConfig" format=3]
+
+[ext_resource type="Script" path="res://scripts/menu/menu_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+game_id = "slitherlink"
+display_name = "Slitherlink"
+help_topic = "slitherlink"
+menu_scene_path = "res://scenes/slitherlink_menu.tscn"
+game_scene_path = "res://scenes/slitherlink_game.tscn"
+stats_scene_path = "res://scenes/slitherlink_stats.tscn"
+option_button_unique_name = "TierButton"
+option_values = PackedInt32Array(0, 1)
+abandon_stat_save_key = "tier"
+abandon_stat_prefix = "abandoned_t"
+leaderboard_modes = PackedStringArray("starter", "challenge")
