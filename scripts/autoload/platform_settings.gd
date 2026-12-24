@@ -20,6 +20,7 @@ var _haptic_enabled: bool = true
 var _screen_shake_enabled: bool = true
 var _shockwave_enabled: bool = true
 var _particle_effects_enabled: bool = true
+var _touch_ripples_enabled: bool = true
 
 var show_timer: bool:
 	get:
@@ -56,6 +57,12 @@ var particle_effects_enabled: bool:
 		return _particle_effects_enabled
 	set(value):
 		_particle_effects_enabled = value
+
+var touch_ripples_enabled: bool:
+	get:
+		return _touch_ripples_enabled
+	set(value):
+		_touch_ripples_enabled = value
 
 
 func _ready() -> void:
@@ -141,6 +148,7 @@ func _save_to_config(config: ConfigFile) -> void:
 	config.set_value("effects", "screen_shake", _screen_shake_enabled)
 	config.set_value("effects", "shockwave", _shockwave_enabled)
 	config.set_value("effects", "particles", _particle_effects_enabled)
+	config.set_value("effects", "touch_ripples", _touch_ripples_enabled)
 
 
 func _load_from_config(config: ConfigFile) -> void:
@@ -150,6 +158,8 @@ func _load_from_config(config: ConfigFile) -> void:
 	screen_shake_enabled = config.get_value("effects", "screen_shake", _screen_shake_enabled)
 	shockwave_enabled = config.get_value("effects", "shockwave", _shockwave_enabled)
 	particle_effects_enabled = config.get_value("effects", "particles", _particle_effects_enabled)
+	# Older settings used the particle switch for drag feedback too.
+	touch_ripples_enabled = config.get_value("effects", "touch_ripples", particle_effects_enabled)
 
 
 func _snapshot() -> Dictionary:
@@ -160,4 +170,5 @@ func _snapshot() -> Dictionary:
 		"screen_shake_enabled": screen_shake_enabled,
 		"shockwave_enabled": shockwave_enabled,
 		"particle_effects_enabled": particle_effects_enabled,
+		"touch_ripples_enabled": touch_ripples_enabled,
 	}

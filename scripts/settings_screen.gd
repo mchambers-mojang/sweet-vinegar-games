@@ -8,7 +8,7 @@ extends CollectionPage
 
 const Swatch := preload("res://scripts/menu/settings_swatch.gd")
 const ICONS := preload("res://assets/icons/settings_rows.svg")
-enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE, SEND, DELETE, RULE }
+enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE, SEND, DELETE, RULE, RIPPLE }
 
 static var return_scene: String = Scenes.SUDOKU_MENU
 
@@ -107,6 +107,11 @@ func _build_effects(stack: VBoxContainer) -> void:
 	_add_toggle(card, "Particle effects", Icon.PARTICLES, PlatformSettings.particle_effects_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.particle_effects_enabled = value
+			PlatformSettings.save_settings()
+	)
+	_add_toggle(card, "Touch ripples", Icon.RIPPLE, PlatformSettings.touch_ripples_enabled,
+		func(value: bool) -> void:
+			PlatformSettings.touch_ripples_enabled = value
 			PlatformSettings.save_settings()
 	)
 

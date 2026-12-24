@@ -53,7 +53,7 @@ A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into 
 - **Themes** — Light, Dark, Neon, and a custom theme editor
 - **Replays** — Input-based recording with scrubbing and playback for all games
 - **Achievements** — Cross-game achievement system with per-game milestones
-- **Haptics & Effects** — Screen shake, particles, device haptics (all toggleable)
+- **Haptics & Effects** — Toggle screen shake, particles and device haptics. Turn off **Settings → Effects → Touch ripples** to hide the water effect and trail while dragging without changing particle effects.
 - **Save/Resume** — Mid-game persistence across all puzzle games
 - **Analytics** — Local-first event recording with pluggable sinks
 - **Crash Reporting** — On-device crash logs with clipboard export

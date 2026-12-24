@@ -1,15 +1,14 @@
 extends CanvasLayer
 
 ## Cosmetic drag effect: water-like ripple + fading ribbon trail.
-## Activates on unhandled drag input (when no game element consumes it).
-## Register as autoload or add to scene tree.
+## Games can suppress this overlay while handling their own drag.
 
 const RIPPLE_SHADER := preload("res://shaders/water_ripple.gdshader")
-const TRAIL_LIFETIME := 0.5
+const TRAIL_LIFETIME := 0.24
 const MAX_TRAIL_POINTS := 30
-const MAX_RINGS := 6
-const RING_SPAWN_DISTANCE := 40.0  # Pixels between ring spawns
-const RING_LIFETIME := 1.2
+const MAX_RINGS := 3
+const RING_SPAWN_DISTANCE := 72.0
+const RING_LIFETIME := 0.6
 
 const DRAG_THRESHOLD := 20.0  # Pixels of drag before ripple activates
 
@@ -19,7 +18,6 @@ var _trail_points: Array[Dictionary] = []
 var _trail_canvas: Control
 var _dragging := false
 var _drag_active := false  # Only true after threshold met
-var _last_pos := Vector2.ZERO
 var _release_time := 0.0
 var _released := false
 var _drag_start_pos := Vector2.ZERO
@@ -31,13 +29,22 @@ var _last_ring_pos := Vector2.ZERO
 
 func _ready() -> void:
 	layer = 90
-	_effects_enabled = PlatformSettings.particle_effects_enabled
-	PlatformSettings.settings_changed.connect(_on_feedback_settings_changed)
 	_setup()
+	set_process(false)
+	_on_feedback_settings_changed()
+	PlatformSettings.settings_changed.connect(_on_feedback_settings_changed)
 
 
 func _on_feedback_settings_changed() -> void:
-	_effects_enabled = PlatformSettings.particle_effects_enabled
+	set_process_input(PlatformSettings.touch_ripples_enabled)
+	if not PlatformSettings.touch_ripples_enabled:
+		_dragging = false
+		_drag_active = false
+		_rings.clear()
+		_trail_points.clear()
+		_ripple_rect.hide()
+		_trail_canvas.hide()
+		set_process(false)
 
 
 func _setup() -> void:
@@ -48,10 +55,6 @@ func _setup() -> void:
 	_ripple_rect.visible = false
 	_ripple_material = ShaderMaterial.new()
 	_ripple_material.shader = RIPPLE_SHADER
-	var viewport := get_viewport()
-	var vp_size := viewport.get_visible_rect().size
-	_ripple_material.set_shader_parameter("aspect_ratio", vp_size.x / vp_size.y)
-	_ripple_material.set_shader_parameter("viewport_size", vp_size)
 	_ripple_material.set_shader_parameter("active_rings", 0)
 	_ripple_rect.material = _ripple_material
 	add_child(_ripple_rect)
@@ -67,7 +70,6 @@ func _setup() -> void:
 
 
 var _suppressed := false
-var _effects_enabled := true
 
 
 ## Call to prevent ripple/trail while game elements handle their own drag.
@@ -81,9 +83,6 @@ func unsuppress() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not _effects_enabled:
-		return
-
 	var pos := Vector2.ZERO
 	var pressed := false
 	var released := false
@@ -117,7 +116,6 @@ func _input(event: InputEvent) -> void:
 		_drag_active = false
 		_released = false
 		_suppressed = false
-		_last_pos = pos
 		_drag_start_pos = pos
 		_last_ring_pos = pos
 	elif released:
@@ -138,10 +136,7 @@ func _on_drag(pos: Vector2) -> void:
 			return
 		_drag_active = true
 		_last_ring_pos = pos
-		_ripple_rect.visible = true
-		_trail_canvas.visible = true
-
-	_last_pos = pos
+	set_process(true)
 
 	# Spawn new ring when moved enough distance
 	if pos.distance_to(_last_ring_pos) >= RING_SPAWN_DISTANCE:
@@ -151,9 +146,9 @@ func _on_drag(pos: Vector2) -> void:
 	# Add trail point
 	var trail_color: Color
 	if AppTheme.is_neon:
-		trail_color = Color(0.0, 1.2, 1.2, 0.7)
+		trail_color = Color(0.25, 0.9, 0.95, 0.32)
 	else:
-		trail_color = Color(0.5, 0.7, 1.0, 0.5)
+		trail_color = Color(0.5, 0.7, 1.0, 0.25)
 	_trail_points.append({"pos": pos, "time": Time.get_ticks_msec() / 1000.0, "color": trail_color})
 	if _trail_points.size() > MAX_TRAIL_POINTS:
 		_trail_points.pop_front()
@@ -169,10 +164,6 @@ func _spawn_ring(pos: Vector2) -> void:
 		_rings.pop_front()
 
 
-func _update_ripple_center(_pos: Vector2) -> void:
-	pass  # No longer needed, rings managed separately
-
-
 func _process(_delta: float) -> void:
 	# Expire old rings
 	var now := Time.get_ticks_msec() / 1000.0
@@ -184,7 +175,7 @@ func _process(_delta: float) -> void:
 	var ages: Array = []
 	for ring in _rings:
 		centers.append(ring["center_uv"])
-		ages.append(now - ring["spawn_time"])
+		ages.append((now - ring["spawn_time"]) / RING_LIFETIME)
 	# Pad to MAX_RINGS
 	while centers.size() < MAX_RINGS:
 		centers.append(Vector2.ZERO)
@@ -195,18 +186,14 @@ func _process(_delta: float) -> void:
 	_ripple_material.set_shader_parameter("active_rings", mini(_rings.size(), MAX_RINGS))
 
 	# Fade out old trail points
-	var changed := false
 	while _trail_points.size() > 0 and (now - _trail_points[0]["time"]) > TRAIL_LIFETIME:
 		_trail_points.pop_front()
-		changed = true
-	if changed or (_released and _trail_points.size() > 0):
+	_ripple_rect.visible = not _rings.is_empty()
+	_trail_canvas.visible = _trail_points.size() >= 2
+	if _trail_canvas.visible:
 		_trail_canvas.queue_redraw()
-
-	# Hide overlays when nothing is active (saves GPU memory)
-	if not _dragging and _rings.size() == 0 and _trail_points.size() == 0:
-		if _ripple_rect.visible:
-			_ripple_rect.visible = false
-			_trail_canvas.visible = false
+	if _rings.is_empty() and _trail_points.is_empty():
+		set_process(false)
 
 
 func _draw_trail() -> void:
@@ -215,11 +202,11 @@ func _draw_trail() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	var total_points := _trail_points.size()
 
-	# On release, apply a uniform fade-out over 0.3s
+	# On release, fade the whole trail together.
 	var release_fade := 1.0
 	if _released:
 		var since_release := now - _release_time
-		release_fade = clampf(1.0 - since_release / 0.3, 0.0, 1.0)
+		release_fade = clampf(1.0 - since_release / 0.15, 0.0, 1.0)
 		if release_fade <= 0.0:
 			_trail_points.clear()
 			return
@@ -236,7 +223,7 @@ func _draw_trail() -> void:
 		var age_alpha := clampf(1.0 - age / TRAIL_LIFETIME, 0.0, 1.0)
 
 		var alpha := position_alpha * age_alpha * release_fade
-		var width := 4.0 * position_alpha * release_fade + 1.0
+		var width := 1.5 * position_alpha * release_fade + 1.0
 		var color: Color = _trail_points[i]["color"]
 		color.a *= alpha
 		_trail_canvas.draw_line(p0, p1, color, width, true)

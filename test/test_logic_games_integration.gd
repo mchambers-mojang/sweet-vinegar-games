@@ -105,6 +105,25 @@ func test_portrait_hub_shows_public_games_above_the_footer() -> void:
 	assert_lte(hub.achievements_button.get_global_rect().end.y, 844.0)
 
 
+func test_games_tab_starts_selected_and_stays_selected_when_tapped_to_scroll_up() -> void:
+	var hub := _portrait_hub()
+	await wait_process_frames(3)
+	var tab: Button = hub.games_button
+	assert_true(tab.button_pressed)
+	assert_false(hub.replays_button.button_pressed)
+	assert_false(hub.achievements_button.button_pressed)
+	hub.game_scroll.scroll_vertical = 100
+	assert_gt(hub.game_scroll.scroll_vertical, 0)
+	var point := tab.get_global_rect().get_center()
+	var viewport := hub.get_viewport()
+	viewport.push_input(GutInputFactory.mouse_motion(point), true)
+	viewport.push_input(GutInputFactory.mouse_left_button_down(point), true)
+	viewport.push_input(GutInputFactory.mouse_left_button_up(point), true)
+	viewport.push_input(GutInputFactory.mouse_motion(Vector2.ZERO), true)
+	assert_true(tab.button_pressed)
+	assert_eq(hub.game_scroll.scroll_vertical, 0)
+
+
 func _unfinished_aquarium() -> Dictionary:
 	var logic := AquariumLogic.new()
 	logic.setup(AquariumGenerator.generate(5, 42))
