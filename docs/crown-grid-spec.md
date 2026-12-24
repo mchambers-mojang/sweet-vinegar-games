@@ -39,7 +39,8 @@ The mechanic is inspired by region-based crown puzzles, but the name, presentati
     - Rank 4: a non-branching chain of three or more dependent eliminations is required.
   - Easy puzzles use Rank 1 only; Medium require at least one Rank 2 step; Hard require at least one Rank 3 step; Expert require at least one Rank 4 step. No rank may encode trial placement, speculative branching, or guessing.
   - Tapping a cell cycles `Empty → Excluded → Crown → Empty`.
-- Dragging across cells paints Excluded marks without overwriting Crowns.
+- Swiping from an empty cell paints Excluded marks; starting on an Excluded mark erases instead. A swipe starting on a Crown still paints empty cells. Neither action changes Crowns.
+- Pressing shows directional cues. The board previews changes until release, when the entire swipe becomes one undoable move. Canceling the gesture discards the preview.
 - An `auto_mark` Game Rule may mark the completed Crown's row, column, region, and diagonally adjacent cells as excluded. Automatically added marks must be undoable with the Crown placement.
 - Free assistance highlights current contradictions. Strict assistance rejects or penalizes an incorrect Crown consistently with other strict puzzle Games.
 - A hint immediately applies one logically justified Crown or Excluded mark and increments hint statistics.
@@ -99,7 +100,7 @@ Resume must validate dimensions, region connectivity, array lengths, enum values
 Record the initial generated state and the actions:
 
 - `cell_state_changed`
-- `exclusions_painted`
+- `exclusions_painted` (changed coordinates and `new_state`: 0 to erase, 1 to mark; omitted in older recordings and auto-marks, which always mark)
 - `hint_applied`
 - `game_completed`
 

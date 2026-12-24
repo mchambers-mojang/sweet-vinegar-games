@@ -99,6 +99,27 @@ func test_paint_excluded_skips_crowns() -> void:
 	assert_eq(logic.get_cell(1, 0), CrownGridLogic.CELL_CROWN)
 
 
+func test_swipe_from_x_erases_only_marks_and_survives_save_and_redo() -> void:
+	logic.tap_cell(1, 0)
+	logic.tap_cell(1, 0)
+	logic.paint_excluded([Vector2i(0, 0), Vector2i(3, 0)])
+	var before := logic.cells.duplicate()
+	var result := logic.paint_excluded([
+		Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0), Vector2i(0, 0),
+	])
+	assert_eq(result.changed_cells, [Vector2i(0, 0), Vector2i(3, 0)])
+	assert_eq(logic.cells.slice(0, 4), PackedByteArray([0, 2, 0, 0]))
+	var after := logic.cells.duplicate()
+	logic.undo()
+	assert_eq(logic.cells, before)
+	var resumed := CrownGridLogic.new()
+	resumed.init_from_save(logic.serialize())
+	resumed.redo()
+	assert_eq(resumed.cells, after)
+	resumed.undo()
+	assert_eq(resumed.cells, before)
+
+
 # ---------------------------------------------------------------------------
 # Undo / Redo
 # ---------------------------------------------------------------------------

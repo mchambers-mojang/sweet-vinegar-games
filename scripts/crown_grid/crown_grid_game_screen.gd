@@ -314,15 +314,11 @@ func _on_cell_tapped(cell: Vector2i) -> void:
 		_save_current_state()
 
 
-func _on_cells_dragged(paint_cells: Array) -> void:
+func _on_cells_dragged(paint_cells: Array[Vector2i]) -> void:
 	if not _can_edit():
 		return
 
-	var typed: Array[Vector2i] = []
-	for c in paint_cells:
-		typed.append(c as Vector2i)
-
-	var result := logic.paint_excluded(typed)
+	var result := logic.paint_excluded(paint_cells)
 	if result.changed_cells.is_empty():
 		return
 
@@ -331,7 +327,9 @@ func _on_cells_dragged(paint_cells: Array) -> void:
 	for c in result.changed_cells:
 		cols.append(c.x)
 		rows.append(c.y)
-	_recorder.record_input(elapsed_time, "exclusions_painted", {"cols": cols, "rows": rows})
+	_recorder.record_input(elapsed_time, "exclusions_painted", {
+		"cols": cols, "rows": rows, "new_state": result.new_state,
+	})
 	_haptic.vibrate_light()
 	_refresh_board()
 	_save_current_state()
@@ -479,6 +477,7 @@ func _restart_same_tier() -> void:
 func _update_button_states() -> void:
 	var active := _should_tick_timer()
 	var editing := _can_edit()
+	board.swipe_enabled = editing
 	pause_button.disabled = not _is_initialized() or logic.is_completed
 	%FirstTool.disabled = not active
 	inspect_button.disabled = not active
@@ -504,7 +503,7 @@ func _update_button_states() -> void:
 	elif not board.violation_cells.is_empty():
 		status.text = "Outlined crowns conflict. Tap one to clear it."
 	else:
-		status.text = "Tap for X, twice for a crown. Drag to mark."
+		status.text = "Tap for X, twice for a crown.\nSwipe from a blank to mark or an X to erase."
 
 
 func _on_inspect_toggled(_enabled: bool) -> void:

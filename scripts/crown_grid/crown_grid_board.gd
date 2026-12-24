@@ -5,7 +5,7 @@ extends GlassBoard
 ## handles tap and drag input.
 
 signal cell_tapped(cell: Vector2i)
-signal cells_dragged(cells: Array)  # Array[Vector2i] — drag paint path
+signal cells_dragged(cells: Array[Vector2i])
 
 # Board data (set via setup())
 var grid_size: int = 6
@@ -19,7 +19,12 @@ var inspected_region := -1:
 		queue_redraw()
 
 # Drag state
-var _dragging: bool = false
+var swipe_enabled := true:
+	set(value):
+		if value != swipe_enabled:
+			_cancel_drag()
+		swipe_enabled = value
+var _drag_pointer := -1
 var _drag_cells: Array[Vector2i] = []
 var _last_drag_cell: Vector2i = Vector2i(-1, -1)
 
@@ -39,9 +44,16 @@ func _init() -> void:
 func _ready() -> void:
 	super()
 	add_to_group("debug_grid_source")
+	hidden.connect(_cancel_drag)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_EXIT_TREE:
+		_cancel_drag()
 
 
 func setup(p_size: int, p_regions: PackedInt32Array) -> void:
+	_cancel_drag()
 	_tray.hide()
 	inspected_region = -1
 	if p_size < 1 or p_size > REGION_PALETTE.size() or p_regions.size() != p_size * p_size:
@@ -76,6 +88,7 @@ func setup(p_size: int, p_regions: PackedInt32Array) -> void:
 
 
 func set_cells(states: PackedByteArray) -> void:
+	_cancel_drag()
 	cell_states = states.duplicate()
 	queue_redraw()
 
@@ -126,18 +139,56 @@ func _draw() -> void:
 		return
 
 	var cs := _get_cell_size()
+	var previewing := swipe_enabled and not _drag_cells.is_empty()
+	var target := CrownGridLogic.CELL_EXCLUDED
+	# Keep a pressed X visible until the gesture is a swipe rather than a crown tap.
+	if previewing and _drag_cells.size() > 1:
+		var start := _drag_cells[0]
+		target = CrownGridLogic.swipe_target(cell_states[start.y * grid_size + start.x])
 	for i in cell_states.size():
-		if cell_states[i] == CrownGridLogic.CELL_EMPTY:
-			continue
 		var cell := Vector2i(i % grid_size, i / grid_size)
+		var state := cell_states[i]
+		if previewing and state != target and state != CrownGridLogic.CELL_CROWN and _drag_cells.has(cell):
+			_draw_swipe_preview(get_cell_center(cell.x, cell.y), cs, target)
+			continue
+		if state == CrownGridLogic.CELL_EMPTY:
+			continue
 		var rect := get_cell_screen_rect(cell.x, cell.y)
 		var dim := inspected_region >= 0 and region_map[i] != inspected_region
-		if cell_states[i] == CrownGridLogic.CELL_EXCLUDED:
+		if state == CrownGridLogic.CELL_EXCLUDED:
 			_draw_mark(rect.get_center(), cs, Color("1a1837"), not dim)
 		else:
 			draw_texture_rect(CROWN, rect, false, Color.WHITE * 0.25 if dim else Color.WHITE)
 			if not dim and violation_cells.has(cell):
 				_draw_conflict(rect)
+	if previewing and _drag_cells.size() == 1:
+		_draw_swipe_cues(_drag_cells[0], cs)
+
+
+func _draw_swipe_preview(center: Vector2, side: float, target: int) -> void:
+	var radius := side * 0.31
+	var adding := target == CrownGridLogic.CELL_EXCLUDED
+	var ink := Color("1a1837")
+	if adding:
+		draw_circle(center, radius, Color(ink, 0.86), true, -1, true)
+		_draw_mark(center, side, Color.WHITE)
+	else:
+		draw_circle(center, radius, Color(ink, 0.65), false, side * 0.09, true)
+	draw_circle(center, radius, Color.WHITE, false, side * 0.04, true)
+
+
+func _draw_swipe_cues(cell: Vector2i, side: float) -> void:
+	var center := get_cell_center(cell.x, cell.y)
+	for direction: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+		if not Rect2i(0, 0, grid_size, grid_size).has_point(cell + direction):
+			continue
+		var axis := Vector2(direction) * side
+		var tip := center + axis * 0.71
+		var base := tip - axis * 0.10
+		var wing := axis.orthogonal() * 0.11
+		var arrow := PackedVector2Array([base - wing, tip, base + wing])
+		draw_polyline(arrow, Color("1a1837"), side * 0.105, true)
+		draw_polyline(arrow, Color.WHITE, side * 0.05, true)
 
 
 func _draw_conflict(rect: Rect2) -> void:
@@ -174,66 +225,75 @@ func flash_all(color: Color, duration: float) -> void:
 # ---------------------------------------------------------------------------
 
 func _gui_input(event: InputEvent) -> void:
-	var is_touch := DisplayServer.is_touchscreen_available()
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	var pointer := -1
 	var pressed := false
 	var released := false
+	var canceled := false
 	var pos := Vector2.ZERO
-	var is_motion := false
-	var motion_pos := Vector2.ZERO
 
 	if event is InputEventScreenTouch:
-		var st := event as InputEventScreenTouch
-		pressed = st.pressed
-		released = not st.pressed
-		pos = st.position
+		pointer = event.index
+		pressed = event.pressed
+		released = not pressed
+		canceled = event.canceled
+		pos = event.position
 	elif event is InputEventScreenDrag:
-		is_motion = true
-		motion_pos = (event as InputEventScreenDrag).position
-	elif event is InputEventMouseButton and not is_touch:
-		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT:
-			pressed = mb.pressed
-			released = not mb.pressed
-			pos = mb.position
-	elif event is InputEventMouseMotion and not is_touch:
-		if _dragging:
-			is_motion = true
-			motion_pos = (event as InputEventMouseMotion).position
-
-	if is_motion and _dragging:
-		var cell := _pos_to_cell(motion_pos)
-		if cell != _last_drag_cell:
-			_last_drag_cell = cell
-			if not _drag_cells.has(cell):
-				_drag_cells.append(cell)
-			queue_redraw()
-		accept_event()
+		pointer = event.index
+		pos = event.position
+	elif event is InputEventMouseButton:
+		if event.button_index != MOUSE_BUTTON_LEFT:
+			return
+		pressed = event.pressed
+		released = not pressed
+		canceled = event.canceled
+		pos = event.position
+	elif event is InputEventMouseMotion:
+		pos = event.position
+	else:
 		return
 
-	if pressed:
-		if not grid_rect().has_point(pos):
+	if not _drag_cells.is_empty() and pointer != _drag_pointer:
+		return
+	if canceled:
+		_cancel_drag()
+	elif pressed:
+		if not _tray.visible or not grid_rect().has_point(pos):
 			return
-		var cell := _pos_to_cell(pos)
-		_dragging = true
-		_drag_cells = [cell]
-		_last_drag_cell = cell
+		_drag_pointer = pointer
+		_last_drag_cell = _pos_to_cell(pos)
+		_drag_cells = [_last_drag_cell]
 		DragEffect.suppress()
-		accept_event()
-
-	elif released and _dragging:
-		_dragging = false
-		DragEffect.unsuppress()
-		var final_cell := _pos_to_cell(pos)
-		if not _drag_cells.has(final_cell):
-			_drag_cells.append(final_cell)
-
-		if _drag_cells.size() == 1:
-			# Single tap
-			cell_tapped.emit(_drag_cells[0])
-		else:
-			# Drag paint
-			cells_dragged.emit(_drag_cells.duplicate())
-
-		_drag_cells.clear()
 		queue_redraw()
-		accept_event()
+	elif not _drag_cells.is_empty():
+		_extend_drag(_pos_to_cell(pos))
+		if released:
+			var path := _drag_cells
+			_cancel_drag()
+			if path.size() == 1:
+				cell_tapped.emit(path[0])
+			elif swipe_enabled:
+				cells_dragged.emit(path)
+	else:
+		return
+	accept_event()
+
+
+func _extend_drag(cell: Vector2i) -> void:
+	if cell == _last_drag_cell:
+		return
+	# Fast swipes can cross several cells between pointer events, even on release.
+	for crossed in Geometry2D.bresenham_line(_last_drag_cell, cell):
+		if not _drag_cells.has(crossed):
+			_drag_cells.append(crossed)
+	_last_drag_cell = cell
+	queue_redraw()
+
+
+func _cancel_drag() -> void:
+	if _drag_cells.is_empty():
+		return
+	_drag_cells = []
+	DragEffect.unsuppress()
+	queue_redraw()

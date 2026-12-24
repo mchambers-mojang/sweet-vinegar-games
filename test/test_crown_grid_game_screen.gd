@@ -175,9 +175,8 @@ func _make_screen(rec: MockRecorder, sta: MockStats) -> TestCrownGridScreen:
 	))
 
 
-func test_inspect_region_does_not_paint_or_record_and_play_reenables_moves() -> void:
+func _make_playable_screen(recorder: MockRecorder) -> CrownGridGameScreen:
 	var screen := preload("res://scenes/crown_grid_game.tscn").instantiate() as CrownGridGameScreen
-	var recorder := MockRecorder.new()
 	screen._recorder = recorder
 	screen._saves = MockSaves.new()
 	screen._sound = MockSound.new()
@@ -186,9 +185,85 @@ func test_inspect_region_does_not_paint_or_record_and_play_reenables_moves() -> 
 	screen._save_adapter = null
 	var gen := _minimal_gen_result()
 	screen.logic.init_new_game(gen.size, gen.regions, gen.solution)
-	screen.logic.tap_cell(0, 0)
 	screen._apply_board_from_logic()
 	await wait_process_frames(2)
+	return screen
+
+
+func test_swipe_previews_then_commits_once_and_replays_in_both_directions() -> void:
+	var recorder := MockRecorder.new()
+	var screen := await _make_playable_screen(recorder)
+	var board := screen.board
+	var touch := InputEventScreenTouch.new()
+	var drag := InputEventScreenDrag.new()
+	touch.position = board.get_cell_center(0, 0)
+	touch.pressed = true
+	board._gui_input(touch)
+	drag.position = board.get_cell_center(3, 0)
+	board._gui_input(drag)
+	assert_eq(screen.logic.cells.count(CrownGridLogic.CELL_EXCLUDED), 0)
+	assert_eq(board.cell_states, screen.logic.cells)
+	assert_true(recorder.inputs.is_empty())
+	touch.pressed = false
+	touch.position = drag.position
+	board._gui_input(touch)
+	assert_eq(screen.logic.cells.count(CrownGridLogic.CELL_EXCLUDED), 4)
+	var marked := screen.logic.cells.duplicate()
+	touch.pressed = true
+	board._gui_input(touch)
+	drag.position = board.get_cell_center(2, 0)
+	board._gui_input(drag)
+	assert_eq(screen.logic.cells, marked)
+	touch.position = board.get_cell_center(1, 0)
+	touch.pressed = false
+	board._gui_input(touch)
+	assert_eq(screen.logic.cells.count(CrownGridLogic.CELL_EXCLUDED), 1)
+	assert_eq(screen.logic.get_cell(0, 0), CrownGridLogic.CELL_EXCLUDED)
+	assert_eq(recorder.inputs.size(), 2)
+	var replay := CrownGridReplayAdapter.new()
+	var playback: CrownGridBoard = autofree(CrownGridBoard.new())
+	playback.setup(screen.logic.size, screen.logic.regions)
+	replay.apply_frame({"input_event": recorder.inputs[0]}, playback, true)
+	assert_eq(playback.cell_states, marked)
+	replay.apply_frame({"input_event": recorder.inputs[1]}, playback, true)
+	assert_eq(playback.cell_states, screen.logic.cells)
+	screen._on_undo()
+	assert_eq(screen.logic.cells, marked)
+
+
+func test_canceled_erase_discards_preview_and_next_tap_still_places_crown() -> void:
+	var recorder := MockRecorder.new()
+	var screen := await _make_playable_screen(recorder)
+	var board := screen.board
+	screen.logic.paint_excluded([Vector2i(0, 0), Vector2i(1, 0)])
+	screen._refresh_board()
+	var before := screen.logic.serialize()
+	var touch := InputEventScreenTouch.new()
+	touch.position = board.get_cell_center(0, 0)
+	touch.pressed = true
+	board._gui_input(touch)
+	var drag := InputEventScreenDrag.new()
+	drag.position = board.get_cell_center(1, 0)
+	board._gui_input(drag)
+	touch.pressed = false
+	touch.canceled = true
+	board._gui_input(touch)
+	assert_eq(screen.logic.serialize(), before)
+	assert_true(recorder.inputs.is_empty())
+	touch.canceled = false
+	touch.pressed = true
+	board._gui_input(touch)
+	touch.pressed = false
+	board._gui_input(touch)
+	assert_eq(screen.logic.get_cell(0, 0), CrownGridLogic.CELL_CROWN)
+	assert_eq(screen.logic.get_cell(1, 0), CrownGridLogic.CELL_EXCLUDED)
+
+
+func test_inspect_region_does_not_paint_or_record_and_play_reenables_moves() -> void:
+	var recorder := MockRecorder.new()
+	var screen := await _make_playable_screen(recorder)
+	screen.logic.tap_cell(0, 0)
+	screen._refresh_board()
 	var before := screen.logic.serialize()
 	screen.inspect_button.button_pressed = true
 	var touch := InputEventScreenTouch.new()
@@ -200,7 +275,7 @@ func test_inspect_region_does_not_paint_or_record_and_play_reenables_moves() -> 
 	assert_eq(screen.board.inspected_region, 3)
 	assert_true(screen.undo_button.disabled)
 	assert_true(screen.hint_button.disabled)
-	var path := [Vector2i(3, 4), Vector2i(4, 4)]
+	var path: Array[Vector2i] = [Vector2i(3, 4), Vector2i(4, 4)]
 	screen.board.cells_dragged.emit(path)
 	screen._on_undo()
 	screen._on_hint()

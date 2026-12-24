@@ -53,6 +53,7 @@ class TapResult:
 
 class PaintResult:
 	var changed_cells: Array[Vector2i] = []
+	var new_state: int = CELL_EXCLUDED
 	var game_won: bool = false
 
 
@@ -187,35 +188,40 @@ func tap_cell(col: int, row: int) -> TapResult:
 	return result
 
 
-## Paint Excluded marks over a sequence of cells (drag gesture).
-## Does not overwrite Crowns. Returns all cells that changed.
+## The first square sets the brush for the entire stroke, including the preview.
+static func swipe_target(start_state: int) -> int:
+	return CELL_EMPTY if start_state == CELL_EXCLUDED else CELL_EXCLUDED
+
+
 func paint_excluded(paint_cells: Array[Vector2i]) -> PaintResult:
 	var result := PaintResult.new()
 	if is_completed or paint_cells.is_empty():
 		return result
 
-	var changed: Array[Vector2i] = []
+	var start := paint_cells[0]
+	result.new_state = swipe_target(get_cell(start.x, start.y))
 	var old_states: Dictionary = {}
 
 	for cell in paint_cells:
 		if cell.x < 0 or cell.x >= size or cell.y < 0 or cell.y >= size:
 			continue
 		var idx := cell.y * size + cell.x
-		if int(cells[idx]) == CELL_EMPTY:
-			old_states[cell] = CELL_EMPTY
-			cells[idx] = CELL_EXCLUDED
-			changed.append(cell)
+		if cells[idx] == CELL_CROWN or cells[idx] == result.new_state:
+			continue
+		old_states[cell] = cells[idx]
+		cells[idx] = result.new_state
+		result.changed_cells.append(cell)
 
-	if changed.is_empty():
+	if result.changed_cells.is_empty():
 		return result
 
 	_undo_stack.push({
 		"action": "paint",
-		"changed": changed,
+		"to": result.new_state,
+		"changed": result.changed_cells,
 		"old_states": old_states,
 	})
 
-	result.changed_cells = changed
 	_recompute_completion()
 	result.game_won = is_completed
 	return result
@@ -498,9 +504,11 @@ func _apply_redo_entry(entry: Dictionary) -> void:
 					cells[amc.y * size + amc.x] = CELL_EXCLUDED
 		"paint", "hint_exclude":
 			var changed: Array = entry.get("changed", [])
+			# Earlier saves only painted Xs and have no target state.
+			var target := int(entry.get("to", CELL_EXCLUDED)) if action == "paint" else CELL_EXCLUDED
 			for cell in changed:
 				var v := cell as Vector2i
-				cells[v.y * size + v.x] = CELL_EXCLUDED
+				cells[v.y * size + v.x] = target
 
 
 func _recompute_completion() -> void:

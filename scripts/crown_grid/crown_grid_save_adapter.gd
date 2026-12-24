@@ -252,6 +252,8 @@ static func _validate_undo_entry(entry: Variant, sz: int = -1) -> bool:
 			if not _validate_cell_auto_marked_old_states(d["cell"], d["auto_marked"], d["old_states"]):
 				return false
 		"paint":
+			if d.has("to") and (not _validate_cell_state(d["to"]) or d["to"] == CrownGridLogic.CELL_CROWN):
+				return false
 			if not d.has("changed") or not (d["changed"] is Array):
 				return false
 			for item in (d["changed"] as Array):

@@ -59,14 +59,18 @@ func apply_frame(frame: Dictionary, visual: Control, _suppress_effects: bool = f
 							board.cell_states[r * size + c] = CrownGridLogic.CELL_EXCLUDED
 
 		"exclusions_painted":
+			var target := int(payload.get("new_state", CrownGridLogic.CELL_EXCLUDED))
+			if target not in [CrownGridLogic.CELL_EMPTY, CrownGridLogic.CELL_EXCLUDED]:
+				push_warning("Crown Grid: invalid exclusion replay state")
+				return
 			var cols: Array = payload.get("cols", [])
 			var rows: Array = payload.get("rows", [])
 			for i in range(mini(cols.size(), rows.size())):
 				var c := int(cols[i])
 				var r := int(rows[i])
 				if c >= 0 and r >= 0 and c < size and r < size:
-					if board.cell_states[r * size + c] == CrownGridLogic.CELL_EMPTY:
-						board.cell_states[r * size + c] = CrownGridLogic.CELL_EXCLUDED
+					if board.cell_states[r * size + c] != CrownGridLogic.CELL_CROWN:
+						board.cell_states[r * size + c] = target
 
 		"board_state_snapshot":
 			var cells_raw: Array = payload.get("cells", [])
