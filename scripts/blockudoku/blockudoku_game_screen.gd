@@ -92,6 +92,9 @@ func _get_crash_state() -> Dictionary:
 
 func _apply_game_theme() -> void:
 	%Layout.apply_theme()
+	%Best.add_theme_color_override("font_color",
+			AppTheme.get_color("timer_text") if AppTheme.is_neon else Color(1, 0.87, 0.55))
+	block_tray.queue_redraw()
 	for panel in _tray_panels:
 		panel.queue_redraw()
 
@@ -100,9 +103,14 @@ func _on_game_screen_ready() -> void:
 	back_button.pressed.connect(_on_back)
 	undo_button.pressed.connect(_on_undo_pressed)
 	redo_button.pressed.connect(_on_redo_pressed)
+	block_tray.draw.connect(_draw_tray)
 	for i in BLOCKS_PER_SET:
 		var panel := Control.new()
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var glass := ShaderMaterial.new()
+		glass.shader = BlockudokuBoard.GLASS
+		glass.set_shader_parameter("tray", true)
+		panel.material = glass
 		panel.draw.connect(_draw_slot.bind(panel, i))
 		panel.gui_input.connect(_on_slot_input.bind(panel, i))
 		block_tray.add_child(panel)
@@ -205,24 +213,36 @@ func _refresh_tray() -> void:
 		panel.queue_redraw()
 
 
+func _draw_tray() -> void:
+	var ink := AppTheme.get_color("button_text").clamp()
+	var rail := MenuStyle.panel(Color(ink, 0.045), 20)
+	block_tray.draw_style_box(rail, Rect2(Vector2.ZERO, block_tray.size))
+	for i in range(1, BLOCKS_PER_SET):
+		var x := block_tray.size.x * i / BLOCKS_PER_SET
+		block_tray.draw_line(Vector2(x, 24), Vector2(x, block_tray.size.y - 24), Color(ink, 0.24))
+
+
 func _draw_slot(panel: Control, index: int) -> void:
-	var rect := Rect2(Vector2.ZERO, panel.size)
 	if not logic or index >= logic.available_blocks.size() or logic.available_blocks[index].is_empty():
-		panel.draw_style_box(MenuStyle.card(), rect)
 		return
 	var shape := logic.available_blocks[index]
 	var bounds := Vector2(BlockudokuShapes.get_bounds(shape))
-	var color := BlockudokuShapes.get_shape_color(shape)
-	var selected := _dragging and _drag_block_index == index
-	var fill := Color("151735").lerp(color, 0.22 if selected else 0.08)
-	var rim := Color(color, 1.0 if selected else 0.48)
-	panel.draw_style_box(MenuStyle.panel(fill, 18, rim), rect)
-	var available := (panel.size - Vector2.ONE * 18.0) / bounds
-	var side := minf(30.0, minf(available.x, available.y))
+	var color := BlockudokuBoard.tile_color(BlockudokuShapes.get_shape_color(shape))
+	var available := (panel.size - Vector2.ONE * 10.0) / bounds
+	var side := minf(34.0, minf(available.x, available.y))
 	var offset := (panel.size - bounds * side) * 0.5
+	var tiles := PackedColorArray()
+	tiles.resize(BlockudokuBoard.GRID_SIZE * BlockudokuBoard.GRID_SIZE)
+	tiles.fill(Color.TRANSPARENT)
 	for cell: Vector2i in shape:
-		var cube := Rect2(offset + Vector2(cell) * side, Vector2.ONE * side)
-		BlockudokuBoard.draw_cube(panel, cube, color)
+		if not Rect2i(0, 0, BlockudokuBoard.GRID_SIZE, BlockudokuBoard.GRID_SIZE).has_point(cell):
+			push_error("Blockudoku: tray cell outside the grid: %s" % cell)
+			return
+		tiles[cell.y * BlockudokuBoard.GRID_SIZE + cell.x] = color
+	var glass := panel.material as ShaderMaterial
+	glass.set_shader_parameter("dimensions", bounds)
+	glass.set_shader_parameter("tiles", tiles)
+	panel.draw_rect(Rect2(offset, bounds * side), Color.WHITE)
 
 
 func _on_slot_input(event: InputEvent, panel: Control, index: int) -> void:

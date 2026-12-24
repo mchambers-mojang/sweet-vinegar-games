@@ -136,28 +136,12 @@ func _apply_game_theme() -> void:
 	%VariantLabel.add_theme_color_override("font_color", Color.WHITE)
 	%VariantLabel.add_theme_constant_override("outline_size", 3)
 	%VariantLabel.add_theme_color_override("font_outline_color", Color("160d34aa"))
-	if AppTheme.is_neon:
-		_style_neon_controls()
 	_style_toggle(notes_button)
 	for btn in _number_buttons:
 		_style_number(btn)
 	_setup_color_buttons()
 	if logic != null:
 		_sync_keypad()
-
-
-func _style_neon_controls() -> void:
-	var accent := AppTheme.get_color("button_text")
-	var secondary := AppTheme.get_color("timer_text")
-	var fill := Color(AppTheme.get_color("background"), 0.85)
-	%Title.add_theme_color_override("font_color", accent)
-	%TimerLabel.add_theme_color_override("font_color", accent)
-	%ProgressMeter.add_theme_stylebox_override("fill", MenuStyle.panel(accent, 3))
-	for node in %TopBar.get_children():
-		if node is Button:
-			MenuStyle.button(node, accent, fill, Color(accent.clamp(), 0.61), 22)
-	for btn: Button in %Actions.get_children():
-		MenuStyle.button(btn, secondary if btn == hint_button else accent)
 
 
 func _on_game_screen_ready() -> void:

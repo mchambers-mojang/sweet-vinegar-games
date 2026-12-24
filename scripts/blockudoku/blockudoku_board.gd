@@ -9,8 +9,7 @@ signal clear_animation_finished
 
 const GRID_SIZE := 9
 const BOX_SIZE := 3
-const CUBE := preload("res://assets/icons/blockudoku_cube.svg")
-const GLAZE := preload("res://assets/icons/blockudoku_glaze.svg")
+const GLASS := preload("res://scripts/blockudoku/blockudoku_glass.gdshader")
 
 ## Grid state: 0 = empty, 1 = filled
 var grid: Array[int] = []
@@ -54,7 +53,7 @@ var _color_index: int = 0
 
 
 func _init() -> void:
-	super(preload("res://scripts/blockudoku/blockudoku_glass.gdshader"))
+	super(GLASS)
 
 
 func _get_sweep_duration() -> float:
@@ -107,11 +106,6 @@ func get_cell_screen_rect(col: int, row: int) -> Rect2:
 
 func get_cell_center(col: int, row: int) -> Vector2:
 	return get_cell_screen_rect(col, row).get_center()
-
-
-func _cube_rect(cell: Vector2i) -> Rect2:
-	var rect := get_cell_screen_rect(cell.x, cell.y)
-	return rect.grow(-rect.size.x * 0.04)
 
 
 func can_place(shape: Array, grid_col: int, grid_row: int) -> bool:
@@ -445,44 +439,45 @@ func flash_placed_cells(shape: Array, grid_col: int, grid_row: int, color: Color
 	)
 
 
-static func draw_cube(target: CanvasItem, rect: Rect2, color: Color, alpha := 1.0) -> void:
+static func tile_color(color: Color) -> Color:
 	# Older saves can contain occupied squares without a recorded color.
-	if color == Color.TRANSPARENT:
+	if color.a == 0.0:
 		color = PALETTE[0]
-	var tint := Color.from_hsv(color.h, minf(color.s * 1.38, 1.0), 1.0, alpha)
-	target.draw_texture_rect(CUBE, rect, false, tint)
-	target.draw_texture_rect(GLAZE, rect, false, Color(Color.WHITE, alpha))
+	return Color.from_hsv(color.h, minf(color.s * 1.55, 1.0), 1.0)
 
 
 func _draw() -> void:
 	var side := _get_cell_size()
 	if side < 1.0:
 		return
+	var tiles := PackedColorArray()
+	tiles.resize(GRID_SIZE * GRID_SIZE)
 	for i in grid.size():
-		if grid[i] != 0:
-			draw_cube(self, _cube_rect(Vector2i(i % GRID_SIZE, i / GRID_SIZE)), cell_colors[i])
+		tiles[i] = tile_color(cell_colors[i]) if grid[i] != 0 else Color.TRANSPARENT
+	_surface.set_shader_parameter("tiles", tiles)
 
 	for i in _clear_anim_cells.size():
 		var pos := _clear_anim_cells[i]
 		var t := clampf((_clear_anim_elapsed - _clear_anim_delays[i]) / _get_sweep_duration(), 0.0, 1.0)
-		var rect := _cube_rect(pos).grow(-side * t * 0.2)
-		draw_cube(self, rect, _clear_anim_colors[i], 1.0 - t)
+		var rect := get_cell_screen_rect(pos.x, pos.y).grow(-side * t * 0.2)
+		var fill := Color(tile_color(_clear_anim_colors[i]), 1.0 - t)
+		draw_style_box(MenuStyle.panel(fill, roundi(side * 0.23)), rect)
 
-	for pos in _flash_cells:
-		draw_texture_rect(CUBE, _cube_rect(pos), false, Color(1, 1, 0.7, _flash_alpha * 0.6))
+	if not _flash_cells.is_empty():
+		var flash := MenuStyle.panel(Color(1, 1, 0.7, _flash_alpha * 0.6), roundi(side * 0.23))
+		for pos in _flash_cells:
+			draw_style_box(flash, get_cell_screen_rect(pos.x, pos.y))
 
 	if preview_cells.is_empty():
 		return
-	var fill := Color.TRANSPARENT if preview_valid else Color("9f1537bd")
+	var fill := Color(tile_color(_preview_color), 0.55) if preview_valid else Color("9f1537bd")
 	var edge := Color("c2ffff") if preview_valid else Color("ff8796")
 	var outline := MenuStyle.panel(fill, roundi(side * 0.15), edge)
 	outline.set_border_width_all(maxi(2, roundi(side * 0.05)))
 	for pos in preview_cells:
 		if pos.x < 0 or pos.x >= GRID_SIZE or pos.y < 0 or pos.y >= GRID_SIZE:
 			continue
-		var rect := _cube_rect(pos)
-		if preview_valid:
-			draw_cube(self, rect, _preview_color, 0.6)
+		var rect := get_cell_screen_rect(pos.x, pos.y).grow(-side * 0.025)
 		draw_style_box(outline, rect)
 		if not preview_valid:
 			_draw_mark(rect.get_center(), side, Color.WHITE)

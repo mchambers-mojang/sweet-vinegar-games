@@ -46,6 +46,31 @@ func _screen():
 	return screen
 
 
+func test_custom_glass_palette_follows_theme_changes_without_switching_tools() -> void:
+	var palette := AppTheme.palette
+	var original_mode := palette.get_mode()
+	var original_index := palette.active_custom_palette_index
+	AppTheme.set_theme_mode("light")
+	var screen = _screen()
+	screen.mark_button.button_pressed = true
+	var light_ink: Color = screen.mark_button.get_theme_color("font_color")
+	var accent := Color(1.5, 1.1, 0.2)
+	var secondary := Color(0.2, 1.4, 0.5)
+	var index := palette.add_custom_palette("Glass test", Color("160924"), accent, secondary, Color.RED)
+	palette.active_custom_palette_index = index
+	AppTheme.set_theme_mode("custom")
+	assert_eq(screen.mark_button.get_theme_color("font_pressed_color"), accent)
+	assert_eq(screen.undo_button.get_theme_color("font_color"), accent)
+	assert_eq(screen.hint_button.get_theme_color("font_color"), secondary)
+	assert_true(screen.mark_button.button_pressed)
+	AppTheme.set_theme_mode("light")
+	assert_eq(screen.mark_button.get_theme_color("font_color"), light_ink)
+	assert_true(screen.mark_button.button_pressed)
+	palette.remove_custom_palette(index)
+	palette.active_custom_palette_index = original_index
+	AppTheme.set_theme_mode(original_mode)
+
+
 func test_size_selection_launch_and_mouse_touch_input() -> void:
 	var menu := load(Scenes.AKARI_MENU).instantiate() as GameMenu
 	add_child_autofree(menu)

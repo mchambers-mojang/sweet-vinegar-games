@@ -74,6 +74,24 @@ func _touch(pos: Vector2, pressed: bool) -> void:
 	viewport.push_input(event, true)
 
 
+func test_compact_tray_can_drag_from_near_divider_to_last_row() -> void:
+	await _open(Vector2i(390, 844), 3, false)
+	var tray: Rect2 = screen.block_tray.get_global_rect()
+	var board: BlockudokuBoard = screen.board
+	assert_gte(board.size.x, 358.0)
+	assert_lt(tray.position.y - board.get_global_rect().end.y, 48.0)
+	var from := Vector2(tray.position.x + tray.size.x / 3.0 - 2.0, tray.get_center().y)
+	_touch(from, true)
+	var drag := InputEventScreenDrag.new()
+	drag.position = Vector2(board.global_position.x + board.get_cell_center(7, 8).x, tray.position.y - 5)
+	viewport.push_input(drag, true)
+	assert_eq(board.preview_cells, [Vector2i(7, 8), Vector2i(8, 8)])
+	assert_true(board.preview_valid)
+	_touch(drag.position, false)
+	assert_eq(board.get_filled_count(), 2)
+	assert_true(screen.logic.available_blocks[0].is_empty())
+
+
 func test_scaled_side_tray_rotates_and_drops_at_bottom_edge_with_large_offset() -> void:
 	await _open(Vector2i(1500, 844), 3, true)
 	var board: BlockudokuBoard = screen.board

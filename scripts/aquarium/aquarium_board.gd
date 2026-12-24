@@ -128,7 +128,7 @@ func _draw() -> void:
 	tray.bg_color = WALL
 	tray.set_corner_radius_all(roundi(cs * 0.21))
 	tray.set_border_width_all(1)
-	tray.border_color = Color("45677d")
+	tray.border_color = AppTheme.get_color("grid_line_thick") if AppTheme.is_neon else Color("45677d")
 	tray.shadow_color = Color(0.0, 0.05, 0.13, 0.23)
 	tray.shadow_size = 9
 	tray.shadow_offset = Vector2(0, 4)

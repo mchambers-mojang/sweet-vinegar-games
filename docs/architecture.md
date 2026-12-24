@@ -73,6 +73,10 @@ Carom uses the shared Game Menu without saves or statistics. Rapid taps on the H
 
 Replays, Achievements and Settings use `CollectionPage` for safe margins, a fixed header, optional `HubTabs` and one or two columns. `menu_scroll.gd` keeps scrolling vertical. Inside the scroller, set interactive buttons and wrapping panels to `MOUSE_FILTER_PASS` so drags reach it, and disable mouse input on decoration.
 
+### Puzzle screens
+
+`glass_puzzle.tscn` and `scripts/ui/puzzle_layout.gd` share the header, progress strip, and action deck. In Neon and custom themes, gameplay uses the palette's primary color for controls and secondary color for hints. The illustrated menus keep their quieter styling. `GlassBoard` frames the game-specific surfaces and uses the same `grid_rect()` for drawing, touch input, and replay previews.
+
 ## Notable Game-Internal Seams
 
 | Seam | Location | Responsibility |

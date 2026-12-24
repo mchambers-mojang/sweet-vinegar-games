@@ -37,6 +37,12 @@ const REL_BADGE_MIN_RADIUS := 6.0
 const REL_BADGE_MAX_RADIUS := 18.0
 
 
+func _apply_glass_theme() -> void:
+	super()
+	if AppTheme.is_neon:
+		self_modulate = Color(0.85, 0.81, 0.98)
+
+
 func setup(sz: int, gv: Array[int], cr: Array[int], hr: Dictionary, vr: Dictionary) -> void:
 	grid_size = sz
 	_setup_tiles(sz, sz, Color("422340"))

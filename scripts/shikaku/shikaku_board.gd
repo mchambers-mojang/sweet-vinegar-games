@@ -400,6 +400,8 @@ func _draw() -> void:
 func _draw_block(bounds: Rect2, side: float, color: Color, wrong: bool) -> void:
 	var block := bounds.grow(-maxf(1.3, side * 0.035))
 	var fill := ERROR_COLOR if wrong else color
+	if AppTheme.is_neon and not wrong:
+		fill.s = minf(1.0, fill.s * 1.42)
 	var box := MenuStyle.panel(fill, roundi(side * 0.12), fill.lightened(0.65))
 	box.border_width_bottom = maxi(2, roundi(side * 0.095))
 	draw_style_box(box, block)

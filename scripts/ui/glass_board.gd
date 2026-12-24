@@ -27,13 +27,18 @@ func _ready() -> void:
 
 
 func _apply_glass_theme() -> void:
-	var frame := MenuStyle.panel(Color("0b0a20"), 14, Color("95816d"))
+	var neon := AppTheme.is_neon
+	var rim := AppTheme.get_color("grid_line_thick")
+	var frame := MenuStyle.panel(AppTheme.get_color("background") if neon else Color("0b0a20"),
+			14, rim if neon else Color("95816d"))
 	frame.set_expand_margin_all(5)
-	frame.shadow_color = Color("07031766")
+	frame.shadow_color = Color(rim.clamp(), 0.19) if neon else Color("07031766")
 	frame.shadow_size = 12
-	frame.shadow_offset = Vector2(0, 5)
+	frame.shadow_offset = Vector2.ZERO if neon else Vector2(0, 5)
 	_tray.add_theme_stylebox_override("panel", frame)
-	_surface.set_shader_parameter("neon", AppTheme.is_neon)
+	_surface.set_shader_parameter("neon", neon)
+	_surface.set_shader_parameter("primary", rim.clamp())
+	_surface.set_shader_parameter("secondary", AppTheme.get_color("timer_text").clamp())
 	self_modulate = MenuStyle.content_tint()
 	queue_redraw()
 

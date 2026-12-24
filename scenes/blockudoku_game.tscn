@@ -12,6 +12,10 @@ script = ExtResource("2")
 
 [node name="Layout" parent="MarginContainer" index=0]
 scenery = ExtResource("4")
+board_gap = 12.0
+
+[node name="Header" parent="MarginContainer/Layout" index=0]
+theme_override_constants/separation = 8
 
 [node name="Clock" parent="MarginContainer/Layout/Header/TopBar" index=1]
 theme_override_constants/margin_left = 52
@@ -48,7 +52,7 @@ polygon = PackedVector2Array(0, 0, 345, 0, 345, 320, 120, 320, 0, 246)
 uv = PackedVector2Array(505, 50, 850, 50, 850, 370, 625, 370, 505, 296)
 
 [node name="ProgressPanel" parent="MarginContainer/Layout/Header" index=2]
-custom_minimum_size = Vector2(0, 48)
+custom_minimum_size = Vector2(0, 40)
 
 [node name="Counts" parent="MarginContainer/Layout/Header/ProgressPanel" index=0]
 theme_override_constants/separation = 7
@@ -78,6 +82,9 @@ unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("3")
 
+[node name="Deck" parent="MarginContainer/Layout" index=2]
+theme_override_constants/separation = 6
+
 [node name="Status" parent="MarginContainer/Layout/Deck" index=0]
 custom_minimum_size = Vector2(0, 24)
 text = "Drag a piece onto the board"
@@ -87,9 +94,9 @@ visible = false
 
 [node name="BlockTray" type="HBoxContainer" parent="MarginContainer/Layout/Deck" index=2]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 110)
+custom_minimum_size = Vector2(0, 100)
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 0
 
 [node name="HintButton" parent="MarginContainer/Layout/Deck/Actions" index=2]
 visible = false

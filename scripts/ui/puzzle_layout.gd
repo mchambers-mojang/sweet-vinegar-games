@@ -4,6 +4,7 @@ extends Container
 ## Wide screens put the same controls beside the board without reparenting it.
 @export var scenery: Texture2D
 @export var accent := Color("ffdf93")
+@export var board_gap := 22.0
 
 
 func _notification(what: int) -> void:
@@ -11,7 +12,6 @@ func _notification(what: int) -> void:
 		return
 	var header: Vector2 = %Header.get_combined_minimum_size()
 	var deck: Vector2 = %Deck.get_combined_minimum_size()
-	var gap := 22.0
 	if size.x > size.y and size.x >= header.x + 400.0:
 		# Expand stretch keeps 844 logical units of height even on a landscape phone.
 		var zoom := clampf(size.x / 1080.0, 1.0, 1.8)
@@ -19,19 +19,19 @@ func _notification(what: int) -> void:
 		var side := minf(size.x - width * zoom - 48, size.y - 76)
 		var left := (size.x - side - 48 - width * zoom) * 0.5
 		var right := left + side + 48
-		var top := (size.y - (header.y + deck.y + gap) * zoom) * 0.5
+		var top := (size.y - (header.y + deck.y + board_gap) * zoom) * 0.5
 		fit_child_in_rect(%BoardArea, Rect2(left, (size.y - side) * 0.5, side, side))
 		fit_child_in_rect(%Header, Rect2(right, top, width, header.y))
-		fit_child_in_rect(%Deck, Rect2(right, top + (header.y + gap) * zoom, width, deck.y))
+		fit_child_in_rect(%Deck, Rect2(right, top + (header.y + board_gap) * zoom, width, deck.y))
 		%Header.scale = Vector2.ONE * zoom
 		%Deck.scale = Vector2.ONE * zoom
 	else:
 		var room := size.y - header.y - deck.y
-		var side := minf(size.x, room - gap * 2.0)
+		var side := minf(size.x, room - board_gap * 2.0)
 		var left := (size.x - side) * 0.5
-		var top := (room - side - gap * 2.0) * 0.5
+		var top := (room - side - board_gap * 2.0) * 0.5
 		fit_child_in_rect(%Header, Rect2(left, top, side, header.y))
-		fit_child_in_rect(%BoardArea, Rect2(left, top + header.y + gap, side, side))
+		fit_child_in_rect(%BoardArea, Rect2(left, top + header.y + board_gap, side, side))
 		fit_child_in_rect(%Deck, Rect2(left, size.y - top - deck.y, side, deck.y))
 	queue_redraw()
 
@@ -65,39 +65,54 @@ func set_progress(label: String, current: int, total: int, detail := "") -> void
 
 
 func apply_theme() -> void:
-	var key := accent if MenuStyle.neon() else MenuStyle.accent()
-	var ink := MenuStyle.ink()
+	var neon := AppTheme.is_neon
+	var ink := AppTheme.get_color("button_text") if neon else MenuStyle.ink()
+	var hint := AppTheme.get_color("timer_text") if neon else MenuStyle.accent()
+	var action := ink if neon else MenuStyle.muted()
+	var shade := Color(AppTheme.get_color("background"), 0.85)
+	var rim := ink.clamp()
 	%Header.modulate = MenuStyle.content_tint()
 	%Deck.modulate = MenuStyle.content_tint()
-	for label: Label in [%Title, %TimerLabel, %Progress, %ProgressDetail]:
+	for label: Label in [%Progress, %ProgressDetail]:
 		label.add_theme_color_override("font_color", Color.WHITE)
 	for label: Label in [%TimerLabel, %Title]:
+		label.add_theme_color_override("font_color", ink if neon else Color.WHITE)
 		label.add_theme_color_override("font_outline_color", Color("0d0a25aa"))
 		label.add_theme_constant_override("outline_size", 4)
 	for node in %TopBar.get_children():
-		if node == %PauseButton:
+		if not node is Button:
+			continue
+		if neon:
+			if node != %PauseButton:
+				MenuStyle.size_circle(node)
+			MenuStyle.button(node, ink, shade, Color(rim, 0.61), 22)
+		elif node == %PauseButton:
 			MenuStyle.button(node, Color.WHITE, Color("140d29a8"), Color("ffffff44"), 22)
-		elif node is Button:
+		else:
 			MenuStyle.circle(node, true)
 	var panel := MenuStyle.panel(Color("110e27d9"), 15, Color("ffffff36"))
 	panel.content_margin_left = 14
 	panel.content_margin_right = 14
 	%ProgressPanel.add_theme_stylebox_override("panel", panel)
 	%ProgressMeter.add_theme_stylebox_override("background", MenuStyle.panel(Color("ffffff38"), 3))
-	%ProgressMeter.add_theme_stylebox_override("fill", MenuStyle.panel(accent, 3))
+	%ProgressMeter.add_theme_stylebox_override("fill", MenuStyle.panel(ink if neon else accent, 3))
 	%Status.add_theme_color_override("font_color", MenuStyle.muted())
-	%Paused.add_theme_color_override("font_color", ink)
+	%Paused.add_theme_color_override("font_color", MenuStyle.ink())
 	for btn: Button in %Tools.get_children():
 		btn.expand_icon = true
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.add_theme_constant_override("icon_max_width", 21)
 		btn.add_theme_constant_override("h_separation", 8)
 		btn.add_theme_font_size_override("font_size", 15)
-		MenuStyle.button(btn, ink, Color(ink, 0.06), Color(ink, 0.2), 16)
-		for state in ["pressed", "hover_pressed"]:
-			btn.add_theme_stylebox_override(state, MenuStyle.panel(key, 16))
-			btn.add_theme_color_override("font_%s_color" % state, MenuStyle.on_accent(key))
-			btn.add_theme_color_override("icon_%s_color" % state, MenuStyle.on_accent(key))
+		var fill := AppTheme.get_color("button_bg") if neon else Color(ink, 0.06)
+		MenuStyle.button(btn, ink, fill, Color(rim, 0.58 if neon else 0.2), 16)
+		if btn.toggle_mode or not neon:
+			var selected := fill.lerp(rim, 0.13) if neon else MenuStyle.accent()
+			var foreground := ink if neon else MenuStyle.on_accent(selected)
+			for state in ["pressed", "hover_pressed"]:
+				btn.add_theme_stylebox_override(state, MenuStyle.panel(selected, 16, ink if neon else Color.TRANSPARENT))
+				btn.add_theme_color_override("font_%s_color" % state, foreground)
+				btn.add_theme_color_override("icon_%s_color" % state, foreground)
 		var align := _center_tool.bind(btn)
 		if not btn.resized.is_connected(align):
 			btn.resized.connect(align)
@@ -109,7 +124,7 @@ func apply_theme() -> void:
 		btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 		btn.add_theme_constant_override("icon_max_width", 24)
 		btn.add_theme_font_size_override("font_size", 13)
-		MenuStyle.button(btn, key if btn == %HintButton else MenuStyle.muted())
+		MenuStyle.button(btn, hint if btn == %HintButton else action)
 	queue_redraw()
 
 

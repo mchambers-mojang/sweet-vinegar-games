@@ -91,12 +91,16 @@ static func pad_button(btn: Button, horizontal: int, vertical := 0) -> void:
 		box.content_margin_bottom = vertical
 
 
-static func circle(btn: Button, over_art := false) -> void:
+static func size_circle(btn: Button) -> void:
 	btn.custom_minimum_size = Vector2(44, 44)
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	btn.expand_icon = true
 	btn.add_theme_constant_override("icon_max_width", 21)
+
+
+static func circle(btn: Button, over_art := false) -> void:
+	size_circle(btn)
 	if over_art:
 		button(btn, Color.WHITE, Color("08163599"), Color("ffffff42"), 21)
 	else:
