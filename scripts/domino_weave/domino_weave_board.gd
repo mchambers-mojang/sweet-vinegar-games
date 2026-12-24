@@ -9,6 +9,9 @@ const Clue := DominoWeaveSolver.Clue
 const WIDTH := DominoWeaveSolver.WIDTH
 const BOARD_RATIO := 1.28
 const TRAY_PITCH := 0.5
+# Each group of three bits is one row on a horizontal domino.
+const PIP_PATTERNS := [0b000_000_000, 0b000_010_000, 0b100_000_001, 0b100_010_001,
+		0b101_000_101, 0b101_010_101, 0b111_000_111]
 const INK := Color("14203b")
 const IVORY := Color("ddfbf5")
 const GOLD := Color("ffda83")
@@ -464,7 +467,7 @@ func _draw_tile(center: Vector2, pitch: float, tile: Vector2i, upright: bool, fi
 
 
 func _draw_pips(center: Vector2, side: float, value: int, upright: bool) -> void:
-	var pattern: int = [0, 16, 257, 273, 325, 341, 365][value]
+	var pattern: int = PIP_PATTERNS[value]
 	for i in 9:
 		if pattern & (1 << i):
 			var offset := Vector2(i % 3 - 1, i / 3 - 1)
