@@ -32,7 +32,7 @@ static func default_hub_order() -> Array[String]:
 ## Unseen games lead in registry order. Remember them even if the player
 ## never edits the order, so a later release can put its own additions first.
 static func hub_order() -> Array[String]:
-	var saved: Variant = PlatformSettings.get_section_value("hub", "game_order")
+	var saved: Variant = PlatformSettings.get_section_value("hub", "game_order", [])
 	var unseen := default_hub_order()
 	var known: Array[String] = []
 	if saved is Array or saved is PackedStringArray:

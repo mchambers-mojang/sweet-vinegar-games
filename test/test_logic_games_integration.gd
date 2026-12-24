@@ -121,6 +121,13 @@ func test_portrait_hub_shows_public_games_above_the_footer() -> void:
 	assert_lte(hub.achievements_button.get_global_rect().end.y, 844.0)
 
 
+func test_hub_initializes_game_order_in_existing_settings() -> void:
+	PlatformSettings.set_section_value("display", "show_timer", false)
+	_portrait_hub()
+	assert_eq(PlatformSettings.get_section_value("hub", "game_order"), GameRegistry.default_hub_order())
+	assert_eq(PlatformSettings.get_section_value("display", "show_timer"), false)
+
+
 func test_hub_prepends_only_unseen_games_and_remembers_them_across_updates() -> void:
 	PlatformSettings.set_section_value("hub", "game_order",
 			["blockudoku", "retired", "carom", "blockudoku", 42, "shikaku"])
