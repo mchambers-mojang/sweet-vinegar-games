@@ -1,5 +1,5 @@
 class_name NumberPathBoard
-extends Control
+extends GlassBoard
 
 ## Number Path grid UI.
 ## Draws the grid, checkpoints, barriers, current path, and handles drag input.
@@ -26,10 +26,7 @@ var _contradiction_cells: Array[Vector2i] = []
 var _hint_cell: Vector2i = Vector2i(-1, -1)
 
 # Drawing constants
-const LINE_WIDTH := 1.0
-const BORDER_WIDTH := 2.5
-const BARRIER_WIDTH := 4.0
-const PATH_WIDTH_RATIO := 0.34
+const PATH_WIDTH_RATIO := 0.30
 const CHECKPOINT_RADIUS_RATIO := 0.34
 const CHECKPOINT_RADIUS_LARGE_RATIO := 0.40
 
@@ -50,9 +47,8 @@ var _number_size_override: String = ""
 
 
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	super()
 	GameRulesRegistry.register_rules(GAME_ID, DEFAULT_RULES)
-	AppTheme.bind_theme_changed(self, queue_redraw, false)
 	if not GameRulesRegistry.rule_changed.is_connected(_on_rule_changed):
 		GameRulesRegistry.rule_changed.connect(_on_rule_changed)
 
@@ -100,6 +96,7 @@ func get_checkpoint_radius() -> float:
 func setup(w: int, h: int, cps: Array[Dictionary], bs: Array[Dictionary]) -> void:
 	grid_width = w
 	grid_height = h
+	_setup_tiles(w, h, Color("133b59"))
 	checkpoints = cps
 	barriers = bs
 	_path = []
@@ -194,6 +191,8 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _start_drag(screen_pos: Vector2) -> void:
+	if not grid_rect().has_point(screen_pos):
+		return
 	var cell := _pos_to_cell(screen_pos)
 	_dragging = true
 	_last_drag_cell = cell
@@ -213,6 +212,8 @@ func _update_drag(screen_pos: Vector2) -> void:
 
 
 func _end_drag() -> void:
+	if not _dragging:
+		return
 	_dragging = false
 	DragEffect.unsuppress()
 	path_drag_released.emit()
@@ -244,16 +245,11 @@ func _interpolate_cells(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 # --- Coordinate helpers ---
 
 func _get_cell_size() -> float:
-	var available_w := size.x - BORDER_WIDTH * 2
-	var available_h := size.y - BORDER_WIDTH * 2
-	return minf(available_w / grid_width, available_h / grid_height)
+	return grid_rect().size.x / grid_width
 
 
 func _get_grid_origin() -> Vector2:
-	var cell_size := _get_cell_size()
-	var grid_w := cell_size * grid_width
-	var grid_h := cell_size * grid_height
-	return Vector2((size.x - grid_w) / 2.0, (size.y - grid_h) / 2.0)
+	return grid_rect().position
 
 
 func _pos_to_cell(pos: Vector2) -> Vector2i:
@@ -279,113 +275,68 @@ func screen_to_grid(local_pos: Vector2) -> Vector2i:
 # --- Drawing ---
 
 func _draw() -> void:
-	var cell_size := _get_cell_size()
+	var side := _get_cell_size()
+	if side < 1.0 or not _tray.visible:
+		return
 	var origin := _get_grid_origin()
-	var tm := AppTheme
-	var bg_color := tm.get_color("cell_background")
-	var line_color := tm.get_color("text_given")
-	var neon_mode := tm.is_neon
-	var is_dark := tm.is_dark
-	var grid_rect := Rect2(origin, Vector2(cell_size * grid_width, cell_size * grid_height))
-	var palette_colors := {
-		"cell_background": bg_color,
-		"text_primary": tm.get_color("text_primary"),
-		"text_secondary": tm.get_color("text_secondary"),
-		"text_error": tm.get_color("text_error"),
+	var neon := AppTheme.is_neon
+	var dark := AppTheme.is_dark
+	var palette := {
+		"cell_background": AppTheme.get_color("cell_background"),
+		"text_primary": AppTheme.get_color("text_primary"),
 	}
-
-	# Background
-	draw_rect(grid_rect, bg_color)
-
-	# Visited cell tint
-	var visited_color := line_color
-	visited_color.a = 0.12
-	if neon_mode:
-		var accent_sdr := _sdr_hue(palette_colors["text_primary"], Color(0.0, 0.85, 0.85))
-		visited_color = Color(accent_sdr.r * 0.8, accent_sdr.g * 0.8, accent_sdr.b * 0.8, 0.12)
+	for y in grid_height:
+		for x in grid_width:
+			var center := origin + Vector2(x + 0.5, y + 0.5) * side
+			draw_circle(center, side * 0.042, Color("92e3ff8c"), true, -1, true)
 	for cell in _path:
-		var cell_rect := Rect2(
-			origin + Vector2(cell.x * cell_size, cell.y * cell_size),
-			Vector2(cell_size, cell_size)
-		)
-		draw_rect(cell_rect, visited_color)
-
-	# Contradiction highlight
+		draw_rect(Rect2(origin + Vector2(cell) * side, Vector2.ONE * side).grow(-1), Color("21e6d436"))
 	for cell in _contradiction_cells:
-		var cell_rect := Rect2(
-			origin + Vector2(cell.x * cell_size, cell.y * cell_size),
-			Vector2(cell_size, cell_size)
-		)
-		draw_rect(cell_rect, Color(1.0, 0.3, 0.3, 0.4))
-
-	# Hint highlight
+		draw_rect(Rect2(origin + Vector2(cell) * side, Vector2.ONE * side), Color("ff334ba6"))
 	if _hint_cell != Vector2i(-1, -1):
-		var cell_rect := Rect2(
-			origin + Vector2(_hint_cell.x * cell_size, _hint_cell.y * cell_size),
-			Vector2(cell_size, cell_size)
-		)
-		var hint_color := Color(0.2, 0.9, 0.4, 0.45) if not neon_mode else Color(0.0, 1.5, 0.7, 0.45)
-		draw_rect(cell_rect, hint_color)
-
-	# Grid lines
-	var grid_line_color := line_color.darkened(0.5)
-	if neon_mode:
-		grid_line_color = tm.get_color("grid_line_thin")
-	for c in range(grid_width + 1):
-		var x := origin.x + c * cell_size
-		draw_line(Vector2(x, origin.y), Vector2(x, origin.y + grid_height * cell_size), grid_line_color, LINE_WIDTH)
-	for r in range(grid_height + 1):
-		var y := origin.y + r * cell_size
-		draw_line(Vector2(origin.x, y), Vector2(origin.x + grid_width * cell_size, y), grid_line_color, LINE_WIDTH)
-
-	# Barriers
-	_draw_barriers(origin, cell_size, neon_mode, palette_colors)
-
-	# Path line (segments and joints)
-	_draw_path(origin, cell_size, neon_mode, palette_colors)
-
-	# Checkpoints
-	_draw_checkpoints(origin, cell_size, neon_mode, is_dark, palette_colors)
-
-	# Path head indicator (drawn after checkpoints so head-on-checkpoint stays unmistakable)
-	_draw_path_head(origin, cell_size, neon_mode, is_dark)
-
-	# Border
-	var border_col := line_color
-	if neon_mode:
-		border_col = tm.get_color("grid_line_thick")
-	draw_rect(grid_rect, border_col, false, BORDER_WIDTH)
-	if neon_mode:
-		var accent_sdr := _sdr_hue(border_col, Color(0.0, 0.9, 0.9))
-		var outline_glow := Color(accent_sdr.r * 0.6, accent_sdr.g * 0.6, accent_sdr.b * 0.6, 0.25)
-		draw_rect(Rect2(origin - Vector2(3, 3), Vector2(cell_size * grid_width + 6, cell_size * grid_height + 6)), outline_glow, false, 5.0)
+		draw_rect(Rect2(origin + Vector2(_hint_cell) * side, Vector2.ONE * side), Color("43ff7599"))
+	_draw_barriers(origin, side)
+	_draw_path(origin, side)
+	_draw_checkpoints(origin, side, neon, dark, palette)
+	_draw_path_head(origin, side, neon, dark)
 
 
-func _draw_path(origin: Vector2, cell_size: float, neon_mode: bool, palette_colors: Dictionary) -> void:
+func _draw_path(origin: Vector2, side: float) -> void:
 	if _path.size() < 2:
 		return
-	var path_color := Color(0.18, 0.48, 0.92, 0.92)
-	if neon_mode:
-		var accent_sdr := _sdr_hue(palette_colors["text_primary"], Color(0.0, 0.95, 1.0))
-		# Keep neon path luminous without excessive bloom flooding adjacent checkpoint digits
-		path_color = Color(accent_sdr.r * 1.15, accent_sdr.g * 1.15, accent_sdr.b * 1.15, 0.95)
-	var pw := cell_size * PATH_WIDTH_RATIO
+	var points := PackedVector2Array()
+	for i in _path.size():
+		var center := origin + (Vector2(_path[i]) + Vector2.ONE * 0.5) * side
+		if i == 0 or i == _path.size() - 1:
+			points.append(center)
+			continue
+		var incoming := _path[i] - _path[i - 1]
+		var outgoing := _path[i + 1] - _path[i]
+		if incoming == outgoing:
+			continue
+		# Round off turns inside their own cell, without cutting across another tile.
+		var start := center - Vector2(incoming) * side * 0.26
+		var end := center + Vector2(outgoing) * side * 0.26
+		for j in 7:
+			var t := j / 6.0
+			points.append(start.lerp(center, t).lerp(center.lerp(end, t), t))
+	var width := side * PATH_WIDTH_RATIO
+	draw_polyline(points, Color("0ad6cb50"), width * 1.7, true)
+	draw_polyline(points, Color("16babb"), width, true)
+	draw_polyline(points, Color("81ffed"), width * 0.75, true)
+	draw_polyline(points, Color("cefff5"), width * 0.28, true)
 
-	for i in range(_path.size() - 1):
-		var a: Vector2i = _path[i]
-		var b: Vector2i = _path[i + 1]
-		var ca := origin + Vector2((a.x + 0.5) * cell_size, (a.y + 0.5) * cell_size)
-		var cb := origin + Vector2((b.x + 0.5) * cell_size, (b.y + 0.5) * cell_size)
-		if neon_mode:
-			var glow_col := Color(path_color.r * 0.35, path_color.g * 0.35, path_color.b * 0.35, 0.28)
-			draw_line(ca, cb, glow_col, pw * 1.9, true)
-		draw_line(ca, cb, path_color, pw, true)
 
-	# Smooth rounded joints at path vertices
-	for i in range(_path.size()):
-		var pt: Vector2i = _path[i]
-		var c := origin + Vector2((pt.x + 0.5) * cell_size, (pt.y + 0.5) * cell_size)
-		draw_circle(c, pw * 0.5, path_color, true, -1.0, true)
+func _draw_barriers(origin: Vector2, side: float) -> void:
+	var width := maxf(3.5, side * 0.09)
+	for barrier in barriers:
+		var normal := Vector2.RIGHT if barrier.dir == NumberPathLogic.DIR_RIGHT else Vector2.DOWN
+		var center := origin + (Vector2(barrier.c, barrier.r) + (Vector2.ONE + normal) * 0.5) * side
+		var half := normal.orthogonal() * side * 0.41
+		draw_line(center - half, center + half, Color("250f26"), width * 1.65, true)
+		draw_line(center - half, center + half, Color("ff6360"), width, true)
+		for cap: Vector2 in [center - half, center + half]:
+			draw_circle(cap, width * 0.61, Color("ffb085"), true, -1, true)
 
 
 func _draw_path_head(origin: Vector2, cell_size: float, neon_mode: bool, is_dark: bool) -> void:
@@ -491,32 +442,6 @@ func _draw_checkpoints(
 		if text_outline.a > 0.01:
 			draw_string_outline(font, text_pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 2, text_outline)
 		draw_string(font, text_pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
-
-
-func _draw_barriers(origin: Vector2, cell_size: float, neon_mode: bool, palette_colors: Dictionary) -> void:
-	var barrier_color := Color(0.85, 0.16, 0.16, 1.0)
-	if neon_mode:
-		var err_sdr := _sdr_hue(palette_colors["text_error"], Color(1.0, 0.12, 0.16))
-		barrier_color = Color(err_sdr.r * 1.9, err_sdr.g * 1.9, err_sdr.b * 1.9, 1.0)
-	var bw := BARRIER_WIDTH
-
-	for barrier in barriers:
-		var r := int(barrier.get("r", 0))
-		var c := int(barrier.get("c", 0))
-		var dir := int(barrier.get("dir", 0))
-
-		if dir == NumberPathLogic.DIR_RIGHT:
-			# Barrier on the right edge of cell (c, r)
-			var x := origin.x + (c + 1) * cell_size
-			var y0 := origin.y + r * cell_size + 2.0
-			var y1 := origin.y + (r + 1) * cell_size - 2.0
-			draw_line(Vector2(x, y0), Vector2(x, y1), barrier_color, bw)
-		elif dir == NumberPathLogic.DIR_DOWN:
-			# Barrier on the bottom edge of cell (c, r)
-			var y := origin.y + (r + 1) * cell_size
-			var x0 := origin.x + c * cell_size + 2.0
-			var x1 := origin.x + (c + 1) * cell_size - 2.0
-			draw_line(Vector2(x0, y), Vector2(x1, y), barrier_color, bw)
 
 
 # --- Contrast-safe checkpoint styling helpers (pure / unit-testable) ---

@@ -34,7 +34,6 @@ var _forced_gen_budget_msec: int = -1
 
 # Node refs
 @onready var board: NumberPathBoard = %NumberPathBoard
-@onready var tier_label: Label = %TierLabel
 @onready var undo_button: Button = %UndoButton
 @onready var redo_button: Button = %RedoButton
 @onready var hint_button: Button = %HintButton
@@ -85,11 +84,8 @@ func _get_crash_state() -> Dictionary:
 
 
 func _apply_game_theme() -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = AppTheme.get_color("background")
-	add_theme_stylebox_override("panel", style)
-	if board:
-		board.queue_redraw()
+	%Layout.apply_theme()
+	spinner.add_theme_color_override("font_color", MenuStyle.ink())
 
 
 func _on_game_screen_ready() -> void:
@@ -225,7 +221,6 @@ func _setup_game(saved_data: Dictionary) -> void:
 
 	board.setup(logic.grid_width, logic.grid_height, logic.checkpoints, logic.barriers)
 	board.set_path(logic.current_path)
-	tier_label.text = TIER_NAMES.get(_tier, "")
 	_update_button_states()
 
 
@@ -377,6 +372,8 @@ func _on_hint() -> void:
 
 func _on_pause() -> void:
 	is_paused = toggle_pause_ui(is_paused, pause_button, board, "number_path_pause_toggled")
+	%Paused.visible = is_paused
+	_update_button_states()
 
 
 func _on_back() -> void:
@@ -447,9 +444,20 @@ func _restart_same_game() -> void:
 # --- Helpers ---
 
 func _update_button_states() -> void:
-	undo_button.disabled = not logic.can_undo()
-	redo_button.disabled = not logic.can_redo()
-	hint_button.disabled = not logic.can_hint()
+	var active := _should_tick_timer()
+	pause_button.disabled = not _is_initialized() or logic.is_completed
+	undo_button.disabled = not active or not logic.can_undo()
+	redo_button.disabled = not active or not logic.can_redo()
+	hint_button.disabled = not active or not logic.can_hint()
+	if _is_initialized():
+		show_progress(TIER_NAMES[_tier], logic.current_path.size())
+
+
+func show_progress(tier_name: String, visited: int) -> void:
+	var total := board.grid_width * board.grid_height
+	%Title.text = "Number Path  ·  %d×%d" % [board.grid_width, board.grid_height]
+	%Layout.set_progress("%d / %d visited" % [visited, total], visited, total, tier_name.get_slice(" ", 0))
+	%Status.text = "Tap Resume to continue." if is_paused else "Connect the numbers in order. Visit every square."
 
 
 func _set_spinner_visible(vis: bool) -> void:

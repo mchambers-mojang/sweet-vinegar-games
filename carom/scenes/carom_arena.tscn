@@ -1,9 +1,12 @@
-[gd_scene load_steps=20 format=3]
+[gd_scene load_steps=23 format=3]
 
 [ext_resource type="Script" path="res://carom/scripts/carom_arena.gd" id="1"]
 [ext_resource type="Script" path="res://carom/scripts/carom_match_controller.gd" id="2"]
 [ext_resource type="Script" path="res://carom/scripts/carom_match_setup.gd" id="3"]
 [ext_resource type="Script" path="res://carom/scripts/carom_hud.gd" id="4"]
+[ext_resource type="Shader" path="res://carom/shaders/orbit.gdshader" id="sky"]
+[ext_resource type="Shader" path="res://carom/shaders/rink.gdshader" id="rink"]
+[ext_resource type="Shader" path="res://carom/shaders/rail.gdshader" id="rail"]
 
 ; Floor: narrow channel 8 wide x 24 long
 [sub_resource type="BoxShape3D" id="1"]
@@ -33,32 +36,25 @@ size = Vector3(6, 1.6, 0.4)
 [sub_resource type="BoxMesh" id="8"]
 size = Vector3(6, 1.6, 0.4)
 
-; Floor material — nearly black, no emission (Geometry Wars: dark void with grid)
-[sub_resource type="StandardMaterial3D" id="11"]
-albedo_color = Color(0.01, 0.01, 0.02, 1)
-emission_enabled = false
-roughness = 0.9
+[sub_resource type="ShaderMaterial" id="sky"]
+shader = ExtResource("sky")
 
-; Wall material — very dark with subtle neon edge emission only
-[sub_resource type="StandardMaterial3D" id="12"]
-albedo_color = Color(0.01, 0.02, 0.03, 1)
-emission_enabled = true
-emission = Color(0.0, 0.4, 0.55, 1)
-emission_energy_multiplier = 0.4
-roughness = 0.8
+[sub_resource type="ShaderMaterial" id="11"]
+shader = ExtResource("rink")
 
-; Goal zone material (magenta glow)
-[sub_resource type="StandardMaterial3D" id="13"]
-albedo_color = Color(0.05, 0.01, 0.04, 0.6)
-transparency = 1
-emission_enabled = true
-emission = Color(1.0, 0.1, 0.6, 1)
-emission_energy_multiplier = 1.2
-roughness = 0.05
+[sub_resource type="ShaderMaterial" id="12"]
+shader = ExtResource("rail")
+shader_parameter/long_side = true
+
+[sub_resource type="ShaderMaterial" id="corner"]
+shader = ExtResource("rail")
+
+[sub_resource type="ShaderMaterial" id="13"]
+shader = ExtResource("rail")
+shader_parameter/goal = true
 
 [sub_resource type="Environment" id="14"]
-background_mode = 1
-background_color = Color(0.0, 0.0, 0.0, 1)
+background_mode = 3
 ambient_light_source = 2
 ambient_light_color = Color(0.02, 0.03, 0.05, 1)
 ambient_light_energy = 0.15
@@ -79,12 +75,13 @@ script = ExtResource("1")
 layer = -1
 
 [node name="BackgroundRect" type="ColorRect" parent="Background"]
+material = SubResource("sky")
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0, 0, 0, 1)
+mouse_filter = 2
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("14")
@@ -146,7 +143,7 @@ shape = SubResource("5")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="SouthWestCorner"]
 mesh = SubResource("6")
-material_override = SubResource("12")
+material_override = SubResource("corner")
 
 [node name="SouthEastCorner" type="StaticBody3D" parent="."]
 position = Vector3(3.1, 0.75, 2.0)
@@ -159,7 +156,7 @@ shape = SubResource("5")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="SouthEastCorner"]
 mesh = SubResource("6")
-material_override = SubResource("12")
+material_override = SubResource("corner")
 
 [node name="NorthWestCorner" type="StaticBody3D" parent="."]
 position = Vector3(-3.1, 0.75, 22.0)
@@ -172,7 +169,7 @@ shape = SubResource("5")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="NorthWestCorner"]
 mesh = SubResource("6")
-material_override = SubResource("12")
+material_override = SubResource("corner")
 
 [node name="NorthEastCorner" type="StaticBody3D" parent="."]
 position = Vector3(3.1, 0.75, 22.0)
@@ -185,7 +182,7 @@ shape = SubResource("5")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="NorthEastCorner"]
 mesh = SubResource("6")
-material_override = SubResource("12")
+material_override = SubResource("corner")
 
 ; --- Goal zones (wide openings at each short end, behind the play area) ---
 [node name="NorthGoal" type="Area3D" parent="."]
@@ -253,66 +250,81 @@ process_mode = 3
 unique_name_in_owner = true
 script = ExtResource("4")
 
-[node name="MarginContainer" type="MarginContainer" parent="HUD"]
-anchors_preset = 15
-anchor_right = 1.0
+[node name="Scoreboard" type="PanelContainer" parent="HUD"]
+unique_name_in_owner = true
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
 anchor_bottom = 1.0
+offset_left = -136.0
+offset_top = -38.0
+offset_right = 136.0
+offset_bottom = -6.0
 grow_horizontal = 2
-grow_vertical = 2
+grow_vertical = 0
 mouse_filter = 2
-theme_override_constants/margin_left = 24
-theme_override_constants/margin_top = 40
-theme_override_constants/margin_right = 24
-theme_override_constants/margin_bottom = 40
 
-[node name="VBoxContainer" type="VBoxContainer" parent="HUD/MarginContainer"]
+[node name="Scores" type="HBoxContainer" parent="HUD/Scoreboard"]
 layout_mode = 2
-size_flags_vertical = 3
+mouse_filter = 2
+theme_override_constants/separation = 6
+alignment = 1
 
-[node name="AIScoreLabel" type="Label" parent="HUD/MarginContainer/VBoxContainer"]
+[node name="You" type="Label" parent="HUD/Scoreboard/Scores"]
+layout_mode = 2
+custom_minimum_size = Vector2(50, 0)
+theme_override_font_sizes/font_size = 12
+theme_override_colors/font_color = Color(0.51, 0.85, 1, 1)
+text = "YOU"
+horizontal_alignment = 1
+
+[node name="PlayerScoreLabel" type="Label" parent="HUD/Scoreboard/Scores"]
 unique_name_in_owner = true
 layout_mode = 2
+custom_minimum_size = Vector2(26, 0)
 text = "0"
-theme_override_font_sizes/font_size = 36
-theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
-theme_override_constants/outline_size = 4
-horizontal_alignment = 2
+theme_override_font_sizes/font_size = 21
+theme_override_colors/font_color = Color(0.51, 0.85, 1, 1)
+horizontal_alignment = 1
 
-[node name="Spacer" type="Control" parent="HUD/MarginContainer/VBoxContainer"]
-layout_mode = 2
-size_flags_vertical = 3
-
-[node name="StatusLabel" type="Label" parent="HUD/MarginContainer/VBoxContainer"]
+[node name="TimerLabel" type="Label" parent="HUD/Scoreboard/Scores"]
 unique_name_in_owner = true
 layout_mode = 2
-text = ""
+custom_minimum_size = Vector2(82, 0)
+text = "3:00"
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+horizontal_alignment = 1
+
+[node name="AIScoreLabel" type="Label" parent="HUD/Scoreboard/Scores"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(26, 0)
+text = "0"
+theme_override_font_sizes/font_size = 21
+theme_override_colors/font_color = Color(1, 0.58, 0.65, 1)
+horizontal_alignment = 1
+
+[node name="Rival" type="Label" parent="HUD/Scoreboard/Scores"]
+layout_mode = 2
+custom_minimum_size = Vector2(50, 0)
+theme_override_font_sizes/font_size = 12
+theme_override_colors/font_color = Color(1, 0.58, 0.65, 1)
+text = "RIVAL"
+horizontal_alignment = 1
+
+[node name="StatusLabel" type="Label" parent="HUD"]
+unique_name_in_owner = true
+anchor_top = 0.5
+anchor_right = 1.0
+anchor_bottom = 0.5
+grow_vertical = 2
 theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 3
 horizontal_alignment = 1
 autowrap_mode = 2
-
-[node name="TimerLabel" type="Label" parent="HUD/MarginContainer/VBoxContainer"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "3:00"
-theme_override_font_sizes/font_size = 20
-theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
-theme_override_constants/outline_size = 3
-horizontal_alignment = 1
-
-[node name="Spacer2" type="Control" parent="HUD/MarginContainer/VBoxContainer"]
-layout_mode = 2
-size_flags_vertical = 3
-
-[node name="PlayerScoreLabel" type="Label" parent="HUD/MarginContainer/VBoxContainer"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "0"
-theme_override_font_sizes/font_size = 36
-theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
-theme_override_constants/outline_size = 4
-horizontal_alignment = 2
 
 [node name="OverlayLayer" type="Control" parent="HUD"]
 unique_name_in_owner = true

@@ -3,16 +3,13 @@ class_name NumberPathReplayAdapter extends GameReplayAdapter
 ## Replay adapter for Number Path.
 ## Handles path_extended, path_truncated, hint_applied, and game_completed events.
 
-const _BoardScript := preload("res://scripts/number_path/number_path_board.gd")
-
-
 func get_initial_state(replay: Dictionary) -> Dictionary:
 	return super.get_initial_state(replay)
 
 
 func setup_playback(_initial_state: Dictionary) -> Control:
-	var board := Control.new()
-	board.set_script(_BoardScript)
+	var board := NumberPathBoard.new()
+	board.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return board
 
 

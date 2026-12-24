@@ -50,3 +50,21 @@ func test_slow_expert_seed_falls_back_to_playable_board() -> void:
 
 	screen.queue_free()
 	await wait_process_frames(1)
+
+
+func test_progress_tracks_drag_backtracking_and_undo() -> void:
+	var screen := GAME_SCENE.instantiate()
+	screen._suppress_auto_resume = true
+	add_child_autofree(screen)
+	var puzzle := NumberPathGenerator.generate(NumberPathLogic.TIER_EASY, FAST_LAUNCH_SEED)
+	var model := NumberPathLogic.new()
+	model.init_new_game(5, 5, NumberPathLogic.TIER_EASY, FAST_LAUNCH_SEED, puzzle)
+	screen.resume_game(model.serialize())
+	var meter := screen.get_node("%ProgressMeter") as ProgressBar
+	screen.board.path_cell_entered.emit(model.solution_path[1])
+	screen.board.path_cell_entered.emit(model.solution_path[2])
+	assert_eq(meter.value, 3.0)
+	screen.board.path_cell_entered.emit(model.solution_path[1])
+	assert_eq(meter.value, 2.0)
+	screen.undo_button.pressed.emit()
+	assert_eq(meter.value, 3.0)

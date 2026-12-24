@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="112" height="112" viewBox="-50 -55 100 100" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="gold" x1=".3" x2=".68" y2="1">
+      <stop stop-color="#fff9bd"/><stop offset=".38" stop-color="#ffdd46"/>
+      <stop offset=".75" stop-color="#ffa014"/><stop offset="1" stop-color="#ffdf49"/>
+    </linearGradient>
+  </defs>
+  <path d="M-32-19L-15-8 0-30 15-8 32-19 24 21Q0 17-24 21Z" fill="#281830" stroke="#281830" stroke-width="10"/>
+  <path d="M-32-19L-15-8 0-30 15-8 32-19 24 21Q0 17-24 21Z" fill="url(#gold)" stroke="#fff3a0" stroke-width="2"/>
+  <path d="M-30-17L-15-8-9 6Z M30-17L15-8 9 6Z" fill="#b24515"/>
+  <path d="M-25 12Q0 8 25 12" stroke="#683026" stroke-width="4" fill="none"/>
+  <path d="M0-15L7-4 0 5-7-4Z" fill="#cc1765" stroke="#751042" stroke-width="1.6"/>
+  <path d="M0-12L-4-4H0Z" fill="#ffbad7"/>
+  <g fill="#ffdf57" stroke="#281830" stroke-width="4.4">
+    <circle cx="-32" cy="-20" r="6.7"/><circle cy="-30" r="6.7"/><circle cx="32" cy="-20" r="6.7"/>
+  </g>
+  <g fill="#fffde3">
+    <circle cx="-33" cy="-21" r="2"/><circle cx="-1" cy="-31" r="2"/><circle cx="31" cy="-21" r="2"/>
+  </g>
+</svg>

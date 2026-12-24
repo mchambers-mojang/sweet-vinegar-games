@@ -143,9 +143,6 @@ class TestCrownGridScreen extends CrownGridGameScreen:
 	func _apply_game_theme() -> void:
 		pass
 
-	func _apply_panel_theme() -> void:
-		pass
-
 	## Override to skip the win ceremony — it accesses board/@onready nodes
 	## and get_tree(), which are unavailable outside a live scene tree.
 	func _handle_win() -> void:
@@ -176,6 +173,45 @@ func _make_screen(rec: MockRecorder, sta: MockStats) -> TestCrownGridScreen:
 		MockAnalytics.new(), MockAchievements.new(),
 		MockSaves.new(), sta, MockSound.new(), MockHaptic.new()
 	))
+
+
+func test_inspect_region_does_not_paint_or_record_and_play_reenables_moves() -> void:
+	var screen := preload("res://scenes/crown_grid_game.tscn").instantiate() as CrownGridGameScreen
+	var recorder := MockRecorder.new()
+	screen._recorder = recorder
+	screen._saves = MockSaves.new()
+	screen._sound = MockSound.new()
+	screen._haptic = MockHaptic.new()
+	add_child_autofree(screen)
+	screen._save_adapter = null
+	var gen := _minimal_gen_result()
+	screen.logic.init_new_game(gen.size, gen.regions, gen.solution)
+	screen.logic.tap_cell(0, 0)
+	screen._apply_board_from_logic()
+	await wait_process_frames(2)
+	var before := screen.logic.serialize()
+	screen.inspect_button.button_pressed = true
+	var touch := InputEventScreenTouch.new()
+	touch.position = screen.board.get_cell_center(3, 4)
+	touch.pressed = true
+	screen.board._gui_input(touch)
+	touch.pressed = false
+	screen.board._gui_input(touch)
+	assert_eq(screen.board.inspected_region, 3)
+	assert_true(screen.undo_button.disabled)
+	assert_true(screen.hint_button.disabled)
+	var path := [Vector2i(3, 4), Vector2i(4, 4)]
+	screen.board.cells_dragged.emit(path)
+	screen._on_undo()
+	screen._on_hint()
+	assert_eq(screen.logic.serialize(), before)
+	assert_true(recorder.inputs.is_empty())
+	screen.get_node("%FirstTool").button_pressed = true
+	assert_eq(screen.board.inspected_region, -1)
+	screen.board.cells_dragged.emit(path)
+	assert_eq(screen.logic.get_cell(3, 4), CrownGridLogic.CELL_EXCLUDED)
+	assert_eq(screen.logic.get_cell(4, 4), CrownGridLogic.CELL_EXCLUDED)
+	assert_eq(recorder.inputs.size(), 1)
 
 
 # ---------------------------------------------------------------------------

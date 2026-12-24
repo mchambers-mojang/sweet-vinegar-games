@@ -85,10 +85,14 @@ func _create_ammo_ring() -> void:
 	# Ring is added to the turret's parent so it stays world-aligned and
 	# does not rotate when the turret aims.
 	_turret.get_parent().call_deferred("add_child", _ammo_ring_node)
-	call_deferred("_build_ammo_indicators")
+	_build_team_visuals.call_deferred()
 
 
-func _build_ammo_indicators() -> void:
+func _build_team_visuals() -> void:
+	# Match setup assigns teams after the turret has entered the tree.
+	for part: MeshInstance3D in [_turret.get_node("Body"), _turret.get_node("Barrel")]:
+		part.set_instance_shader_parameter("team", _turret.team_color)
+
 	# Turrets are stationary during a match, so setting the ring position once
 	# here is sufficient and matches the original single-assignment behaviour.
 	_ammo_ring_node.global_position = _turret.global_position + Vector3(0.0, 0.25, 0.0)
@@ -137,8 +141,8 @@ func _update_ammo_visuals() -> void:
 			indicator.visible = true
 		else:
 			mat.albedo_color = Color(0.15, 0.15, 0.15)
-			mat.emission = Color.BLACK
-			mat.emission_energy_multiplier = 0.0
+			mat.emission = _turret.team_color
+			mat.emission_energy_multiplier = 0.28
 			indicator.scale = Vector3(0.5, 0.5, 0.5)
 			indicator.visible = true
 

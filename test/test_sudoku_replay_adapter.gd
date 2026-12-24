@@ -131,6 +131,34 @@ func test_reset_to_state_reconfigures_board_when_spec_changes() -> void:
 	assert_true(board.cells[3].is_given)
 
 
+func test_pre_sized_replay_hits_the_same_cells_after_resize_and_mini_switch() -> void:
+	var board := _create_board(_make_initial_state("standard_9x9"))
+	assert_gt(board.cells[0].size.x, 0.0)
+	board.size = Vector2(592, 358)
+	_adapter.reset_to_state(_make_initial_state("mini_6x6"), board)
+	var last := board.cells[35]
+	assert_eq(last.box, 5, "Mini has three bands of two boxes")
+	assert_eq(board.debug_screen_to_grid(last.get_global_rect().get_center()), Vector2i(5, 5))
+	assert_eq(board.debug_screen_to_grid(board.global_position + Vector2(10, 180)), Vector2i(-1, -1))
+
+
+func test_killer_preview_draws_only_outer_cage_edges_and_can_clear_them() -> void:
+	var data := _make_initial_state("standard_9x9")
+	data.current_grid = data.puzzle.duplicate()
+	data.is_killer = true
+	data.killer_cages = [{"cells": [1, 0, 9], "sum": 12}, {"cells": [2, 11], "sum": 9}]
+	var board := _create_board(data)
+	_adapter.show_saved_board(data, board)
+	assert_eq(board.cells[0].cage_anchor_sum, 12)
+	assert_false(board.cells[0].cage_edges[SIDE_BOTTOM])
+	assert_false(board.cells[0].cage_edges[SIDE_RIGHT])
+	assert_true(board.cells[1].cage_edges[SIDE_RIGHT])
+	assert_true(board.cells[2].cage_edges[SIDE_LEFT])
+	board.set_cages([])
+	assert_false(board.cells[1].cage_edges.has(true))
+	assert_eq(board.cells[0].cage_anchor_sum, 0)
+
+
 func test_reset_to_state_ignores_mismatched_puzzle_length() -> void:
 	var board := _create_board(_make_initial_state("standard_9x9", {0: 4}))
 	_adapter.reset_to_state({"grid_spec_id": "standard_9x9", "puzzle": [1, 2, 3]}, board)

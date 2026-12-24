@@ -1,5 +1,5 @@
 class_name EclipseGridBoard
-extends Control
+extends GlassBoard
 
 ## Eclipse Grid board UI — draws the grid, cells, and relation clues; handles tap input.
 ##
@@ -30,23 +30,22 @@ const MINUS := EclipseGridSolver.MINUS
 const EQ    := EclipseGridSolver.EQ
 const NEQ   := EclipseGridSolver.NEQ
 
-const BORDER_WIDTH := 2.0
-const CELL_PAD_FRAC := 0.08   ## Fraction of cell size used as padding around glyph
-const GLYPH_ARM_FRAC := 0.265 ## Half-span of +/− arms relative to padded inner cell
-const GLYPH_THICK_FRAC := 0.17
+const SOLAR := preload("res://assets/icons/solar_disc.svg")
+const LUNAR := preload("res://assets/icons/lunar_disc.svg")
 const REL_BADGE_RADIUS_FRAC := 0.24
 const REL_BADGE_MIN_RADIUS := 6.0
 const REL_BADGE_MAX_RADIUS := 18.0
 
 
-func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	if AppTheme:
-		AppTheme.bind_theme_changed(self, queue_redraw, false)
+func _apply_glass_theme() -> void:
+	super()
+	if AppTheme.is_neon:
+		self_modulate = Color(0.85, 0.81, 0.98)
 
 
 func setup(sz: int, gv: Array[int], cr: Array[int], hr: Dictionary, vr: Dictionary) -> void:
 	grid_size = sz
+	_setup_tiles(sz, sz, Color("422340"))
 	givens = gv.duplicate()
 	cells = cr.duplicate()
 	h_relations = hr
@@ -131,8 +130,8 @@ func _cell_accessible_text(idx: int) -> String:
 
 	var glyph: String
 	match val:
-		PLUS:  glyph = "plus"
-		MINUS: glyph = "minus"
+		PLUS:  glyph = "sun"
+		MINUS: glyph = "moon"
 		_:     glyph = "empty"
 
 	var parts: Array[String] = [glyph]
@@ -159,20 +158,11 @@ func _cell_accessible_text(idx: int) -> String:
 # ---------------------------------------------------------------------------
 
 func _get_cell_size() -> float:
-	if grid_size <= 0:
-		return 0.0
-	var avail_w := size.x - BORDER_WIDTH * 2
-	var avail_h := size.y - BORDER_WIDTH * 2
-	return minf(avail_w / grid_size, avail_h / grid_size)
+	return grid_rect().size.x / grid_size if grid_size > 0 else 0.0
 
 
 func _get_grid_origin() -> Vector2:
-	var cs := _get_cell_size()
-	if cs <= 0:
-		return Vector2.ZERO
-	var gw := cs * grid_size
-	var gh := cs * grid_size
-	return Vector2((size.x - gw) / 2.0, (size.y - gh) / 2.0)
+	return grid_rect().position
 
 
 func get_cell_rect(col: int, row: int) -> Rect2:
@@ -215,10 +205,9 @@ func _position_to_index(pos: Vector2) -> int:
 	var cs := _get_cell_size()
 	if grid_size <= 0 or cs <= 0.0:
 		return -1
-	var origin := _get_grid_origin()
-	var grid_rect := Rect2(origin, Vector2.ONE * cs * grid_size)
-	if not grid_rect.has_point(pos):
+	if not grid_rect().has_point(pos):
 		return -1
+	var origin := _get_grid_origin()
 	var col := int((pos.x - origin.x) / cs)
 	var row := int((pos.y - origin.y) / cs)
 	return row * grid_size + col
@@ -229,115 +218,23 @@ func _position_to_index(pos: Vector2) -> int:
 # ---------------------------------------------------------------------------
 
 func _draw() -> void:
-	if grid_size <= 0:
-		return
-
 	var cs := _get_cell_size()
-	var origin := _get_grid_origin()
-	var tm := AppTheme
-	var bg := tm.get_color("cell_background")
-	var grid_rect := Rect2(origin, Vector2(cs * grid_size, cs * grid_size))
-	var neon := tm.is_neon
-
-	# Background
-	draw_rect(grid_rect, bg)
-
-	# Cells
-	for r in grid_size:
-		for c in grid_size:
-			var idx: int = r * grid_size + c
-			var v: int = cells[idx] if idx < cells.size() else EMPTY
-			var is_given: bool = idx < givens.size() and givens[idx] != EMPTY
-			var is_error: bool = error_cells.has(idx)
-			_draw_cell(origin, cs, r, c, v, is_given, is_error, neon)
-
-	# Grid lines (drawn before relation clues so lines never cross clue symbols)
-	_draw_grid_lines(origin, cs, neon)
-
-	# Relation clues (drawn last, on top of cells and grid lines)
-	_draw_relations(origin, cs, neon)
-
-
-func _draw_cell(
-		origin: Vector2,
-		cs: float,
-		row: int,
-		col: int,
-		value: int,
-		is_given: bool,
-		is_error: bool,
-		neon: bool) -> void:
-	var cell_pos := origin + Vector2(col * cs, row * cs)
-	var cell_rect := Rect2(cell_pos, Vector2(cs, cs))
-	var tm := AppTheme
-
-	# Error highlight
-	if is_error and value != EMPTY:
-		var err_color := Color(1.0, 0.3, 0.3, 0.35) if not neon else Color(1.5, 0.2, 0.2, 0.3)
-		draw_rect(cell_rect, err_color)
-
-	# Given highlight
-	if is_given and value != EMPTY:
-		var given_bg := tm.get_color("cell_given")
-		if neon:
-			given_bg = Color(0.1, 0.1, 0.3, 0.4)
-		draw_rect(cell_rect, given_bg)
-
-	if value == EMPTY:
+	if cs < 1.0:
 		return
-
-	var pad := cs * CELL_PAD_FRAC
-	var inner := Rect2(cell_pos + Vector2(pad, pad), Vector2(cs - pad * 2, cs - pad * 2))
-
-	if value == PLUS:
-		_draw_plus(inner, is_given, neon)
-	else:
-		_draw_minus(inner, is_given, neon)
-
-
-func _draw_plus(rect: Rect2, is_given: bool, neon: bool) -> void:
-	var tm := AppTheme
-	var color := tm.get_color("text_given")
-	if neon:
-		color = Color(0.0, 1.5, 1.5)
-	if is_given:
-		color = color.lightened(0.1)
-
-	var cx := rect.position.x + rect.size.x * 0.5
-	var cy := rect.position.y + rect.size.y * 0.5
-	var arm := rect.size.x * GLYPH_ARM_FRAC
-	var thick := maxf(rect.size.x * GLYPH_THICK_FRAC, 2.0)
-
-	# Horizontal bar
-	draw_rect(Rect2(cx - arm, cy - thick * 0.5, arm * 2, thick), color)
-	# Vertical bar
-	draw_rect(Rect2(cx - thick * 0.5, cy - arm, thick, arm * 2), color)
-
-	if neon:
-		var glow := Color(color.r * 0.4, color.g * 0.4, color.b * 0.4, 0.25)
-		draw_rect(Rect2(cx - arm - 2, cy - thick - 1, arm * 2 + 4, thick * 2 + 2), glow)
-		draw_rect(Rect2(cx - thick - 1, cy - arm - 2, thick * 2 + 2, arm * 2 + 4), glow)
-
-
-func _draw_minus(rect: Rect2, is_given: bool, neon: bool) -> void:
-	var tm := AppTheme
-	var color := tm.get_color("text_placed")
-	if neon:
-		color = Color(1.5, 0.3, 1.5)
-	if is_given:
-		color = color.lightened(0.1)
-
-	var cx := rect.position.x + rect.size.x * 0.5
-	var cy := rect.position.y + rect.size.y * 0.5
-	var arm := rect.size.x * GLYPH_ARM_FRAC
-	var thick := maxf(rect.size.x * GLYPH_THICK_FRAC, 2.0)
-
-	# Horizontal bar only
-	draw_rect(Rect2(cx - arm, cy - thick * 0.5, arm * 2, thick), color)
-
-	if neon:
-		var glow := Color(color.r * 0.4, color.g * 0.4, color.b * 0.4, 0.25)
-		draw_rect(Rect2(cx - arm - 2, cy - thick - 1, arm * 2 + 4, thick * 2 + 2), glow)
+	var origin := _get_grid_origin()
+	var ring_width := clampf(cs * 0.016, 1.0, 2.0)
+	for i in cells.size():
+		if cells[i] == EMPTY:
+			continue
+		var rect := Rect2(origin + Vector2(i % grid_size, i / grid_size) * cs, Vector2.ONE * cs)
+		draw_texture_rect(SOLAR if cells[i] == PLUS else LUNAR, rect, false)
+		if i < givens.size() and givens[i] != EMPTY:
+			draw_circle(rect.get_center(), cs * 0.41, Color("ffe1ab59"), false, ring_width, true)
+		if error_cells.has(i):
+			var warning := MenuStyle.panel(Color.TRANSPARENT, roundi(cs * 0.14), Color("ff4966"))
+			warning.set_border_width_all(maxi(2, roundi(cs * 0.065)))
+			draw_style_box(warning, rect.grow(-cs * 0.035))
+	_draw_relations(origin, cs)
 
 
 func _get_relation_badge_radius(cs: float) -> float:
@@ -350,7 +247,7 @@ func _get_relation_center(origin: Vector2, cs: float, cell: Vector2i, is_horizon
 	return Vector2(origin.x + (cell.x + 0.5) * cs, origin.y + (cell.y + 1) * cs)
 
 
-func _draw_relations(origin: Vector2, cs: float, neon: bool) -> void:
+func _draw_relations(origin: Vector2, cs: float) -> void:
 	var radius := _get_relation_badge_radius(cs)
 
 	# Horizontal relations: drawn on the vertical edge between (col, row) and (col+1, row)
@@ -358,60 +255,20 @@ func _draw_relations(origin: Vector2, cs: float, neon: bool) -> void:
 		var cell: Vector2i = pos
 		var rel: int = h_relations[pos]
 		var center := _get_relation_center(origin, cs, cell, true)
-		_draw_relation_badge(center, radius, rel, _broken_h_rel_keys.has(pos), neon)
+		_draw_relation_badge(center, radius, rel, _broken_h_rel_keys.has(pos))
 
 	# Vertical relations: drawn on the horizontal edge between (col, row) and (col, row+1)
 	for pos in v_relations.keys():
 		var cell: Vector2i = pos
 		var rel: int = v_relations[pos]
 		var center := _get_relation_center(origin, cs, cell, false)
-		_draw_relation_badge(center, radius, rel, _broken_v_rel_keys.has(pos), neon)
+		_draw_relation_badge(center, radius, rel, _broken_v_rel_keys.has(pos))
 
 
-func _draw_relation_badge(
-		center: Vector2,
-		radius: float,
-		rel: int,
-		is_broken: bool,
-		neon: bool) -> void:
-	var tm := AppTheme
-	var badge_bg: Color
-	var badge_rim: Color
-	var symbol_color: Color
-
-	if is_broken:
-		if neon:
-			badge_bg = Color(0.28, 0.04, 0.08, 1.0)
-			badge_rim = Color(1.3, 0.25, 0.28, 1.0)
-			symbol_color = Color(1.45, 0.35, 0.35, 1.0)
-		elif tm.is_dark:
-			badge_bg = Color(0.32, 0.10, 0.12, 1.0)
-			badge_rim = tm.get_color("text_error")
-			symbol_color = Color(1.0, 0.55, 0.55, 1.0)
-		else:
-			badge_bg = Color(1.0, 0.90, 0.90, 1.0)
-			badge_rim = tm.get_color("text_error")
-			symbol_color = tm.get_color("text_error")
-	elif neon:
-		badge_bg = tm.get_color("cell_background").lightened(0.05)
-		badge_bg.a = 1.0
-		# Keep the rim below the 0.8 HDR bloom threshold so the symbol inside stays razor-sharp.
-		badge_rim = Color(0.75, 0.70, 0.32, 1.0)
-		symbol_color = Color(1.0, 0.94, 0.46, 1.0)
-	elif tm.is_dark:
-		badge_bg = tm.get_color("cell_background").lightened(0.10)
-		badge_bg.a = 1.0
-		badge_rim = Color(0.62, 0.62, 0.70, 1.0)
-		symbol_color = Color(0.96, 0.96, 0.98, 1.0)
-	else:
-		badge_bg = Color(0.98, 0.98, 1.0, 1.0)
-		badge_rim = Color(0.35, 0.35, 0.42, 1.0)
-		symbol_color = tm.get_color("text_given")
-
-	var rim_width := maxf(radius * 0.13, 1.2)
-	draw_circle(center, radius, badge_bg)
-	draw_arc(center, radius - rim_width * 0.5, 0.0, TAU, 32, badge_rim, rim_width, true)
-	_draw_relation_symbol(center, radius, rel, symbol_color)
+func _draw_relation_badge(center: Vector2, radius: float, rel: int, broken: bool) -> void:
+	draw_circle(center, radius, Color("160b26"), true, -1, true)
+	draw_circle(center, radius * 0.9, Color("ff5168") if broken else Color("ffe5bb"), true, -1, true)
+	_draw_relation_symbol(center, radius, rel, Color("231128"))
 
 
 func _draw_relation_symbol(center: Vector2, radius: float, rel: int, color: Color) -> void:
@@ -437,25 +294,6 @@ func _draw_relation_symbol(center: Vector2, radius: float, rel: int, color: Colo
 			slash_thick,
 			true
 		)
-
-
-func _draw_grid_lines(origin: Vector2, cs: float, neon: bool) -> void:
-	var tm := AppTheme
-	var line_color := tm.get_color("grid_line_thin")
-	var border_color := tm.get_color("grid_line_thick")
-
-	for i in range(grid_size + 1):
-		var x := origin.x + i * cs
-		var y := origin.y + i * cs
-		draw_line(Vector2(x, origin.y), Vector2(x, origin.y + grid_size * cs), line_color, 1.0)
-		draw_line(Vector2(origin.x, y), Vector2(origin.x + grid_size * cs, y), line_color, 1.0)
-
-	var grid_rect := Rect2(origin, Vector2(cs * grid_size, cs * grid_size))
-	draw_rect(grid_rect, border_color, false, BORDER_WIDTH)
-
-	if neon:
-		var glow := Color(border_color.r * 0.4, border_color.g * 0.4, border_color.b * 0.4, 0.25)
-		draw_rect(Rect2(origin - Vector2(3, 3), Vector2(cs * grid_size + 6, cs * grid_size + 6)), glow, false, 5.0)
 
 
 ## Flash all cells for the win celebration.

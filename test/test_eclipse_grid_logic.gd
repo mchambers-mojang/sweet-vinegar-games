@@ -1058,9 +1058,19 @@ func test_rejected_cells_cleared_when_mode_changes() -> void:
 # Board relation clue layout and clearance
 # ---------------------------------------------------------------------------
 
-func test_board_relation_badge_scales_and_clears_cell_glyphs_all_sizes() -> void:
-	## Relation badges must remain legible at 10×10 while leaving clear space
-	## around adjacent +/− cell glyphs and neighboring perpendicular badges.
+func test_board_announces_suns_moons_and_fixed_clues_as_cells_change() -> void:
+	var board := EclipseGridBoard.new()
+	add_child_autofree(board)
+	board.setup(logic.size, logic.givens, logic.cells, {Vector2i(1, 0): NEQ}, {})
+	assert_eq(board._cell_buttons[0].text, "Row 1 col 1: sun, given")
+	assert_eq(board._cell_buttons[1].text, "Row 1 col 2: moon, given, right neighbor not-equals")
+	for piece in ["sun", "moon", "empty"]:
+		logic.cycle_cell(2)
+		board.update_cells(logic.cells)
+		assert_eq(board._cell_buttons[2].text, "Row 1 col 3: %s, left neighbor not-equals" % piece)
+
+
+func test_board_relation_badge_scales_and_clears_cell_centers_all_sizes() -> void:
 	var board := EclipseGridBoard.new()
 	add_child_autofree(board)
 	board.size = Vector2(366.0, 366.0)
@@ -1069,12 +1079,9 @@ func test_board_relation_badge_scales_and_clears_cell_glyphs_all_sizes() -> void
 		board.grid_size = sz
 		var cs := board._get_cell_size()
 		var radius := board._get_relation_badge_radius(cs)
-		var inner_w := cs * (1.0 - EclipseGridBoard.CELL_PAD_FRAC * 2.0)
-		var glyph_arm := inner_w * EclipseGridBoard.GLYPH_ARM_FRAC
-
 		assert_gte(radius, 8.0, "Relation badge must stay legible at %dx%d" % [sz, sz])
-		assert_lt(glyph_arm + radius, cs * 0.5,
-			"Relation badge must not overlap +/− arms at %dx%d" % [sz, sz])
+		assert_lt(radius, cs * 0.25,
+			"Relation badges must leave the middle half of each cell clear at %dx%d" % [sz, sz])
 		assert_lt(radius * 2.0, cs * sqrt(0.5),
 			"Adjacent horizontal and vertical badges must not overlap at %dx%d" % [sz, sz])
 

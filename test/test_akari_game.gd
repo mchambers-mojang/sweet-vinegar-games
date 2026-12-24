@@ -46,6 +46,31 @@ func _screen():
 	return screen
 
 
+func test_custom_glass_palette_follows_theme_changes_without_switching_tools() -> void:
+	var palette := AppTheme.palette
+	var original_mode := palette.get_mode()
+	var original_index := palette.active_custom_palette_index
+	AppTheme.set_theme_mode("light")
+	var screen = _screen()
+	screen.mark_button.button_pressed = true
+	var light_ink: Color = screen.mark_button.get_theme_color("font_color")
+	var accent := Color(1.5, 1.1, 0.2)
+	var secondary := Color(0.2, 1.4, 0.5)
+	var index := palette.add_custom_palette("Glass test", Color("160924"), accent, secondary, Color.RED)
+	palette.active_custom_palette_index = index
+	AppTheme.set_theme_mode("custom")
+	assert_eq(screen.mark_button.get_theme_color("font_pressed_color"), accent)
+	assert_eq(screen.undo_button.get_theme_color("font_color"), accent)
+	assert_eq(screen.hint_button.get_theme_color("font_color"), secondary)
+	assert_true(screen.mark_button.button_pressed)
+	AppTheme.set_theme_mode("light")
+	assert_eq(screen.mark_button.get_theme_color("font_color"), light_ink)
+	assert_true(screen.mark_button.button_pressed)
+	palette.remove_custom_palette(index)
+	palette.active_custom_palette_index = original_index
+	AppTheme.set_theme_mode(original_mode)
+
+
 func test_size_selection_launch_and_mouse_touch_input() -> void:
 	var menu := load(Scenes.AKARI_MENU).instantiate() as GameMenu
 	add_child_autofree(menu)
@@ -92,6 +117,31 @@ func test_size_selection_launch_and_mouse_touch_input() -> void:
 	screen.mark_button.button_pressed = true
 	board._gui_input(touch)
 	assert_eq(logic.cells[index], AkariLogic.MARK)
+
+
+func test_replay_light_crosses_marks_but_stops_at_walls_and_clears_on_seek() -> void:
+	var tiles := PackedInt32Array()
+	tiles.resize(25)
+	tiles.fill(AkariPuzzle.OPEN)
+	tiles[13] = AkariPuzzle.WALL
+	var logic := AkariLogic.new(AkariPuzzle.new(5, tiles))
+	logic.toggle(2)
+	logic.toggle(12, true)
+	var initial := logic.board_state()
+	var player := AkariReplayAdapter.new()
+	var board := player.setup_playback(initial) as AkariBoard
+	add_child_autofree(board)
+	player.reset_to_state(initial, board)
+	var frame := {"input_event": {"type": "cell_changed", "payload": {"index": 10, "value": AkariLogic.BULB}}}
+	player.apply_frame(frame, board)
+	board._tween.custom_step(0.1)
+	var rays: PackedVector2Array = board._surface.get_shader_parameter("rays")
+	assert_eq(rays[12], Vector2(2, 2), "Two beams meet on the marked square")
+	assert_eq(rays[14].x, AkariBoard.UNLIT, "No horizontal beam beyond the wall")
+	player.reset_to_state(initial, board)
+	rays = board._surface.get_shader_parameter("rays")
+	assert_eq(rays[12], Vector2(AkariBoard.UNLIT, 2))
+	assert_eq(board._surface.get_shader_parameter("pulse"), 0.0)
 
 
 func test_save_rejects_invalid_tiles_history_and_finished_games() -> void:

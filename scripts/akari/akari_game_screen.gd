@@ -7,8 +7,8 @@ var _generation_seed := 0
 
 @onready var board: AkariBoard = %AkariBoard
 @onready var pause_button: Button = %PauseButton
-@onready var bulb_button: Button = %BulbButton
-@onready var mark_button: Button = %MarkButton
+@onready var bulb_button: Button = %FirstTool
+@onready var mark_button: Button = %SecondTool
 @onready var undo_button: Button = %UndoButton
 @onready var redo_button: Button = %RedoButton
 @onready var hint_button: Button = %HintButton
@@ -36,10 +36,7 @@ func _should_tick_timer() -> bool:
 
 
 func _apply_game_theme() -> void:
-	var panel := StyleBoxFlat.new()
-	panel.bg_color = AppTheme.get_color("background")
-	add_theme_stylebox_override("panel", panel)
-	%Title.add_theme_color_override("font_color", AppTheme.get_color("text_primary"))
+	%Layout.apply_theme()
 
 
 func _on_game_screen_ready() -> void:
@@ -187,13 +184,10 @@ func _refresh_controls() -> void:
 	redo_button.disabled = not active or not logic.history.can_redo()
 	bulb_button.disabled = not active
 	mark_button.disabled = not active
-	bulb_button.text = "✓ Bulb" if bulb_button.button_pressed else "Bulb"
-	mark_button.text = "✓ Mark" if mark_button.button_pressed else "Mark"
 	if logic == null:
 		return
-	%Progress.text = "Lit  %d / %d     ·     Clues  %d / %d" % [
-		logic.lit_count, logic.open_count, logic.matched_count, logic.clue_count,
-	]
+	%Layout.set_progress("Lit  %d / %d" % [logic.lit_count, logic.open_count],
+			logic.lit_count, logic.open_count, "Clues  %d / %d" % [logic.matched_count, logic.clue_count])
 	if is_paused:
 		status.text = "Tap Resume to continue."
 	elif logic.is_completed:

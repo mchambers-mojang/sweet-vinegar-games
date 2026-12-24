@@ -48,8 +48,6 @@ const CHEAT_INTERVAL := 0.5
 
 # Node references
 @onready var board: SudokuBoard = %Board
-@onready var strikes_container: HBoxContainer = %StrikesContainer
-@onready var difficulty_label: Label = %DifficultyLabel
 @onready var notes_button: Button = %NotesButton
 @onready var hint_button: Button = %HintButton
 @onready var undo_button: Button = %UndoButton
@@ -64,6 +62,7 @@ const CHEAT_INTERVAL := 0.5
 # Color palettes for cell coloring (canonical definitions live in SudokuInteraction)
 const CELL_COLORS: Array[Color] = SudokuInteraction.CELL_COLORS
 const NEON_CELL_COLORS: Array[Color] = SudokuInteraction.NEON_CELL_COLORS
+const COLOR_NAMES := ["Clear color", "Red", "Orange", "Yellow", "Green", "Blue", "Purple"]
 
 const DIFFICULTY_NAMES := ["Easy", "Medium", "Hard", "Expert", "Evil"]
 const LEGACY_SEED_HASH_INITIAL := 17
@@ -71,8 +70,6 @@ const LEGACY_SEED_HASH_MULTIPLIER := 31
 const CONSTRAINT_CONFLICT_FLASH_DURATION := 0.6
 
 var _number_buttons: Array[Button] = []
-var _strike_indicators: Array[Control] = []
-var _color_buttons: Array[Button] = []
 
 
 # --- GameScreen overrides ---
@@ -134,7 +131,17 @@ func _get_crash_state() -> Dictionary:
 
 
 func _apply_game_theme() -> void:
-	_apply_theme()
+	%Layout.apply_theme()
+	%VariantLabel.add_theme_font_override("font", MenuStyle.bold())
+	%VariantLabel.add_theme_color_override("font_color", Color.WHITE)
+	%VariantLabel.add_theme_constant_override("outline_size", 3)
+	%VariantLabel.add_theme_color_override("font_outline_color", Color("160d34aa"))
+	_style_toggle(notes_button)
+	for btn in _number_buttons:
+		_style_number(btn)
+	_setup_color_buttons()
+	if logic != null:
+		_sync_keypad()
 
 
 func _on_game_screen_ready() -> void:
@@ -146,9 +153,7 @@ func _on_game_screen_ready() -> void:
 	erase_button.pressed.connect(_on_erase_pressed)
 	pause_button.pressed.connect(_on_pause_pressed)
 	back_button.pressed.connect(_on_back_pressed)
-	_setup_number_buttons()
-	_setup_color_buttons()
-	_setup_strike_indicators()
+	_setup_number_buttons(board.spec.sym_max)
 	_update_button_states()
 
 
@@ -290,7 +295,6 @@ func _setup_game(saved_data: Dictionary) -> void:
 		_killer_constraint = KillerConstraint.new(logic.killer_cages)
 		logic.constraints.append(_killer_constraint)
 		difficulty = logic.difficulty
-		difficulty_label.text = _difficulty_label_text(logic.difficulty)
 		board.configure_for_spec(logic.spec)
 		board.load_puzzle(logic.puzzle)
 		board.set_cages(logic.killer_cages)
@@ -302,7 +306,6 @@ func _setup_game(saved_data: Dictionary) -> void:
 		difficulty = logic.difficulty
 		if random_seed == 0:
 			random_seed = _derive_seed_from_puzzle(logic.puzzle)
-		difficulty_label.text = _difficulty_label_text(logic.difficulty)
 		board.configure_for_spec(logic.spec)
 		_load_board_from_logic()
 		board.set_cages(logic.killer_cages)
@@ -329,7 +332,6 @@ func _setup_game(saved_data: Dictionary) -> void:
 				AsyncPuzzleGenerator.run_after_transition(_abort_generation_failure)
 				return
 			difficulty = logic.difficulty
-			difficulty_label.text = _difficulty_label_text(logic.difficulty)
 			board.configure_for_spec(logic.spec)
 			board.load_puzzle(logic.puzzle)
 		else:
@@ -338,20 +340,18 @@ func _setup_game(saved_data: Dictionary) -> void:
 			# Legacy fallback: old saves had no random_seed field.
 			if random_seed == 0:
 				random_seed = _derive_seed_from_puzzle(logic.puzzle)
-			difficulty_label.text = _difficulty_label_text(logic.difficulty)
 			board.configure_for_spec(logic.spec)
 			_load_board_from_logic()
 			if logic.is_failed and _is_board_locked():
 				# Re-show the fail dialog for failed saves so players can choose Continue/Menu.
 				call_deferred("_show_fail_dialog")
+	%Title.text = "Mini Sudoku  ·  6×6" if rule_set == RULE_SET_MINI else "Sudoku  ·  " + DIFFICULTY_NAMES[difficulty]
+	%VariantLabel.visible = rule_set not in [RULE_SET_STANDARD, RULE_SET_MINI]
+	%VariantLabel.text = "Killer" if is_killer else SudokuVariants.label(rule_set)
 	if rule_set >= SudokuVariants.X:
 		board.set_variant_clues(rule_set, logic.variant_clues)
-		%VariantLabel.text = SudokuVariants.label(rule_set)
-		%VariantLabel.visible = true
-	_update_number_buttons()
+	_setup_number_buttons(logic.spec.sym_max)
 	_sync_notes_button_ui()
-	_sync_number_button_selection()
-	_update_strikes_display()
 	_update_button_states()
 	_update_number_completion()
 
@@ -447,6 +447,8 @@ func _on_number_pressed(number: int) -> void:
 
 
 func _on_notes_pressed() -> void:
+	if _is_board_locked():
+		return
 	interaction.toggle_notes_mode()
 	_sync_notes_button_ui()
 	_update_button_states()
@@ -492,8 +494,11 @@ func _on_erase_pressed() -> void:
 func _on_pause_pressed() -> void:
 	is_paused = not is_paused
 	pause_button.text = "Resume" if is_paused else "Pause"
-	# Hide board when paused
 	board.visible = not is_paused
+	%Paused.visible = is_paused
+	_sync_notes_button_ui()
+	_update_button_states()
+	_update_number_completion()
 	_crash.register_user_action("sudoku_pause_toggled", {"is_paused": is_paused})
 
 
@@ -603,14 +608,15 @@ func _play_win_celebration() -> void:
 		var center_idx := board.cells.size() / 2
 		var center_rect := board.get_cell_rect(center_idx)
 		var center := center_rect.position + center_rect.size / 2.0
-		EffectFactory.neon_ring(board, center, Color(0.0, 2.0, 1.5), center_rect.size.x * 8.0, 0.5, 1.2)
+		EffectFactory.neon_ring(board, center, AppTheme.get_color("text_primary"), center_rect.size.x * 8.0, 0.5, 1.2)
 		AppTheme.screen_shake(6.0, 0.2)
 	# Cascade reveal: flash each cell in sequence from top-left to bottom-right
 	var tween := create_tween()
+	var flash_color := AppTheme.get_color("text_primary").clamp() if AppTheme.is_neon else Color(1.0, 0.85, 0.4)
 	for i in board.cells.size():
 		var cell := board.cells[i]
 		tween.tween_callback(func() -> void:
-			cell.flash(Color(1.0, 0.85, 0.4), 0.25)
+			cell.flash(flash_color, 0.25)
 		).set_delay(0.018)
 	# Show win dialog after cascade completes
 	tween.tween_callback(_show_win_dialog).set_delay(0.5)
@@ -620,7 +626,7 @@ func _show_new_best_indicator() -> void:
 	var center_index := int(board.cells.size() / 2)
 	var center_rect := board.get_cell_rect(center_index)
 	var center := center_rect.position + center_rect.size / 2.0
-	var color := Color(0.0, 2.0, 1.5) if AppTheme.is_neon else Color(0.2, 0.75, 1.0)
+	var color := AppTheme.get_color("text_primary") if AppTheme.is_neon else Color(0.2, 0.75, 1.0)
 	ComboLabel.create(board, center, "NEW BEST!", color)
 	_haptic.vibrate_medium()
 
@@ -685,9 +691,10 @@ func _apply_interaction_result(res: SudokuInteraction.ActionResult) -> void:
 		cell.set_error(true)
 		if bool(item.get("play_neon_shatter", false)) and AppTheme.is_neon:
 			var error_cell_rect := board.get_cell_rect(idx)
-			EffectFactory.glass_shatter(board, error_cell_rect, Color(2.0, 0.0, 0.2), 10)
+			var error_color := AppTheme.get_color("text_error")
+			EffectFactory.glass_shatter(board, error_cell_rect, error_color, 10)
 			var err_center := error_cell_rect.position + error_cell_rect.size / 2.0
-			EffectFactory.neon_ring(board, err_center, Color(2.0, 0.0, 0.2), error_cell_rect.size.x * 2.5, 0.2, 0.4)
+			EffectFactory.neon_ring(board, err_center, error_color, error_cell_rect.size.x * 2.5, 0.2, 0.4)
 			AppTheme.screen_shake(5.0, 0.15)
 		var revert_cell := cell
 		var revert_tween := create_tween()
@@ -707,7 +714,7 @@ func _apply_interaction_result(res: SudokuInteraction.ActionResult) -> void:
 		if bool(item.get("play_neon_burst", false)) and AppTheme.is_neon:
 			var placed_cell_rect := board.get_cell_rect(idx)
 			var center := placed_cell_rect.position + placed_cell_rect.size / 2.0
-			EffectFactory.neon_burst(board, center, Color(0.0, 2.0, 1.6), 10, 0.8)
+			EffectFactory.neon_burst(board, center, AppTheme.get_color("text_primary"), 10, 0.8)
 
 	for item: Dictionary in res.pencil_marks_removed:
 		board.cells[int(item["index"])].set_pencil_mark(int(item["number"]), false)
@@ -728,15 +735,13 @@ func _apply_interaction_result(res: SudokuInteraction.ActionResult) -> void:
 		_haptic.vibrate_light()
 	if res.play_error_feedback:
 		_play_error_feedback()
-	if res.update_strikes_display:
-		_update_strikes_display()
-	if res.update_number_buttons:
-		_sync_number_button_selection()
 	if res.sync_board_state:
 		_sync_board_interaction_state()
+	elif res.update_number_buttons:
+		_sync_keypad()
 	if res.refresh_constraint_errors:
 		_refresh_constraint_errors()
-	if res.update_number_completion:
+	if res.update_number_completion or res.update_strikes_display:
 		_update_number_completion()
 	if res.update_button_states:
 		_update_button_states()
@@ -769,14 +774,38 @@ func _sync_board_interaction_state() -> void:
 	for cell in board.cells:
 		cell.set_multi_selected(multi_set.has(cell.index))
 	board._update_highlighting()
+	_sync_keypad()
 
 
 func _sync_notes_button_ui() -> void:
-	if notes_button == null or color_container == null:
-		return
-	notes_button.text = "Notes: ON" if notes_mode else "Notes"
-	color_container.modulate = Color(1, 1, 1, 1) if notes_mode else Color(1, 1, 1, 0)
-	color_container.mouse_filter = Control.MOUSE_FILTER_STOP if notes_mode else Control.MOUSE_FILTER_IGNORE
+	notes_button.set_pressed_no_signal(notes_mode)
+	color_container.visible = notes_mode and not is_paused
+	%Status.visible = not color_container.visible
+	_sync_keypad()
+
+
+func _sync_keypad() -> void:
+	var number_first: bool = GameRulesRegistry.get_rule("sudoku", "input_mode") == SudokuInteraction.INPUT_MODE_NUMBER_FIRST
+	var filtering := notes_mode and interaction.selected_index < 0
+	var active := interaction.selected_number if number_first else interaction.filter_number
+	for i in _number_buttons.size():
+		var btn := _number_buttons[i]
+		btn.toggle_mode = number_first or filtering
+		if btn.toggle_mode:
+			btn.set_pressed_no_signal(active == i + 1)
+
+	if is_paused:
+		%Status.text = "Tap Resume to continue."
+	elif interaction.multi_selected_cells.size() > 1:
+		%Status.text = "%d cells selected" % interaction.multi_selected_cells.size()
+	elif number_first:
+		%Status.text = "Tap a cell to place %d." % active if active else "Choose a number, then tap a cell."
+	elif interaction.selected_index >= 0:
+		var cell := board.cells[interaction.selected_index]
+		var location := "Row %d  ·  Column %d  ·  Box %d" % [cell.row + 1, cell.col + 1, cell.box + 1]
+		%Status.text = "Given  ·  " + location if cell.is_given else location
+	else:
+		%Status.text = "Tap a cell, then choose a number."
 
 
 func _apply_unit_completion_effects(units: Array) -> void:
@@ -788,8 +817,10 @@ func _apply_unit_completion_effects(units: Array) -> void:
 			flash_indices[idx] = true
 
 	_sound.play_unit_complete()
+	var primary := AppTheme.get_color("text_primary")
+	var flash_color := primary.clamp() if AppTheme.is_neon else Color(1.0, 0.85, 0.4)
 	for idx: int in flash_indices.keys():
-		board.cells[idx].flash(Color(1.0, 0.85, 0.4), 0.35)
+		board.cells[idx].flash(flash_color, 0.35)
 
 	if not AppTheme.is_neon:
 		return
@@ -801,9 +832,10 @@ func _apply_unit_completion_effects(units: Array) -> void:
 		avg_x += cell_rect.position.x + cell_rect.size.x / 2.0
 		avg_y += cell_rect.position.y + cell_rect.size.y / 2.0
 	var center := Vector2(avg_x / flash_indices.size(), avg_y / flash_indices.size())
-	EffectFactory.neon_ring(board, center, Color(0.0, 2.0, 1.5), board.get_cell_rect(0).size.x * 4.0, 0.35, 0.6)
+	EffectFactory.neon_ring(board, center, primary, board.get_cell_rect(0).size.x * 4.0, 0.35, 0.6)
 
 	var gs := logic.spec
+	var secondary := AppTheme.get_color("text_secondary")
 	for unit: Dictionary in units:
 		var unit_type: String = unit["type"]
 		var unit_index: int = unit["unit_index"]
@@ -811,12 +843,12 @@ func _apply_unit_completion_effects(units: Array) -> void:
 			var row_first := board.get_cell_rect(unit_index * gs.size)
 			var row_last := board.get_cell_rect(unit_index * gs.size + gs.size - 1)
 			var row_sweep_rect := Rect2(row_first.position, Vector2(row_last.position.x + row_last.size.x - row_first.position.x, row_first.size.y))
-			EffectFactory.neon_sweep(board, row_sweep_rect, true, Color(0.0, 2.0, 1.5))
+			EffectFactory.neon_sweep(board, row_sweep_rect, true, primary)
 		elif unit_type == "col":
 			var col_first := board.get_cell_rect(unit_index)
 			var col_last := board.get_cell_rect((gs.size - 1) * gs.size + unit_index)
 			var col_sweep_rect := Rect2(col_first.position, Vector2(col_first.size.x, col_last.position.y + col_last.size.y - col_first.position.y))
-			EffectFactory.neon_sweep(board, col_sweep_rect, false, Color(2.0, 0.3, 1.8))
+			EffectFactory.neon_sweep(board, col_sweep_rect, false, secondary)
 		elif unit_type == "box":
 			var num_col_regions := gs.size / gs.region_w
 			var box_row_idx := unit_index / num_col_regions
@@ -826,7 +858,7 @@ func _apply_unit_completion_effects(units: Array) -> void:
 			var box_first := board.get_cell_rect(box_row * gs.size + box_col)
 			var box_last := board.get_cell_rect((box_row + gs.region_h - 1) * gs.size + box_col + gs.region_w - 1)
 			var box_sweep_rect := Rect2(box_first.position, Vector2(box_last.position.x + box_last.size.x - box_first.position.x, box_last.position.y + box_last.size.y - box_first.position.y))
-			EffectFactory.neon_sweep(board, box_sweep_rect, true, Color(1.5, 0.2, 1.0))
+			EffectFactory.neon_sweep(board, box_sweep_rect, true, secondary)
 
 
 ## Flash conflicting cells (e.g. knight-move conflicts) briefly in error colour.
@@ -847,27 +879,21 @@ func _flash_constraint_conflicts(conflict_indices: Array[int]) -> void:
 func _update_number_completion() -> void:
 	if logic == null:
 		return
+	var filled := logic.count_filled_cells()
+	%Layout.set_progress("Filled  %d / %d" % [filled, logic.grid_cells],
+			filled, logic.grid_cells, _strikes_text())
 	var sym_max := logic.spec.sym_max
-	for i in range(sym_max):
-		if i < _number_buttons.size():
-			var btn := _number_buttons[i]
-			var num := i + 1
-			var complete := logic.count_number_placements(num) >= sym_max
-			btn.disabled = complete
-			btn.modulate = Color(1, 1, 1, 0.3) if complete else Color.WHITE
+	var locked := _is_board_locked()
+	for i in _number_buttons.size():
+		_number_buttons[i].disabled = locked or logic.count_number_placements(i + 1) >= sym_max
 
 
-func _update_strikes_display() -> void:
-	if GameRulesRegistry.get_rule("sudoku", "error_mode") != "strict":
-		strikes_container.visible = false
-		return
-	strikes_container.visible = true
-	for i in range(_strike_indicators.size()):
-		var indicator := _strike_indicators[i]
-		if logic != null and i < logic.strikes:
-			indicator.modulate = AppTheme.get_color("strike_active")
-		else:
-			indicator.modulate = AppTheme.get_color("strike_inactive")
+func _strikes_text() -> String:
+	if not logic.strict_mode:
+		return "Free play"
+	if _can_continue_after_failure:
+		return "Mistakes  %d" % logic.strikes
+	return "Mistakes  %d / %d" % [logic.strikes, SudokuLogic.FAIL_AT_STRIKES]
 
 
 func _update_button_states() -> void:
@@ -877,17 +903,9 @@ func _update_button_states() -> void:
 	undo_button.disabled = board_locked or not logic.can_undo()
 	redo_button.disabled = board_locked or not logic.can_redo()
 	erase_button.visible = GameRulesRegistry.get_rule("sudoku", "error_mode") != "strict"
+	erase_button.disabled = board_locked
+	notes_button.disabled = board_locked
 	hint_button.disabled = board_locked or logic.hints_used >= 1
-
-
-func _sync_number_button_selection() -> void:
-	for i in range(_number_buttons.size()):
-		var btn := _number_buttons[i]
-		var num := i + 1
-		if num == interaction.selected_number:
-			btn.add_theme_color_override("font_color", AppTheme.get_color("cell_selected"))
-		else:
-			btn.remove_theme_color_override("font_color")
 
 
 func _play_error_feedback() -> void:
@@ -905,7 +923,7 @@ func _play_error_feedback() -> void:
 func _show_fail_dialog() -> void:
 	var dialog := AcceptDialog.new()
 	dialog.title = "Game Over"
-	dialog.dialog_text = "You've used all 3 strikes!"
+	dialog.dialog_text = "You've made %d mistakes." % SudokuLogic.FAIL_AT_STRIKES
 	dialog.ok_button_text = "Play Again"
 	dialog.add_button("Continue", true, "continue")
 	dialog.add_button("Menu", true, "menu")
@@ -924,6 +942,7 @@ func _show_fail_dialog() -> void:
 		if action == "continue":
 			_can_continue_after_failure = true
 			_update_button_states()
+			_update_number_completion()
 			_save_current_state()
 			dialog.queue_free()
 		elif action == "menu":
@@ -960,77 +979,58 @@ func _restart_same_game() -> void:
 	)
 
 
-func _setup_number_buttons() -> void:
-	for child in number_container.get_children():
-		child.queue_free()
-	_number_buttons.clear()
-
-	for i in range(1, 10):
+func _setup_number_buttons(count: int) -> void:
+	while _number_buttons.size() > count:
+		_number_buttons.pop_back().queue_free()
+	for i in range(_number_buttons.size() + 1, count + 1):
 		var btn := Button.new()
 		btn.text = str(i)
-		btn.custom_minimum_size = Vector2(36, 50)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var num := i
-		btn.pressed.connect(func() -> void: _on_number_pressed(num))
+		btn.add_theme_font_override("font", MenuStyle.bold())
+		btn.add_theme_font_size_override("font_size", 22)
+		btn.pressed.connect(_on_number_pressed.bind(i))
+		_style_number(btn)
 		number_container.add_child(btn)
 		_number_buttons.append(btn)
 
 
-## Rebuild number buttons to match the active grid spec (e.g. 1–6 for Mini).
-## Called from _setup_game() after logic is initialised so the spec is known.
-func _update_number_buttons() -> void:
-	if logic == null:
-		return
-	var sym_max := logic.spec.sym_max
-	if sym_max == 9 and _number_buttons.size() == 9:
-		return  # Already correct for 9×9 — no rebuild needed.
+func _style_number(btn: Button) -> void:
+	var neon := AppTheme.is_neon
+	var ink := AppTheme.get_color("button_text") if neon else MenuStyle.ink()
+	var fill := AppTheme.get_color("button_bg").lerp(ink.clamp(), 0.1) if neon else Color(ink, 0.07)
+	var border := Color(ink.clamp(), 0.73 if neon else 0.29)
+	MenuStyle.button(btn, ink, fill, border, 11)
+	_style_toggle(btn)
 
-	for child in number_container.get_children():
-		child.queue_free()
-	_number_buttons.clear()
 
-	for i in range(1, sym_max + 1):
-		var btn := Button.new()
-		btn.text = str(i)
-		btn.custom_minimum_size = Vector2(36, 50)
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var num := i
-		btn.pressed.connect(func() -> void: _on_number_pressed(num))
-		number_container.add_child(btn)
-		_number_buttons.append(btn)
+func _style_toggle(btn: Button) -> void:
+	var key := AppTheme.get_color("button_text").clamp().lightened(0.25) if AppTheme.is_neon else MenuStyle.accent()
+	for state in ["pressed", "hover_pressed"]:
+		btn.add_theme_stylebox_override(state, MenuStyle.panel(key, 11))
+		btn.add_theme_color_override("font_%s_color" % state, MenuStyle.on_accent(key))
+		btn.add_theme_color_override("icon_%s_color" % state, MenuStyle.on_accent(key))
 
 
 func _setup_color_buttons() -> void:
 	for child in color_container.get_children():
 		child.queue_free()
-	_color_buttons.clear()
-	color_container.modulate = Color(1, 1, 1, 0)
-	color_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
 	var palette := SudokuInteraction.get_color_palette(AppTheme.is_neon)
 	for i in range(palette.size()):
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(36, 36)
+		btn.accessibility_name = COLOR_NAMES[i]
+		btn.tooltip_text = COLOR_NAMES[i]
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var ink := MenuStyle.ink()
+		var fill := palette[i]
 		if i == 0:
-			btn.text = "X"  # Clear color
-		else:
-			# Use a StyleBoxFlat so the button shows the exact color
-			var style := StyleBoxFlat.new()
-			style.bg_color = palette[i]
-			style.set_corner_radius_all(6)
-			style.set_content_margin_all(4)
-			btn.add_theme_stylebox_override("normal", style)
-			var hover := style.duplicate()
-			hover.bg_color = palette[i].lightened(0.15)
-			btn.add_theme_stylebox_override("hover", hover)
-			var pressed := style.duplicate()
-			pressed.bg_color = palette[i].darkened(0.1)
-			btn.add_theme_stylebox_override("pressed", pressed)
-		var color := palette[i]
-		btn.pressed.connect(func() -> void: _on_color_pressed(color))
+			btn.icon = preload("res://assets/icons/mark.svg")
+			btn.expand_icon = true
+			btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			btn.add_theme_constant_override("icon_max_width", 24)
+		var swatch := fill / MenuStyle.content_tint()
+		MenuStyle.button(btn, ink, swatch, Color(ink, 0.4), 18)
+		btn.pressed.connect(_on_color_pressed.bind(fill))
 		color_container.add_child(btn)
-		_color_buttons.append(btn)
 
 
 func _on_color_pressed(color: Color) -> void:
@@ -1043,21 +1043,8 @@ func _on_color_pressed(color: Color) -> void:
 	_apply_interaction_result(res)
 
 
-func _setup_strike_indicators() -> void:
-	for child in strikes_container.get_children():
-		child.queue_free()
-	_strike_indicators.clear()
-
-	for i in 3:
-		var indicator := ColorRect.new()
-		indicator.custom_minimum_size = Vector2(12, 12)
-		indicator.color = AppTheme.get_color("strike_inactive")
-		strikes_container.add_child(indicator)
-		_strike_indicators.append(indicator)
-
-
 func _is_board_locked() -> bool:
-	if logic == null:
+	if logic == null or is_paused:
 		return true
 	return logic.is_completed or (logic.is_failed and not _can_continue_after_failure)
 
@@ -1104,20 +1091,6 @@ func _log_game_over_analytics(won: bool) -> void:
 	_record_game_over_analytics_event(won)
 
 
-## Returns the display label for the current difficulty (prepends rule set name when active).
-func _difficulty_label_text(diff: int) -> String:
-	if rule_set == RULE_SET_MINI:
-		return "Mini"
-	var base: String = DIFFICULTY_NAMES[diff]
-	if rule_set == RULE_SET_ANTI_KNIGHT:
-		return "Anti-Knight – " + base
-	elif rule_set == RULE_SET_ANTI_KING:
-		return "Anti-King – " + base
-	elif rule_set == RULE_SET_KILLER:
-		return "Killer – " + base
-	return base
-
-
 ## Refreshes the is_error state of cells based on active constraints or Killer cages.
 ## Called in free mode after any board change when constraints are active.
 func _refresh_constraint_errors() -> void:
@@ -1136,15 +1109,6 @@ func _refresh_constraint_errors() -> void:
 		if not is_killer and cell.is_given:
 			continue
 		cell.set_error(error_set.has(i))
-
-
-func _apply_theme() -> void:
-	var bg := AppTheme.get_color("background")
-	# Set background via a stylebox or just clear color
-	var style := StyleBoxFlat.new()
-	style.bg_color = bg
-	add_theme_stylebox_override("panel", style)
-	_update_strikes_display()
 
 
 func _count_filled_cells() -> int:

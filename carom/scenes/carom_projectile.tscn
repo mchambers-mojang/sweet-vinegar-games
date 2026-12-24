@@ -1,17 +1,15 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://carom/scripts/carom_projectile.gd" id="1"]
+[ext_resource type="Shader" path="res://carom/shaders/launcher.gdshader" id="2"]
 
 [sub_resource type="SphereMesh" id="2"]
 radius = 0.14
 height = 0.28
 
-[sub_resource type="StandardMaterial3D" id="3"]
-albedo_color = Color(0.05, 0.2, 0.25, 1)
-emission_enabled = true
-emission = Color(0.1, 0.8, 1.0, 1)
-emission_energy_multiplier = 1.0
-roughness = 0.05
+[sub_resource type="ShaderMaterial" id="3"]
+shader = ExtResource("2")
+shader_parameter/shot = true
 
 [node name="CaromProjectile" type="Node3D"]
 script = ExtResource("1")

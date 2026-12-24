@@ -123,7 +123,7 @@ The integration task may tune thresholds or orchestration, but algorithmic gener
 Exercise every theme and a monochrome capture:
 
 - Crown regions remain distinguishable without color.
-- Eclipse `+`/`−` and `=`/`≠` remain distinct.
+- Eclipse suns, moons, fixed-clue rings, and `=`/`≠` badges remain distinct.
 - Number Path checkpoints, barriers, visited cells, and endpoint remain distinct.
 - Mini Sudoku 2×3 regions and pencil marks remain readable.
 - Shikaku Shapes icons/text remain readable through 15×15.

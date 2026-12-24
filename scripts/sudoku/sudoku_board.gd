@@ -1,5 +1,5 @@
 class_name SudokuBoard
-extends Control
+extends GlassBoard
 
 ## The Sudoku grid UI — supports dynamic grid sizes via SudokuGridSpec.
 
@@ -19,21 +19,32 @@ var spec: SudokuGridSpec = SudokuGridSpec.STANDARD_9X9
 ## Empty when not in killer mode.
 var cage_data: Array = []
 
-## Lookup: cell_index → cage_index (-1 when not in killer mode).
-var _cell_cage_map: Array[int] = []
 
-const GRID_PADDING := 2.0
-const THIN_LINE := 1.0
-const THICK_LINE := 3.0
-const CAGE_LINE := 1.5
-const CAGE_DASH := 4.0
-const CAGE_GAP := 3.0
+func _init() -> void:
+	super(preload("res://scripts/sudoku/pearl_glass.gdshader"))
+	resized.connect(_layout_cells)
 
 
 func _ready() -> void:
+	super()
 	add_to_group("debug_grid_source")
 	_create_cells()
-	AppTheme.bind_theme_changed(self, _redraw_board, false)
+
+
+func _apply_glass_theme() -> void:
+	super()
+	var paper := AppTheme.get_color("cell_background")
+	var rim := AppTheme.get_color("grid_line_thick")
+	var line := AppTheme.get_color("grid_line_thin").lerp(rim.clamp(), 0.35)
+	_surface.set_shader_parameter("paper", paper)
+	_surface.set_shader_parameter("line", line)
+	_surface.set_shader_parameter("neon_rim", rim)
+	if AppTheme.is_neon:
+		var frame := _tray.get_theme_stylebox("panel") as StyleBoxFlat
+		frame.border_color = line.lerp(rim.clamp(), 0.25)
+	for cell in cells:
+		cell.self_modulate = MenuStyle.content_tint()
+		cell.queue_redraw()
 
 
 ## (Re)configure the board for a new grid specification.
@@ -47,21 +58,22 @@ func configure_for_spec(p_spec: SudokuGridSpec) -> void:
 		cell.queue_free()
 	cells.clear()
 	cage_data.clear()
-	_cell_cage_map.clear()
 	selected_index = -1
 	_create_cells()
-	_calc_and_cache_layout()
-	_layout_cells()
-	queue_redraw()
 
 
 func _create_cells() -> void:
 	for i in spec.cell_count:
 		var cell := SudokuCell.new()
-		cell.setup(i, spec.size, spec.sym_max)
+		cell.setup(i, spec)
+		cell.self_modulate = MenuStyle.content_tint()
 		cell.cell_pressed.connect(_on_cell_pressed)
 		add_child(cell)
 		cells.append(cell)
+	_surface.set_shader_parameter("side", spec.size)
+	_surface.set_shader_parameter("box_size", Vector2(spec.region_w, spec.region_h))
+	_tray.show()
+	_layout_cells()
 
 
 func _on_cell_pressed(index: int) -> void:
@@ -78,20 +90,15 @@ func _update_highlighting() -> void:
 	var n := spec.size
 	var sel_row := selected_index / n if selected_index >= 0 else -1
 	var sel_col := selected_index % n if selected_index >= 0 else -1
-	var sel_box_row := (sel_row / spec.region_h) if selected_index >= 0 else -1
-	var sel_box_col := (sel_col / spec.region_w) if selected_index >= 0 else -1
+	var sel_box := cells[selected_index].box if selected_index >= 0 else -1
 	var sel_value := cells[selected_index].value if selected_index >= 0 else 0
 	var sel_color: Color = cells[selected_index].cell_color if selected_index >= 0 else Color.TRANSPARENT
 
 	for cell in cells:
 		cell.set_selected(cell.index == selected_index)
-		var cell_box_row := cell.row / spec.region_h
-		var cell_box_col := cell.col / spec.region_w
 		cell.set_highlighted(
-			selected_index >= 0 and cell.index != selected_index and (
-				cell.row == sel_row or cell.col == sel_col or
-				(cell_box_row == sel_box_row and cell_box_col == sel_box_col)
-			) and show_row_col_box
+			show_row_col_box and selected_index >= 0 and cell.index != selected_index
+			and (cell.row == sel_row or cell.col == sel_col or cell.box == sel_box)
 		)
 		# Same-number: from selected cell or filter
 		var show_same_num := false
@@ -196,13 +203,14 @@ func set_variant_clues(rules: int, clues: Dictionary) -> void:
 func set_cages(cage_dicts: Array) -> void:
 	cage_data = cage_dicts.duplicate(true)
 
-	# Reset all anchor sums
+	var cage_ids := PackedInt32Array()
+	cage_ids.resize(spec.cell_count)
+	cage_ids.fill(-1)
 	for cell in cells:
 		cell.cage_anchor_sum = 0
+		cell.cage_edges.fill(false)
+		cell.queue_redraw()
 
-	# Build cell → cage lookup and set anchor sum labels
-	_cell_cage_map.resize(spec.cell_count)
-	_cell_cage_map.fill(-1)
 	for i in cage_data.size():
 		var d: Dictionary = cage_data[i]
 		var cage_cells = d.get("cells", [])
@@ -217,222 +225,40 @@ func set_cages(cage_dicts: Array) -> void:
 				if anchor < 0 or ci < anchor:
 					anchor = ci
 		for c in cage_cells:
-			_cell_cage_map[c] = i
+			cage_ids[c] = i
 		if anchor >= 0 and anchor < cells.size():
 			cells[anchor].cage_anchor_sum = cage_sum
-			cells[anchor].queue_redraw()
-
-	queue_redraw()
-
-
-func _redraw_board() -> void:
-	queue_redraw()
-	_redraw_cells()
-
-
-func _redraw_cells() -> void:
-	for cell in cells:
-		cell.queue_redraw()
-
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_RESIZED:
-		_layout_cells()
-
-
-## Precomputed pixel-snapped positions for each row and column
-var _col_positions: Array[float] = []
-var _row_positions: Array[float] = []
-var _cell_w: float = 0.0
-var _cell_h: float = 0.0
-var _grid_rect: Rect2 = Rect2()
-
-
-func _calc_and_cache_layout() -> void:
+	# Inset each boundary on the face of its cell, above selections and paint.
 	var n := spec.size
-	var available := size
-	var grid_px := floori(minf(available.x, available.y))
-
-	# Integer line widths
-	var thick := int(THICK_LINE)
-	var thin := int(THIN_LINE)
-
-	# Compute line counts: (n-1) internal lines + 2 outer borders
-	# Thick lines appear between regions; thin lines appear within regions.
-	# Rows: thick lines at region boundaries
-	var thick_row_count := 2 + (n / spec.region_h - 1)  # outer borders + between bands
-	var thin_row_count := n - 1 - (n / spec.region_h - 1)  # remaining internal lines
-	var total_row_lines := thick_row_count * thick + thin_row_count * thin
-
-	var thick_col_count := 2 + (n / spec.region_w - 1)
-	var thin_col_count := n - 1 - (n / spec.region_w - 1)
-	var total_col_lines := thick_col_count * thick + thin_col_count * thin
-
-	var max_lines := maxi(total_row_lines, total_col_lines)
-	var cell_px := (grid_px - max_lines) / n
-	var actual_grid_w := cell_px * n + total_col_lines
-	var actual_grid_h := cell_px * n + total_row_lines
-
-	var ox := floori((available.x - actual_grid_w) / 2.0)
-	var oy := floori((available.y - actual_grid_h) / 2.0)
-
-	_cell_w = float(cell_px)
-	_cell_h = float(cell_px)
-	_grid_rect = Rect2(Vector2(ox, oy), Vector2(actual_grid_w, actual_grid_h))
-
-	# Build position arrays — each entry is the pixel X or Y where that cell starts
-	_col_positions.clear()
-	_row_positions.clear()
-
-	var x := ox + thick  # Start after left border
-	for c in n:
-		_col_positions.append(float(x))
-		x += cell_px
-		var next_col_is_region_boundary := (c + 1) % spec.region_w == 0
-		if next_col_is_region_boundary:
-			x += thick
-		else:
-			x += thin
-
-	var y := oy + thick  # Start after top border
-	for r in n:
-		_row_positions.append(float(y))
-		y += cell_px
-		var next_row_is_region_boundary := (r + 1) % spec.region_h == 0
-		if next_row_is_region_boundary:
-			y += thick
-		else:
-			y += thin
+	for cell in cells:
+		var i := cell.index
+		var id := cage_ids[i]
+		if id < 0:
+			continue
+		cell.cage_edges[SIDE_TOP] = cell.row == 0 or cage_ids[i - n] != id
+		cell.cage_edges[SIDE_BOTTOM] = cell.row == n - 1 or cage_ids[i + n] != id
+		cell.cage_edges[SIDE_LEFT] = cell.col == 0 or cage_ids[i - 1] != id
+		cell.cage_edges[SIDE_RIGHT] = cell.col == n - 1 or cage_ids[i + 1] != id
 
 
 func _layout_cells() -> void:
-	if cells.is_empty():
-		return
-	_calc_and_cache_layout()
-
-	var n := spec.size
-	for i in spec.cell_count:
-		var r := i / n
-		var c := i % n
-		cells[i].position = Vector2(_col_positions[c], _row_positions[r])
-		cells[i].size = Vector2(_cell_w, _cell_h)
-
-	queue_redraw()
+	for cell in cells:
+		var rect := get_cell_rect(cell.index)
+		cell.position = rect.position
+		cell.size = rect.size
 
 
 func get_cell_rect(index: int) -> Rect2:
-	var n := spec.size
-	var r := index / n
-	var c := index % n
-	if c < _col_positions.size() and r < _row_positions.size():
-		return Rect2(Vector2(_col_positions[c], _row_positions[r]), Vector2(_cell_w, _cell_h))
-	return Rect2()
+	if index < 0 or index >= spec.cell_count:
+		return Rect2()
+	var grid := grid_rect()
+	var extent := grid.size / spec.size
+	return Rect2(grid.position + Vector2(index % spec.size, index / spec.size) * extent, extent)
 
 
 func debug_screen_to_grid(screen_pos: Vector2) -> Vector2i:
-	var local_pos := screen_pos - global_position
-	if not _grid_rect.has_point(local_pos):
+	var local_pos := get_global_transform().affine_inverse() * screen_pos
+	var grid := grid_rect()
+	if not grid.has_point(local_pos):
 		return Vector2i(-1, -1)
-
-	var col := -1
-	var row := -1
-	for i in _col_positions.size():
-		if local_pos.x >= _col_positions[i] and local_pos.x < _col_positions[i] + _cell_w:
-			col = i
-			break
-	for i in _row_positions.size():
-		if local_pos.y >= _row_positions[i] and local_pos.y < _row_positions[i] + _cell_h:
-			row = i
-			break
-
-	if col < 0 or row < 0:
-		return Vector2i(-1, -1)
-	return Vector2i(col, row)
-
-
-func _draw() -> void:
-	if cells.is_empty() or _col_positions.is_empty():
-		return
-
-	var tm := AppTheme
-	var thin_color := tm.get_color("grid_line_thin")
-	var thick_color := tm.get_color("grid_line_thick")
-	var neon_mode := tm.is_neon
-
-	# Cells cover each region's fill, leaving thin lines only inside the box.
-	draw_rect(_grid_rect, thick_color)
-	var region_size := Vector2(
-		spec.region_w * _cell_w + (spec.region_w - 1) * THIN_LINE,
-		spec.region_h * _cell_h + (spec.region_h - 1) * THIN_LINE)
-	for r in range(0, spec.size, spec.region_h):
-		for c in range(0, spec.size, spec.region_w):
-			draw_rect(Rect2(Vector2(_col_positions[c], _row_positions[r]), region_size), thin_color)
-
-	# Killer Sudoku: dashed cage outlines drawn on top of cell backgrounds
-	if not cage_data.is_empty() and not _cell_cage_map.is_empty():
-		_draw_cage_outlines(neon_mode)
-
-	# Neon outer glow
-	if neon_mode:
-		var glow := Color(thick_color.r * 0.4, thick_color.g * 0.4, thick_color.b * 0.4, 0.25)
-		draw_rect(_grid_rect.grow(3.0), glow, false, 6.0)
-
-
-## Draw dashed outlines along cage boundaries.
-## An edge is drawn where adjacent cells belong to different cages (or at board edge).
-func _draw_cage_outlines(neon_mode: bool) -> void:
-	var tm := AppTheme
-	var cage_color: Color
-	if neon_mode:
-		cage_color = Color(0.0, 1.2, 1.0, 0.85)
-	else:
-		var thick_color := tm.get_color("grid_line_thick")
-		# Blend between thick grid color and a warm tint for visibility
-		cage_color = thick_color.lerp(Color(0.35, 0.45, 0.75), 0.45)
-		cage_color.a = 0.90
-
-	var margin := 2.0  # inset from cell edge so cage lines don't overlap grid lines
-	var n := spec.size
-
-	for i in spec.cell_count:
-		var ci: int = _cell_cage_map[i]
-		var r := i / n
-		var c := i % n
-
-		var cx := _col_positions[c]
-		var cy := _row_positions[r]
-		var cw := _cell_w
-		var ch := _cell_h
-
-		# Check each of the 4 edges: top, bottom, left, right
-		# Top edge (between row r-1 and row r)
-		var top_nb := (r - 1) * n + c
-		if r == 0 or _cell_cage_map[top_nb] != ci:
-			draw_dashed_line(
-				Vector2(cx + margin, cy),
-				Vector2(cx + cw - margin, cy),
-				cage_color, CAGE_LINE, CAGE_DASH)
-
-		# Bottom edge (between row r and row r+1)
-		var bot_nb := (r + 1) * n + c
-		if r == n - 1 or _cell_cage_map[bot_nb] != ci:
-			draw_dashed_line(
-				Vector2(cx + margin, cy + ch),
-				Vector2(cx + cw - margin, cy + ch),
-				cage_color, CAGE_LINE, CAGE_DASH)
-
-		# Left edge (between col c-1 and col c)
-		var left_nb := r * n + (c - 1)
-		if c == 0 or _cell_cage_map[left_nb] != ci:
-			draw_dashed_line(
-				Vector2(cx, cy + margin),
-				Vector2(cx, cy + ch - margin),
-				cage_color, CAGE_LINE, CAGE_DASH)
-
-		# Right edge (between col c and col c+1)
-		var right_nb := r * n + (c + 1)
-		if c == n - 1 or _cell_cage_map[right_nb] != ci:
-			draw_dashed_line(
-				Vector2(cx + cw, cy + margin),
-				Vector2(cx + cw, cy + ch - margin),
-				cage_color, CAGE_LINE, CAGE_DASH)
+	return Vector2i((local_pos - grid.position) / grid.size * spec.size)

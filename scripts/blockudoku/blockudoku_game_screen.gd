@@ -19,7 +19,6 @@ var _new_best_shown: bool = false
 var _dragging: bool = false
 var _drag_block_index: int = -1
 var _drag_shape: Array = []
-var _drag_screen_pos: Vector2 = Vector2.ZERO
 var _drag_start_screen_pos: Vector2 = Vector2.ZERO
 var _drag_moved: bool = false
 var _drag_last_grid_pos := Vector2i(-999, -999)
@@ -27,7 +26,7 @@ var _board_pulse_tween: Tween = null
 
 # Node references
 @onready var board: BlockudokuBoard = %BlockudokuBoard
-@onready var score_label: Label = %ScoreLabel
+@onready var score_label: Label = %Progress
 @onready var back_button: Button = %BackButton
 @onready var undo_button: Button = %UndoButton
 @onready var redo_button: Button = %RedoButton
@@ -92,13 +91,28 @@ func _get_crash_state() -> Dictionary:
 
 
 func _apply_game_theme() -> void:
-	_apply_theme()
+	%Layout.apply_theme()
+	# Match the board's glass even when the deck dims its text and buttons.
+	block_tray.modulate = Color.WHITE / MenuStyle.content_tint()
+	%Best.add_theme_color_override("font_color",
+			AppTheme.get_color("timer_text") if AppTheme.is_neon else Color(1, 0.87, 0.55))
 
 
 func _on_game_screen_ready() -> void:
 	back_button.pressed.connect(_on_back)
 	undo_button.pressed.connect(_on_undo_pressed)
 	redo_button.pressed.connect(_on_redo_pressed)
+	for i in BLOCKS_PER_SET:
+		var panel := Control.new()
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var glass := ShaderMaterial.new()
+		glass.shader = BlockudokuBoard.GLASS
+		glass.set_shader_parameter("tray", true)
+		panel.material = glass
+		panel.draw.connect(_draw_slot.bind(panel, i))
+		panel.gui_input.connect(_on_slot_input.bind(panel, i))
+		block_tray.add_child(panel)
+		_tray_panels.append(panel)
 
 
 func start_new_game() -> void:
@@ -142,6 +156,7 @@ func _get_settings_snapshot() -> Dictionary:
 func _setup_game(saved_data: Dictionary) -> void:
 	var rotation_mode: bool = GameRulesRegistry.get_rule("blockudoku", "rotation_mode")
 	logic = BlockudokuLogic.new(rotation_mode)
+	%Status.text = "Drag to place  ·  Tap to rotate" if rotation_mode else "Drag a piece onto the board"
 	logic.clear_undo_history()
 	if saved_data.is_empty():
 		_rng.seed = random_seed
@@ -167,7 +182,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 			"blocks_placed_this_set": saved_data.get("blocks_placed_this_set", 0),
 		}
 		logic.set_state(logic_state)
-		_build_tray()
+		_refresh_tray()
 		_update_score_display()
 		_update_undo_redo_buttons()
 
@@ -185,71 +200,56 @@ func _deal_new_blocks() -> void:
 	for i in new_shapes.size():
 		new_shapes[i] = BlockudokuShapes.normalize(new_shapes[i])
 	logic.deal_blocks(new_shapes)
-	_build_tray()
+	_refresh_tray()
 
 
-func _build_tray() -> void:
-	# Clear existing
-	for child in block_tray.get_children():
-		child.queue_free()
-	_tray_panels.clear()
-
-	var cell_px := 20.0
-	var tray_height := block_tray.custom_minimum_size.y
-
-	for i in logic.available_blocks.size():
-		var panel := _create_block_panel(i, tray_height)
-		block_tray.add_child(panel)
-		_tray_panels.append(panel)
+func _refresh_tray() -> void:
+	for i in _tray_panels.size():
+		var panel := _tray_panels[i]
+		var used := i >= logic.available_blocks.size() or logic.available_blocks[i].is_empty()
+		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if used else Control.MOUSE_FILTER_STOP
+		panel.queue_redraw()
 
 
-func _create_block_panel(index: int, fixed_height: float) -> Control:
-	var cell_px := 20.0  # small preview cell size
-	var panel := Control.new()
-	# Fixed 5x5 grid slot so rotation/different shapes don't shift the tray
-	panel.custom_minimum_size = Vector2(5 * cell_px + 16, fixed_height)
-	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-
-	# Draw function
-	panel.draw.connect(func() -> void:
-		if logic == null or index >= logic.available_blocks.size():
+func _draw_slot(panel: Control, index: int) -> void:
+	if not logic or index >= logic.available_blocks.size() or logic.available_blocks[index].is_empty():
+		return
+	var shape := logic.available_blocks[index]
+	var bounds := Vector2(BlockudokuShapes.get_bounds(shape))
+	var color := BlockudokuBoard.tile_color(BlockudokuShapes.get_shape_color(shape))
+	var available := (panel.size - Vector2.ONE * 10.0) / bounds
+	var side := minf(32.0, minf(available.x, available.y))
+	var offset := (panel.size - bounds * side) * 0.5
+	var tiles := PackedColorArray()
+	tiles.resize(BlockudokuBoard.GRID_SIZE * BlockudokuBoard.GRID_SIZE)
+	tiles.fill(Color.TRANSPARENT)
+	for cell: Vector2i in shape:
+		if not Rect2i(0, 0, BlockudokuBoard.GRID_SIZE, BlockudokuBoard.GRID_SIZE).has_point(cell):
+			push_error("Blockudoku: tray cell outside the grid: %s" % cell)
 			return
-		var s: Array = logic.available_blocks[index]
-		var b := BlockudokuShapes.get_bounds(s)
-		var cpx := minf((panel.size.x - 8) / b.x, (panel.size.y - 8) / b.y)
-		cpx = minf(cpx, 24.0)
-		var offset := (panel.size - Vector2(b.x * cpx, b.y * cpx)) / 2.0
-		var color := BlockudokuShapes.get_shape_color(s)
-		for cell in s:
-			var c: Vector2i = cell
-			var rect := Rect2(offset + Vector2(c.x * cpx, c.y * cpx) + Vector2(0.5, 0.5), Vector2(cpx - 1, cpx - 1))
-			panel.draw_rect(rect, color)
-	)
+		tiles[cell.y * BlockudokuBoard.GRID_SIZE + cell.x] = color
+	var glass := panel.material as ShaderMaterial
+	glass.set_shader_parameter("dimensions", bounds)
+	glass.set_shader_parameter("tiles", tiles)
+	panel.draw_rect(Rect2(offset, bounds * side), Color.WHITE)
 
-	# Input handling for drag
-	panel.gui_input.connect(func(event: InputEvent) -> void:
-		if logic == null or logic.is_game_over or board.is_clear_animating:
-			return
-		if event is InputEventMouseButton:
-			var mb := event as InputEventMouseButton
-			if mb.button_index == MOUSE_BUTTON_LEFT:
-				if mb.pressed:
-					_start_drag(index, mb.global_position)
-				elif _dragging and _drag_block_index == index:
-					_end_drag(mb.global_position)
-		elif event is InputEventMouseMotion and _dragging and _drag_block_index == index:
-			_update_drag(event.global_position)
-		elif event is InputEventScreenTouch:
-			var st := event as InputEventScreenTouch
-			if st.pressed:
-				_start_drag(index, st.position)
-			elif _dragging and _drag_block_index == index:
-				_end_drag(st.position)
-		elif event is InputEventScreenDrag and _dragging and _drag_block_index == index:
-			_update_drag(event.position)
-	)
 
-	return panel
+func _on_slot_input(event: InputEvent, panel: Control, index: int) -> void:
+	if not logic or logic.is_game_over or board.is_clear_animating or event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if event is InputEventMouseButton and event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if (event is InputEventScreenTouch or event is InputEventScreenDrag) and event.index != 0:
+		return
+	# GUI events are slot-local, including the scaled deck on wide screens.
+	if event is InputEventMouseButton or event is InputEventScreenTouch:
+		var screen_pos: Vector2 = panel.get_global_transform() * event.position
+		if event.pressed and not _dragging:
+			_start_drag(index, screen_pos)
+		elif not event.pressed and _drag_block_index == index:
+			_end_drag(screen_pos)
+	elif _dragging and _drag_block_index == index and (event is InputEventMouseMotion or event is InputEventScreenDrag):
+		_update_drag(panel.get_global_transform() * event.position)
 
 
 func _start_drag(index: int, screen_pos: Vector2) -> void:
@@ -258,7 +258,6 @@ func _start_drag(index: int, screen_pos: Vector2) -> void:
 	_dragging = true
 	_drag_block_index = index
 	_drag_shape = logic.available_blocks[index].duplicate(true)
-	_drag_screen_pos = screen_pos
 	_drag_start_screen_pos = screen_pos
 	_drag_moved = false
 	_drag_last_grid_pos = Vector2i(-999, -999)
@@ -271,9 +270,10 @@ func _start_drag(index: int, screen_pos: Vector2) -> void:
 	_haptic.vibrate_light()
 	if index < _tray_panels.size():
 		var panel := _tray_panels[index]
+		panel.queue_redraw()
 		panel.pivot_offset = panel.size / 2.0
-		var tw := create_tween()
-		tw.tween_property(panel, "scale", Vector2(1.15, 1.15), 0.1).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+		var tw := create_tween().set_parallel()
+		tw.tween_property(panel, "scale", Vector2.ONE * 1.07, 0.1).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 		tw.tween_property(panel, "modulate", Color(1.3, 1.3, 1.3, 1.0), 0.1)
 
 	_update_board_preview(screen_pos)
@@ -282,23 +282,34 @@ func _start_drag(index: int, screen_pos: Vector2) -> void:
 func _update_drag(screen_pos: Vector2) -> void:
 	if not _drag_moved and screen_pos.distance_to(_drag_start_screen_pos) >= ROTATE_TAP_DISTANCE_THRESHOLD:
 		_drag_moved = true
-	_drag_screen_pos = screen_pos
 	_update_board_preview(screen_pos)
 
 
+func _drag_grid_position(screen_pos: Vector2) -> Vector2i:
+	var local_pos := board.get_global_transform().affine_inverse() * screen_pos
+	var side := board._get_cell_size()
+	var offset: float = side * GameRulesRegistry.get_rule("blockudoku", "drag_offset")
+	# Keep the last row reachable before the tray (portrait) or screen edge
+	# (landscape), even with a three-cell finger offset.
+	var bottom := board.grid_rect().end.y
+	var limit := get_viewport_rect().size.y - board.global_position.y
+	var tray_top := block_tray.global_position.y - board.global_position.y
+	if tray_top >= bottom:
+		limit = minf(limit, tray_top)
+	if bottom + offset > limit:
+		offset = lerpf(offset, limit - bottom, smoothstep(bottom - 2.0 * side, limit, local_pos.y))
+	local_pos.y -= offset
+	return board.screen_to_grid(local_pos)
+
+
 func _update_board_preview(screen_pos: Vector2) -> void:
-	var local_pos := board.get_local_mouse_position()
-	# Offset upward so finger doesn't cover the placement
-	var cell_size := board._get_cell_size()
-	var offset_multiplier: int = GameRulesRegistry.get_rule("blockudoku", "drag_offset")  # 0=None, 1=Small, 2=Medium, 3=Large
-	if offset_multiplier > 0:
-		local_pos.y -= cell_size * offset_multiplier
-	var grid_pos := board.screen_to_grid(local_pos)
-	if grid_pos != _drag_last_grid_pos:
-		# Only haptic if we've moved before (skip initial grab) and piece is on the board
-		if _drag_last_grid_pos != Vector2i(-999, -999) and grid_pos.x >= 0 and grid_pos.x < 9 and grid_pos.y >= 0 and grid_pos.y < 9:
-			_haptic.vibrate_light()
-		_drag_last_grid_pos = grid_pos
+	var grid_pos := _drag_grid_position(screen_pos)
+	if grid_pos == _drag_last_grid_pos:
+		return
+	# Only haptic if we've moved before (skip initial grab) and piece is on the board
+	if _drag_last_grid_pos != Vector2i(-999, -999) and grid_pos.x >= 0 and grid_pos.x < 9 and grid_pos.y >= 0 and grid_pos.y < 9:
+		_haptic.vibrate_light()
+	_drag_last_grid_pos = grid_pos
 	board.show_preview(_drag_shape, grid_pos.x, grid_pos.y)
 
 
@@ -312,18 +323,15 @@ func _end_drag(screen_pos: Vector2) -> void:
 	# Reset tray panel visual
 	if _drag_block_index >= 0 and _drag_block_index < _tray_panels.size():
 		var panel := _tray_panels[_drag_block_index]
+		panel.queue_redraw()
 		var tw := create_tween()
 		tw.set_parallel(true)
 		tw.tween_property(panel, "scale", Vector2(1.0, 1.0), 0.12).set_ease(Tween.EASE_OUT)
 		tw.tween_property(panel, "modulate", Color(1.0, 1.0, 1.0, 1.0), 0.12)
 
-	var local_pos := board.get_local_mouse_position()
 	var cell_size := board._get_cell_size()
 	var origin := board._get_grid_origin()
-	var offset_multiplier: int = GameRulesRegistry.get_rule("blockudoku", "drag_offset")
-	if offset_multiplier > 0:
-		local_pos.y -= cell_size * offset_multiplier
-	var grid_pos := board.screen_to_grid(local_pos)
+	var grid_pos := _drag_grid_position(screen_pos)
 
 	board.clear_preview()
 
@@ -394,10 +402,6 @@ func _end_drag(screen_pos: Vector2) -> void:
 			# Light screen shake
 			AppTheme.screen_shake(3.0, 0.1)
 
-		# Hide the tray panel
-		if _drag_block_index < _tray_panels.size():
-			_tray_panels[_drag_block_index].visible = false
-
 		_analytics.log_event("piece_placed", {
 			"game": "blockudoku",
 			"turn": logic.turns,
@@ -447,6 +451,8 @@ func _end_drag(screen_pos: Vector2) -> void:
 		# Deal new blocks if needed; deal_blocks() now handles game-over detection.
 		if place_result.new_blocks_dealt:
 			_deal_new_blocks()
+		else:
+			_refresh_tray()
 
 		# Game-over is fully determined by logic (set by try_place or deal_blocks).
 		if logic.is_game_over:
@@ -483,6 +489,7 @@ func _pulse_board_for_combo(combo: int) -> void:
 		_board_pulse_tween.kill()
 
 	board.scale = Vector2.ONE
+	board.pivot_offset = board.size * 0.5
 	var peak_scale_factor := minf(
 		COMBO_PULSE_BASE_SCALE + COMBO_PULSE_SCALE_PER_COMBO * float(combo - 1),
 		COMBO_PULSE_MAX_SCALE
@@ -679,7 +686,8 @@ func _on_back() -> void:
 
 
 func _update_score_display() -> void:
-	score_label.text = "Score: %d" % logic.score
+	score_label.text = "Score  %d" % logic.score
+	%Best.text = "Best  %d" % maxi(logic.score, _stats.get_counter("blockudoku", "high_score"))
 
 
 func _on_undo_pressed() -> void:
@@ -690,7 +698,7 @@ func _on_undo_pressed() -> void:
 		board.set_state(result.board_visual)
 	if result.orchestrator_state.has("rng_state"):
 		_rng.state = int(result.orchestrator_state["rng_state"])
-	_build_tray()
+	_refresh_tray()
 	_update_score_display()
 	_update_undo_redo_buttons()
 	_save_current_state()
@@ -704,7 +712,7 @@ func _on_redo_pressed() -> void:
 		board.set_state(result.board_visual)
 	if result.orchestrator_state.has("rng_state"):
 		_rng.state = int(result.orchestrator_state["rng_state"])
-	_build_tray()
+	_refresh_tray()
 	_update_score_display()
 	_update_undo_redo_buttons()
 	_save_current_state()
@@ -739,12 +747,6 @@ func _deserialize_blocks(data: Array) -> Array[Array]:
 				shape.append(Vector2i(int(cell_data.get("x", 0)), int(cell_data.get("y", 0))))
 		blocks.append(shape)
 	return blocks
-
-
-func _apply_theme() -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = AppTheme.get_color("background")
-	add_theme_stylebox_override("panel", style)
 
 
 func _record_blockudoku_game_over(final_score: int, final_turns: int) -> void:

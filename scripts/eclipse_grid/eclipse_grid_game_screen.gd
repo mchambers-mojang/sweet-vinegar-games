@@ -19,7 +19,7 @@ var _pending_data: Dictionary = {}
 
 # Node references
 @onready var board: EclipseGridBoard = %EclipseGridBoard
-@onready var size_label: Label = %SizeLabel
+@onready var status: Label = %Status
 @onready var undo_button: Button = %UndoButton
 @onready var redo_button: Button = %RedoButton
 @onready var hint_button: Button = %HintButton
@@ -72,9 +72,7 @@ func _get_crash_state() -> Dictionary:
 
 
 func _apply_game_theme() -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = AppTheme.get_color("background")
-	add_theme_stylebox_override("panel", style)
+	%Layout.apply_theme()
 
 
 func _on_game_screen_ready() -> void:
@@ -123,7 +121,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 	random_seed = logic.random_seed
 	board.setup(logic.size, logic.givens, logic.cells, logic.h_relations, logic.v_relations)
 	_refresh_board()
-	size_label.text = SIZE_LABELS.get(grid_size, "%d×%d" % [grid_size, grid_size])
+	%Title.text = "Eclipse Grid  ·  %d×%d" % [grid_size, grid_size]
 	_update_button_states()
 
 
@@ -156,7 +154,7 @@ func launch(params: LaunchParams) -> void:
 	_suppress_auto_resume = true
 	if settings_button:
 		settings_button.disabled = true
-	_async_gen.animate_label(self, size_label, "Generating")
+	_async_gen.animate_label(self, status, "Generating")
 	var sz := grid_size
 	var gen_seed := _create_session_seed()
 	_async_gen.start(
@@ -192,6 +190,7 @@ func _on_generation_complete(result: Dictionary, gen_seed: int) -> void:
 		settings_button.disabled = false
 	if result.is_empty() or not result.has("givens"):
 		push_error("EclipseGridGameScreen: generation failed")
+		status.text = "Couldn't build a puzzle. Go back and try again."
 		_suppress_auto_resume = true
 		return
 	_pending_data = result
@@ -289,6 +288,8 @@ func _on_assist_toggle() -> void:
 
 func _on_pause() -> void:
 	is_paused = toggle_pause_ui(is_paused, pause_button, board)
+	%Paused.visible = is_paused
+	_update_button_states()
 
 
 func _on_back() -> void:
@@ -365,8 +366,23 @@ func _refresh_board() -> void:
 
 
 func _update_button_states() -> void:
-	undo_button.disabled = not logic.can_undo()
-	redo_button.disabled = not logic.can_redo()
-	hint_button.disabled = logic.is_completed
+	var active := _is_initialized() and _should_tick_timer()
+	pause_button.disabled = not _is_initialized() or logic.is_completed
+	undo_button.disabled = not active or not logic.can_undo()
+	redo_button.disabled = not active or not logic.can_redo()
+	hint_button.disabled = not active
+	assist_button.disabled = not active
 	var assist_labels := ["Assist: Off", "Assist: Free", "Assist: Strict"]
 	assist_button.text = assist_labels[logic.assistance_mode]
+	if not _is_initialized():
+		return
+	var total := logic.cells.size()
+	var filled := total - logic.cells.count(EclipseGridLogic.EMPTY)
+	%Layout.set_progress("%d / %d filled" % [filled, total], filled, total,
+			SIZE_LABELS[grid_size].get_slice(" ", 0))
+	if is_paused:
+		status.text = "Tap Resume to continue."
+	elif not board.error_cells.is_empty():
+		status.text = "Check the outlined squares and their neighbors."
+	else:
+		status.text = "Tap for sun, moon, or blank. Rings mark fixed clues."

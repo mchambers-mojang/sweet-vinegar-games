@@ -6,7 +6,7 @@ extends MeshInstance3D
 
 const MAX_POINTS: int = 16
 const MIN_SEGMENT_DISTANCE: float = 0.15
-const TRAIL_WIDTH: float = 0.05
+const TRAIL_WIDTH: float = 0.075
 const FADE_DURATION: float = 0.3
 
 var _points: Array[Vector3] = []
@@ -26,7 +26,6 @@ func _ready() -> void:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.vertex_color_use_as_albedo = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.no_depth_test = true
 	material_override = mat
 
 
@@ -85,15 +84,16 @@ func _rebuild_mesh() -> void:
 
 	var point_count := _points.size()
 	for i in point_count:
-		var pos := _points[i]
+		# Sim positions lie on the glass. Lift the ribbon just above it so it
+		# doesn't flicker in isometric view or paint over the projectile.
+		var pos := _points[i] + Vector3.UP * 0.02
 		var t := float(i) / float(point_count - 1)  # 0=tail, 1=head
 
 		# Width tapers toward tail
 		var width := TRAIL_WIDTH * t
 
 		# Alpha: position-based fade + overall fade during destruction
-		var alpha := t * fade_alpha
-		var color := Color(_color.r, _color.g, _color.b, alpha)
+		var color := Color(_color, t * fade_alpha)
 
 		# Get perpendicular direction (use camera up as cross reference)
 		var forward: Vector3

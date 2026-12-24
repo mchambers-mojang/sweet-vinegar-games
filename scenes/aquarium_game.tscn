@@ -1,133 +1,42 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene format=3]
 
-[ext_resource type="Script" path="res://scripts/aquarium/aquarium_game_screen.gd" id="1"]
-[ext_resource type="Script" path="res://scripts/aquarium/aquarium_board.gd" id="2"]
-[ext_resource type="Texture2D" path="res://assets/aquarium/reef.svg" id="3"]
-[ext_resource type="Shader" path="res://scripts/aquarium/aquarium_ocean.gdshader" id="4"]
+[ext_resource type="PackedScene" path="res://scenes/components/glass_puzzle.tscn" id="1"]
+[ext_resource type="Script" path="res://scripts/aquarium/aquarium_game_screen.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/aquarium/aquarium_board.gd" id="3"]
+[ext_resource type="Texture2D" path="res://assets/aquarium/reef.svg" id="4"]
+[ext_resource type="Shader" path="res://scripts/aquarium/aquarium_ocean.gdshader" id="5"]
 
 [sub_resource type="ShaderMaterial" id="Ocean"]
 resource_local_to_scene = true
-shader = ExtResource("4")
+shader = ExtResource("5")
 
-[sub_resource type="FontVariation" id="Heading"]
-variation_embolden = 0.7
+[node name="AquariumGame" instance=ExtResource("1")]
+script = ExtResource("2")
 
-[node name="AquariumGame" type="PanelContainer"]
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-script = ExtResource("1")
-
-[node name="Ocean" type="TextureRect" parent="."]
+[node name="Ocean" type="TextureRect" parent="." index=0]
 unique_name_in_owner = true
 material = SubResource("Ocean")
 layout_mode = 2
 mouse_filter = 2
-texture = ExtResource("3")
+texture = ExtResource("4")
 expand_mode = 1
 
-[node name="MarginContainer" type="MarginContainer" parent="."]
-theme_override_constants/margin_left = 16
-theme_override_constants/margin_top = 20
-theme_override_constants/margin_right = 16
-theme_override_constants/margin_bottom = 16
+[node name="Layout" parent="MarginContainer" index=0]
+accent = Color(0.47, 0.9, 1, 1)
 
-[node name="Layout" type="VBoxContainer" parent="MarginContainer"]
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="TopBar" type="HBoxContainer" parent="MarginContainer/Layout"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="BackButton" type="Button" parent="MarginContainer/Layout/TopBar"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "←"
-
-[node name="SizeLabel" type="Label" parent="MarginContainer/Layout/TopBar"]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-horizontal_alignment = 1
-
-[node name="TimerLabel" type="Label" parent="MarginContainer/Layout/TopBar"]
-unique_name_in_owner = true
-layout_mode = 2
-custom_minimum_size = Vector2(64, 0)
-horizontal_alignment = 1
-text = "0:00"
-
-[node name="PauseButton" type="Button" parent="MarginContainer/Layout/TopBar"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "⏸"
-tooltip_text = "Pause"
-
-[node name="SettingsButton" type="Button" parent="MarginContainer/Layout/TopBar"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "⚙"
-
-[node name="TopSpace" type="Control" parent="MarginContainer/Layout"]
-layout_mode = 2
-size_flags_vertical = 3
-
-[node name="Title" type="Label" parent="MarginContainer/Layout"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_fonts/font = SubResource("Heading")
-theme_override_font_sizes/font_size = 38
+[node name="Title" parent="MarginContainer/Layout/Header" index=1]
 text = "Aquarium"
-horizontal_alignment = 1
 
-[node name="StatusLabel" type="Label" parent="MarginContainer/Layout"]
-unique_name_in_owner = true
-layout_mode = 2
-horizontal_alignment = 1
-
-[node name="BoardArea" type="Control" parent="MarginContainer/Layout"]
-layout_mode = 2
-size_flags_vertical = 3
-size_flags_stretch_ratio = 7.0
+[node name="ProgressMeter" parent="MarginContainer/Layout/Header/ProgressPanel/Counts" index=1]
+accessibility_name = "Lines matched"
 
 [node name="AquariumBoard" type="Control" parent="MarginContainer/Layout/BoardArea"]
 unique_name_in_owner = true
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-script = ExtResource("2")
-
-[node name="Guide" type="Label" parent="MarginContainer/Layout"]
-unique_name_in_owner = true
 layout_mode = 2
-theme_override_font_sizes/font_size = 15
-text = "Tap dry cells to fill. Tap water to drain."
-horizontal_alignment = 1
+script = ExtResource("3")
 
-[node name="Controls" type="HBoxContainer" parent="MarginContainer/Layout"]
-layout_mode = 2
-theme_override_constants/separation = 12
-alignment = 1
+[node name="Tools" parent="MarginContainer/Layout/Deck" index=1]
+visible = false
 
-[node name="UndoButton" type="Button" parent="MarginContainer/Layout/Controls"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(122, 48)
-layout_mode = 2
-text = "Undo"
-
-[node name="RedoButton" type="Button" parent="MarginContainer/Layout/Controls"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(122, 48)
-layout_mode = 2
-text = "Redo"
-
-[node name="BottomSpace" type="Control" parent="MarginContainer/Layout"]
-layout_mode = 2
-size_flags_vertical = 3
+[node name="HintButton" parent="MarginContainer/Layout/Deck/Actions" index=2]
+visible = false

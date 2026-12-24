@@ -29,8 +29,6 @@ const STAR: Array[Vector2] = [
 	Vector2(-HALF_WIDTH, 0.25), Vector2(-HALF_WIDTH / 3, 0.25),
 ]
 
-const EMISSION_BASE: float = 1.5
-const EMISSION_PEAK: float = 4.0
 const PULSE_FREQ_FAR: float = 0.4
 const PULSE_FREQ_MID: float = 1.2
 const PULSE_FREQ_NEAR: float = 2.5
@@ -39,7 +37,7 @@ var _player_goal: Vector3 = Vector3.ZERO
 var _goal_targets: Array[Vector3] = []
 var _arena_length: float = 30.0
 var _reset_position: Vector3 = Vector3.ZERO
-var _puck_material := StandardMaterial3D.new()
+var _puck_material := ShaderMaterial.new()
 var _pulse_time: float = 0.0
 
 ## Set by CaromSimBridge.register_puck() — null until registered.
@@ -47,8 +45,7 @@ var _bridge: CaromSimBridge = null
 
 
 func _ready() -> void:
-	_puck_material.emission_enabled = true
-	_puck_material.roughness = 0.2
+	_puck_material.shader = preload("res://carom/shaders/crystal.gdshader")
 	_update_pulse(0.0)
 	var rim := MeshInstance3D.new()
 	rim.position.y = 0.09
@@ -65,6 +62,9 @@ func get_outline() -> Array[Vector2]:
 func _build_rim(outline: Array[Vector2]) -> ArrayMesh:
 	const HEIGHT := Vector3(0, 0.12, 0)
 	const INNER_SCALE := 0.76
+	# U runs across the bevel on the top face. V measures height on the sides.
+	var face := PackedVector2Array([Vector2.DOWN, Vector2.ONE, Vector2.ONE, Vector2.DOWN])
+	var side := PackedVector2Array([Vector2.ZERO, Vector2.DOWN, Vector2.DOWN, Vector2.ZERO])
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	surface.set_smooth_group(-1)
@@ -73,10 +73,10 @@ func _build_rim(outline: Array[Vector2]) -> ArrayMesh:
 		var b := Vector3(outline[i].x, 0, outline[i].y)
 		var inner_a := a * INNER_SCALE
 		var inner_b := b * INNER_SCALE
-		surface.add_triangle_fan([a + HEIGHT, inner_a + HEIGHT, inner_b + HEIGHT, b + HEIGHT])
-		surface.add_triangle_fan([a, a + HEIGHT, b + HEIGHT, b])
-		surface.add_triangle_fan([inner_a, inner_b, inner_b + HEIGHT, inner_a + HEIGHT])
-		surface.add_triangle_fan([a, b, inner_b, inner_a])
+		surface.add_triangle_fan([a + HEIGHT, inner_a + HEIGHT, inner_b + HEIGHT, b + HEIGHT], face)
+		surface.add_triangle_fan([a, a + HEIGHT, b + HEIGHT, b], side)
+		surface.add_triangle_fan([inner_b, inner_b + HEIGHT, inner_a + HEIGHT, inner_a], side)
+		surface.add_triangle_fan([a, b, inner_b, inner_a], face)
 	surface.generate_normals()
 	return surface.commit()
 
@@ -130,20 +130,14 @@ func _update_pulse(delta: float) -> void:
 	var fraction := dist / _arena_length if _arena_length > 0.0 else 1.0
 
 	if fraction >= 0.4:
-		# Far from player's goal — static cyan
-		_puck_material.emission_energy_multiplier = EMISSION_BASE
-		_puck_material.albedo_color = Color(0.01, 0.06, 0.08, 1.0)
-		_puck_material.emission = Color(0.1, 0.7, 0.8, 1.0)
+		_puck_material.set_shader_parameter("pulse", 0.0)
 		_pulse_time = 0.0
 		return
 
 	var freq := _get_pulse_frequency(fraction)
 	_pulse_time = fmod(_pulse_time + delta * freq * TAU, TAU)
 	var t := (sin(_pulse_time) + 1.0) * 0.5
-	_puck_material.emission_energy_multiplier = lerpf(EMISSION_BASE, EMISSION_PEAK, t)
-	var albedo_t := lerpf(0.02, 0.06, t)
-	_puck_material.albedo_color = Color(albedo_t * 0.5, albedo_t * 3.0, albedo_t * 3.5, 1.0)
-	_puck_material.emission = Color(0.1 + t * 0.4, 0.7 + t * 0.2, 0.8 + t * 0.1, 1.0)
+	_puck_material.set_shader_parameter("pulse", t)
 
 
 func _get_pulse_frequency(fraction: float) -> float:

@@ -30,11 +30,14 @@ var cell_color: Color = Color.TRANSPARENT  # User-applied color coding
 ## Killer Sudoku: target sum label shown in the top-left corner.
 ## 0 = not a cage anchor; positive = display this sum.
 var cage_anchor_sum: int = 0
+var cage_edges: Array[bool] = [false, false, false, false]
 var show_diagonals := false
 var thermo_in := Vector2.ZERO
 var thermo_out := Vector2.ZERO
 var dots: Array[int] = [0, 0, 0, 0]
 
+static var _digit_font := MenuStyle.bold()
+var _digit_scale := 1.0
 var _bounce_tween: Tween
 var _flash_tween: Tween
 var _select_tween: Tween
@@ -57,13 +60,13 @@ func _ready() -> void:
 	gui_input.connect(_on_gui_input)
 
 
-func setup(cell_index: int, p_grid_size: int = 9, p_sym_count: int = 9) -> void:
+func setup(cell_index: int, spec: SudokuGridSpec) -> void:
 	index = cell_index
-	grid_size = p_grid_size
-	sym_count = p_sym_count
+	grid_size = spec.size
+	sym_count = spec.sym_max
 	row = index / grid_size
 	col = index % grid_size
-	box = (row / 3) * 3 + col / 3
+	box = (row / spec.region_h) * (grid_size / spec.region_w) + col / spec.region_w
 
 
 func set_value(val: int, given: bool = false) -> void:
@@ -72,7 +75,8 @@ func set_value(val: int, given: bool = false) -> void:
 	is_error = false
 	if val != 0:
 		pencil_marks.clear()
-	_play_bounce()
+	if not given:
+		_play_bounce()
 	queue_redraw()
 
 
@@ -189,6 +193,8 @@ func _set_same_color_alpha(val: float) -> void:
 
 
 func set_multi_selected(selected: bool) -> void:
+	if is_multi_selected == selected:
+		return
 	is_multi_selected = selected
 	queue_redraw()
 
@@ -202,9 +208,13 @@ func _play_bounce() -> void:
 	if _bounce_tween and _bounce_tween.is_running():
 		_bounce_tween.kill()
 	_bounce_tween = create_tween()
-	pivot_offset = size / 2.0
-	_bounce_tween.tween_property(self, "scale", Vector2(1.15, 1.15), 0.05)
-	_bounce_tween.tween_property(self, "scale", Vector2.ONE, 0.1)
+	_bounce_tween.tween_method(_set_digit_scale, 1.0, 1.15, 0.05)
+	_bounce_tween.tween_method(_set_digit_scale, 1.15, 1.0, 0.1)
+
+
+func _set_digit_scale(factor: float) -> void:
+	_digit_scale = factor
+	queue_redraw()
 
 
 func flash(color: Color, duration: float) -> void:
@@ -241,154 +251,174 @@ func _on_gui_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
-	var tm := AppTheme
-	var cell_size := size
-
-	# Background
-	var bg_color: Color
-	var base_color: Color
-	if is_given:
-		base_color = tm.get_color("cell_given")
-	else:
-		base_color = tm.get_color("cell_background")
-
-	if is_multi_selected:
-		if cell_color != Color.TRANSPARENT:
-			bg_color = cell_color.lerp(tm.get_color("cell_selected"), 0.5)
-		else:
-			bg_color = tm.get_color("cell_selected")
-	elif cell_color != Color.TRANSPARENT:
-		bg_color = cell_color
-		if _select_alpha > 0.0:
-			bg_color = bg_color.lerp(tm.get_color("cell_selected"), 0.5 * _select_alpha)
-		elif _same_color_alpha > 0.0:
-			bg_color = bg_color.lightened(0.15 * _same_color_alpha)
-	elif _select_alpha > 0.0:
-		bg_color = base_color.lerp(tm.get_color("cell_selected"), _select_alpha)
-	elif _same_num_alpha > 0.0 and value != 0:
-		bg_color = base_color.lerp(tm.get_color("cell_same_number"), _same_num_alpha)
-	elif _highlight_alpha > 0.0:
-		bg_color = base_color.lerp(tm.get_color("cell_highlighted"), _highlight_alpha)
-	else:
-		bg_color = base_color
-
-	if is_error:
-		bg_color = bg_color.lerp(tm.get_color("cell_error"), 0.6)
-
-	# Apply flash overlay if active
-	if _flash_alpha > 0.0:
-		bg_color = bg_color.lerp(_flash_base_color, _flash_alpha)
-
-	draw_rect(Rect2(Vector2.ZERO, cell_size), bg_color)
-	_draw_variant_clues(bg_color)
-
-	# Determine if we need contrasting text (when cell has a user-applied color)
-	var has_custom_color := cell_color != Color.TRANSPARENT
+	if size.x < 1.0:
+		return
+	var bg := _draw_face()
+	_draw_variant_clues(bg)
+	var ink := MenuStyle.on_accent(bg)
+	if cage_anchor_sum or cage_edges.has(true):
+		_draw_cage(ink)
 	var on_clue := thermo_in != Vector2.ZERO or thermo_out != Vector2.ZERO \
-			or (show_diagonals and (row == col or row + col == 8))
+			or (show_diagonals and (row == col or row + col == grid_size - 1))
+	if value:
+		if cell_color == Color.TRANSPARENT and not is_error:
+			ink = AppTheme.get_color("text_given" if is_given else "text_placed")
+		var center := size * 0.5
+		if cage_anchor_sum:
+			center += size * Vector2(0.055, 0.09)
+		var factor := 0.54 if cage_anchor_sum else 0.63
+		var outline := maxi(2, roundi(size.y * 0.055)) if on_clue else 0
+		_draw_digit(str(value), center, roundi(size.y * factor * _digit_scale), ink, bg, outline)
+	elif not pencil_marks.is_empty():
+		_draw_notes(ink, bg, on_clue)
 
-	# Draw number or pencil marks
-	if value != 0:
-		var text_color: Color
+
+func _draw_face() -> Color:
+	var neon := AppTheme.is_neon
+	var base := AppTheme.get_color("cell_background")
+	var accent := AppTheme.get_color("grid_line_thick").clamp()
+	var secondary := AppTheme.get_color("text_placed").clamp()
+	var placed := value != 0 and not is_given
+	var fill := Color.TRANSPARENT
+	if cell_color != Color.TRANSPARENT:
+		fill = cell_color
+	else:
+		if placed:
+			fill = base.lerp(secondary, 0.18) if neon else AppTheme.get_color("cell_given")
+		if _highlight_alpha > 0:
+			var highlight := AppTheme.get_color("cell_highlighted")
+			if neon:
+				highlight = base.lerp(secondary, 0.23) if placed else base.lerp(accent, 0.29)
+			fill = base.blend(fill).lerp(highlight, _highlight_alpha)
+
+	var rect := Rect2(Vector2.ZERO, size).grow(-size.x * 0.076)
+	var radius := roundi(size.x * 0.14)
+	var selection := 1.0 if is_multi_selected else _select_alpha
+	var match_alpha := maxf(_same_num_alpha, _same_color_alpha)
+	var key := AppTheme.get_color("cell_selected")
+	var rim := Color.TRANSPARENT
+	if selection > 0:
+		if cell_color == Color.TRANSPARENT:
+			fill = base.blend(fill).lerp(key, selection)
+		rim = MenuStyle.on_accent(base.blend(fill))
+	elif match_alpha > 0:
+		var match_color := secondary.lerp(accent, 0.35) if neon else MenuStyle.accent()
+		rim = Color(match_color, match_alpha)
+		if fill == Color.TRANSPARENT:
+			fill = Color(key, 0.42 * match_alpha)
+	if is_error:
+		fill = AppTheme.get_color("cell_error")
+		if neon:
+			fill = fill.lerp(AppTheme.get_color("text_error").clamp(), 0.35)
+		rim = MenuStyle.on_accent(fill)
+	if _flash_alpha > 0:
+		fill = base.blend(fill).lerp(_flash_base_color, _flash_alpha)
+	if fill.a > 0 or rim.a > 0:
+		var panel := MenuStyle.panel(fill, radius, rim)
+		if rim.a > 0:
+			panel.set_border_width_all(maxi(2, roundi(size.x * 0.055)))
+		elif placed and neon:
+			panel.border_color = Color(secondary.lightened(0.26), 0.55)
+			panel.border_width_top = maxi(1, roundi(size.y * 0.035))
+			panel.border_width_left = 1
+		draw_style_box(panel, rect)
 		if is_error:
-			text_color = tm.get_color("text_error")
-		elif has_custom_color:
-			# Use dark text on light colored backgrounds for contrast
-			text_color = Color(0.1, 0.1, 0.1) if bg_color.get_luminance() > 0.5 else Color(0.95, 0.95, 0.95)
-		elif is_given:
-			text_color = tm.get_color("text_given")
-		else:
-			text_color = tm.get_color("text_placed")
+			draw_line(size * Vector2(0.34, 0.81), size * Vector2(0.66, 0.81), rim, size.y * 0.05)
+	return base.blend(fill)
 
-		var font := ThemeDB.fallback_font
-		var font_size := int(cell_size.y * 0.6)
-		var text := str(value)
-		var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
-		var pos := (cell_size - text_size) / 2.0
-		pos.y += text_size.y * 0.85
-		if on_clue:
-			draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 2, bg_color)
-		draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
-	elif pencil_marks.size() > 0:
-		var pencil_font := ThemeDB.fallback_font
-		var pencil_size := int(cell_size.y * 0.28)
-		var pencil_color: Color
-		if has_custom_color:
-			pencil_color = Color(0.2, 0.2, 0.2) if bg_color.get_luminance() > 0.5 else Color(0.85, 0.85, 0.85)
-		else:
-			pencil_color = tm.get_color("text_pencil")
-		if on_clue:
-			pencil_color = pencil_color.lerp(Color.BLACK if bg_color.get_luminance() > 0.5 else Color.WHITE, 0.45)
-		# Pencil-mark grid: 3 columns, ceil(sym_count/3) rows.
-		var pm_cols := 3
-		var pm_rows := int(ceil(float(sym_count) / float(pm_cols)))
-		var cell_w := cell_size.x / float(pm_cols)
-		var cell_h := cell_size.y / float(pm_rows)
-		# When a cage sum label occupies the top-left corner, nudge mark 1 to avoid overlap.
-		var sum_label_w := int(cell_size.y * 0.22) * (2 if cage_anchor_sum >= 10 else 1)
-		for mark in pencil_marks:
-			var pm_col := (mark - 1) % pm_cols
-			var pm_row := (mark - 1) / pm_cols
-			var pencil_text := str(mark)
-			var pencil_text_size := pencil_font.get_string_size(pencil_text, HORIZONTAL_ALIGNMENT_CENTER, -1, pencil_size)
-			var px := pm_col * cell_w + (cell_w - pencil_text_size.x) / 2.0
-			var py := pm_row * cell_h + (cell_h + pencil_text_size.y * 0.7) / 2.0
-			# Nudge mark 1 (top-left grid cell) right when the cage sum label is present
-			if mark == 1 and cage_anchor_sum > 0:
-				px += sum_label_w * 0.5
-			# Keep the four middle-edge notes clear of Kropki dots.
-			if mark == 4 and dots[SIDE_LEFT]:
-				px += cell_w * 0.25
-			elif mark == 6 and dots[SIDE_RIGHT]:
-				px -= cell_w * 0.25
-			elif mark == 2 and dots[SIDE_TOP]:
-				py += cell_h * 0.3
-			elif mark == 8 and dots[SIDE_BOTTOM]:
-				py -= cell_h * 0.3
-			if on_clue:
-				draw_string_outline(pencil_font, Vector2(px, py), pencil_text, HORIZONTAL_ALIGNMENT_LEFT, -1, pencil_size, 1, bg_color)
-			draw_string(pencil_font, Vector2(px, py), pencil_text, HORIZONTAL_ALIGNMENT_LEFT, -1, pencil_size, pencil_color)
 
-	# Killer Sudoku: sum label in the top-left corner of the anchor cell
-	if cage_anchor_sum > 0:
-		var sum_font := ThemeDB.fallback_font
-		var sum_font_size := int(cell_size.y * 0.22)
-		var sum_text := str(cage_anchor_sum)
-		var sum_color: Color
-		if bg_color.get_luminance() > 0.55:
-			sum_color = Color(0.2, 0.2, 0.4, 0.85)
+func _draw_digit(text: String, center: Vector2, pixels: int, ink: Color, bg: Color, outline: int) -> void:
+	var width := _digit_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	var origin := center + Vector2(-width, _digit_font.get_ascent(pixels) - _digit_font.get_descent(pixels)) * 0.5
+	if outline:
+		draw_string_outline(_digit_font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, outline, bg)
+	draw_string(_digit_font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, ink)
+
+
+func _draw_notes(ink: Color, bg: Color, on_clue: bool) -> void:
+	var rows := ceili(sym_count / 3.0)
+	var inset := size.x * (0.135 if cage_edges.has(true) else 0.115)
+	var slot := (size - Vector2.ONE * 2 * inset) / Vector2(3, rows)
+	var pixels := roundi(minf(slot.x, slot.y) * 1.15)
+	for mark in pencil_marks:
+		var center := Vector2.ONE * inset + slot * (Vector2((mark - 1) % 3, (mark - 1) / 3) + Vector2.ONE * 0.5)
+		var font_size := pixels
+		# Only the first row shares space with the sum; keep 4-9 in their usual places.
+		if cage_anchor_sum and mark <= 3:
+			var left := _sum_tag_rect().end.x
+			var pitch := (size.x - left - inset) / 3
+			center.x = left + pitch * (mark - 0.5)
+			font_size = mini(pixels, roundi(pitch * 1.5))
+		# Keep edge notes clear of Kropki dots shared with adjacent cells.
+		if mark == 4 and dots[SIDE_LEFT]:
+			center.x += slot.x * 0.14
+		elif mark == 6 and dots[SIDE_RIGHT]:
+			center.x -= slot.x * 0.14
+		elif mark == 2 and dots[SIDE_TOP]:
+			center.y += slot.y * 0.14
+		elif mark == 8 and dots[SIDE_BOTTOM]:
+			center.y -= slot.y * 0.14
+		_draw_digit(str(mark), center, font_size, ink, bg, roundi(size.y * 0.05) if on_clue else 0)
+
+
+func _sum_tag_rect() -> Rect2:
+	var width := 0.31 if cage_anchor_sum < 10 else 0.44
+	return Rect2(size * Vector2(0.06, 0.055), size * Vector2(width, 0.30))
+
+
+func _draw_cage(ink: Color) -> void:
+	var inset := size.x * 0.095
+	var dash := size.x * 0.087
+	var width := maxf(1.5, size.x * 0.031)
+	for side in 4:
+		if not cage_edges[side]:
+			continue
+		var start := Vector2.ZERO
+		var end := size
+		if side == SIDE_TOP or side == SIDE_BOTTOM:
+			start.y = inset if side == SIDE_TOP else size.y - inset
+			end.y = start.y
+			start.x = inset if cage_edges[SIDE_LEFT] else 0.0
+			end.x -= inset if cage_edges[SIDE_RIGHT] else 0.0
 		else:
-			sum_color = Color(0.85, 0.85, 1.0, 0.85)
-		draw_string(sum_font, Vector2(2.0, sum_font_size + 1.0), sum_text,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, sum_font_size, sum_color)
+			start.x = inset if side == SIDE_LEFT else size.x - inset
+			end.x = start.x
+			start.y = inset if cage_edges[SIDE_TOP] else 0.0
+			end.y -= inset if cage_edges[SIDE_BOTTOM] else 0.0
+		draw_dashed_line(start, end, ink, width, dash)
+	if cage_anchor_sum:
+		var tag := _sum_tag_rect()
+		var fill := AppTheme.get_color("button_bg") if AppTheme.is_neon else Color("10092e")
+		draw_style_box(MenuStyle.panel(fill, 3), tag)
+		_draw_digit(str(cage_anchor_sum), tag.get_center(), roundi(size.y * 0.27), MenuStyle.on_accent(fill), Color.TRANSPARENT, 0)
 
 
 func _draw_variant_clues(background: Color) -> void:
 	var center := size * 0.5
-	var ink := Color.BLACK if background.get_luminance() > 0.45 else Color.WHITE
+	var ink := MenuStyle.on_accent(background)
 	if show_diagonals:
-		var line := background.lerp(ink, 0.10)
+		var line := background.lerp(ink, 0.26)
 		if row == col:
-			draw_line(Vector2.ONE, size - Vector2.ONE, line, 1.0, true)
-		if row + col == 8:
-			draw_line(Vector2(1, size.y - 1), Vector2(size.x - 1, 1), line, 1.0, true)
+			draw_line(Vector2.ZERO, size, line, size.x * 0.043, true)
+		if row + col == grid_size - 1:
+			draw_line(Vector2(0, size.y), Vector2(size.x, 0), line, size.x * 0.043, true)
 	if thermo_in != Vector2.ZERO or thermo_out != Vector2.ZERO:
 		# Use a solid tint so overlapping strokes don't darken bends or tips.
-		var stem := background.lerp(ink, 0.19)
+		var stem := background.lerp(ink, 0.36)
 		var width := size.x * 0.13
 		for direction in [thermo_in, thermo_out]:
 			if direction != Vector2.ZERO:
-				draw_line(center, center + direction * (center - Vector2.ONE), stem, width, true)
+				draw_line(center, center + direction * center, stem, width, true)
 		if thermo_in == Vector2.ZERO:
 			var radius := size.x * 0.30
 			draw_circle(center, radius, background.lerp(ink, 0.07), true, -1.0, true)
-			draw_circle(center, radius, background.lerp(ink, 0.38), false, 1.5, true)
+			draw_circle(center, radius, background.lerp(ink, 0.64), false, size.x * 0.053, true)
 		elif thermo_in != -thermo_out:
 			draw_circle(center, width / 2.0, stem, true, -1.0, true)
 	if dots[SIDE_LEFT]:
-		_draw_dot(Vector2(-1, center.y), dots[SIDE_LEFT])
+		_draw_dot(Vector2(0, center.y), dots[SIDE_LEFT])
 	if dots[SIDE_TOP]:
-		_draw_dot(Vector2(center.x, -1), dots[SIDE_TOP])
+		_draw_dot(Vector2(center.x, 0), dots[SIDE_TOP])
 
 
 func _draw_dot(pos: Vector2, kind: int) -> void:
