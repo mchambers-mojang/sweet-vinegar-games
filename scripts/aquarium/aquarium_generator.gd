@@ -2,7 +2,7 @@ class_name AquariumGenerator
 extends RefCounted
 
 
-static func generate(size: int, puzzle_seed: int) -> Dictionary:
+static func generate(size: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> Dictionary:
 	if not AquariumLogic.TANK_COUNTS.has(size):
 		push_error("Aquarium: unsupported size %d" % size)
 		return {}
@@ -14,6 +14,8 @@ static func generate(size: int, puzzle_seed: int) -> Dictionary:
 	for cell in size * size:
 		adjacent.append(AquariumLogic.neighbors(cell, size))
 	for _attempt in 100:
+		if cancel_check.is_valid() and cancel_check.call():
+			return {}
 		var tanks := _partition(size, tank_count, rng, adjacent)
 		if tanks.is_empty():
 			continue
@@ -28,6 +30,8 @@ static func generate(size: int, puzzle_seed: int) -> Dictionary:
 		board.tanks = tanks
 		# Try more waterlines on the same layout before rebuilding a large grid.
 		for _trial in (64 if advanced else 12):
+			if cancel_check.is_valid() and cancel_check.call():
+				return {}
 			var partial := 0
 			board.levels.clear()
 			for tank in tank_count:
@@ -45,7 +49,10 @@ static func generate(size: int, puzzle_seed: int) -> Dictionary:
 				continue
 			board.row_targets = board.row_counts.duplicate()
 			board.column_targets = board.column_counts.duplicate()
-			if AquariumSolver.solve(board).size() == 1:
+			var solutions := AquariumSolver.solve(board, cancel_check)
+			if cancel_check.is_valid() and cancel_check.call():
+				return {}
+			if solutions.size() == 1:
 				board.levels = empty
 				return board.board_state()
 	push_error("Aquarium: could not generate a unique %dx%d puzzle (seed %d)" % [size, size, puzzle_seed])

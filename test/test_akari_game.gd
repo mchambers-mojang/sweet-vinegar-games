@@ -26,6 +26,7 @@ func before_each() -> void:
 
 
 func after_each() -> void:
+	PuzzlePrefetchCache.clear()
 	PlayerIdentity.leaderboard_data_enabled = _submission_enabled
 	GameStatsManager.clear_all()
 	GameSaveManager.save_path = _save_path

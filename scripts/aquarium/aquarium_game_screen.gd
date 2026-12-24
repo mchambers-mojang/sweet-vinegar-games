@@ -6,8 +6,11 @@ var logic := AquariumLogic.new()
 var is_paused := false
 var _size := 5
 var _water_redraw_accum: float = 0.0
+var _async_gen := AsyncPuzzleGenerator.new()
+var _pending_puzzle: Dictionary = {}
 
 @onready var board: AquariumBoard = %AquariumBoard
+@onready var status: Label = %Status
 @onready var undo_button: Button = %UndoButton
 @onready var redo_button: Button = %RedoButton
 @onready var pause_button: Button = %PauseButton
@@ -63,13 +66,55 @@ func launch(params: LaunchParams) -> void:
 
 func start_new_game(n: int, preset_seed: int = 0) -> void:
 	_suppress_auto_resume = true
+	_async_gen.cancel()
 	if n != 0 and not AquariumLogic.SIZE_NAMES.has(n):
 		push_warning("Aquarium: unsupported size %d; starting Quick instead" % n)
 	_size = n if AquariumLogic.SIZE_NAMES.has(n) else 5
-	begin_session({}, preset_seed)
+	logic = AquariumLogic.new()
+	_pending_puzzle = {}
+	%Title.text = "Aquarium  ·  %d×%d" % [_size, _size]
+	_refresh()
+
+	if preset_seed == 0:
+		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), _size))
+		if not cached.is_empty() and cached.get("result") is Dictionary:
+			var data := cached["result"] as Dictionary
+			if not data.is_empty():
+				%SettingsButton.disabled = false
+				_pending_puzzle = data
+				begin_session({}, int(cached["seed"]))
+				return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+
+	var sz := _size
+	var gen_seed := preset_seed if preset_seed != 0 else PuzzlePrefetchCache.create_seed()
+	%SettingsButton.disabled = true
+	_async_gen.animate_label(self, status, "Generating")
+	_async_gen.start(
+		func(is_cancelled: Callable) -> Dictionary:
+			return AquariumGenerator.generate(sz, gen_seed, is_cancelled),
+		func(result: Variant) -> void:
+			_on_generation_done(result, gen_seed)
+	)
+
+
+func _on_generation_done(result: Variant, gen_seed: int) -> void:
+	if _async_gen.is_cancelled():
+		return
+	%SettingsButton.disabled = false
+	var puzzle: Dictionary = result if result is Dictionary else {}
+	if puzzle.is_empty():
+		%Layout.set_status("Couldn't build a puzzle. Go back and try again.", "text_error")
+		return
+	_pending_puzzle = puzzle
+	begin_session({}, gen_seed)
 
 
 func resume_game(data: Dictionary) -> void:
+	_suppress_auto_resume = true
+	_async_gen.cancel()
+	%SettingsButton.disabled = false
 	_size = int(data["size"])
 	begin_session(data)
 
@@ -104,7 +149,14 @@ func _get_crash_state() -> Dictionary:
 
 
 func _setup_game(saved_data: Dictionary) -> void:
-	var puzzle := saved_data if not saved_data.is_empty() else AquariumGenerator.generate(_size, random_seed)
+	var puzzle: Dictionary
+	if not saved_data.is_empty():
+		puzzle = saved_data
+	elif not _pending_puzzle.is_empty():
+		puzzle = _pending_puzzle
+		_pending_puzzle = {}
+	else:
+		puzzle = AquariumGenerator.generate(_size, random_seed)
 	if puzzle.is_empty():
 		%Layout.set_status("Couldn't build a puzzle. Go back and try again.", "text_error")
 		return
@@ -169,9 +221,16 @@ func _on_pause() -> void:
 
 
 func _on_back() -> void:
+	_async_gen.cancel()
+	%SettingsButton.disabled = false
 	if _is_initialized() and not logic.is_completed:
 		_save_current_state()
 	navigate_to_menu(Scenes.AQUARIUM_MENU)
+
+
+func _exit_tree() -> void:
+	_async_gen.cancel()
+	super._exit_tree()
 
 
 func _refresh() -> void:
@@ -200,7 +259,19 @@ func _handle_win() -> void:
 			"size": _size, "elapsed_time": elapsed_time})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, Color(0.0, 1.5, 2.0), grid.size.x)
+	_warm_next_puzzle()
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
+
+
+func _warm_next_puzzle() -> void:
+	var sz := _size
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), sz),
+		next_seed,
+		func(is_cancelled: Callable) -> Dictionary:
+			return AquariumGenerator.generate(sz, next_seed, is_cancelled)
+	)
 
 
 func _show_win_dialog() -> void:

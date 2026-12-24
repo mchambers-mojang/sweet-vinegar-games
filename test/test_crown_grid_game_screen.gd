@@ -157,6 +157,10 @@ class TestCrownGridScreen extends CrownGridGameScreen:
 		pass
 
 
+func after_each() -> void:
+	PuzzlePrefetchCache.clear()
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------

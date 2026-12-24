@@ -3,6 +3,7 @@ extends GameScreen
 var logic: ChargeGridLogic
 var is_paused := false
 var _generation_seed := 0
+var _async_gen := AsyncPuzzleGenerator.new()
 
 @onready var board: ChargeGridBoard = %ChargeGridBoard
 @onready var status: Label = %Status
@@ -64,16 +65,49 @@ func launch(params: LaunchParams) -> void:
 
 func start_new_game(tier: int, preset_seed := -1) -> void:
 	_suppress_auto_resume = true
+	_async_gen.cancel()
 	if tier < 0 or tier >= ChargeGridLogic.SIZES.size():
 		push_warning("Charge Grid: unknown tier %d, using Easy" % tier)
 		tier = 0
-	_generation_seed = preset_seed if preset_seed >= 0 else _create_session_seed()
-	logic = ChargeGridGenerator.generate(tier, _generation_seed)
-	begin_session({}, _generation_seed)
+	logic = null
+	_refresh()
+
+	if preset_seed < 0:
+		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), tier))
+		if not cached.is_empty() and cached.get("result") is ChargeGridLogic:
+			_generation_seed = int(cached["seed"])
+			logic = cached["result"] as ChargeGridLogic
+			begin_session({}, _generation_seed)
+			return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+
+	_generation_seed = preset_seed if preset_seed >= 0 else PuzzlePrefetchCache.create_seed()
+	var gen_seed := _generation_seed
+	_async_gen.animate_label(self, status, "Generating")
+	_async_gen.start(
+		func(is_cancelled: Callable) -> ChargeGridLogic:
+			return ChargeGridGenerator.generate(tier, gen_seed, is_cancelled),
+		func(result: Variant) -> void:
+			_on_generation_done(result, gen_seed)
+	)
+
+
+func _on_generation_done(result: Variant, gen_seed: int) -> void:
+	if _async_gen.is_cancelled():
+		return
+	var generated := result as ChargeGridLogic
+	if generated == null:
+		%Layout.set_status("Could not build this puzzle. Return to the menu to try again.", "text_error")
+		return
+	_generation_seed = gen_seed
+	logic = generated
+	begin_session({}, gen_seed)
 
 
 func resume_game(data: Dictionary) -> void:
 	_suppress_auto_resume = true
+	_async_gen.cancel()
 	logic = ChargeGridLogic.from_state(data)
 	if not logic:
 		%Layout.set_status("Could not load this board. Start a new puzzle.", "text_error")
@@ -235,9 +269,15 @@ func _on_pause() -> void:
 
 
 func _on_back() -> void:
+	_async_gen.cancel()
 	if logic and not logic.is_completed:
 		_save_current_state()
 	navigate_to_menu(Scenes.CHARGE_GRID_MENU)
+
+
+func _exit_tree() -> void:
+	_async_gen.cancel()
+	super._exit_tree()
 
 
 func _handle_win() -> void:
@@ -250,7 +290,18 @@ func _handle_win() -> void:
 			"elapsed_time": elapsed_time, "hints_used": logic.hints_used})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, ChargeGridBoard.MINT, grid.size.x)
+	_warm_next_puzzle(tier)
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
+
+
+func _warm_next_puzzle(tier: int) -> void:
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), tier),
+		next_seed,
+		func(is_cancelled: Callable) -> ChargeGridLogic:
+			return ChargeGridGenerator.generate(tier, next_seed, is_cancelled)
+	)
 
 
 func _show_win_dialog() -> void:
