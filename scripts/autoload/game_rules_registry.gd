@@ -269,6 +269,23 @@ func _register_builtin_schemas() -> void:
 	var blockudoku_scenes: Array[String] = [Scenes.BLOCKUDOKU_MENU, Scenes.BLOCKUDOKU_GAME]
 	_register_builtin_schema("blockudoku", "Blockudoku Shapes", blockudoku_descriptors, blockudoku_scenes)
 
+	var crown_grid_descriptors: Array[Dictionary] = [
+		{
+			"key": "auto_mark",
+			"label": "Auto-mark blocked squares",
+			"type": "bool",
+			"default": false,
+		},
+		{
+			"key": "strict_assistance",
+			"label": "Reject incorrect crowns",
+			"type": "bool",
+			"default": false,
+		},
+	]
+	_register_builtin_schema("crown_grid", "Crown Grid", crown_grid_descriptors,
+			[Scenes.CROWN_GRID_MENU, Scenes.CROWN_GRID_GAME])
+
 	var number_path_descriptors: Array[Dictionary] = [
 		{
 			"key": "checkpoint_style",

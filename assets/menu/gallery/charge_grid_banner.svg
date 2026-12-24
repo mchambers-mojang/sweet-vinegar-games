@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="392" viewBox="0 0 768 392">
+  <defs>
+    <radialGradient id="field" cx=".77" cy=".47" r=".56">
+      <stop stop-color="#4197ef"/>
+      <stop offset=".6" stop-color="#193984"/>
+      <stop offset="1" stop-color="#07132b"/>
+    </radialGradient>
+    <radialGradient id="pulse">
+      <stop stop-color="#e5fffb"/>
+      <stop offset=".35" stop-color="#1cfbef" stop-opacity=".74"/>
+      <stop offset="1" stop-color="#21c9ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="flare">
+      <stop stop-color="#fffca5"/>
+      <stop offset=".38" stop-color="#ff9a3b" stop-opacity=".75"/>
+      <stop offset="1" stop-color="#ff5175" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wire">
+      <stop stop-color="#12e9ff" stop-opacity="0"/>
+      <stop offset=".58" stop-color="#48fff0"/>
+      <stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+  </defs>
+  <rect width="768" height="392" rx="46" fill="url(#field)"/>
+  <circle cx="479" cy="111" r="151" fill="url(#pulse)" opacity=".66"/>
+  <circle cx="672" cy="249" r="138" fill="url(#flare)" opacity=".84"/>
+  <g fill="none" stroke-linejoin="round">
+    <path d="M263 51H383L463 131H605M250 216H345L433 128H489M257 350H351L461 240H533" stroke="url(#wire)" stroke-width="5"/>
+    <path d="M263 51H383L463 131H605M250 216H345L433 128H489M257 350H351L461 240H533" stroke="url(#wire)" stroke-width="24" opacity=".19"/>
+    <path d="M305 36H389L469 116H575M250 196H338L410 124M317 292H378L460 210H502M404 326H450L499 277" stroke="url(#wire)" stroke-width="2"/>
+    <path d="M767 293H711L650 232H575M767 118H724L645 197H592M695 43L582 156" stroke="#ffb45d" stroke-width="20" opacity=".28"/>
+    <path d="M767 293H711L650 232H575M767 118H724L645 197H592M695 43L582 156" stroke="#ffe383" stroke-width="5"/>
+    <path d="M767 316H704L649 261H597M767 131H734L662 203M710 350H642L604 312" stroke="#ffc581" stroke-width="2"/>
+  </g>
+  <g fill="#cffffc">
+    <circle cx="410" cy="124" r="6"/><circle cx="404" cy="326" r="7"/>
+    <circle cx="386" cy="72" r="3"/><circle cx="470" cy="47" r="4"/>
+    <circle cx="416" cy="276" r="31" fill="url(#pulse)"/>
+    <path d="M416 253Q418 274 435 276Q418 278 416 299Q414 278 397 276Q414 274 416 253"/>
+  </g>
+  <g fill="#fff4bc">
+    <circle cx="695" cy="43" r="8"/><circle cx="710" cy="350" r="5"/>
+    <circle cx="745" cy="192" r="5"/><circle cx="717" cy="228" r="40" fill="url(#flare)"/>
+    <path d="M717 199Q720 225 743 228Q720 231 717 257Q714 231 691 228Q714 225 717 199"/>
+  </g>
+</svg>

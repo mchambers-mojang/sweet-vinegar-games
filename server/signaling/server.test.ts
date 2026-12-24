@@ -1097,6 +1097,8 @@ import { BOARD_CONFIG } from './db';
 describe('Logic Games Integration — leaderboard registry', () => {
   const NEW_KEYS = [
     'crown_grid:easy', 'crown_grid:medium', 'crown_grid:hard', 'crown_grid:expert',
+    'crown_grid:double_easy', 'crown_grid:double_medium', 'crown_grid:double_hard',
+    'charge_grid:easy', 'charge_grid:medium', 'charge_grid:hard',
     'eclipse_grid:4', 'eclipse_grid:6', 'eclipse_grid:8', 'eclipse_grid:10',
     'number_path:easy', 'number_path:medium', 'number_path:hard', 'number_path:expert',
     'akari:5', 'akari:7', 'akari:9',
@@ -1155,6 +1157,9 @@ describe('Logic Games Integration — score submission', () => {
   test('accepts valid scores for each new distinct game', async () => {
     const cases = [
       { game: 'crown_grid', mode: 'expert', value: 90 },
+      { game: 'charge_grid', mode: 'easy', value: 20 },
+      { game: 'charge_grid', mode: 'medium', value: 45 },
+      { game: 'charge_grid', mode: 'hard', value: 75 },
       { game: 'eclipse_grid', mode: '4', value: 15 },
       { game: 'number_path', mode: 'easy', value: 30 },
       { game: 'akari', mode: '9', value: 120 },
@@ -1174,6 +1179,19 @@ describe('Logic Games Integration — score submission', () => {
       expect(res.status).toBe(200);
       expect((res.body as Record<string, unknown>).accepted).toBe(true);
     }
+  });
+
+  test('keeps Double Crown times separate from Classic for the same player and tier', async () => {
+    const submit = (mode: string, value: number) => httpRequest({
+      method: 'POST', port, path: '/scores',
+      body: { device_id: TEST_UUID, game: 'crown_grid', mode, value },
+    });
+    for (const tier of ['easy', 'medium', 'hard']) {
+      expect((await submit(tier, 30)).body).toMatchObject({ accepted: true });
+      expect((await submit(`double_${tier}`, 90)).body).toMatchObject({ accepted: true });
+      expect((await submit(tier, 45)).body).toMatchObject({ accepted: false, personal_best: 30 });
+    }
+    expect((await submit('double_expert', 120)).status).toBe(400);
   });
 
   test('keeps mixed Sudoku scores separate and rejects incompatible rules', async () => {
