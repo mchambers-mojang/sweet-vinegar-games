@@ -51,7 +51,7 @@ func test_snapshot_includes_categories_with_general_first() -> void:
 			categories.append(category)
 	assert_eq(categories, ["General", "Sudoku", "Blockudoku", "Shikaku", "Crown Grid",
 			"Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave", "Charge Grid",
-			"Bridges", "Slitherlink", "Skyscrapers"])
+			"Bridges", "Slitherlink", "Skyscrapers", "Calcudoku"])
 
 
 func test_sudoku_win_tracking_unlocks_difficulty_and_time_achievements() -> void:

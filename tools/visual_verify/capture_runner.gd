@@ -15,6 +15,7 @@ extends Control
 
 const VisualMetrics := preload("res://tools/visual_verify/visual_metrics.gd")
 const NUMBER_PATH_SCENE := preload("res://scenes/number_path_game.tscn")
+const CALCUDOKU_SCENE := preload("res://scenes/calcudoku_game.tscn")
 const SETTINGS_PATH := "user://settings.cfg"
 
 var _settings_existed: bool = false
@@ -169,6 +170,17 @@ func _apply_theme_for_capture(theme_name: String) -> void:
 		)
 		AppTheme.palette.active_custom_palette_index = idx
 		AppTheme.set_theme_mode("custom")
+	elif theme_name == "custom_light":
+		# Deterministic light custom palette (no bloom; high contrast on paper)
+		var idx := AppTheme.palette.add_custom_palette(
+			"VerifyPaper",
+			Color("f4f7fc"),
+			Color("113c8a"),
+			Color("6b1f8c"),
+			Color("b8142c")
+		)
+		AppTheme.palette.active_custom_palette_index = idx
+		AppTheme.set_theme_mode("custom")
 	else:
 		AppTheme.set_theme_mode(theme_name)
 
@@ -195,6 +207,10 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		var setup := _setup_number_path_scenario(container, opts)
 		meta = setup["meta"]
 		rois = setup["rois"]
+	elif str(opts["scenario"]) == "calcudoku":
+		var setup := _setup_calcudoku_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
 	else:
 		push_error("VisualVerify: unknown scenario '%s'" % str(opts["scenario"]))
 
@@ -217,6 +233,20 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 			"w": cs * board_node.grid_width,
 			"h": cs * board_node.grid_height,
 			"cell_size": cs,
+		}
+	elif str(opts["scenario"]) == "calcudoku" and meta.has("_board_ref"):
+		var board_node: CalcudokuBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		rois = _collect_calcudoku_rois(board_node)
+		var xform := board_node.get_global_transform_with_canvas()
+		var rect := board_node.grid_rect()
+		var tl := xform * rect.position
+		meta["board_rect"] = {
+			"x": tl.x,
+			"y": tl.y,
+			"w": rect.size.x,
+			"h": rect.size.y,
+			"cell_size": rect.size.x / float(board_node.logic.grid_size),
 		}
 
 	var img := get_viewport().get_texture().get_image()
@@ -252,6 +282,9 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 
 	# Analyze all ROIs
 	var thresholds := {"min_contrast": float(opts["min_contrast"])}
+	if str(opts["scenario"]) == "calcudoku":
+		# Calcudoku digits render on flat square cells rather than circular badges.
+		thresholds["min_badge_cell_contrast"] = 1.0
 	var roi_reports: Array = []
 	var min_contrast := 999.0
 	var max_washout := 0.0
@@ -473,6 +506,118 @@ func _collect_number_path_rois(board: NumberPathBoard) -> Array:
 			"cx": snappedf(screen_center.x, 0.01),
 			"cy": snappedf(screen_center.y, 0.01),
 			"radius": snappedf(radius, 0.01),
+		})
+	return rois
+
+
+func _setup_calcudoku_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var screen := CALCUDOKU_SCENE.instantiate()
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+
+	var preset := str(opts["preset"]).to_lower()
+	var n := 7 if preset == "expert" else 5
+	var fb := CalcudokuGenerator._raw_fallback(n)
+	var model := CalcudokuLogic.new()
+	model.setup(n, fb["cages"], fb["solution"])
+	var sol: PackedInt32Array = fb["solution"]
+
+	if n == 5:
+		# Satisfy cage 0 ([0,1,5], 5*) and cage 1 ([2,3], 2/)
+		model.set_value(0, sol[0])
+		model.set_value(1, sol[1])
+		model.set_value(5, sol[5])
+		model.set_value(2, sol[2])
+		model.set_value(3, sol[3])
+		# Break cage 3 ([6,7], 6*) intentionally with non-matching digits
+		model.set_value(6, 4)
+		model.set_value(7, 5)
+		# Add duplicate in row 2 (cell 10 and 11 both 3)
+		model.set_value(10, 3)
+		model.set_value(11, 3)
+		# Add pencil notes in empty cells
+		model.toggle_note(12, 1)
+		model.toggle_note(12, 2)
+		model.toggle_note(12, 4)
+		model.toggle_note(12, 5)
+		model.toggle_note(17, 1)
+		model.toggle_note(17, 3)
+		model.toggle_note(17, 5)
+	else:
+		# 7x7 Expert showcase with satisfied cages, notes, and selection
+		for idx in [0, 7, 1, 8, 4, 5, 31]:
+			model.set_value(idx, sol[idx])
+		model.toggle_note(14, 1)
+		model.toggle_note(14, 2)
+		model.toggle_note(14, 4)
+		model.toggle_note(14, 6)
+		model.toggle_note(14, 7)
+		model.toggle_note(24, 3)
+		model.toggle_note(24, 5)
+		model.toggle_note(24, 7)
+
+	screen.logic = model
+	screen.elapsed_time = 84.0
+	screen._setup_game({})
+	screen.timer_label.text = "01:24"
+	screen.board.selected = 12 if n == 5 else 14
+	screen.board.queue_redraw()
+
+	return {
+		"meta": {
+			"scenario": "calcudoku",
+			"preset": preset,
+			"grid_size": n,
+			"_board_ref": screen.board,
+		},
+		"rois": [],
+	}
+
+
+func _collect_calcudoku_rois(board: CalcudokuBoard) -> Array:
+	var rois: Array = []
+	var xform := board.get_global_transform_with_canvas()
+	var rect := board.grid_rect()
+	var n := board.logic.grid_size
+	var side := rect.size.x / float(n)
+	var digit_radius := side * 0.28
+
+	# Measure placed digits across satisfied, error, and duplicate states
+	for i in board.logic.total_cells():
+		if board.logic.values[i] <= 0:
+			continue
+		var r := i / n
+		var c := i % n
+		var ci := board.logic.cell_to_cage[i]
+		var is_clue_cell: bool = int(board.logic.cages[ci]["cells"][0]) == i
+		var local_c := rect.position + Vector2((c + 0.5) * side, (r + (0.60 if is_clue_cell else 0.52)) * side)
+		var screen_c := xform * local_c
+		var tag := "dup" if board.logic.cell_duplicate[i] else (
+			"err" if board.logic.cage_state[ci] == CalcudokuLogic.CAGE_ERROR else "ok"
+		)
+		rois.append({
+			"label": "cell_%d_v%d_%s" % [i, board.logic.values[i], tag],
+			"number": board.logic.values[i],
+			"cx": snappedf(screen_c.x, 0.01),
+			"cy": snappedf(screen_c.y, 0.01),
+			"radius": snappedf(digit_radius, 0.01),
+		})
+
+	# Measure keypad digit keys 1 and N
+	var keys := board._keys_rect()
+	var count := n + 1
+	var gap := 5.0
+	var key_w := (keys.size.x - gap * float(count - 1)) / float(count)
+	var key_r := minf(key_w, keys.size.y) * 0.34
+	for slot in [0, n - 1]:
+		var local_k := Vector2(keys.position.x + float(slot) * (key_w + gap) + key_w * 0.5, keys.position.y + keys.size.y * 0.5)
+		var screen_k := xform * local_k
+		rois.append({
+			"label": "key_%d" % (slot + 1),
+			"number": slot + 1,
+			"cx": snappedf(screen_k.x, 0.01),
+			"cy": snappedf(screen_k.y, 0.01),
+			"radius": snappedf(key_r, 0.01),
 		})
 	return rois
 

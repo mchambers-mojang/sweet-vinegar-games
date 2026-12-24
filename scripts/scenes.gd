@@ -75,6 +75,11 @@ const SKYSCRAPERS_MENU := "res://scenes/skyscrapers_menu.tscn"
 const SKYSCRAPERS_GAME := "res://scenes/skyscrapers_game.tscn"
 const SKYSCRAPERS_STATS := "res://scenes/skyscrapers_stats.tscn"
 
+# Calcudoku
+const CALCUDOKU_MENU := "res://scenes/calcudoku_menu.tscn"
+const CALCUDOKU_GAME := "res://scenes/calcudoku_game.tscn"
+const CALCUDOKU_STATS := "res://scenes/calcudoku_stats.tscn"
+
 # Carom
 const CAROM_MENU := "res://scenes/carom_menu.tscn"
 const CAROM_ONLINE_MENU := "res://carom/scenes/carom_online_menu.tscn"

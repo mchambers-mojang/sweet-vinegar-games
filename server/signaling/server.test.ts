@@ -1102,6 +1102,7 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'bridges:starter', 'bridges:challenge',
     'slitherlink:starter', 'slitherlink:challenge',
     'skyscrapers:starter', 'skyscrapers:challenge',
+    'calcudoku:4', 'calcudoku:5', 'calcudoku:6', 'calcudoku:7',
     'eclipse_grid:4', 'eclipse_grid:6', 'eclipse_grid:8', 'eclipse_grid:10',
     'number_path:easy', 'number_path:medium', 'number_path:hard', 'number_path:expert',
     'akari:5', 'akari:7', 'akari:9',
@@ -1194,6 +1195,21 @@ describe('Logic Games Integration — score submission', () => {
     expect((await submit('challenge', 1)).status).toBe(400);
     expect((await submit('starter', 3601)).status).toBe(400);
     expect((await submit('expert', 120)).status).toBe(400);
+  });
+
+  test('separates calcudoku board sizes and checks their time bounds', async () => {
+    const submit = (mode: string, value: number) => httpRequest({
+      method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game: 'calcudoku', mode, value },
+    });
+    expect((await submit('4', 18)).body).toMatchObject({ accepted: true });
+    expect((await submit('5', 42)).body).toMatchObject({ accepted: true });
+    expect((await submit('6', 95)).body).toMatchObject({ accepted: true });
+    expect((await submit('7', 160)).body).toMatchObject({ accepted: true });
+    expect((await submit('4', 25)).body).toMatchObject({ accepted: false, personal_best: 18 });
+    expect((await submit('4', 1)).status).toBe(400);
+    expect((await submit('7', 9)).status).toBe(400);
+    expect((await submit('6', 3601)).status).toBe(400);
+    expect((await submit('8', 120)).status).toBe(400);
   });
 
   test('keeps Double Crown times separate from Classic for the same player and tier', async () => {

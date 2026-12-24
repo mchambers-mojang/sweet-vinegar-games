@@ -51,6 +51,10 @@ static func details(replay: Dictionary) -> String:
 			var labels := {5: "Quick", 7: "Classic", 9: "Hard"}
 			if labels.has(width):
 				parts.append(labels[width])
+		"calcudoku":
+			var labels := {4: "Starter", 5: "Classic", 6: "Challenge", 7: "Expert"}
+			if labels.has(width):
+				parts.append(labels[width])
 		"eclipse_grid":
 			tier = [4, 6, 8, 10].find(width)
 		"shikaku":
