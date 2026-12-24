@@ -72,6 +72,7 @@ The active (in-progress) replay is snapshotted to `user://active_replay.json` fo
 | Aquarium     | `scripts/aquarium/aquarium_replay_adapter.gd`         |
 | Blockudoku   | `scripts/blockudoku/blockudoku_replay_adapter.gd`     |
 | Crown Grid   | `scripts/crown_grid/crown_grid_replay_adapter.gd`     |
+| Domino Weave | `scripts/domino_weave/domino_weave_replay_adapter.gd` |
 | Eclipse Grid | `scripts/eclipse_grid/eclipse_grid_replay_adapter.gd` |
 | Number Path  | `scripts/number_path/number_path_replay_adapter.gd`   |
 | Shikaku      | `scripts/shikaku/shikaku_replay_adapter.gd`           |
@@ -113,6 +114,11 @@ func get_visual_event_types() -> Array[String]
 
 - Starts from the tank layout, row and column targets, and water levels.
 - Taps, undo, and redo record `level_changed` with the tank and resulting water level. Playback recalculates the wet cells and line counts.
+
+### Domino Weave
+
+- Starts from the exact tray, connected clue regions and current placements. The seed is not needed for playback.
+- `tile_moved`, `undo_applied`, `redo_applied` and `hint_applied` store the tray slot and its resulting pair of squares in pip order. `(-1, -1)` returns a tile to the tray. Selection and drag previews are not moves.
 
 ### Blockudoku
 

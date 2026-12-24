@@ -1,0 +1,266 @@
+extends GameScreen
+
+const Logic := preload("res://scripts/domino_weave/domino_weave_logic.gd")
+const GENERATION_BUDGET_MS := 250
+
+var logic: DominoWeaveLogic
+var is_paused := false
+var _generator := AsyncPuzzleGenerator.new()
+var _generation_seed := 0
+
+@onready var board: DominoWeaveBoard = %DominoWeaveBoard
+@onready var status: Label = %Status
+@onready var flip_button: Button = %FirstTool
+@onready var return_button: Button = %SecondTool
+
+
+func _get_game_id() -> String:
+	return "domino_weave"
+
+
+func _get_scene_path() -> String:
+	return Scenes.DOMINO_WEAVE_GAME
+
+
+func _is_initialized() -> bool:
+	return logic != null
+
+
+func _is_completed() -> bool:
+	return logic != null and logic.is_completed
+
+
+func _should_tick_timer() -> bool:
+	return logic != null and not is_paused and not logic.is_completed
+
+
+func _apply_game_theme() -> void:
+	%Layout.apply_theme()
+
+
+func _on_game_screen_ready() -> void:
+	board.placement_requested.connect(_on_placement)
+	board.selection_changed.connect(_refresh)
+	%BackButton.pressed.connect(_on_back)
+	%PauseButton.pressed.connect(_on_pause)
+	flip_button.pressed.connect(board.flip)
+	return_button.pressed.connect(func() -> void: _on_placement(board.selected, Logic.IN_TRAY))
+	%UndoButton.pressed.connect(_on_undo)
+	%RedoButton.pressed.connect(_on_redo)
+	%HintButton.pressed.connect(_on_hint)
+	_refresh()
+
+
+func launch(params: LaunchParams) -> void:
+	start_new_game(params.option_value)
+
+
+func start_new_game(count: int, preset_seed := -1) -> void:
+	_suppress_auto_resume = true
+	if not Logic.SIZE_NAMES.has(count):
+		if count != 0:
+			push_warning("Domino Weave: unknown tray size %d, using 6" % count)
+		count = 6
+	var first_seed := preset_seed if preset_seed >= 0 else _create_session_seed()
+	_generator.animate_label(self, status, "Weaving tiles")
+	_generator.start(_build.bind(count, first_seed), _on_generated)
+
+
+static func _build(cancelled: Callable, count: int, first_seed: int) -> Dictionary:
+	for retry in 3:
+		if cancelled.call():
+			break
+		var deadline := Time.get_ticks_msec() + GENERATION_BUDGET_MS
+		var stop := func() -> bool: return cancelled.call() or Time.get_ticks_msec() >= deadline
+		var result := DominoWeaveGenerator.new().generate(count, first_seed + retry, stop)
+		if result != null:
+			return {"model": result, "seed": first_seed + retry}
+	return {}
+
+
+func _on_generated(result: Dictionary) -> void:
+	if result.is_empty():
+		status.text = "Could not build a puzzle. Go back and try again."
+		return
+	logic = result.model
+	_generation_seed = result.seed
+	begin_session({}, _generation_seed)
+
+
+func resume_game(data: Dictionary) -> void:
+	_suppress_auto_resume = true
+	_generator.cancel()
+	logic = Logic.from_save(data)
+	if not logic:
+		status.text = "Could not load this board. Start a new puzzle."
+		return
+	begin_session(data)
+
+
+func _deserialize_state(data: Dictionary) -> void:
+	resume_game(data)
+
+
+func _serialize_state() -> Dictionary:
+	var data := logic.serialize()
+	data.merge({"random_seed": random_seed, "elapsed_time": elapsed_time, "replay_id": replay_id})
+	return data
+
+
+func _setup_game(saved_data: Dictionary) -> void:
+	# Zero is a valid generation seed but requests a fresh seed in GameScreen.
+	if saved_data.is_empty():
+		random_seed = _generation_seed
+	board.setup(logic)
+
+
+func _get_initial_state() -> Dictionary:
+	return logic.board_state()
+
+
+func _get_settings_snapshot() -> Dictionary:
+	return {"show_timer": PlatformSettings.show_timer}
+
+
+func _get_analytics_params() -> Dictionary:
+	return {"game": _get_game_id(), "size": logic.pieces.size()}
+
+
+func _get_crash_state() -> Dictionary:
+	if not logic:
+		return {"game": _get_game_id()}
+	return {"game": _get_game_id(), "size": logic.pieces.size(), "placed": logic.placed_count,
+			"elapsed_time": elapsed_time, "hints_used": logic.hints_used, "is_paused": is_paused}
+
+
+func _increment_stats() -> void:
+	_stats.increment_counter(_get_game_id(), "games_started")
+	_stats.increment_counter(_get_game_id(), "started_s%d" % logic.pieces.size())
+
+
+func _on_placement(slot: int, pair: Vector2i) -> void:
+	if _should_tick_timer():
+		_after_move(logic.move(slot, pair), "tile_moved")
+
+
+func _on_undo() -> void:
+	if _should_tick_timer():
+		_after_move(logic.undo(), "undo_applied")
+
+
+func _on_redo() -> void:
+	if _should_tick_timer():
+		_after_move(logic.redo(), "redo_applied")
+
+
+func _on_hint() -> void:
+	if _should_tick_timer():
+		_after_move(logic.use_hint(), "hint_applied")
+
+
+func _after_move(slot: int, event_type: String) -> void:
+	if slot < 0:
+		return
+	var pair := logic.placements[slot]
+	GameEvents.move_made.emit(_get_game_id(), {"elapsed_time": elapsed_time,
+			"event_type": event_type, "slot": slot, "first": pair.x, "second": pair.y})
+	var hinted := event_type == "hint_applied"
+	var selected := slot if not logic.is_completed and (pair != Logic.IN_TRAY or hinted) else -1
+	board.select_tile(selected, logic.hint_cell if hinted else -1)
+	if logic.is_completed:
+		_handle_win()
+		return
+	if hinted:
+		status.text = logic.hint_text
+		_haptic.vibrate_medium()
+	elif logic.has_conflict:
+		_haptic.vibrate_error()
+	else:
+		_haptic.vibrate_light()
+	if pair == Logic.IN_TRAY:
+		_sound.play_erase()
+	else:
+		_sound.play_place()
+	_save_current_state()
+
+
+func _refresh() -> void:
+	var active := _should_tick_timer()
+	var slot := board.selected
+	%SettingsButton.disabled = not logic or logic.is_completed
+	%PauseButton.disabled = not logic or logic.is_completed
+	%HintButton.disabled = not active
+	%UndoButton.disabled = not active or not logic.history.can_undo()
+	%RedoButton.disabled = not active or not logic.history.can_redo()
+	flip_button.disabled = not active or slot < 0 or logic.pieces[slot].x == logic.pieces[slot].y
+	return_button.disabled = not active or slot < 0 or logic.placements[slot] == Logic.IN_TRAY
+	if not logic:
+		return
+	%Layout.set_progress("Tiles  %d / %d" % [logic.placed_count, logic.pieces.size()],
+			logic.placed_count, logic.pieces.size(), "Clues  %d / %d" % [logic.matched_count, logic.clue_count])
+	if is_paused:
+		status.text = "Tap Resume to continue."
+	elif logic.is_completed:
+		status.text = "Every clue matched!"
+	elif board.anchor >= 0:
+		if logic.can_start(slot, board.anchor):
+			status.text = "Tap a highlighted neighbor for the other half."
+		else:
+			status.text = "No room beside this square. Choose another."
+	elif slot >= 0 and logic.placements[slot] == Logic.IN_TRAY:
+		var tile := logic.pieces[slot]
+		var order := [tile.y, tile.x] if board.reversed else [tile.x, tile.y]
+		status.text = "Tap or swipe two neighbors: %d then %d." % order
+	elif logic.has_conflict:
+		status.text = "Check the clues marked !  Flip or move a tile."
+	elif slot >= 0:
+		status.text = "Choose another tile or trace two squares to move this one."
+	else:
+		status.text = "Pick a tile, then tap or swipe two neighboring squares."
+
+
+func _on_pause() -> void:
+	if not logic or logic.is_completed:
+		return
+	is_paused = toggle_pause_ui(is_paused, %PauseButton, board, "domino_weave_pause_toggled")
+	%Paused.visible = is_paused
+	board.select_tile()
+	if is_paused:
+		_save_current_state()
+
+
+func _on_back() -> void:
+	_generator.cancel()
+	if logic and not logic.is_completed:
+		_save_current_state()
+	navigate_to_menu(Scenes.DOMINO_WEAVE_MENU)
+
+
+func _exit_tree() -> void:
+	_generator.cancel()
+	super._exit_tree()
+
+
+func _handle_win() -> void:
+	var n := logic.pieces.size()
+	var result := {"size": n, "hints_used": logic.hints_used}
+	complete_session("win", logic.history.undo_size(), result, str(n), elapsed_time)
+	var best := record_timed_win("best_s%d" % n, "completed_s%d" % n,
+			{"type": "completion", "size": n, "time": elapsed_time, "hints_used": logic.hints_used})
+	_analytics.log_event("game_over", {"game": _get_game_id(), "won": true, "size": n,
+			"elapsed_time": elapsed_time, "hints_used": logic.hints_used})
+	var grid := board.grid_rect()
+	play_board_win_celebration(board, grid.get_center(), best, DominoWeaveBoard.MINT, grid.size.x)
+	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
+
+
+func _show_win_dialog() -> void:
+	var n := logic.pieces.size()
+	var body := "%d tiles solved in %s\nHints used: %d" % [
+		n, TimeFormat.format_time(elapsed_time, true), logic.hints_used,
+	]
+	show_completion_dialog("Domino Weave solved!", body, Scenes.DOMINO_WEAVE_MENU, func() -> void:
+		SceneTransition.navigate(Scenes.DOMINO_WEAVE_GAME, func(scene: Node) -> void:
+			scene.start_new_game(n)
+		)
+	)

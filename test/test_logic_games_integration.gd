@@ -2,7 +2,7 @@ extends GutTest
 
 ## Shared integration tests for the generative logic-games collection release.
 ## Covers the shared registration surfaces wired for Crown Grid, Eclipse Grid,
-## Number Path, Akari and Aquarium plus Sudoku and Shikaku Modes:
+## Number Path, Akari, Aquarium and Domino Weave plus Sudoku and Shikaku Modes:
 ## Hub registry entries, Scenes constants, replay allowlist/factory parity,
 ## help resources, save coexistence, achievement trigger keys, leaderboard mode
 ## labels/mapping, LaunchParams backward compatibility, and legacy behavior.
@@ -10,7 +10,7 @@ extends GutTest
 const ReplayPlayerScript := preload("res://scripts/replays/replay_player.gd")
 const SudokuStatsScreenScript := preload("res://scripts/sudoku/sudoku_stats_screen.gd")
 
-const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium"]
+const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave"]
 
 const MENU_CONFIGS := {
 	"crown_grid": "res://assets/menu/crown_grid_menu.tres",
@@ -18,6 +18,7 @@ const MENU_CONFIGS := {
 	"number_path": "res://assets/menu/number_path_menu.tres",
 	"akari": "res://assets/menu/akari_menu.tres",
 	"aquarium": "res://assets/menu/aquarium_menu.tres",
+	"domino_weave": "res://assets/menu/domino_weave_menu.tres",
 }
 
 const EXPECTED_LEADERBOARD_MODES := {
@@ -26,6 +27,7 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"number_path": ["easy", "medium", "hard", "expert"],
 	"akari": ["5", "7", "9"],
 	"aquarium": ["5", "7", "9", "11"],
+	"domino_weave": ["6", "7", "8"],
 }
 
 
@@ -341,6 +343,7 @@ func test_registry_save_adapter_types_for_all_puzzle_games() -> void:
 	assert_true(GameRegistry.create_save_adapter("number_path") is NumberPathSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("akari") is AkariSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("aquarium") is AquariumSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("domino_weave") is DominoWeaveSaveAdapter)
 	assert_null(GameRegistry.create_save_adapter("carom"))
 
 
@@ -354,6 +357,7 @@ func test_all_puzzle_game_screens_resolve_matching_save_adapter() -> void:
 		"number_path": "res://scripts/number_path/number_path_game_screen.gd",
 		"akari": "res://scripts/akari/akari_game_screen.gd",
 		"aquarium": "res://scripts/aquarium/aquarium_game_screen.gd",
+		"domino_weave": "res://scripts/domino_weave/domino_weave_game_screen.gd",
 	}
 	for expected_id: String in game_screens.keys():
 		var screen: GameScreen = load(game_screens[expected_id]).new()
@@ -378,6 +382,7 @@ func test_scene_constants_point_to_existing_scenes() -> void:
 		Scenes.NUMBER_PATH_MENU, Scenes.NUMBER_PATH_GAME, Scenes.NUMBER_PATH_STATS,
 		Scenes.AKARI_MENU, Scenes.AKARI_GAME, Scenes.AKARI_STATS,
 		Scenes.AQUARIUM_MENU, Scenes.AQUARIUM_GAME, Scenes.AQUARIUM_STATS,
+		Scenes.DOMINO_WEAVE_MENU, Scenes.DOMINO_WEAVE_GAME, Scenes.DOMINO_WEAVE_STATS,
 	]
 	for path: String in paths:
 		assert_true(ResourceLoader.exists(path), "Scene constant path must exist: %s" % path)
@@ -461,6 +466,7 @@ func test_replay_factory_returns_correct_adapter_types() -> void:
 	assert_true(player._create_adapter("number_path") is NumberPathReplayAdapter)
 	assert_true(player._create_adapter("akari") is AkariReplayAdapter)
 	assert_true(player._create_adapter("aquarium") is AquariumReplayAdapter)
+	assert_true(player._create_adapter("domino_weave") is DominoWeaveReplayAdapter)
 	player.free()
 
 
@@ -478,7 +484,7 @@ func test_replay_factory_rejects_unknown_mode() -> void:
 
 func test_help_resources_load_for_all_hub_games() -> void:
 	var topics := ["sudoku", "shikaku", "blockudoku", "carom",
-		"crown_grid", "eclipse_grid", "number_path", "akari", "aquarium",
+		"crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave",
 		"sudoku_mini", "sudoku_variants", "shikaku_shapes"]
 	for topic: String in topics:
 		var path := "res://assets/help/%s_help.tres" % topic
@@ -502,6 +508,7 @@ func test_save_adapters_have_distinct_game_ids() -> void:
 		"number_path": NumberPathSaveAdapter.new(),
 		"akari": AkariSaveAdapter.new(),
 		"aquarium": AquariumSaveAdapter.new(),
+		"domino_weave": DominoWeaveSaveAdapter.new(),
 	}
 	var seen: Dictionary = {}
 	for expected_id in adapters.keys():
@@ -526,6 +533,7 @@ func test_saves_coexist_in_distinct_sections() -> void:
 		"number_path": NumberPathSaveAdapter.new(),
 		"akari": AkariSaveAdapter.new(),
 		"aquarium": AquariumSaveAdapter.new(),
+		"domino_weave": DominoWeaveSaveAdapter.new(),
 	}
 	var sentinel := 1
 	for game_id in adapters:
@@ -566,7 +574,7 @@ func test_achievement_ids_unique_and_match_dict_key() -> void:
 
 
 func test_new_game_achievement_categories_registered() -> void:
-	for category in ["Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium"]:
+	for category in ["Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave"]:
 		assert_true(AchievementCatalog.CATEGORY_ORDER.has(category),
 			"CATEGORY_ORDER must include %s" % category)
 
@@ -603,6 +611,9 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"aquarium_first_win": "aquarium.games_won",
 		"aquarium_large_win": "aquarium.completed_s7",
 		"aquarium_streak_5": "aquarium.current_streak",
+		"domino_weave_first_win": "domino_weave.games_won",
+		"domino_weave_large_win": "domino_weave.completed_s8",
+		"domino_weave_streak_5": "domino_weave.current_streak",
 		"sudoku_mini_win": "sudoku.completed_mini",
 		"shikaku_shapes_win": "shikaku.completed_shapes_s5",
 		"shikaku_shapes_15_win": "shikaku.completed_shapes_s15",

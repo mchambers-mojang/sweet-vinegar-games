@@ -91,6 +91,9 @@ export const BOARD_CONFIG: Record<string, BoardConfigEntry> = {
   'aquarium:7':           { sort: 'asc',  min: 4,   max: 3600   },
   'aquarium:9':           { sort: 'asc',  min: 8,   max: 3600   },
   'aquarium:11':          { sort: 'asc',  min: 12,  max: 3600   },
+  'domino_weave:6':       { sort: 'asc',  min: 2,   max: 3600   },
+  'domino_weave:7':       { sort: 'asc',  min: 4,   max: 3600   },
+  'domino_weave:8':       { sort: 'asc',  min: 6,   max: 3600   },
   'blockudoku:standard':  { sort: 'desc', min: 0,   max: 999999 },
 };
 

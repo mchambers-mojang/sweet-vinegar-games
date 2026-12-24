@@ -275,7 +275,7 @@ func _show_save(saved: Dictionary) -> void:
 
 
 func _update_details(saved: Dictionary) -> void:
-	%Details.text = GameCard.save_details(saved)
+	%Details.text = GameCard.save_details(saved, config)
 	%ContinueButton.accessibility_name = "Continue " + %Details.text
 
 

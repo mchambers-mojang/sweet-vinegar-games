@@ -628,6 +628,7 @@ func test_all_puzzle_menus_resolve_matching_save_adapter() -> void:
 		"res://scripts/number_path/number_path_menu.gd",
 		"res://scripts/akari/akari_menu.gd",
 		"res://scripts/aquarium/aquarium_menu.gd",
+		"res://scripts/domino_weave/domino_weave_menu.gd",
 	]
 	for script_path: String in menu_scripts:
 		var menu: GameMenu = load(script_path).new()
@@ -671,6 +672,24 @@ func test_game_menu_default_leaderboard_entries_filters_empty_modes() -> void:
 	assert_eq(Array(entries["labels"]), ["Easy", "Hard"])
 	assert_eq(int(entries["selected_index"]), 0)
 	menu.free()
+
+
+func test_domino_weave_tray_selection_matches_launch_and_leaderboard() -> void:
+	var entry := GameRegistry.get_entry("domino_weave")
+	var menu := (load(entry.menu_scene_path) as PackedScene).instantiate() as GameMenu
+	add_child_autofree(menu)
+	assert_same(menu.config, entry.menu_config)
+	assert_eq(menu._get_help_topic(), "domino_weave")
+	menu._update_details({"size": 7})
+	assert_eq(menu.get_node("%Details").text, "7 tiles")
+	var sizes := menu.get_node("%SizeButton") as MenuChoices
+	for i in 3:
+		sizes.selected = i
+		var params := menu._build_launch_params(menu._get_current_option_value())
+		var entries := menu._get_leaderboard_entries()
+		assert_eq(params.option_value, 6 + i)
+		assert_eq(entries.modes[entries.selected_index], str(params.option_value))
+		assert_eq(entries.labels[entries.selected_index], "%d tiles" % params.option_value)
 
 
 func test_shikaku_menu_leaderboard_entries_include_shapes_modes() -> void:

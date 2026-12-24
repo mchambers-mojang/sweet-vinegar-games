@@ -61,6 +61,7 @@ class StubStatsScreen extends GameStatsScreen:
 
 const BlockudokuStatsScript := preload("res://scripts/blockudoku/blockudoku_stats_screen.gd")
 const CrownGridStatsScript := preload("res://scripts/crown_grid/crown_grid_stats_screen.gd")
+const DominoWeaveStatsScript := preload("res://scripts/domino_weave/domino_weave_stats_screen.gd")
 const EclipseGridStatsScript := preload("res://scripts/eclipse_grid/eclipse_grid_stats_screen.gd")
 const NumberPathStatsScript := preload("res://scripts/number_path/number_path_stats_screen.gd")
 const ShikakuStatsScript := preload("res://scripts/shikaku/shikaku_stats_screen.gd")
@@ -386,6 +387,26 @@ func test_crown_grid_stats_screen_renders_with_mock_stats() -> void:
 	assert_eq(_find_row_value(rows, "Best Time"), "00:42.50")
 
 
+func test_domino_weave_stats_group_times_and_counts_by_tray_size() -> void:
+	var mock := MockStatsStore.new()
+	mock.set_counter("domino_weave", "best_s6", 26500)
+	mock.set_counter("domino_weave", "started_s6", 3)
+	mock.set_counter("domino_weave", "completed_s6", 2)
+	mock.set_counter("domino_weave", "abandoned_s6", 1)
+	mock.record("domino_weave", {"size": 8, "time": 90.0})
+	mock.record("domino_weave", {"size": 6, "time": 26.5})
+	mock.record("domino_weave", {"size": 6, "time": 33.5})
+
+	var screen := _mount_stats_screen(DominoWeaveStatsScript, mock)
+	assert_eq(screen._get_menu_scene_path(), Scenes.DOMINO_WEAVE_MENU)
+	assert_eq(_collect_headers(screen.stats_list), ["Overall", "6 tiles", "7 tiles", "8 tiles"])
+	var rows := _collect_stat_rows(screen.stats_list)
+	assert_eq(_find_row_value(rows, "Best Time"), "00:26.50")
+	assert_eq(_find_row_value(rows, "Average Time"), "00:30.00")
+	assert_eq(_find_row_value(rows, "Started / Completed"), "3 / 2")
+	assert_eq(_find_row_value(rows, "Abandoned"), "1")
+
+
 func test_eclipse_grid_stats_screen_renders_with_mock_stats() -> void:
 	var mock := MockStatsStore.new()
 	mock.set_counter("eclipse_grid", "games_started", 3)
@@ -491,6 +512,7 @@ func test_all_packed_stats_scenes_set_title_label_from_display_name() -> void:
 		Scenes.NUMBER_PATH_STATS: "Number Path Statistics",
 		Scenes.AKARI_STATS: "Akari Statistics",
 		Scenes.AQUARIUM_STATS: "Aquarium Statistics",
+		Scenes.DOMINO_WEAVE_STATS: "Domino Weave Statistics",
 	}
 	for scene_path in expected.keys():
 		var packed := load(scene_path) as PackedScene

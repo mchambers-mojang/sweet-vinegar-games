@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Domino Weave"
+body = "Use every domino once. Cover each colored square, matching all the clues. A domino spans two squares that share an edge. It can cross a region border.\n\nPick a tile in the tray. Tap two neighboring squares in order, or swipe from the first to the second. The left face goes first. A blank counts as zero.\n\nEach outline is one region. A number is the total of its dots. <5 means fewer than five dots in total; >5 means more than five. = means all faces match. ≠ means every face is different. An outline with no label has no restriction.\n\nA check means a filled region matches. A ! means the clue is impossible as placed. Select a tile to move it, Flip to swap its ends, or Return to put it back. You can also drag it to the tray.\n\nHint returns a misplaced tile or makes one forced placement. Undo and Redo also work on hints."

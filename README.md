@@ -28,6 +28,9 @@ Place bulbs to light every open square without two bulbs seeing each other. Numb
 ### Aquarium
 Fill the colored tanks to match the row and column counts. Water fills each outlined tank from the bottom up and stays level, even around corners. Choose Quick (5×5), Classic (7×7), Hard (9×9) or Expert (11×11). On Hard and Expert, every row and column has both wet and dry cells in the solution.
 
+### Domino Weave
+Fit 6, 7 or 8 dominoes across colored regions. Match pip totals, strict inequalities, equal faces or all-different faces. Pick a tile and tap or swipe two neighboring squares in order. Flip swaps its ends; Return puts it back in the tray. Every generated board has one physical solution and a sequence of forced moves.
+
 ### Shikaku
 Rectangle-partitioning puzzle with multiple grid sizes and timed play.
 

@@ -15,6 +15,7 @@ const GAMES: Array[String] = [
 	"sudoku_controls",
 	"akari",
 	"aquarium",
+	"domino_weave",
 	"shikaku",
 	"shikaku_shapes",
 	"blockudoku",

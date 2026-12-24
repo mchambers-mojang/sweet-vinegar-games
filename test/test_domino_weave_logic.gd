@@ -1,0 +1,104 @@
+extends GutTest
+
+const Solver := preload("res://scripts/domino_weave/domino_weave_solver.gd")
+const Clue := Solver.Clue
+
+
+func test_uniqueness_counts_physical_pairings_and_never_accepts_a_partial_search() -> void:
+	# The same four faces admit both horizontal and vertical pairings.
+	var clues: Array[Clue] = [
+		Clue.new([0], "sum", 1), Clue.new([1], "sum", 2),
+		Clue.new([5], "sum", 2), Clue.new([6], "sum", 5),
+	]
+	var solver := Solver.new(99, [Vector2i(1, 2), Vector2i(2, 5)])
+	assert_eq(solver.count_solutions(clues), 2)
+	assert_true(solver.deduce(clues).is_empty())
+	assert_eq(solver.count_solutions(clues, 3), Solver.UNVERIFIED)
+	assert_true(solver.solutions.is_empty())
+	assert_null(DominoWeaveGenerator.new().generate(6, 42, func() -> bool: return true))
+
+
+func test_blank_orientation_doubles_and_strict_clues() -> void:
+	var solver := Solver.new(3, [Vector2i(0, 1)])
+	assert_eq(solver.count_solutions([Clue.new([0, 1], "sum", 1)]), 2)
+	assert_eq(solver.count_solutions([Clue.new([0], "less", 1), Clue.new([1], "more", 0)]), 1)
+	var double := Solver.new(3, [Vector2i(4, 4)])
+	assert_eq(double.count_solutions([Clue.new([0, 1], "same")]), 1)
+	assert_eq(double.count_solutions([Clue.new([0, 1], "distinct")]), 0)
+	assert_eq(double.count_solutions([Clue.new([0, 1], "more", 8)]), 0)
+	assert_eq(double.count_solutions([Clue.new([0, 1], "less", 8)]), 0)
+	var partial := PackedInt32Array([4, -1, 4])
+	assert_eq(Clue.new([0, 1, 2], "distinct").status(partial), Clue.CONFLICT)
+	assert_eq(Clue.new([0, 1, 2], "same").status(partial), Clue.OPEN)
+	assert_eq(Clue.new([0, 1, 2], "sum", 7).status(partial), Clue.CONFLICT)
+	assert_eq(Clue.new([0, 1, 2], "more", 14).status(partial), Clue.CONFLICT)
+	partial[1] = 0
+	assert_eq(Clue.new([0, 1, 2], "sum", 8).status(partial), Clue.MATCHED)
+	assert_eq(Clue.new([0, 1, 2], "same").status(partial), Clue.CONFLICT)
+
+
+func test_every_size_generates_repeatable_unique_boards_solved_by_hints() -> void:
+	var generator := DominoWeaveGenerator.new()
+	for count in [6, 7, 8]:
+		for sample in [0, 42, 97, 561]:
+			var logic := generator.generate(count, sample)
+			assert_not_null(logic)
+			if not logic:
+				continue
+			var state := logic.board_state()
+			assert_eq(generator.generate(count, sample).board_state(), state)
+			var solver := Solver.new(logic.board, logic.pieces)
+			assert_eq(solver.count_solutions(logic.clues), 1)
+			for i in count:
+				assert_false(logic.is_completed)
+				assert_gte(logic.use_hint(), 0)
+			assert_true(logic.is_completed)
+			assert_eq(logic.placements, solver.solutions[0])
+			assert_eq(logic.hints_used, count)
+			assert_eq(logic.undo(), -1)
+			assert_eq(logic.move(0, DominoWeaveLogic.IN_TRAY), -1)
+
+
+func test_move_rejects_wrap_overlap_and_off_board_then_hint_fixes_orientation() -> void:
+	var logic := DominoWeaveGenerator.new().generate(7, 42)
+	var step := logic.steps[0]
+	var pair: Vector2i = step.cells
+	var slot: int = step.slot
+	assert_eq(logic.move(slot, Vector2i(4, 5)), -1)
+	assert_eq(logic.move(slot, Vector2i(-1, 1)), -1)
+	assert_eq(logic.move(slot, Vector2i(pair.y, pair.x)), slot)
+	assert_true(logic.has_conflict)
+	assert_eq(logic.move((slot + 1) % 7, pair), -1)
+	assert_eq(logic.history.undo_size(), 1)
+	assert_eq(logic.use_hint(), slot)
+	assert_eq(logic.placed_count, 0)
+	assert_eq(logic.undo(), slot)
+	assert_true(logic.has_conflict)
+	assert_eq(logic.move(slot, pair), slot)
+	assert_false(logic.has_conflict)
+	assert_false(logic.history.can_redo())
+	assert_eq(logic.hints_used, 1)
+
+
+func test_save_rejects_corrupt_regions_tray_placement_and_disconnected_history() -> void:
+	var logic := DominoWeaveGenerator.new().generate(6, 42)
+	logic.use_hint()
+	logic.use_hint()
+	logic.undo()
+	var data := logic.serialize()
+	assert_eq(DominoWeaveLogic.from_save(data).serialize(), data)
+	var bad := data.duplicate(true)
+	bad.clues[0].cells[0] = bad.clues[1].cells[0]
+	assert_null(DominoWeaveLogic.from_save(bad))
+	bad = data.duplicate(true)
+	bad.pieces[0] = bad.pieces[1]
+	assert_null(DominoWeaveLogic.from_save(bad))
+	bad = data.duplicate(true)
+	bad.placements[0] = [20, 21]
+	assert_null(DominoWeaveLogic.from_save(bad))
+	bad = data.duplicate(true)
+	bad.redo[0].after = bad.undo[0].after
+	assert_null(DominoWeaveLogic.from_save(bad))
+	bad = data.duplicate(true)
+	bad.undo[0].slot = 9
+	assert_null(DominoWeaveLogic.from_save(bad))

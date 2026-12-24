@@ -1,7 +1,10 @@
 class_name AchievementCatalog
 extends RefCounted
 
-const CATEGORY_ORDER := {"General": 0, "Sudoku": 1, "Blockudoku": 2, "Shikaku": 3, "Crown Grid": 4, "Eclipse Grid": 5, "Number Path": 6, "Akari": 7, "Aquarium": 8}
+const CATEGORY_ORDER := {
+	"General": 0, "Sudoku": 1, "Blockudoku": 2, "Shikaku": 3, "Crown Grid": 4,
+	"Eclipse Grid": 5, "Number Path": 6, "Akari": 7, "Aquarium": 8, "Domino Weave": 9,
+}
 const TIER_ORDER := {"Bronze": 0, "Silver": 1, "Gold": 2}
 
 const DEFINITIONS := {
@@ -856,6 +859,46 @@ const DEFINITIONS := {
 		"reward_id": "",
 		"target_value": 5,
 		"trigger": {"type": "stat", "key": "aquarium.current_streak", "threshold": 5},
+		"progress_mode": "exact",
+	},
+	"domino_weave_first_win": {
+		"id": "domino_weave_first_win",
+		"category": "Domino Weave",
+		"title": "First Weave",
+		"description": "Solve your first Domino Weave puzzle.",
+		"tier": "Bronze",
+		"hidden": false,
+		"prerequisite_id": "",
+		"reward_type": "",
+		"reward_id": "",
+		"target_value": 1,
+		"trigger": {"type": "stat", "key": "domino_weave.games_won", "threshold": 1},
+	},
+	"domino_weave_large_win": {
+		"id": "domino_weave_large_win",
+		"category": "Domino Weave",
+		"title": "Figure Eight",
+		"description": "Solve a Domino Weave puzzle with eight tiles.",
+		"tier": "Silver",
+		"hidden": false,
+		"prerequisite_id": "",
+		"reward_type": "",
+		"reward_id": "",
+		"target_value": 1,
+		"trigger": {"type": "stat", "key": "domino_weave.completed_s8", "threshold": 1},
+	},
+	"domino_weave_streak_5": {
+		"id": "domino_weave_streak_5",
+		"category": "Domino Weave",
+		"title": "Unbroken Thread",
+		"description": "Solve five Domino Weave puzzles in a row.",
+		"tier": "Gold",
+		"hidden": true,
+		"prerequisite_id": "domino_weave_first_win",
+		"reward_type": "",
+		"reward_id": "",
+		"target_value": 5,
+		"trigger": {"type": "stat", "key": "domino_weave.current_streak", "threshold": 5},
 		"progress_mode": "exact",
 	},
 }

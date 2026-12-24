@@ -1,0 +1,40 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/components/glass_puzzle.tscn" id="1"]
+[ext_resource type="Script" path="res://scripts/domino_weave/domino_weave_game_screen.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/domino_weave/domino_weave_board.gd" id="3"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/domino_weave_banner.svg" id="4"]
+[ext_resource type="Texture2D" path="res://assets/icons/domino_flip.svg" id="5"]
+[ext_resource type="Texture2D" path="res://assets/icons/sudoku_erase.svg" id="6"]
+
+[node name="DominoWeaveGame" instance=ExtResource("1")]
+script = ExtResource("2")
+
+[node name="Layout" parent="MarginContainer" index=0]
+scenery = ExtResource("4")
+accent = Color(0.47, 0.96, 0.84, 1)
+portrait_board_ratio = 1.15
+
+[node name="Title" parent="MarginContainer/Layout/Header" index=1]
+text = "Domino Weave"
+
+[node name="ProgressMeter" parent="MarginContainer/Layout/Header/ProgressPanel/Counts" index=1]
+accessibility_name = "Dominoes placed"
+
+[node name="DominoWeaveBoard" type="Control" parent="MarginContainer/Layout/BoardArea"]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("3")
+
+[node name="FirstTool" parent="MarginContainer/Layout/Deck/Tools" index=0]
+toggle_mode = false
+button_group = null
+button_pressed = false
+text = "Flip"
+icon = ExtResource("5")
+
+[node name="SecondTool" parent="MarginContainer/Layout/Deck/Tools" index=1]
+toggle_mode = false
+button_group = null
+text = "Return"
+icon = ExtResource("6")

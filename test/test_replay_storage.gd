@@ -149,6 +149,15 @@ func test_library_drag_over_cover_and_play_row_scrolls_without_opening_a_recordi
 		assert_signal_not_emitted(row, "pressed")
 
 
+func test_domino_weave_replay_describes_the_tray_not_a_square_grid() -> void:
+	var replay := _make_replay("tray", "domino_weave")
+	replay.header.initial_state = {"size": 7, "height": 3}
+	assert_eq(ReplayUI.details(replay), "7 tiles")
+	replay.header.initial_state = {}
+	replay.footer.final_state = {"size": 8}
+	assert_eq(ReplayUI.details(replay), "8 tiles")
+
+
 func test_replay_details_preserve_recorded_combined_sudoku_rules_and_score() -> void:
 	var sudoku := _make_replay("combo", "sudoku")
 	sudoku.header.initial_state = {"rule_set": SudokuVariants.THERMO | SudokuVariants.KROPKI, "difficulty": 1}
