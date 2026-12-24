@@ -62,7 +62,7 @@ A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into 
 - **Themes** — System, Light, Dark, Neon, and custom palettes. In Settings → Appearance → Customize palette, preview clues, moves, hints and errors, check contrast, or start with Blue & gold. Choose **Apply & save** to use the palette.
 - **Replays** — Input-based recording with scrubbing and playback for all games
 - **Achievements** — Cross-game achievement system with per-game milestones
-- **Haptics & Effects** — Toggle screen shake, particles and device haptics. Turn off **Settings → Effects → Touch ripples** to hide the water effect and trail while dragging without changing particle effects.
+- **Audio, Haptics & Effects** — Adjust **Settings → General → Sound volume** (0%–100% on the `SFX` audio bus, preserving the muted-by-default Sound effects toggle) and device haptics. Use **Settings → Effects → Reduce motion** for one-tap disabling of screen shake, shockwaves, particles, touch ripples, and scene transition fades (restoring your prior individual effect choices when turned back off), or toggle each effect independently—including **Touch ripples** without changing particle effects.
 - **Save/Resume** — Mid-game persistence across all puzzle games
 - **Analytics** — Local-first event recording with pluggable sinks
 - **Crash Reporting** — On-device crash logs with clipboard export

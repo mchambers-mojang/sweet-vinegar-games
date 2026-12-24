@@ -15,6 +15,7 @@ signal transition_completed
 var _overlay: ColorRect
 var _tween: Tween
 const FADE_DURATION := 0.15
+const REDUCED_MOTION_FADE_DURATION := 0.0
 var _transitioning := false
 var _initial_fade_pending := true
 
@@ -64,6 +65,13 @@ func push(target_path: String, setup: Callable = Callable()) -> void:
 	_do_navigate(func() -> Node: return load(target_path).instantiate(), setup, false)
 
 
+## Active fade duration in seconds; 0.0 when Reduce Motion is enabled.
+func get_fade_duration() -> float:
+	if is_instance_valid(PlatformSettings) and PlatformSettings.reduce_motion:
+		return REDUCED_MOTION_FADE_DURATION
+	return FADE_DURATION
+
+
 ## Return to the previous scene on the navigation stack.
 ## Frees the current scene and re-attaches the scene at the top of the stack.
 func pop() -> void:
@@ -80,25 +88,42 @@ func pop() -> void:
 	_overlay.color = _get_fade_color(0.0)
 	if _tween and _tween.is_valid():
 		_tween.kill()
-	_tween = create_tween()
-	_tween.tween_property(_overlay, "color:a", 1.0, FADE_DURATION)
-	_tween.tween_callback(func() -> void:
-		var current := get_tree().current_scene
-		var previous: Node = _nav_stack.pop_back()
-		get_tree().root.add_child(previous)
-		get_tree().current_scene = previous
-		if current:
-			current.queue_free()
-		# Wait two frames so the restored scene fully renders behind the overlay.
-		# The generation check ensures a cancel_transition() between here and the
-		# callback does not start a stale fade-in over a newer transition.
+	var duration := get_fade_duration()
+	if duration <= 0.0:
 		get_tree().process_frame.connect(func() -> void:
-			get_tree().process_frame.connect(func() -> void:
-				if _transition_gen == expected_gen:
-					_fade_in()
-			, CONNECT_ONE_SHOT)
+			if _transition_gen != expected_gen:
+				return
+			_swap_to_previous_scene()
+			_queue_fade_in(expected_gen)
 		, CONNECT_ONE_SHOT)
+		return
+	_tween = create_tween()
+	_tween.tween_property(_overlay, "color:a", 1.0, duration)
+	_tween.tween_callback(func() -> void:
+		_swap_to_previous_scene()
+		_queue_fade_in(expected_gen)
 	)
+
+
+func _swap_to_previous_scene() -> void:
+	var current := get_tree().current_scene
+	var previous: Node = _nav_stack.pop_back()
+	get_tree().root.add_child(previous)
+	get_tree().current_scene = previous
+	if current:
+		current.queue_free()
+
+
+func _queue_fade_in(expected_gen: int) -> void:
+	# Wait two frames so the incoming/restored scene fully renders behind the overlay.
+	# The generation check ensures a cancel_transition() between here and the
+	# callback does not start a stale fade-in over a newer transition.
+	get_tree().process_frame.connect(func() -> void:
+		get_tree().process_frame.connect(func() -> void:
+			if _transition_gen == expected_gen:
+				_fade_in()
+		, CONNECT_ONE_SHOT)
+	, CONNECT_ONE_SHOT)
 
 
 ## Initial fade-in from _ready — skipped if a transition already started (e.g., first-boot redirect).
@@ -113,8 +138,15 @@ func _fade_in() -> void:
 	_auto_apply_safe_area()
 	if _tween and _tween.is_valid():
 		_tween.kill()
+	var duration := get_fade_duration()
+	if duration <= 0.0:
+		_overlay.color = _get_fade_color(0.0)
+		_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_transitioning = false
+		transition_completed.emit()
+		return
 	_tween = create_tween()
-	_tween.tween_property(_overlay, "color:a", 0.0, FADE_DURATION)
+	_tween.tween_property(_overlay, "color:a", 0.0, duration)
 	_tween.tween_callback(func() -> void:
 		_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_transitioning = false
@@ -172,32 +204,37 @@ func _do_navigate(factory: Callable, setup: Callable, free_old: bool) -> void:
 	_overlay.color = _get_fade_color(0.0)
 	if _tween and _tween.is_valid():
 		_tween.kill()
-	_tween = create_tween()
-	_tween.tween_property(_overlay, "color:a", 1.0, FADE_DURATION)
-	_tween.tween_callback(func() -> void:
-		var old_scene := get_tree().current_scene
-		var new_scene: Node = factory.call()
-		_attach_scene(new_scene, setup)
-		if free_old:
-			for stacked in _nav_stack:
-				stacked.queue_free()
-			_nav_stack.clear()
-			if old_scene:
-				old_scene.queue_free()
-		else:
-			if old_scene:
-				get_tree().root.remove_child(old_scene)
-				_nav_stack.push_back(old_scene)
-		# Wait two frames so the new scene fully initialises and renders behind the overlay.
-		# The generation check ensures a cancel_transition() between here and the
-		# callback does not start a stale fade-in over a newer transition.
+	var duration := get_fade_duration()
+	if duration <= 0.0:
 		get_tree().process_frame.connect(func() -> void:
-			get_tree().process_frame.connect(func() -> void:
-				if _transition_gen == expected_gen:
-					_fade_in()
-			, CONNECT_ONE_SHOT)
+			if _transition_gen != expected_gen:
+				return
+			_swap_to_new_scene(factory, setup, free_old)
+			_queue_fade_in(expected_gen)
 		, CONNECT_ONE_SHOT)
+		return
+	_tween = create_tween()
+	_tween.tween_property(_overlay, "color:a", 1.0, duration)
+	_tween.tween_callback(func() -> void:
+		_swap_to_new_scene(factory, setup, free_old)
+		_queue_fade_in(expected_gen)
 	)
+
+
+func _swap_to_new_scene(factory: Callable, setup: Callable, free_old: bool) -> void:
+	var old_scene := get_tree().current_scene
+	var new_scene: Node = factory.call()
+	_attach_scene(new_scene, setup)
+	if free_old:
+		for stacked in _nav_stack:
+			stacked.queue_free()
+		_nav_stack.clear()
+		if old_scene:
+			old_scene.queue_free()
+	else:
+		if old_scene:
+			get_tree().root.remove_child(old_scene)
+			_nav_stack.push_back(old_scene)
 
 
 func _attach_scene(new_scene: Node, setup: Callable) -> void:

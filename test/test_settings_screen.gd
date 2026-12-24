@@ -24,6 +24,13 @@ var _orig_builtins_registered: bool = false
 var _orig_mode: String
 var _orig_palettes: Array
 var _orig_palette_index: int
+var _orig_sound_enabled: bool
+var _orig_sfx_volume: float
+var _orig_screen_shake: bool
+var _orig_shockwave: bool
+var _orig_particles: bool
+var _orig_touch_ripples: bool
+var _orig_reduce_motion_saved: Dictionary
 
 
 func before_each() -> void:
@@ -39,10 +46,25 @@ func before_each() -> void:
 	_orig_mode = AppTheme.palette.get_mode()
 	_orig_palettes = AppTheme.palette.custom_palettes
 	_orig_palette_index = AppTheme.palette.active_custom_palette_index
+	_orig_sound_enabled = PlatformSettings.sound_enabled
+	_orig_sfx_volume = PlatformSettings.sfx_volume
+	_orig_screen_shake = PlatformSettings.screen_shake_enabled
+	_orig_shockwave = PlatformSettings.shockwave_enabled
+	_orig_particles = PlatformSettings.particle_effects_enabled
+	_orig_touch_ripples = PlatformSettings.touch_ripples_enabled
+	_orig_reduce_motion_saved = PlatformSettings._reduce_motion_saved_effects.duplicate()
 
 	_cleanup_test_file()
 	PlatformSettings.save_path = TEST_SETTINGS_PATH
 	PlayerIdentity.save_path = TEST_SETTINGS_PATH
+	PlatformSettings.sound_enabled = false
+	PlatformSettings.sfx_volume = 1.0
+	PlatformSettings.screen_shake_enabled = true
+	PlatformSettings.shockwave_enabled = true
+	PlatformSettings.particle_effects_enabled = true
+	PlatformSettings.touch_ripples_enabled = true
+	PlatformSettings._reduce_motion_saved_effects.clear()
+	FeedbackManager.apply_sfx_bus_volume()
 	AppTheme.palette.custom_palettes = []
 	AppTheme.palette.active_custom_palette_index = -1
 
@@ -68,6 +90,14 @@ func after_each() -> void:
 	PlatformSettings.save_path = _orig_save_path
 	PlayerIdentity.save_path = _orig_identity_path
 	PlayerIdentity.leaderboard_data_enabled = _orig_submission
+	PlatformSettings.sound_enabled = _orig_sound_enabled
+	PlatformSettings.sfx_volume = _orig_sfx_volume
+	PlatformSettings.screen_shake_enabled = _orig_screen_shake
+	PlatformSettings.shockwave_enabled = _orig_shockwave
+	PlatformSettings.particle_effects_enabled = _orig_particles
+	PlatformSettings.touch_ripples_enabled = _orig_touch_ripples
+	PlatformSettings._reduce_motion_saved_effects = _orig_reduce_motion_saved
+	FeedbackManager.apply_sfx_bus_volume()
 
 
 func _cleanup_test_file() -> void:
@@ -686,3 +716,177 @@ func test_custom_registered_schema_renders_and_persists_without_code_changes() -
 	assert_true(_read_persisted_value("custom_puzzle", "turbo_mode"))
 	assert_eq(_read_persisted_value("custom_puzzle", "palette_mode"), "minimal")
 	assert_eq(_read_persisted_value("custom_puzzle", "zoom_level"), 2)
+
+
+# --- Reduce Motion preset & Sound volume slider ---
+
+func test_reduce_motion_toggle_syncs_all_effect_switches_and_restores_prior_state() -> void:
+	PlatformSettings.screen_shake_enabled = false
+	PlatformSettings.shockwave_enabled = true
+	PlatformSettings.particle_effects_enabled = false
+	PlatformSettings.touch_ripples_enabled = true
+	var screen := _open_settings(Scenes.GAME_PICKER)
+
+	var reduce := _find_row_control(screen, "Reduce motion") as CheckButton
+	var shake := _find_row_control(screen, "Screen shake") as CheckButton
+	var shock := _find_row_control(screen, "Shockwave distortion") as CheckButton
+	var particles := _find_row_control(screen, "Particle effects") as CheckButton
+	var ripples := _find_row_control(screen, "Touch ripples") as CheckButton
+	assert_not_null(reduce)
+	assert_eq(reduce.accessibility_name, "Reduce motion")
+	assert_eq(reduce.mouse_filter, Control.MOUSE_FILTER_PASS)
+	assert_eq(reduce.get_index(), 0, "Reduce motion must be the top row in Effects")
+	assert_false(reduce.button_pressed)
+
+	reduce.button_pressed = true
+	assert_true(PlatformSettings.reduce_motion)
+	assert_false(shake.button_pressed)
+	assert_false(shock.button_pressed)
+	assert_false(particles.button_pressed)
+	assert_false(ripples.button_pressed)
+	assert_true(_read_persisted_value("effects", "reduce_motion", false))
+	assert_false(_read_persisted_value("effects", "shockwave", true))
+	assert_false(_read_persisted_value("effects", "touch_ripples", true))
+
+	reduce.button_pressed = false
+	assert_false(PlatformSettings.reduce_motion)
+	assert_false(shake.button_pressed)
+	assert_true(shock.button_pressed)
+	assert_false(particles.button_pressed)
+	assert_true(ripples.button_pressed)
+	assert_false(_read_persisted_value("effects", "reduce_motion", true))
+	assert_true(_read_persisted_value("effects", "shockwave", false))
+	assert_true(_read_persisted_value("effects", "touch_ripples", false))
+
+
+func test_individual_effect_switches_stay_synchronized_with_reduce_motion() -> void:
+	var screen := _open_settings(Scenes.GAME_PICKER)
+	var reduce := _find_row_control(screen, "Reduce motion") as CheckButton
+	var shake := _find_row_control(screen, "Screen shake") as CheckButton
+	var shock := _find_row_control(screen, "Shockwave distortion") as CheckButton
+	var particles := _find_row_control(screen, "Particle effects") as CheckButton
+	var ripples := _find_row_control(screen, "Touch ripples") as CheckButton
+
+	# Turning all 4 off individually turns Reduce motion ON.
+	shake.button_pressed = false
+	shock.button_pressed = false
+	particles.button_pressed = false
+	assert_false(reduce.button_pressed)
+	ripples.button_pressed = false
+	assert_true(reduce.button_pressed)
+
+	# Flipping one effect back on clears Reduce motion without re-enabling the others.
+	particles.button_pressed = true
+	assert_false(reduce.button_pressed)
+	assert_false(shake.button_pressed)
+	assert_false(shock.button_pressed)
+	assert_true(particles.button_pressed)
+	assert_false(ripples.button_pressed)
+
+	# Turning that last effect back off turns Reduce motion on; toggling it off enables all 4.
+	particles.button_pressed = false
+	assert_true(reduce.button_pressed)
+	reduce.button_pressed = false
+	assert_true(shake.button_pressed)
+	assert_true(shock.button_pressed)
+	assert_true(particles.button_pressed)
+	assert_true(ripples.button_pressed)
+
+
+func test_sound_volume_slider_updates_label_bus_and_persists_with_drag_isolation() -> void:
+	var screen := _open_phone(Scenes.GAME_PICKER)
+	await wait_process_frames(4)
+	var viewport := screen.get_viewport() as SubViewport
+	var sound_toggle := _find_row_control(screen, "Sound effects") as CheckButton
+	var slider := _find_row_control(screen, "Sound volume") as HSlider
+	var value_label := screen.columns.find_child("SoundVolumeValue", true, false) as Label
+	assert_not_null(slider)
+	assert_not_null(value_label)
+	assert_eq(slider.accessibility_name, "Sound volume")
+	assert_almost_eq(slider.value, 100.0, 0.01)
+	assert_eq(value_label.text, "100%")
+	assert_true(slider.editable, "Volume slider stays adjustable before enabling sound")
+
+	# Adjusting volume while Sound effects is off persists and uses muted styling.
+	slider.value = 40.0
+	assert_eq(value_label.text, "40%")
+	assert_almost_eq(PlatformSettings.sfx_volume, 0.4, 0.001)
+	assert_almost_eq(float(_read_persisted_value("feedback", "sfx_volume", 1.0)), 0.4, 0.001)
+	assert_eq(slider.self_modulate, MenuStyle.muted())
+
+	# Enabling Sound effects switches the slider to accent styling and keeps volume.
+	sound_toggle.button_pressed = true
+	assert_eq(slider.self_modulate, MenuStyle.accent())
+
+	# Dragging the slider horizontally (even with vertical drift) adjusts volume without scrolling MenuScroll.
+	var scroll_before := screen.scroll.scroll_vertical
+	var rect := slider.get_global_rect()
+	var start_pos := Vector2(rect.position.x + rect.size.x * 0.4, rect.get_center().y)
+	var drag := GutInputFactory.mouse_motion(start_pos)
+	viewport.push_input(drag, true)
+	viewport.push_input(GutInputFactory.mouse_left_button_down(start_pos), true)
+	drag.button_mask = MOUSE_BUTTON_MASK_LEFT
+	drag = GutInputFactory.mouse_relative_motion(Vector2(rect.size.x * 0.35, -24.0), drag)
+	viewport.push_input(drag, true)
+	await wait_process_frames(2)
+	viewport.push_input(GutInputFactory.mouse_left_button_up(drag.position), true)
+	await wait_process_frames(2)
+
+	assert_eq(screen.scroll.scroll_vertical, scroll_before,
+			"Dragging Sound volume slider must not hijack MenuScroll")
+	assert_gt(slider.value, 55.0, "Dragging right on Sound volume slider must increase volume")
+	assert_eq(value_label.text, "%d%%" % roundi(slider.value))
+	var sfx_bus := AudioServer.get_bus_index(&"SFX")
+	assert_almost_eq(AudioServer.get_bus_volume_db(sfx_bus), linear_to_db(PlatformSettings.sfx_volume), 0.05)
+	assert_almost_eq(float(_read_persisted_value("feedback", "sfx_volume", 0.0)), PlatformSettings.sfx_volume, 0.001)
+
+	# Mouse wheel over the volume slider scrolls the page without changing volume.
+	var volume_before_wheel := slider.value
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	wheel.position = rect.get_center()
+	viewport.push_input(wheel, true)
+	await wait_process_frames(2)
+	assert_almost_eq(slider.value, volume_before_wheel, 0.01, "Wheel over slider must not change volume")
+	assert_gt(screen.scroll.scroll_vertical, scroll_before, "Wheel over slider must still scroll MenuScroll")
+
+	# Dragging vertically over the Reduce motion toggle scrolls MenuScroll without toggling it.
+	var reduce := _find_row_control(screen, "Reduce motion") as CheckButton
+	watch_signals(reduce)
+	var scroll_at_reduce := screen.scroll.scroll_vertical
+	var reduce_drag := GutInputFactory.mouse_motion(reduce.get_global_rect().get_center())
+	viewport.push_input(reduce_drag, true)
+	viewport.push_input(GutInputFactory.mouse_left_button_down(reduce_drag.position), true)
+	reduce_drag.button_mask = MOUSE_BUTTON_MASK_LEFT
+	reduce_drag = GutInputFactory.mouse_relative_motion(Vector2(0, -120.0), reduce_drag)
+	viewport.push_input(reduce_drag, true)
+	await wait_process_frames(2)
+	viewport.push_input(GutInputFactory.mouse_left_button_up(reduce_drag.position), true)
+	assert_signal_not_emitted(reduce, "toggled")
+	assert_gt(screen.scroll.scroll_vertical, scroll_at_reduce)
+
+
+func test_reduce_motion_and_sound_volume_update_across_all_themes() -> void:
+	PlatformSettings.sound_enabled = true
+	PlatformSettings.sfx_volume = 0.65
+	var screen := _open_settings(Scenes.GAME_PICKER)
+	var reduce := _find_row_control(screen, "Reduce motion") as CheckButton
+	var slider := _find_row_control(screen, "Sound volume") as HSlider
+	var value_label := screen.columns.find_child("SoundVolumeValue", true, false) as Label
+
+	for mode in ["system", "light", "dark", "neon"]:
+		AppTheme.set_theme_mode(mode)
+		assert_eq(reduce.get_theme_color("font_color"), MenuStyle.ink(), "Reduce motion text in %s" % mode)
+		assert_eq(reduce.get_theme_color("icon_normal_color"), MenuStyle.accent(), "Reduce motion icon in %s" % mode)
+		assert_eq(slider.self_modulate, MenuStyle.accent(), "Volume slider tint in %s" % mode)
+		assert_eq(value_label.get_theme_color("font_color"), MenuStyle.ink(), "Volume label in %s" % mode)
+
+	var light_custom := {"bg": Color.WHITE, "accent": Color("132549"), "secondary": Color("006252"), "error": Color("a61c2d")}
+	for colors: Dictionary in [light_custom, ThemePalette.blue_and_gold_colors()]:
+		AppTheme.palette.active_custom_palette_index = AppTheme.palette.add_custom_palette(
+				"VolumeThemeTest", colors.bg, colors.accent, colors.secondary, colors.error)
+		AppTheme.set_theme_mode("custom")
+		assert_eq(reduce.get_theme_color("font_color"), MenuStyle.ink())
+		assert_eq(slider.self_modulate, MenuStyle.accent())
+		assert_eq(value_label.get_theme_color("font_color"), MenuStyle.ink())

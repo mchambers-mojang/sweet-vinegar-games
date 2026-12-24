@@ -16,11 +16,15 @@ var _show_timer: bool = true
 
 ## Feedback settings
 var _sound_enabled: bool = false
+var _sfx_volume: float = 1.0
 var _haptic_enabled: bool = true
 var _screen_shake_enabled: bool = true
 var _shockwave_enabled: bool = true
 var _particle_effects_enabled: bool = true
 var _touch_ripples_enabled: bool = true
+var _reduce_motion_saved_effects: Dictionary = {}
+
+const _MOTION_EFFECT_KEYS := ["screen_shake", "shockwave", "particles", "touch_ripples"]
 
 var show_timer: bool:
 	get:
@@ -34,6 +38,15 @@ var sound_enabled: bool:
 	set(value):
 		_sound_enabled = value
 
+var sfx_volume: float:
+	get:
+		return _sfx_volume
+	set(value):
+		if is_nan(value):
+			_sfx_volume = 1.0
+		else:
+			_sfx_volume = clampf(value, 0.0, 1.0)
+
 var haptic_enabled: bool:
 	get:
 		return _haptic_enabled
@@ -45,24 +58,76 @@ var screen_shake_enabled: bool:
 		return _screen_shake_enabled
 	set(value):
 		_screen_shake_enabled = value
+		if value:
+			_reduce_motion_saved_effects.clear()
 
 var shockwave_enabled: bool:
 	get:
 		return _shockwave_enabled
 	set(value):
 		_shockwave_enabled = value
+		if value:
+			_reduce_motion_saved_effects.clear()
 
 var particle_effects_enabled: bool:
 	get:
 		return _particle_effects_enabled
 	set(value):
 		_particle_effects_enabled = value
+		if value:
+			_reduce_motion_saved_effects.clear()
 
 var touch_ripples_enabled: bool:
 	get:
 		return _touch_ripples_enabled
 	set(value):
 		_touch_ripples_enabled = value
+		if value:
+			_reduce_motion_saved_effects.clear()
+
+var reduce_motion: bool:
+	get:
+		return not (
+			_screen_shake_enabled
+			or _shockwave_enabled
+			or _particle_effects_enabled
+			or _touch_ripples_enabled
+		)
+	set(value):
+		set_reduce_motion(value)
+
+
+func set_reduce_motion(enabled: bool) -> void:
+	if enabled:
+		if reduce_motion:
+			return
+		_reduce_motion_saved_effects = {
+			"screen_shake": _screen_shake_enabled,
+			"shockwave": _shockwave_enabled,
+			"particles": _particle_effects_enabled,
+			"touch_ripples": _touch_ripples_enabled,
+		}
+		_screen_shake_enabled = false
+		_shockwave_enabled = false
+		_particle_effects_enabled = false
+		_touch_ripples_enabled = false
+		return
+
+	if not reduce_motion:
+		_reduce_motion_saved_effects.clear()
+		return
+
+	if _has_restorable_motion_effects():
+		_screen_shake_enabled = bool(_reduce_motion_saved_effects.get("screen_shake", true))
+		_shockwave_enabled = bool(_reduce_motion_saved_effects.get("shockwave", true))
+		_particle_effects_enabled = bool(_reduce_motion_saved_effects.get("particles", true))
+		_touch_ripples_enabled = bool(_reduce_motion_saved_effects.get("touch_ripples", true))
+	else:
+		_screen_shake_enabled = true
+		_shockwave_enabled = true
+		_particle_effects_enabled = true
+		_touch_ripples_enabled = true
+	_reduce_motion_saved_effects.clear()
 
 
 func _ready() -> void:
@@ -150,31 +215,67 @@ func _save_config(config: ConfigFile) -> Error:
 func _save_to_config(config: ConfigFile) -> void:
 	config.set_value("display", "show_timer", _show_timer)
 	config.set_value("feedback", "sound_enabled", _sound_enabled)
+	config.set_value("feedback", "sfx_volume", _sfx_volume)
 	config.set_value("feedback", "haptic_enabled", _haptic_enabled)
 	config.set_value("effects", "screen_shake", _screen_shake_enabled)
 	config.set_value("effects", "shockwave", _shockwave_enabled)
 	config.set_value("effects", "particles", _particle_effects_enabled)
 	config.set_value("effects", "touch_ripples", _touch_ripples_enabled)
+	config.set_value("effects", "reduce_motion", reduce_motion)
+	config.set_value("effects", "reduce_motion_previous", _reduce_motion_saved_effects.duplicate())
 
 
 func _load_from_config(config: ConfigFile) -> void:
 	show_timer = config.get_value("display", "show_timer", _show_timer)
 	sound_enabled = config.get_value("feedback", "sound_enabled", _sound_enabled)
+	var raw_volume: Variant = config.get_value("feedback", "sfx_volume", _sfx_volume)
+	if raw_volume is float or raw_volume is int:
+		sfx_volume = float(raw_volume)
+	else:
+		sfx_volume = 1.0
 	haptic_enabled = config.get_value("feedback", "haptic_enabled", _haptic_enabled)
 	screen_shake_enabled = config.get_value("effects", "screen_shake", _screen_shake_enabled)
 	shockwave_enabled = config.get_value("effects", "shockwave", _shockwave_enabled)
 	particle_effects_enabled = config.get_value("effects", "particles", _particle_effects_enabled)
 	# Older settings used the particle switch for drag feedback too.
 	touch_ripples_enabled = config.get_value("effects", "touch_ripples", particle_effects_enabled)
+	if bool(config.get_value("effects", "reduce_motion", false)) and not reduce_motion:
+		set_reduce_motion(true)
+	var saved_effects: Variant = config.get_value("effects", "reduce_motion_previous", {})
+	if saved_effects is Dictionary and reduce_motion:
+		var sanitized := _sanitize_motion_effects(saved_effects)
+		if not sanitized.is_empty():
+			_reduce_motion_saved_effects = sanitized
+	elif not reduce_motion:
+		_reduce_motion_saved_effects.clear()
+
+
+func _sanitize_motion_effects(raw: Dictionary) -> Dictionary:
+	var result := {}
+	for key in _MOTION_EFFECT_KEYS:
+		if raw.has(key):
+			result[key] = bool(raw[key])
+	return result if result.size() == _MOTION_EFFECT_KEYS.size() else {}
+
+
+func _has_restorable_motion_effects() -> bool:
+	if _reduce_motion_saved_effects.size() != _MOTION_EFFECT_KEYS.size():
+		return false
+	for key in _MOTION_EFFECT_KEYS:
+		if bool(_reduce_motion_saved_effects.get(key, false)):
+			return true
+	return false
 
 
 func _snapshot() -> Dictionary:
 	return {
 		"show_timer": show_timer,
 		"sound_enabled": sound_enabled,
+		"sfx_volume": sfx_volume,
 		"haptic_enabled": haptic_enabled,
 		"screen_shake_enabled": screen_shake_enabled,
 		"shockwave_enabled": shockwave_enabled,
 		"particle_effects_enabled": particle_effects_enabled,
 		"touch_ripples_enabled": touch_ripples_enabled,
+		"reduce_motion": reduce_motion,
 	}

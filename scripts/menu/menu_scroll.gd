@@ -27,6 +27,9 @@ func _style_scroll() -> void:
 
 func _on_mouse_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed and get_viewport().gui_get_hovered_control() is HSlider:
+			_mouse_down_y = -1.0
+			return
 		_mouse_down_y = event.position.y if event.pressed else -1.0
 		if _mouse_scrolling:
 			_mouse_scrolling = false

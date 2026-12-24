@@ -87,3 +87,62 @@ func test_cancel_transition_increments_generation_for_stale_callback_suppression
 	assert_false(unexpected_complete,
 			"stale queued _fade_in callback must be suppressed after cancel_transition")
 	# ONE_SHOT connections disconnect themselves after firing; no manual cleanup needed.
+
+
+func test_reduce_motion_shortens_fade_duration_and_completes_transition_without_fade() -> void:
+	var orig_shake := PlatformSettings.screen_shake_enabled
+	var orig_shock := PlatformSettings.shockwave_enabled
+	var orig_particles := PlatformSettings.particle_effects_enabled
+	var orig_ripples := PlatformSettings.touch_ripples_enabled
+	var orig_saved := PlatformSettings._reduce_motion_saved_effects.duplicate()
+	var previous_scene := get_tree().current_scene
+	var orig_nav_stack := SceneTransition._nav_stack.duplicate()
+	SceneTransition._nav_stack.clear()
+
+	PlatformSettings.reduce_motion = false
+	assert_almost_eq(SceneTransition.get_fade_duration(), SceneTransition.FADE_DURATION, 0.0001)
+
+	PlatformSettings.reduce_motion = true
+	assert_almost_eq(SceneTransition.get_fade_duration(), 0.0, 0.0001)
+
+	var base_probe := ReadyProbe.new()
+	get_tree().root.add_child(base_probe)
+	get_tree().current_scene = base_probe
+
+	var probe_holder := {"node": null, "setup_ran": false}
+	SceneTransition._do_navigate(
+		func() -> Node:
+			var p := ReadyProbe.new()
+			probe_holder["node"] = p
+			return p,
+		func(scene: Node) -> void:
+			probe_holder["setup_ran"] = scene.is_node_ready() and scene.ready_called,
+		false
+	)
+	assert_true(SceneTransition.is_transitioning)
+	assert_almost_eq(SceneTransition._overlay.color.a, 0.0, 0.0001,
+			"Reduce Motion transition must not flash an opaque overlay")
+
+	await SceneTransition.transition_completed
+
+	assert_false(SceneTransition.is_transitioning)
+	assert_true(probe_holder["setup_ran"])
+	assert_eq(SceneTransition._overlay.mouse_filter, Control.MOUSE_FILTER_IGNORE)
+	assert_almost_eq(SceneTransition._overlay.color.a, 0.0, 0.0001)
+	assert_eq(get_tree().current_scene, probe_holder["node"])
+
+	# Pop back while Reduce Motion is active.
+	SceneTransition.pop()
+	assert_true(SceneTransition.is_transitioning)
+	await SceneTransition.transition_completed
+	assert_false(SceneTransition.is_transitioning)
+	assert_eq(get_tree().current_scene, base_probe)
+
+	get_tree().current_scene = previous_scene
+	base_probe.queue_free()
+	SceneTransition._nav_stack = orig_nav_stack
+	PlatformSettings.screen_shake_enabled = orig_shake
+	PlatformSettings.shockwave_enabled = orig_shock
+	PlatformSettings.particle_effects_enabled = orig_particles
+	PlatformSettings.touch_ripples_enabled = orig_ripples
+	PlatformSettings._reduce_motion_saved_effects = orig_saved

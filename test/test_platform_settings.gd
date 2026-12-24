@@ -60,6 +60,112 @@ func test_default_particle_effects_enabled_is_true() -> void:
 	assert_true(s.particle_effects_enabled)
 
 
+func test_default_sfx_volume_is_one() -> void:
+	var s := _make_settings()
+	assert_almost_eq(s.sfx_volume, 1.0, 0.0001)
+
+
+func test_default_reduce_motion_is_false() -> void:
+	var s := _make_settings()
+	assert_false(s.reduce_motion)
+
+
+func test_sfx_volume_clamps_and_persists() -> void:
+	var s := _make_settings()
+	s.sfx_volume = -0.25
+	assert_almost_eq(s.sfx_volume, 0.0, 0.0001)
+	s.sfx_volume = 1.75
+	assert_almost_eq(s.sfx_volume, 1.0, 0.0001)
+	s.sfx_volume = NAN
+	assert_almost_eq(s.sfx_volume, 1.0, 0.0001)
+	s.sfx_volume = 0.42
+	s.save_settings()
+
+	var restored := _make_settings()
+	restored.load_settings()
+	assert_almost_eq(restored.sfx_volume, 0.42, 0.0001)
+
+	var out_of_range := ConfigFile.new()
+	out_of_range.set_value("feedback", "sfx_volume", 2.5)
+	var clamped := _make_settings()
+	clamped._load_from_config(out_of_range)
+	assert_almost_eq(clamped.sfx_volume, 1.0, 0.0001)
+
+
+func test_reduce_motion_disables_all_effects_and_restores_prior_preferences_across_save() -> void:
+	var s := _make_settings()
+	s.screen_shake_enabled = false
+	s.shockwave_enabled = true
+	s.particle_effects_enabled = false
+	s.touch_ripples_enabled = true
+
+	s.reduce_motion = true
+	assert_true(s.reduce_motion)
+	assert_false(s.screen_shake_enabled)
+	assert_false(s.shockwave_enabled)
+	assert_false(s.particle_effects_enabled)
+	assert_false(s.touch_ripples_enabled)
+	# Setting true again must not overwrite saved prior preferences.
+	s.reduce_motion = true
+	s.save_settings()
+
+	var reloaded := _make_settings()
+	reloaded.load_settings()
+	assert_true(reloaded.reduce_motion)
+	assert_false(reloaded.screen_shake_enabled)
+	assert_false(reloaded.shockwave_enabled)
+	assert_false(reloaded.particle_effects_enabled)
+	assert_false(reloaded.touch_ripples_enabled)
+
+	reloaded.reduce_motion = false
+	assert_false(reloaded.reduce_motion)
+	assert_false(reloaded.screen_shake_enabled)
+	assert_true(reloaded.shockwave_enabled)
+	assert_false(reloaded.particle_effects_enabled)
+	assert_true(reloaded.touch_ripples_enabled)
+
+
+func test_reduce_motion_off_without_prior_preferences_enables_all_effects() -> void:
+	var s := _make_settings()
+	s.screen_shake_enabled = false
+	s.shockwave_enabled = false
+	s.particle_effects_enabled = false
+	s.touch_ripples_enabled = false
+	assert_true(s.reduce_motion)
+
+	s.reduce_motion = false
+	assert_false(s.reduce_motion)
+	assert_true(s.screen_shake_enabled)
+	assert_true(s.shockwave_enabled)
+	assert_true(s.particle_effects_enabled)
+	assert_true(s.touch_ripples_enabled)
+
+
+func test_individual_effect_re_enabled_clears_reduce_motion_without_overriding_others() -> void:
+	var s := _make_settings()
+	s.screen_shake_enabled = true
+	s.shockwave_enabled = false
+	s.particle_effects_enabled = true
+	s.touch_ripples_enabled = false
+	s.reduce_motion = true
+
+	s.touch_ripples_enabled = true
+	assert_false(s.reduce_motion)
+	assert_false(s.screen_shake_enabled)
+	assert_false(s.shockwave_enabled)
+	assert_false(s.particle_effects_enabled)
+	assert_true(s.touch_ripples_enabled)
+
+	# Re-enabling Reduce Motion now snapshots the new individual configuration.
+	s.reduce_motion = true
+	assert_true(s.reduce_motion)
+	s.reduce_motion = false
+	assert_false(s.screen_shake_enabled)
+	assert_false(s.shockwave_enabled)
+	assert_false(s.particle_effects_enabled)
+	assert_true(s.touch_ripples_enabled)
+
+
 # --- save / load round-trip ---
 
 func test_save_load_show_timer_false() -> void:
