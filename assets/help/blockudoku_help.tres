@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Blockudoku"
-body = "Fill rows, columns, or outlined 3×3 boxes on the 9×9 grid to clear them for points.\n\n• Drag a piece from the tray. The outline shows where it will land. Crosses mean it will not fit.\n• With Rotation Mode enabled in Settings, tap a piece in the tray to rotate it.\n• Place all three pieces to get a new set.\n• Clear multiple lines at once for bonus points. Clear on consecutive turns to build a combo.\n• The game ends when none of the remaining pieces fit."
+body = "Fill a row, column or 3×3 box to clear it and score. Clear on back-to-back turns for a combo.\n\nDrag pieces onto the grid. Crosses mean a piece won't fit. Turn on Rotation Mode in Settings to rotate tray pieces with a tap.\n\nPlace all three pieces to refill the tray. The game ends when no piece fits."

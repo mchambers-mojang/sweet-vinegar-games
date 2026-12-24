@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Killer"
-body = "Each cage adds up to its corner number, with no repeats. A two-cell cage totaling 4 needs 1 and 3."
+body = "Digits in each cage must add up to its corner number without repeating."

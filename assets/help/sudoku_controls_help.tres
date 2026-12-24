@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Playing"
-body = "Tap a cell and a number to fill it. Turn on Notes to mark possibilities. Double-tap a cell to highlight its row, column and box.\n\nIn Strict mode, the fourth mistake ends the game."
+body = "Tap a cell, then a number. Use Notes for possible digits. Double-tap a cell to highlight its row, column and box.\n\nIn Strict mode, four mistakes end the game."

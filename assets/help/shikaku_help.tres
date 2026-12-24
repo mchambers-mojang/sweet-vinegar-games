@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Shikaku"
-body = "Divide the grid into rectangles so each rectangle contains exactly one number, and that number equals the rectangle's area.\n\n• Drag to draw a rectangle. Its dimensions and area appear below the board.\n• Tap a rectangle to remove it. Stripes mark a wrong placement.\n• Every cell must be covered by exactly one rectangle.\n• Use Hint if you get stuck."
+body = "Cover every cell once. Each rectangle must contain one number and cover that many cells.\n\nDrag to draw a rectangle. Tap to remove it. Stripes mark mistakes."

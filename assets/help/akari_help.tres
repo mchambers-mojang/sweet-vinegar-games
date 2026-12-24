@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Akari · Light Up"
-body = "Light every open square.\n\n• Tap to place a bulb. Light travels up, down, left and right until a wall or the edge.\n• Beams can cross, but bulbs must not see each other. Slashed bulbs and a dashed line show a collision.\n• A number counts bulbs touching the wall’s sides, not corners. Match it exactly. An underline means it matches; ! means a move needs fixing.\n• Use Mark or right-click to rule out a square. Light passes through marks. Tap again with the same tool to erase.\n• Hint removes a wrong bulb or adds a correct one. Undoing it still counts as a hint."
+body = "Light every open square. Tap to place or remove a bulb.\n\nBulbs light their row and column up to the walls. Beams can cross, but bulbs must never light each other.\n\nA wall's number counts bulbs touching its sides, not its corners.\n\nUse Mark or right-click to rule out a square. Marks don't block light."
