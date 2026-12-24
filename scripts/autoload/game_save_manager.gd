@@ -25,6 +25,8 @@ const SAVE_VERSION := 1
 ## Internal key used to stamp the version into each saved section.
 ## Stripped from Dictionaries returned by load_game() so callers never see it.
 const VERSION_KEY := "_version"
+const HUB_SECTION := "_hub"
+const LAST_PLAYED := "last_played"
 
 # Legacy file paths from the per-game save managers
 const _LEGACY_PATHS := {
@@ -63,9 +65,35 @@ func has_saved_game(game_id: String) -> bool:
 	return config.has_section(game_id)
 
 
+## Only a successful session start/resume sets this, never a migration or menu visit.
+func get_last_played() -> String:
+	var config := ConfigFile.new()
+	var err := config.load(save_path)
+	if err != OK:
+		if err != ERR_FILE_NOT_FOUND:
+			push_warning("GameSaveManager: could not read save file (error %d)" % err)
+		return ""
+	return str(config.get_value(HUB_SECTION, LAST_PLAYED, ""))
+
+
+## Starting a game without saves must not promote any earlier puzzle.
+func clear_last_played() -> void:
+	var config := ConfigFile.new()
+	if config.load(save_path) == OK and config.has_section_key(HUB_SECTION, LAST_PLAYED):
+		config.erase_section_key(HUB_SECTION, LAST_PLAYED)
+		_persist(config)
+
+
+func _persist(config: ConfigFile) -> bool:
+	var err := config.save(save_path)
+	if err != OK:
+		push_error("GameSaveManager: could not write save file (error %d)" % err)
+	return err == OK
+
+
 ## Write a raw game section stamped with an explicit schema version.
 ## Clears stale keys in the section, persists to save_path, and emits game_saved.
-func write_raw_section(game_id: String, data: Dictionary, version: int = SAVE_VERSION) -> void:
+func write_raw_section(game_id: String, data: Dictionary, version: int = SAVE_VERSION, mark_played := false) -> void:
 	var config := ConfigFile.new()
 	config.load(save_path)  # OK if file doesn't exist yet
 	# Clear previous section to remove stale keys
@@ -78,8 +106,10 @@ func write_raw_section(game_id: String, data: Dictionary, version: int = SAVE_VE
 		if key_str == VERSION_KEY:
 			continue
 		config.set_value(game_id, key_str, data[key])
-	config.save(save_path)
-	game_saved.emit(game_id)
+	if mark_played:
+		config.set_value(HUB_SECTION, LAST_PLAYED, game_id)
+	if _persist(config):
+		game_saved.emit(game_id)
 
 
 ## Read all persisted keys for game_id, including VERSION_KEY when present.
@@ -103,8 +133,8 @@ func read_raw_section(game_id: String) -> Dictionary:
 
 ## Persist data for game_id.  A version stamp is added automatically so
 ## that load_game() can detect stale saves and apply migrations.
-func save_game(game_id: String, data: Dictionary) -> void:
-	write_raw_section(game_id, data, SAVE_VERSION)
+func save_game(game_id: String, data: Dictionary, mark_played := false) -> void:
+	write_raw_section(game_id, data, SAVE_VERSION, mark_played)
 
 
 ## Load the persisted data for game_id.
@@ -132,7 +162,10 @@ func clear_save(game_id: String) -> void:
 		return
 	if config.has_section(game_id):
 		config.erase_section(game_id)
-		config.save(save_path)
+		if config.get_value(HUB_SECTION, LAST_PLAYED, "") == game_id:
+			config.erase_section_key(HUB_SECTION, LAST_PLAYED)
+		if not _persist(config):
+			return
 	game_cleared.emit(game_id)
 
 

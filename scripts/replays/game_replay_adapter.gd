@@ -35,6 +35,12 @@ func reset_to_state(initial_state: Dictionary, visual: Control) -> void:
 	pass
 
 
+## The Hub uses the same passive board, but a save can contain moves
+## that normally only appear in the replay's subsequent frames.
+func show_saved_board(data: Dictionary, visual: Control) -> void:
+	reset_to_state(data, visual)
+
+
 ## Which frame event types are visually meaningful (worth stepping through)?
 ## Return an empty array to include all frame types.
 func get_visual_event_types() -> Array[String]:

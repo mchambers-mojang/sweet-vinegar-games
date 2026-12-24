@@ -119,6 +119,7 @@ func _configure_sim_bridge() -> void:
 
 
 func _start_match() -> void:
+	GameSaveManager.clear_last_played()
 	state.init_match(state.difficulty, score_limit)
 	_sim = SimWorld.new()
 	_sim_tick_accum = 0.0

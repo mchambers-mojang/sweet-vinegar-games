@@ -78,6 +78,17 @@ func has_active_session() -> bool:
 	return not _active_replay.is_empty()
 
 
+func is_recording(replay_id: String) -> bool:
+	return not replay_id.is_empty() and _active_replay.get("id") == replay_id
+
+
+## Some games keep recording across Back/Continue. Quitting another save
+## must not close that recording.
+func abandon_saved_session(data: Dictionary) -> void:
+	if is_recording(str(data.get("replay_id", ""))):
+		save_replay(finish_session("abandoned", int(data.get("score", 0)), float(data.get("elapsed_time", 0.0))))
+
+
 func flush_active_replay() -> void:
 	if not _active_replay.is_empty():
 		_dirty = false

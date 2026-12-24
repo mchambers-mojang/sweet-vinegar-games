@@ -10,11 +10,18 @@ extends Resource
 ## Display title shown on the Hub button.
 @export var title: String = ""
 
-## Scene path of the game's menu (or game screen if no separate menu exists).
-@export var menu_scene_path: String = ""
+## Share the menu's routes and rules so the Hub can resume without opening it.
+@export var menu_config: MenuConfig
 
-## Optional icon resource path (e.g. "res://assets/icons/sudoku.svg").
-@export var icon: String = ""
+## Games without a MenuConfig can still point directly at a scene.
+@export var menu_scene_path: String = "":
+	get:
+		return menu_config.menu_scene_path if menu_config else menu_scene_path
+
+## Text-free artwork for the gallery and the wide in-progress card.
+@export var cover: Texture2D
+@export var banner: Texture2D
+@export var accent := Color("8dfff7")
 
 ## Optional save adapter script (subclass of GameSaveAdapter).
 ## Leave null for games without persistent save support (e.g. Carom).

@@ -4,12 +4,17 @@ extends Control
 ## To add a new game, create a GameEntry .tres and add it to GameRegistry.ENTRIES;
 ## this script never needs editing.
 
+const GameCard := preload("res://scripts/menu/game_card.gd")
+
 @onready var title_label: Label = %TitleLabel
 @onready var subtitle_label: Label = %SubtitleLabel
-@onready var game_buttons_container: VBoxContainer = %GameButtonsContainer
+@onready var game_buttons_container: GridContainer = %GameButtonsContainer
+@onready var game_scroll: ScrollContainer = %GameScroll
+@onready var games_button: Button = %GamesButton
 @onready var settings_button: Button = %SettingsButton
 @onready var replays_button: Button = %ReplaysButton
 @onready var achievements_button: Button = %AchievementsButton
+var resume_button: GameCard
 
 ## Buttons created for each game entry, keyed by entry id.
 var _game_buttons: Dictionary = {}
@@ -37,7 +42,15 @@ func _ready() -> void:
 		return
 
 	_build_game_buttons()
+	_build_resume()
+	%Content.resized.connect(_center_gallery)
+	game_scroll.resized.connect(_size_cards)
+	game_scroll.get_v_scroll_bar().changed.connect(_update_scroll_cue)
+	game_scroll.get_v_scroll_bar().value_changed.connect(func(_value: float) -> void: _update_scroll_cue())
+	_center_gallery()
+	_size_cards()
 
+	games_button.pressed.connect(func() -> void: game_scroll.scroll_vertical = 0)
 	settings_button.pressed.connect(func() -> void:
 		var SettingsScreen := load("res://scripts/settings_screen.gd")
 		SettingsScreen.return_scene = Scenes.GAME_PICKER
@@ -59,9 +72,8 @@ func _ready() -> void:
 
 func _build_game_buttons() -> void:
 	for entry: GameEntry in GameRegistry.ENTRIES:
-		var btn := Button.new()
-		btn.text = entry.title
-		btn.custom_minimum_size = Vector2(0, 56)
+		var btn := GameCard.new(entry)
+		btn.add_theme_font_override("font", title_label.get_theme_font("font"))
 		btn.visible = entry.unlock_rule != "secret_tap"
 		btn.pressed.connect(func() -> void:
 			if ResourceLoader.exists(entry.menu_scene_path):
@@ -76,10 +88,93 @@ func _build_game_buttons() -> void:
 			_touch_taps[entry.id] = []
 
 
+func _build_resume() -> void:
+	var entry := GameRegistry.get_entry(GameSaveManager.get_last_played())
+	if not entry or not entry.unlock_rule.is_empty() or not entry.menu_config or not entry.menu_config.has_save_support:
+		return
+	var adapter := GameRegistry.create_save_adapter(entry.id)
+	if not adapter:
+		return
+	var data := adapter.restore_if_resumable()
+	if data.is_empty():
+		return
+	resume_button = GameCard.new(entry, data)
+	resume_button.add_theme_font_override("font", title_label.get_theme_font("font"))
+	resume_button.pressed.connect(entry.menu_config.resume_game.bind(data))
+	%Cards.add_child(resume_button)
+	%Cards.move_child(resume_button, 0)
+
+
+func _center_gallery() -> void:
+	var padding := maxi(0, floori((%Content.size.x - 416) * 0.5))
+	%Content.add_theme_constant_override("margin_left", padding)
+	%Content.add_theme_constant_override("margin_right", padding)
+
+
+func _size_cards() -> void:
+	var gap := game_buttons_container.get_theme_constant("v_separation")
+	var width := (game_scroll.size.x - game_buttons_container.get_theme_constant("h_separation")) / 2.0
+	var available := game_scroll.size.y - 3 * gap
+	# Show part of the next row as a scroll cue when the collection grows.
+	var visible_count := 0
+	for button: Button in game_buttons_container.get_children():
+		if button.visible:
+			visible_count += 1
+	var rows := 3.6 if visible_count > 8 else 4.0
+	if resume_button:
+		var banner_height := clampf(game_scroll.size.x * 0.51, 144, 194)
+		resume_button.custom_minimum_size.y = banner_height
+		available -= banner_height
+		rows = 2.65
+	var height := floorf(clampf(available / rows, maxf(114, width * 0.8), maxf(114, width)))
+	for button: Button in game_buttons_container.get_children():
+		button.custom_minimum_size.y = height
+
+
+func _update_scroll_cue() -> void:
+	var bar := game_scroll.get_v_scroll_bar()
+	%ScrollCue.visible = bar.value + bar.page < bar.max_value - 1
+
+
 func _apply_theme() -> void:
+	var neon := AppTheme.palette.get_mode() == "neon"
+	var ink := Color("f6f9ff") if neon else AppTheme.get_color("label_text")
+	var accent := Color("83e9ee") if neon else AppTheme.get_color("text_secondary")
+	var muted := Color("a7b6d1") if neon else ink
 	var style := StyleBoxFlat.new()
-	style.bg_color = AppTheme.get_color("background")
+	style.bg_color = Color("080d1d") if neon else AppTheme.get_color("background")
 	add_theme_stylebox_override("panel", style)
+	$Sky.visible = neon
+	# Keep illustrated highlights below the neon environment's bloom threshold.
+	%Content.modulate = Color(0.81, 0.81, 0.81) if AppTheme.is_neon else Color.WHITE
+	%ScrollCue.modulate = style.bg_color
+	title_label.add_theme_color_override("font_color", ink)
+	subtitle_label.add_theme_color_override("font_color", accent)
+	%Indicator.color = accent
+	for button: Button in [settings_button, games_button, replays_button, achievements_button]:
+		var normal := accent if button == games_button else muted
+		if button == settings_button:
+			normal = ink
+		for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+			var box := StyleBoxFlat.new()
+			box.bg_color = Color(ink, 0.1 if state != "normal" else 0.0)
+			if button == settings_button:
+				box.set_corner_radius_all(22)
+				box.set_border_width_all(1)
+			else:
+				box.border_width_top = 1
+				box.set_content_margin_all(0)
+				box.content_margin_top = 15
+				box.content_margin_bottom = 10
+			box.border_color = Color(ink, 0.16)
+			if state == "focus":
+				box.draw_center = false
+				box.set_border_width_all(2)
+				box.border_color = accent
+			button.add_theme_stylebox_override(state, box)
+			var color := normal if state == "normal" else ink
+			button.add_theme_color_override("icon_%s_color" % state, color)
+			button.add_theme_color_override("font_color" if state == "normal" else "font_%s_color" % state, color)
 
 
 func _on_title_gui_input(event: InputEvent) -> void:
@@ -121,3 +216,5 @@ func _register_secret_tap(entry: GameEntry, now_sec: float, is_touch: bool) -> v
 	var btn := _game_buttons.get(entry.id) as Button
 	if btn:
 		btn.visible = true
+		if is_inside_tree():
+			_size_cards()

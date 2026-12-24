@@ -121,6 +121,45 @@ func test_save_rejects_invalid_tiles_history_and_finished_games() -> void:
 	assert_false(adapter.can_resume())
 
 
+func test_menu_quit_requires_confirmation_and_preserves_other_saves() -> void:
+	var data := AkariLogic.new(AkariGenerator.generate(5, 42)).serialize()
+	data.merge({"elapsed_time": 12.0, "random_seed": 42})
+	GameSaveManager.save_game("other", {"score": 20}, true)
+	AkariSaveAdapter.new().save(data, true)
+	var menu := load(Scenes.AKARI_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	var quit := menu.get_node("%QuitButton") as Button
+	assert_true(quit.is_visible_in_tree())
+	quit.pressed.emit()
+	var dialog := menu.find_children("*", "ConfirmationDialog", false, false)[0] as ConfirmationDialog
+	dialog.canceled.emit()
+	await wait_process_frames(1)
+	assert_eq(GameSaveManager.get_last_played(), "akari")
+	assert_eq(AkariSaveAdapter.new().restore(), data)
+	quit.pressed.emit()
+	dialog = menu.find_children("*", "ConfirmationDialog", false, false)[0] as ConfirmationDialog
+	dialog.confirmed.emit()
+	SceneTransition.cancel_transition()
+	assert_false(GameSaveManager.has_saved_game("akari"))
+	assert_eq(GameSaveManager.get_last_played(), "")
+	assert_eq(GameSaveManager.load_game("other"), {"score": 20})
+	assert_eq(GameStatsManager.get_counter("akari", "abandoned_s5"), 1)
+
+
+func test_resuming_an_older_board_does_not_record_into_another_game() -> void:
+	var other_id: String = _replay.start_session("aquarium", 21, {})
+	var data := AkariLogic.new(AkariGenerator.generate(5, 42)).serialize()
+	data.merge({"random_seed": 42, "elapsed_time": 12.0, "replay_id": "previous"})
+	var screen = _screen()
+	screen.resume_game(data)
+	var saved := AkariSaveAdapter.new().restore_if_resumable()
+	assert_ne(saved.replay_id, other_id)
+	_replay.abandon_saved_session(saved)
+	assert_false(_replay.has_active_session())
+	var recorded: Dictionary = _replay.get_replay_by_id(saved.replay_id)
+	assert_eq(recorded.get("header", {}).get("game_mode"), "akari")
+
+
 func test_resume_history_win_stats_leaderboard_and_replay_scrub() -> void:
 	var screen = _screen()
 	screen.start_new_game(5, 0)
@@ -135,6 +174,7 @@ func test_resume_history_win_stats_leaderboard_and_replay_scrub() -> void:
 	var adapter := AkariSaveAdapter.new()
 	var saved := adapter.restore_if_resumable()
 	assert_false(saved.is_empty())
+	assert_eq(GameSaveManager.get_last_played(), "akari")
 	screen.queue_free()
 	await wait_process_frames(1)
 	screen = _screen()
@@ -150,6 +190,7 @@ func test_resume_history_win_stats_leaderboard_and_replay_scrub() -> void:
 		screen._on_cell_tapped(index, false)
 	assert_true(screen.logic.is_completed)
 	assert_false(adapter.has_save())
+	assert_eq(GameSaveManager.get_last_played(), "")
 	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["akari", "5", 32.5])
 	assert_eq(GameStatsManager.get_counter("akari", "completed_s5"), 1)
 	assert_eq(GameStatsManager.get_counter("akari", "best_s5"), 32500)

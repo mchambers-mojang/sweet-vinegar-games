@@ -7,7 +7,6 @@ script = ExtResource("1_carom")
 id = "carom"
 title = "Carom"
 menu_scene_path = "res://scenes/carom_menu.tscn"
-icon = ""
 unlock_rule = "secret_tap"
 tap_mouse_count = 5
 tap_mouse_window_sec = 1.0

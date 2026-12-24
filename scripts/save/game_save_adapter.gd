@@ -60,8 +60,8 @@ func can_resume() -> bool:
 
 
 ## Persist game state to the store with this adapter's version stamp.
-func save(state: Dictionary) -> void:
-	_store.write_raw_section(_get_game_id(), state, _get_save_version())
+func save(state: Dictionary, mark_played := false) -> void:
+	_store.write_raw_section(_get_game_id(), state, _get_save_version(), mark_played)
 
 
 ## Load and return the persisted game state.  Returns {} if none exists or

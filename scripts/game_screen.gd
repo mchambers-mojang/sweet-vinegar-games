@@ -277,7 +277,7 @@ func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
 		push_error("GameScreen: %s setup failed to initialize game state" % game_id)
 		return
 
-	if not is_resuming or not _recorder.has_active_session():
+	if not is_resuming or not _recorder.is_recording(replay_id):
 		replay_id = _recorder.start_session(
 				game_id, random_seed, _get_initial_state(), _get_settings_snapshot())
 
@@ -288,7 +288,7 @@ func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
 
 	_achievements.track("general.game_started.%s" % game_id)
 	_achievements.check_stats()
-	_save_current_state()
+	_save_current_state(true)
 
 
 ## Orchestrates the end-of-session ceremony: emits domain events, finalises and
@@ -429,13 +429,13 @@ func play_board_win_celebration(
 
 # --- Save / Resume ---
 
-func save_progress() -> void:
+func save_progress(mark_played := false) -> void:
 	if _is_completed():
 		return
 	if _save_adapter:
-		_save_adapter.save(_serialize_state())
+		_save_adapter.save(_serialize_state(), mark_played)
 	else:
-		_saves.save_game(_get_game_id(), _serialize_state())
+		_saves.save_game(_get_game_id(), _serialize_state(), mark_played)
 
 
 func clear_save() -> void:
@@ -462,8 +462,8 @@ func _try_auto_resume() -> void:
 
 ## Save current game state to disk and flush the active replay.
 ## Defined here so subclasses do not need to repeat the two-line body.
-func _save_current_state() -> void:
-	save_progress()
+func _save_current_state(mark_played := false) -> void:
+	save_progress(mark_played)
 	_recorder.flush_active_replay()
 
 

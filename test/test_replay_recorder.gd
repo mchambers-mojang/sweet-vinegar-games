@@ -79,6 +79,17 @@ func test_finish_clears_active_session() -> void:
 	assert_false(recorder.has_active_session())
 
 
+func test_quitting_only_finishes_the_matching_recording() -> void:
+	var id: String = recorder.start_session("aquarium", 42, {})
+	recorder.abandon_saved_session({"replay_id": "another-save"})
+	assert_true(recorder.has_active_session())
+	recorder.abandon_saved_session({"replay_id": id, "elapsed_time": 12.5})
+	assert_false(recorder.has_active_session())
+	var replay: Dictionary = recorder.get_replay_by_id(id)
+	assert_eq(replay.footer.outcome, "abandoned")
+	assert_eq(replay.footer.duration, 12.5)
+
+
 func test_crash_payload_includes_active_frames() -> void:
 	recorder.start_session("shikaku", 7, {})
 	recorder.record_input(1.0, "rectangle_placed", {"x": 0, "y": 0, "w": 1, "h": 1})

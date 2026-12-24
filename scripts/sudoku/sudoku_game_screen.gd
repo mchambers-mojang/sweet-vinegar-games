@@ -932,6 +932,7 @@ func _show_fail_dialog() -> void:
 				"strikes": logic.strikes,
 			})
 			_storage.save_replay(completed)
+			clear_save()
 			dialog.queue_free()
 			SceneTransition.navigate(Scenes.SUDOKU_MENU)
 	)

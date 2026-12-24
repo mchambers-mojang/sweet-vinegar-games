@@ -67,6 +67,16 @@ func build_launch_params(option_val: int) -> LaunchParams:
 	p.option_value = option_val
 	return p
 
+
+func resume_game(data: Dictionary) -> void:
+	# A cold launch from the Hub bypasses GameMenu._on_menu_ready().
+	if not game_rules.is_empty():
+		GameRulesRegistry.register_rules(game_id, game_rules)
+	SceneTransition.navigate(game_scene_path, func(game_scene: Node) -> void:
+		game_scene.resume_game(data)
+	)
+
+
 # --- Abandon stats ---
 
 ## Key looked up in the save Dictionary to obtain the game-variant identifier

@@ -186,11 +186,8 @@ func _start_game() -> void:
 ## Config-driven: loads game_scene_path and calls resume_game(data).
 ## Legacy: override to load scene and resume.
 func _resume_game(data: Dictionary) -> void:
-	if not config:
-		return
-	SceneTransition.navigate(config.game_scene_path, func(game_scene: Node) -> void:
-		game_scene.resume_game(data)
-	)
+	if config:
+		config.resume_game(data)
 
 
 ## Called after abandon is confirmed, before save is cleared.
@@ -262,12 +259,15 @@ func _ready() -> void:
 
 	# Save/continue flow
 	if continue_btn:
-		if _has_save_support():
-			var resumable: bool = _save_adapter.can_resume() if _save_adapter else GameSaveManager.has_saved_game(_get_game_id())
-			continue_btn.visible = resumable
+		var resumable := _has_save_support() and (
+			_save_adapter.can_resume() if _save_adapter else GameSaveManager.has_saved_game(_get_game_id()))
+		continue_btn.visible = resumable
+		var row := get_node_or_null("%SavedGameRow") as HBoxContainer
+		if row:
+			row.visible = resumable
+			%QuitButton.pressed.connect(_show_abandon_dialog.bind(false))
+		if resumable:
 			continue_btn.pressed.connect(_on_continue_pressed)
-		else:
-			continue_btn.visible = false
 
 	# Wire start/play button (connected regardless of save support so that
 	# games with no saves, e.g. Carom, still work via _on_new_game_pressed).
@@ -306,11 +306,12 @@ func _on_new_game_pressed() -> void:
 		_start_game()
 
 
-func _show_abandon_dialog() -> void:
+func _show_abandon_dialog(start_replacement := true) -> void:
 	var dialog := ConfirmationDialog.new()
-	dialog.title = "Abandon Game?"
-	dialog.dialog_text = "Starting a new game will abandon\nyour current game."
-	dialog.ok_button_text = "Start New"
+	dialog.title = "Abandon Game?" if start_replacement else "Quit %s?" % _get_display_name()
+	dialog.dialog_text = "Starting a new game will abandon\nyour current game." if start_replacement \
+			else "This ends the current game.\nYou won't be able to resume it."
+	dialog.ok_button_text = "Start New" if start_replacement else "Quit game"
 	dialog.cancel_button_text = "Cancel"
 	dialog.min_size = Vector2i(300, 0)
 	dialog.size = Vector2i(300, 0)
@@ -320,11 +321,15 @@ func _show_abandon_dialog() -> void:
 	dialog.confirmed.connect(func() -> void:
 		_on_abandon_confirmed()
 		if _save_adapter:
+			ReplaySystem.abandon_saved_session(_save_adapter.restore())
 			_save_adapter.clear()
 		else:
 			GameSaveManager.clear_save(_get_game_id())
 		dialog.queue_free()
-		_start_game()
+		if start_replacement:
+			_start_game()
+		else:
+			SceneTransition.navigate(Scenes.GAME_PICKER)
 	)
 	dialog.canceled.connect(func() -> void: dialog.queue_free())
 

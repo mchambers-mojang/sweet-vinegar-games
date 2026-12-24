@@ -65,23 +65,89 @@ func test_new_games_have_no_unlock_rule() -> void:
 				"Distinct game '%s' should always be visible in the Hub" % entry.id)
 
 
-func test_portrait_hub_fits_all_public_games_above_the_footer() -> void:
+func _portrait_hub(saved_game_id := "", data: Dictionary = {}) -> Control:
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(390, 844)
 	add_child_autofree(viewport)
 	var hub := load(Scenes.GAME_PICKER).instantiate() as Control
 	var was_setup := PlayerIdentity.is_setup_complete
+	var original := GameSaveManager.save_path
+	GameSaveManager.save_path = "user://test_hub_saves.cfg"
+	GameSaveManager.clear_all()
+	if not saved_game_id.is_empty():
+		GameSaveManager.save_game(saved_game_id, data, true)
 	PlayerIdentity.is_setup_complete = true
 	viewport.add_child(hub)
 	PlayerIdentity.is_setup_complete = was_setup
+	GameSaveManager.clear_all()
+	GameSaveManager.save_path = original
+	return hub
+
+
+func test_portrait_hub_shows_public_games_above_the_footer() -> void:
+	var hub := _portrait_hub()
 	await wait_process_frames(3)
-	var visible_area: Rect2 = hub.game_buttons_container.get_parent().get_global_rect()
-	for entry: GameEntry in GameRegistry.ENTRIES:
-		if entry.unlock_rule.is_empty():
-			var button := hub._game_buttons[entry.id] as Button
-			assert_true(button.is_visible_in_tree())
-			assert_true(visible_area.encloses(button.get_global_rect()), entry.title)
+	assert_null(hub.resume_button)
+	var visible_area: Rect2 = hub.game_scroll.get_global_rect()
+	var public_games := GameRegistry.ENTRIES.filter(func(entry: GameEntry) -> bool: return entry.unlock_rule.is_empty())
+	for entry: GameEntry in public_games:
+		var button := hub._game_buttons[entry.id] as Button
+		assert_true(button.is_visible_in_tree())
+		if public_games.size() > 8:
+			hub.game_scroll.ensure_control_visible(button)
+			await wait_process_frames(1)
+		assert_true(visible_area.encloses(button.get_global_rect()), entry.title)
+	assert_lte(visible_area.end.y, hub.games_button.global_position.y)
 	assert_lte(hub.achievements_button.get_global_rect().end.y, 844.0)
+
+
+func test_hub_resumes_only_a_valid_unfinished_board() -> void:
+	var logic := AquariumLogic.new()
+	logic.setup(AquariumGenerator.generate(5, 42))
+	logic.tap(0)
+	var save := logic.serialize()
+	save["random_seed"] = 42
+	var hub := _portrait_hub("aquarium", save)
+	assert_not_null(hub.resume_button)
+	assert_eq(hub.resume_button.entry.id, "aquarium")
+	var board := hub.resume_button._preview.get_child(0) as AquariumBoard
+	assert_eq(board.logic.levels, logic.levels)
+	save["levels"] = AquariumSolver.solve(logic)[0]
+	save["undo_stack"] = []
+	assert_null(_portrait_hub("aquarium", save).resume_button)
+	assert_null(_portrait_hub("aquarium", {"size": 5}).resume_button)
+
+
+func test_larger_gallery_scrolls_only_vertically_and_keeps_navigation_fixed() -> void:
+	var original := GameRegistry.ENTRIES.duplicate()
+	for i in 4:
+		var extra := GameRegistry.ENTRIES[i].duplicate() as GameEntry
+		extra.id = "extra_%d" % i
+		GameRegistry.ENTRIES.append(extra)
+	var hub := _portrait_hub()
+	GameRegistry.ENTRIES.assign(original)
+	await wait_process_frames(4)
+	var area: Rect2 = hub.game_scroll.get_global_rect()
+	var last := hub._game_buttons["extra_3"] as Button
+	var header: Vector2 = hub.title_label.global_position
+	var footer: Vector2 = hub.games_button.global_position
+	var left := last.global_position.x
+	assert_false(area.intersects(last.get_global_rect()))
+	assert_eq(hub.game_scroll.horizontal_scroll_mode, ScrollContainer.SCROLL_MODE_DISABLED)
+	var pan := InputEventPanGesture.new()
+	pan.position = area.get_center()
+	pan.delta = Vector2(4, 2)
+	hub.get_viewport().push_input(pan, true)
+	await wait_process_frames(2)
+	assert_gt(hub.game_scroll.scroll_vertical, 0)
+	assert_eq(hub.game_scroll.scroll_horizontal, 0)
+	last.grab_focus()
+	await wait_process_frames(2)
+	assert_true(area.encloses(last.get_global_rect()))
+	assert_eq(last.global_position.x, left)
+	assert_eq(hub.title_label.global_position, header)
+	assert_eq(hub.games_button.global_position, footer)
+	assert_false(hub.get_node("%ScrollCue").visible)
 
 
 func test_registry_get_entry_resolves_registered_and_rejects_unknown() -> void:
