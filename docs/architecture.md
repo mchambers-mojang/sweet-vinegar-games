@@ -63,7 +63,7 @@ Each puzzle Game (`sudoku`, `shikaku`, `blockudoku`, `crown_grid`, `eclipse_grid
 
 The Hub keeps its header and navigation fixed. Only the gallery scrolls, vertically. Its usable width after safe-area padding selects two, three (520+ logical units), or four (840+) columns, including on live window resizes. `menu_frame.gd` centers and bounds the Hub and shared Game Menus on wide displays. Selecting a cover opens the Game Menu; the optional full-row Resume card opens the saved Game Screen directly.
 
-Carom uses the shared Game Menu without saves or statistics. Rapid taps on the Hub title reveal its cover for that Hub visit. New Game uses the selected solo difficulty; Online (Beta) opens the multiplayer flow.
+Carom uses the shared Game Menu without saves or statistics. Rapid taps on the Hub title unlock its cover for that Hub visit and scroll it into view. The gallery supports vertical mouse drags as well as wheel, trackpad, and touch scrolling. New Game uses the selected solo difficulty; Online (Beta) opens the multiplayer flow.
 
 `GameScreen.begin_session()` writes `_hub.last_played` in `game_saves.cfg` alongside the first save after successful setup. Ordinary saves, migrations, and menu visits do not change play order. The Hub asks only that Game's `GameSaveAdapter.restore_if_resumable()` for a board. Back preserves progress. Completion or confirmed Quit clears the matching marker with the save; starting a non-saving Game clears just the marker. Older saves remain available through their own Game Menus and never replace the card automatically.
 

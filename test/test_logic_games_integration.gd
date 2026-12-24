@@ -150,16 +150,22 @@ func test_secret_card_survives_reflow_and_routes_to_the_shared_carom_menu() -> v
 	var hub := _portrait_hub()
 	var viewport := hub.get_viewport() as SubViewport
 	var card := hub._game_buttons.carom as Button
+	await wait_process_frames(4)
 	assert_false(card.visible)
 	for i in 5:
 		hub._handle_unlock_taps(i * 0.1, false)
-	viewport.size = Vector2i(1500, 844)
 	await wait_process_frames(4)
 	assert_true(card.visible)
 	assert_not_null(card.entry.cover)
-	hub.game_scroll.ensure_control_visible(card)
+	assert_true(hub.game_scroll.get_global_rect().encloses(card.get_global_rect()), "Reveal on unlock")
+	viewport.size = Vector2i(1500, 844)
+	await wait_process_frames(4)
+	var over_card: Vector2 = hub._game_buttons.crown_grid.get_global_rect().get_center()
+	var wheel := GutInputFactory.new_mouse_button_event(over_card, over_card, true, MOUSE_BUTTON_WHEEL_DOWN)
+	wheel.factor = 4.0
+	viewport.push_input(wheel, true)
 	await wait_process_frames(2)
-	assert_true(hub.game_scroll.get_global_rect().encloses(card.get_global_rect()))
+	assert_true(hub.game_scroll.get_global_rect().encloses(card.get_global_rect()), "Reachable by wheel after resize")
 	var menu := load(card.entry.menu_scene_path).instantiate() as CaromMenu
 	viewport.add_child(menu)
 	await wait_process_frames(3)
@@ -175,6 +181,37 @@ func test_secret_card_survives_reflow_and_routes_to_the_shared_carom_menu() -> v
 	await wait_process_frames(4)
 	assert_true(viewport.get_visible_rect().encloses(online.get_global_rect()))
 	assert_almost_eq(start.get_global_rect().get_center().x, 195.0, 1.0)
+
+
+func test_gallery_mouse_drag_reaches_carom_without_opening_a_game() -> void:
+	var hub := _portrait_hub("aquarium", _unfinished_aquarium())
+	await wait_process_frames(4)
+	for i in 7:
+		hub._handle_unlock_taps(i * 0.08, true)
+	await wait_process_frames(4)
+	var card := hub._game_buttons.carom as Button
+	var area: Rect2 = hub.game_scroll.get_global_rect()
+	assert_true(area.encloses(card.get_global_rect()), "Reveal below Resume")
+	hub.games_button.pressed.emit()
+	await wait_process_frames(2)
+	assert_false(area.intersects(card.get_global_rect()))
+
+	var viewport := hub.get_viewport()
+	var start := hub._game_buttons.sudoku as Button
+	var motion := GutInputFactory.mouse_motion(start.get_global_rect().get_center())
+	viewport.push_input(motion, true)
+	viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
+	assert_true(start.button_pressed)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	for i in 10:
+		motion = GutInputFactory.mouse_relative_motion(Vector2(3, -46), motion)
+		viewport.push_input(motion, true)
+		await wait_process_frames(1)
+	assert_false(start.button_pressed, "Dragging cancels the pending click")
+	viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
+	await wait_process_frames(2)
+	assert_true(area.encloses(card.get_global_rect()))
+	assert_eq(hub.game_scroll.scroll_horizontal, 0)
 
 
 func test_larger_gallery_scrolls_only_vertically_and_keeps_navigation_fixed() -> void:

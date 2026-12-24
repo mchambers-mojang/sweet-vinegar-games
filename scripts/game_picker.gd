@@ -7,6 +7,7 @@ extends Control
 const GameCard := preload("res://scripts/menu/game_card.gd")
 const THREE_COLUMN_WIDTH := 520
 const FOUR_COLUMN_WIDTH := 840
+const MOUSE_DRAG_THRESHOLD := 8.0
 
 @onready var title_label: Label = %TitleLabel
 @onready var subtitle_label: Label = %SubtitleLabel
@@ -24,6 +25,9 @@ var _game_buttons: Dictionary = {}
 ## Per-entry tap timestamps for "secret_tap" unlock, keyed by entry id.
 var _mouse_taps: Dictionary = {}
 var _touch_taps: Dictionary = {}
+
+var _mouse_down_y := -1.0
+var _mouse_scrolling := false
 
 
 func _ready() -> void:
@@ -47,6 +51,9 @@ func _ready() -> void:
 	_build_resume()
 	%Content.resized.connect(_layout_gallery)
 	game_scroll.resized.connect(_size_cards)
+	# ScrollContainer handles left-button drags natively only on touch displays.
+	if not DisplayServer.is_touchscreen_available():
+		game_scroll.gui_input.connect(_on_gallery_mouse_input)
 	game_scroll.get_v_scroll_bar().changed.connect(_update_scroll_cue)
 	game_scroll.get_v_scroll_bar().value_changed.connect(func(_value: float) -> void: _update_scroll_cue())
 	_layout_gallery()
@@ -158,6 +165,23 @@ func _update_scroll_cue() -> void:
 	%ScrollCue.visible = bar.value + bar.page < bar.max_value - 1
 
 
+func _on_gallery_mouse_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_mouse_down_y = event.position.y if event.pressed else -1.0
+		if _mouse_scrolling:
+			_mouse_scrolling = false
+			game_scroll.propagate_notification(NOTIFICATION_SCROLL_END)
+	elif event is InputEventMouseMotion and _mouse_down_y >= 0 and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		var bar := game_scroll.get_v_scroll_bar()
+		if not _mouse_scrolling:
+			if bar.max_value <= bar.page or absf(event.position.y - _mouse_down_y) < MOUSE_DRAG_THRESHOLD:
+				return
+			_mouse_scrolling = true
+			# Cancel the card's pending click, just like a native swipe.
+			game_scroll.propagate_notification(NOTIFICATION_SCROLL_BEGIN)
+		bar.value -= event.relative.y
+
+
 func _apply_theme() -> void:
 	var neon := AppTheme.palette.get_mode() == "neon"
 	var ink := Color("f6f9ff") if neon else AppTheme.get_color("label_text")
@@ -236,7 +260,11 @@ func _register_secret_tap(entry: GameEntry, now_sec: float, is_touch: bool) -> v
 
 	taps.clear()
 	var btn := _game_buttons.get(entry.id) as Button
-	if btn:
+	if btn and not btn.visible:
 		btn.visible = true
 		if is_inside_tree():
 			_size_cards()
+			# Let the grid place the new row and the scroller update its range.
+			await game_buttons_container.sort_children
+			await get_tree().process_frame
+			game_scroll.ensure_control_visible(btn)
