@@ -250,10 +250,6 @@ func _on_gui_input(event: InputEvent) -> void:
 			accept_event()
 
 
-static func paper() -> Color:
-	return Color("d8cdff") if MenuStyle.neon() else AppTheme.get_color("cell_background")
-
-
 func _draw() -> void:
 	if size.x < 1.0:
 		return
@@ -265,10 +261,8 @@ func _draw() -> void:
 	var on_clue := thermo_in != Vector2.ZERO or thermo_out != Vector2.ZERO \
 			or (show_diagonals and (row == col or row + col == grid_size - 1))
 	if value:
-		if MenuStyle.neon() and ink != Color.WHITE:
-			ink = Color("0a022f") if not is_selected else Color("300c00")
-		elif not MenuStyle.neon() and cell_color == Color.TRANSPARENT and not is_error:
-			ink = AppTheme.get_color("text_given" if is_given else "text_placed").clamp()
+		if cell_color == Color.TRANSPARENT and not is_error:
+			ink = AppTheme.get_color("text_given" if is_given else "text_placed")
 		var center := size * 0.5
 		if cage_anchor_sum:
 			center += size * Vector2(0.055, 0.09)
@@ -280,42 +274,42 @@ func _draw() -> void:
 
 
 func _draw_face() -> Color:
-	var neon := MenuStyle.neon()
-	var base := paper()
+	var neon := AppTheme.is_neon
+	var base := AppTheme.get_color("cell_background")
+	var accent := AppTheme.get_color("grid_line_thick").clamp()
+	var secondary := AppTheme.get_color("text_placed").clamp()
 	var placed := value != 0 and not is_given
 	var fill := Color.TRANSPARENT
 	if cell_color != Color.TRANSPARENT:
 		fill = cell_color
 	else:
 		if placed:
-			fill = Color("5130b7") if neon else AppTheme.get_color("cell_given")
+			fill = base.lerp(secondary, 0.18) if neon else AppTheme.get_color("cell_given")
 		if _highlight_alpha > 0:
 			var highlight := AppTheme.get_color("cell_highlighted")
 			if neon:
-				highlight = Color("243993") if placed else Color("9591f1")
+				highlight = base.lerp(secondary, 0.23) if placed else base.lerp(accent, 0.29)
 			fill = base.blend(fill).lerp(highlight, _highlight_alpha)
 
 	var rect := Rect2(Vector2.ZERO, size).grow(-size.x * 0.076)
 	var radius := roundi(size.x * 0.14)
 	var selection := 1.0 if is_multi_selected else _select_alpha
 	var match_alpha := maxf(_same_num_alpha, _same_color_alpha)
-	var key := Color("ffc459") if neon else AppTheme.get_color("cell_selected")
+	var key := AppTheme.get_color("cell_selected")
 	var rim := Color.TRANSPARENT
 	if selection > 0:
 		if cell_color == Color.TRANSPARENT:
 			fill = base.blend(fill).lerp(key, selection)
 		rim = MenuStyle.on_accent(base.blend(fill))
-		if neon:
-			rim = Color("662704") if cell_color == Color.TRANSPARENT else Color("ffcb5d")
 	elif match_alpha > 0:
-		var accent := MenuStyle.accent()
-		if neon:
-			accent = Color("ffcb5d") if placed else Color("ac500a")
-		rim = Color(accent, match_alpha)
+		var match_color := secondary.lerp(accent, 0.35) if neon else MenuStyle.accent()
+		rim = Color(match_color, match_alpha)
 		if fill == Color.TRANSPARENT:
 			fill = Color(key, 0.42 * match_alpha)
 	if is_error:
-		fill = Color("b20e3b") if neon else AppTheme.get_color("cell_error")
+		fill = AppTheme.get_color("cell_error")
+		if neon:
+			fill = fill.lerp(AppTheme.get_color("text_error").clamp(), 0.35)
 		rim = MenuStyle.on_accent(fill)
 	if _flash_alpha > 0:
 		fill = base.blend(fill).lerp(_flash_base_color, _flash_alpha)
@@ -324,7 +318,7 @@ func _draw_face() -> Color:
 		if rim.a > 0:
 			panel.set_border_width_all(maxi(2, roundi(size.x * 0.055)))
 		elif placed and neon:
-			panel.border_color = Color("ffffff47")
+			panel.border_color = Color(secondary.lightened(0.26), 0.55)
 			panel.border_width_top = maxi(1, roundi(size.y * 0.035))
 			panel.border_width_left = 1
 		draw_style_box(panel, rect)
@@ -394,8 +388,9 @@ func _draw_cage(ink: Color) -> void:
 		draw_dashed_line(start, end, ink, width, dash)
 	if cage_anchor_sum:
 		var tag := _sum_tag_rect()
-		draw_style_box(MenuStyle.panel(Color("10092e"), 3), tag)
-		_draw_digit(str(cage_anchor_sum), tag.get_center(), roundi(size.y * 0.27), Color.WHITE, Color.TRANSPARENT, 0)
+		var fill := AppTheme.get_color("button_bg") if AppTheme.is_neon else Color("10092e")
+		draw_style_box(MenuStyle.panel(fill, 3), tag)
+		_draw_digit(str(cage_anchor_sum), tag.get_center(), roundi(size.y * 0.27), MenuStyle.on_accent(fill), Color.TRANSPARENT, 0)
 
 
 func _draw_variant_clues(background: Color) -> void:

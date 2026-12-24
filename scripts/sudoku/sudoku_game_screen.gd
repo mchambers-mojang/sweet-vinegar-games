@@ -136,12 +136,28 @@ func _apply_game_theme() -> void:
 	%VariantLabel.add_theme_color_override("font_color", Color.WHITE)
 	%VariantLabel.add_theme_constant_override("outline_size", 3)
 	%VariantLabel.add_theme_color_override("font_outline_color", Color("160d34aa"))
+	if AppTheme.is_neon:
+		_style_neon_controls()
 	_style_toggle(notes_button)
 	for btn in _number_buttons:
 		_style_number(btn)
 	_setup_color_buttons()
 	if logic != null:
 		_sync_keypad()
+
+
+func _style_neon_controls() -> void:
+	var accent := AppTheme.get_color("button_text")
+	var secondary := AppTheme.get_color("timer_text")
+	var fill := Color(AppTheme.get_color("background"), 0.85)
+	%Title.add_theme_color_override("font_color", accent)
+	%TimerLabel.add_theme_color_override("font_color", accent)
+	%ProgressMeter.add_theme_stylebox_override("fill", MenuStyle.panel(accent, 3))
+	for node in %TopBar.get_children():
+		if node is Button:
+			MenuStyle.button(node, accent, fill, Color(accent.clamp(), 0.61), 22)
+	for btn: Button in %Actions.get_children():
+		MenuStyle.button(btn, secondary if btn == hint_button else accent)
 
 
 func _on_game_screen_ready() -> void:
@@ -608,14 +624,15 @@ func _play_win_celebration() -> void:
 		var center_idx := board.cells.size() / 2
 		var center_rect := board.get_cell_rect(center_idx)
 		var center := center_rect.position + center_rect.size / 2.0
-		EffectFactory.neon_ring(board, center, Color(0.0, 2.0, 1.5), center_rect.size.x * 8.0, 0.5, 1.2)
+		EffectFactory.neon_ring(board, center, AppTheme.get_color("text_primary"), center_rect.size.x * 8.0, 0.5, 1.2)
 		AppTheme.screen_shake(6.0, 0.2)
 	# Cascade reveal: flash each cell in sequence from top-left to bottom-right
 	var tween := create_tween()
+	var flash_color := AppTheme.get_color("text_primary").clamp() if AppTheme.is_neon else Color(1.0, 0.85, 0.4)
 	for i in board.cells.size():
 		var cell := board.cells[i]
 		tween.tween_callback(func() -> void:
-			cell.flash(Color(1.0, 0.85, 0.4), 0.25)
+			cell.flash(flash_color, 0.25)
 		).set_delay(0.018)
 	# Show win dialog after cascade completes
 	tween.tween_callback(_show_win_dialog).set_delay(0.5)
@@ -625,7 +642,7 @@ func _show_new_best_indicator() -> void:
 	var center_index := int(board.cells.size() / 2)
 	var center_rect := board.get_cell_rect(center_index)
 	var center := center_rect.position + center_rect.size / 2.0
-	var color := Color(0.0, 2.0, 1.5) if AppTheme.is_neon else Color(0.2, 0.75, 1.0)
+	var color := AppTheme.get_color("text_primary") if AppTheme.is_neon else Color(0.2, 0.75, 1.0)
 	ComboLabel.create(board, center, "NEW BEST!", color)
 	_haptic.vibrate_medium()
 
@@ -690,9 +707,10 @@ func _apply_interaction_result(res: SudokuInteraction.ActionResult) -> void:
 		cell.set_error(true)
 		if bool(item.get("play_neon_shatter", false)) and AppTheme.is_neon:
 			var error_cell_rect := board.get_cell_rect(idx)
-			EffectFactory.glass_shatter(board, error_cell_rect, Color(2.0, 0.0, 0.2), 10)
+			var error_color := AppTheme.get_color("text_error")
+			EffectFactory.glass_shatter(board, error_cell_rect, error_color, 10)
 			var err_center := error_cell_rect.position + error_cell_rect.size / 2.0
-			EffectFactory.neon_ring(board, err_center, Color(2.0, 0.0, 0.2), error_cell_rect.size.x * 2.5, 0.2, 0.4)
+			EffectFactory.neon_ring(board, err_center, error_color, error_cell_rect.size.x * 2.5, 0.2, 0.4)
 			AppTheme.screen_shake(5.0, 0.15)
 		var revert_cell := cell
 		var revert_tween := create_tween()
@@ -712,7 +730,7 @@ func _apply_interaction_result(res: SudokuInteraction.ActionResult) -> void:
 		if bool(item.get("play_neon_burst", false)) and AppTheme.is_neon:
 			var placed_cell_rect := board.get_cell_rect(idx)
 			var center := placed_cell_rect.position + placed_cell_rect.size / 2.0
-			EffectFactory.neon_burst(board, center, Color(0.0, 2.0, 1.6), 10, 0.8)
+			EffectFactory.neon_burst(board, center, AppTheme.get_color("text_primary"), 10, 0.8)
 
 	for item: Dictionary in res.pencil_marks_removed:
 		board.cells[int(item["index"])].set_pencil_mark(int(item["number"]), false)
@@ -815,8 +833,10 @@ func _apply_unit_completion_effects(units: Array) -> void:
 			flash_indices[idx] = true
 
 	_sound.play_unit_complete()
+	var primary := AppTheme.get_color("text_primary")
+	var flash_color := primary.clamp() if AppTheme.is_neon else Color(1.0, 0.85, 0.4)
 	for idx: int in flash_indices.keys():
-		board.cells[idx].flash(Color(1.0, 0.85, 0.4), 0.35)
+		board.cells[idx].flash(flash_color, 0.35)
 
 	if not AppTheme.is_neon:
 		return
@@ -828,9 +848,10 @@ func _apply_unit_completion_effects(units: Array) -> void:
 		avg_x += cell_rect.position.x + cell_rect.size.x / 2.0
 		avg_y += cell_rect.position.y + cell_rect.size.y / 2.0
 	var center := Vector2(avg_x / flash_indices.size(), avg_y / flash_indices.size())
-	EffectFactory.neon_ring(board, center, Color(0.0, 2.0, 1.5), board.get_cell_rect(0).size.x * 4.0, 0.35, 0.6)
+	EffectFactory.neon_ring(board, center, primary, board.get_cell_rect(0).size.x * 4.0, 0.35, 0.6)
 
 	var gs := logic.spec
+	var secondary := AppTheme.get_color("text_secondary")
 	for unit: Dictionary in units:
 		var unit_type: String = unit["type"]
 		var unit_index: int = unit["unit_index"]
@@ -838,12 +859,12 @@ func _apply_unit_completion_effects(units: Array) -> void:
 			var row_first := board.get_cell_rect(unit_index * gs.size)
 			var row_last := board.get_cell_rect(unit_index * gs.size + gs.size - 1)
 			var row_sweep_rect := Rect2(row_first.position, Vector2(row_last.position.x + row_last.size.x - row_first.position.x, row_first.size.y))
-			EffectFactory.neon_sweep(board, row_sweep_rect, true, Color(0.0, 2.0, 1.5))
+			EffectFactory.neon_sweep(board, row_sweep_rect, true, primary)
 		elif unit_type == "col":
 			var col_first := board.get_cell_rect(unit_index)
 			var col_last := board.get_cell_rect((gs.size - 1) * gs.size + unit_index)
 			var col_sweep_rect := Rect2(col_first.position, Vector2(col_first.size.x, col_last.position.y + col_last.size.y - col_first.position.y))
-			EffectFactory.neon_sweep(board, col_sweep_rect, false, Color(2.0, 0.3, 1.8))
+			EffectFactory.neon_sweep(board, col_sweep_rect, false, secondary)
 		elif unit_type == "box":
 			var num_col_regions := gs.size / gs.region_w
 			var box_row_idx := unit_index / num_col_regions
@@ -853,7 +874,7 @@ func _apply_unit_completion_effects(units: Array) -> void:
 			var box_first := board.get_cell_rect(box_row * gs.size + box_col)
 			var box_last := board.get_cell_rect((box_row + gs.region_h - 1) * gs.size + box_col + gs.region_w - 1)
 			var box_sweep_rect := Rect2(box_first.position, Vector2(box_last.position.x + box_last.size.x - box_first.position.x, box_last.position.y + box_last.size.y - box_first.position.y))
-			EffectFactory.neon_sweep(board, box_sweep_rect, true, Color(1.5, 0.2, 1.0))
+			EffectFactory.neon_sweep(board, box_sweep_rect, true, secondary)
 
 
 ## Flash conflicting cells (e.g. knight-move conflicts) briefly in error colour.
@@ -990,14 +1011,16 @@ func _setup_number_buttons(count: int) -> void:
 
 
 func _style_number(btn: Button) -> void:
-	var ink := MenuStyle.ink()
-	var fill := Color("453779") if MenuStyle.neon() else Color(ink, 0.07)
-	MenuStyle.button(btn, ink, fill, Color(ink, 0.29), 11)
+	var neon := AppTheme.is_neon
+	var ink := AppTheme.get_color("button_text") if neon else MenuStyle.ink()
+	var fill := AppTheme.get_color("button_bg").lerp(ink.clamp(), 0.1) if neon else Color(ink, 0.07)
+	var border := Color(ink.clamp(), 0.73 if neon else 0.29)
+	MenuStyle.button(btn, ink, fill, border, 11)
 	_style_toggle(btn)
 
 
 func _style_toggle(btn: Button) -> void:
-	var key := Color("ffdf93") if MenuStyle.neon() else MenuStyle.accent()
+	var key := AppTheme.get_color("button_text").clamp().lightened(0.25) if AppTheme.is_neon else MenuStyle.accent()
 	for state in ["pressed", "hover_pressed"]:
 		btn.add_theme_stylebox_override(state, MenuStyle.panel(key, 11))
 		btn.add_theme_color_override("font_%s_color" % state, MenuStyle.on_accent(key))

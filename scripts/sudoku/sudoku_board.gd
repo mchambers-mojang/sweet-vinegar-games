@@ -33,9 +33,18 @@ func _ready() -> void:
 
 func _apply_glass_theme() -> void:
 	super()
-	_surface.set_shader_parameter("paper", SudokuCell.paper())
-	var line := AppTheme.get_color("grid_line_thin").lerp(AppTheme.get_color("grid_line_thick").clamp(), 0.35)
-	_surface.set_shader_parameter("line", Color("27135a") if MenuStyle.neon() else line)
+	var paper := AppTheme.get_color("cell_background")
+	var rim := AppTheme.get_color("grid_line_thick")
+	var line := AppTheme.get_color("grid_line_thin").lerp(rim.clamp(), 0.35)
+	_surface.set_shader_parameter("paper", paper)
+	_surface.set_shader_parameter("line", line)
+	_surface.set_shader_parameter("neon_rim", rim)
+	if AppTheme.is_neon:
+		var frame := _tray.get_theme_stylebox("panel") as StyleBoxFlat
+		frame.bg_color = AppTheme.get_color("background")
+		frame.border_color = line.lerp(rim.clamp(), 0.25)
+		frame.shadow_color = Color(rim.clamp(), 0.19)
+		frame.shadow_offset = Vector2.ZERO
 	for cell in cells:
 		cell.self_modulate = MenuStyle.content_tint()
 		cell.queue_redraw()

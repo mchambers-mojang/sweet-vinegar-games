@@ -555,6 +555,36 @@ func test_mini_keypad_keeps_number_and_layout_when_toggling_notes_and_pausing() 
 	GameRulesRegistry.set_rule("sudoku", "input_mode", old_mode)
 
 
+func test_custom_palette_recolors_the_live_board_and_keypad_without_resetting_notes() -> void:
+	var palette := AppTheme.palette
+	var original_mode := palette.get_mode()
+	var original_index := palette.active_custom_palette_index
+	AppTheme.set_theme_mode("neon")
+	var screen = load(Scenes.SUDOKU_GAME).instantiate()
+	screen._suppress_auto_resume = true
+	add_child_autofree(screen)
+	screen._setup_game(_make_logic_9x9(false).serialize())
+	screen._on_notes_pressed()
+	var key: Button = screen.number_container.get_child(0)
+	var board: SudokuBoard = screen.board
+	var accent := Color(1.6, 1.1, 0.1)
+	var secondary := Color(0.1, 1.4, 0.5)
+	var index := palette.add_custom_palette("Sudoku test", Color("160924"), accent, secondary, Color.RED)
+	palette.active_custom_palette_index = index
+	AppTheme.set_theme_mode("custom")
+	assert_eq(board._surface.get_shader_parameter("neon_rim"), accent)
+	assert_eq(key.get_theme_color("font_color"), accent)
+	assert_eq(screen.hint_button.get_theme_color("font_color"), secondary)
+	assert_true(screen.notes_button.button_pressed)
+	assert_true(screen.color_container.visible)
+	AppTheme.set_theme_mode("light")
+	assert_false(board._surface.get_shader_parameter("neon"))
+	assert_ne(key.get_theme_color("font_color"), accent)
+	palette.remove_custom_palette(index)
+	palette.active_custom_palette_index = original_index
+	AppTheme.set_theme_mode(original_mode)
+
+
 # ---------------------------------------------------------------------------
 # 6. Mini 6×6 & Anti-Knight / Killer constraint conflict reporting
 # ---------------------------------------------------------------------------
