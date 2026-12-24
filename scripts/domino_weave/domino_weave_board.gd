@@ -7,6 +7,8 @@ signal selection_changed
 const Logic := preload("res://scripts/domino_weave/domino_weave_logic.gd")
 const Clue := DominoWeaveSolver.Clue
 const WIDTH := DominoWeaveSolver.WIDTH
+const BOARD_RATIO := 1.28
+const TRAY_PITCH := 0.5
 const INK := Color("14203b")
 const IVORY := Color("ddfbf5")
 const GOLD := Color("ffda83")
@@ -24,6 +26,7 @@ var blocked_cell := -1
 var hint_cell := -1
 var _press := Vector2.ZERO
 var _pointer := Vector2(-1, -1)
+var _grip := Vector2.ZERO
 var _swipe_start := -1
 var _tracking := false
 var _dragged := false
@@ -78,9 +81,9 @@ func _set_orientation(pair: Vector2i) -> void:
 
 
 func grid_rect() -> Rect2:
-	var height := minf(size.y, size.x * 1.15)
+	var height := minf(size.y, size.x * BOARD_RATIO)
 	var margin := minf(5, height * 0.014)
-	var width := maxf(0, minf(size.x - margin * 2, height * 0.87))
+	var width := maxf(0, minf(size.x - margin * 2, height / BOARD_RATIO))
 	return Rect2((size.x - width) * 0.5, (size.y - height) * 0.5 + margin, width, width * 0.8)
 
 
@@ -92,13 +95,17 @@ func cell_rect(index: int) -> Rect2:
 
 func tray_rect(slot: int) -> Rect2:
 	var columns := (logic.pieces.size() + 1) / 2
-	var total_height := minf(size.y, size.x * 1.15)
-	var width := minf(size.x / columns, total_height * 0.27)
+	var total_height := minf(size.y, size.x * BOARD_RATIO)
+	var width := minf(size.x / columns, total_height * 0.215)
 	var row := slot / columns
 	var count := mini(columns, logic.pieces.size() - row * columns)
 	var x := (size.x - width * count) * 0.5 + (slot % columns) * width
-	var height := total_height * 0.13
+	var height := total_height * 0.17
 	return Rect2(x, (size.y + total_height) * 0.5 - (2 - row) * height, width, height)
+
+
+func _pair_rect(pair: Vector2i) -> Rect2:
+	return cell_rect(pair.x).merge(cell_rect(pair.y))
 
 
 func _cell_at(pos: Vector2) -> int:
@@ -145,24 +152,30 @@ func can_turn() -> bool:
 	return is_dragging_tile() or logic.placements[selected] == Logic.IN_TRAY or _rotated_pair() != Logic.IN_TRAY
 
 
-func _rotated_pair() -> Vector2i:
+func _rotated_pair(pivot := -1) -> Vector2i:
 	var pair := logic.placements[selected]
-	# Pivot on the top/left square, or the other end if that one is boxed in.
-	var turned := _fit_at(mini(pair.x, pair.y), not vertical)
+	var first := mini(pair.x, pair.y)
+	var last := maxi(pair.x, pair.y)
+	if pivot < 0:
+		pivot = first
+	# Try to keep the touched face fixed, kicking off a wall only when needed.
+	var turned := _fit_at(pivot, not vertical, (pivot == last) != vertical)
 	if turned == Logic.IN_TRAY:
-		turned = _fit_at(maxi(pair.x, pair.y), not vertical)
+		turned = _fit_at(last if pivot == first else first, not vertical)
 	return Vector2i(turned.y, turned.x) if reversed != vertical else turned
 
 
-func turn() -> void:
+func turn(pivot := -1) -> void:
 	if not can_turn():
 		return
 	if not is_dragging_tile() and logic.placements[selected] != Logic.IN_TRAY:
-		placement_requested.emit(selected, _rotated_pair())
+		placement_requested.emit(selected, _rotated_pair(pivot))
 		return
 	if vertical:
 		reversed = not reversed
 	vertical = not vertical
+	if is_dragging_tile():
+		_grip = Vector2(-_grip.y, _grip.x)
 	_preview_at(_pointer)
 	selection_changed.emit()
 	queue_redraw()
@@ -189,9 +202,12 @@ func _gui_input(event: InputEvent) -> void:
 			return
 	elif event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-			var slot := _tile_at(event.position)
-			if slot >= 0 and logic.placements[slot] != Logic.IN_TRAY:
-				placement_requested.emit(slot, Logic.IN_TRAY)
+			if is_dragging_tile():
+				turn()
+			elif not _tracking:
+				var slot := _tile_at(event.position)
+				if slot >= 0 and logic.placements[slot] != Logic.IN_TRAY:
+					placement_requested.emit(slot, Logic.IN_TRAY)
 			accept_event()
 			return
 		if event.button_index != MOUSE_BUTTON_LEFT:
@@ -234,6 +250,13 @@ func _begin(pos: Vector2) -> void:
 	_tracking = true
 	DragEffect.suppress()
 	_swipe_start = cell if slot < 0 else -1
+	if slot >= 0:
+		# Keep the pickup point in cell units as a tray tile grows to board size.
+		var pair := logic.placements[slot]
+		var source := tray_rect(slot) if pair == Logic.IN_TRAY else _pair_rect(pair)
+		var pitch := source.size.y * TRAY_PITCH if pair == Logic.IN_TRAY else cell_rect(0).size.x
+		var limit := Vector2(0.22, 0.5) if vertical else Vector2(0.5, 0.22)
+		_grip = ((pos - source.get_center()) / pitch).clamp(-limit, limit)
 	_preview_at(pos)
 	selection_changed.emit()
 
@@ -254,24 +277,25 @@ func _target_pair(pos: Vector2, cell: int) -> Vector2i:
 	if _tracking and _swipe_start >= 0 and _dragged and cell != _swipe_start:
 		var stroke := Vector2i(_swipe_start, cell)
 		return _ordered(stroke) if logic.fits(selected, stroke) else Logic.IN_TRAY
-	var placed := logic.placements[selected]
-	if placed != Logic.IN_TRAY and _swipe_start < 0:
-		if not _tracking or not _dragged:
-			return Logic.IN_TRAY
-		# Keep the grabbed face under the pointer even after a quarter turn.
-		var grabbed_second := _cell_at(_press) == placed.y
-		return _ordered(_fit_at(cell, vertical, grabbed_second != reversed))
-	# Center the tile on the nearest divider. A tap near the center of a
-	# square favors extending right/down, falling back at a wall or edge.
+	if logic.placements[selected] != Logic.IN_TRAY and _swipe_start < 0 and not is_dragging_tile():
+		return Logic.IN_TRAY
 	var rect := cell_rect(cell)
-	var local := (pos - rect.position) / rect.size
-	return _ordered(_fit_at(cell, vertical, (local.y if vertical else local.x) < 0.4))
+	var delta := (pos - rect.get_center()) / rect.size
+	var offset := delta.y if vertical else delta.x
+	var pair := _fit_at(cell, vertical, offset < (-0.01 if is_dragging_tile() else -0.1))
+	# A tap can use either neighbor. Never pull a held tile a whole square
+	# past an edge or obstruction to make it fit.
+	if is_dragging_tile() and pair != Logic.IN_TRAY:
+		if (pair.x == cell and offset < -0.12) or (pair.y == cell and offset > 0.12):
+			return Logic.IN_TRAY
+	return _ordered(pair)
 
 
 func _preview_at(pos: Vector2) -> void:
 	_pointer = pos
-	var cell := _cell_at(pos)
-	var pair := _target_pair(pos, cell)
+	var center := _held_center() if is_dragging_tile() else pos
+	var cell := _cell_at(center)
+	var pair := _target_pair(center, cell)
 	var blocked := -1
 	if pair == Logic.IN_TRAY and cell >= 0 and (is_dragging_tile() or logic.owner[cell] != selected):
 		blocked = cell
@@ -283,6 +307,10 @@ func _preview_at(pos: Vector2) -> void:
 	blocked_cell = blocked
 	if was_blocked != (blocked >= 0) or (changed and is_dragging_tile()):
 		selection_changed.emit()
+
+
+func _held_center() -> Vector2:
+	return _pointer - _grip * cell_rect(0).size.x
 
 
 func _stop_tracking() -> void:
@@ -305,7 +333,7 @@ func _finish(pos: Vector2) -> void:
 	elif pair != Logic.IN_TRAY:
 		placement_requested.emit(selected, pair)
 	elif not _dragged and _repeat:
-		turn()
+		turn(_cell_at(_press))
 	selection_changed.emit()
 	queue_redraw()
 
@@ -324,36 +352,34 @@ func _draw() -> void:
 		var tile := logic.pieces[slot]
 		var active := slot == selected
 		var dock := tray_rect(slot)
-		dock = dock.grow(-dock.size.y * 0.09)
+		var rim := GOLD if active and pair == Logic.IN_TRAY else Color(MenuStyle.ink(), 0.15)
+		draw_style_box(MenuStyle.panel(Color(MenuStyle.ink(), 0.04), int(dock.size.y * 0.18), rim),
+				dock.grow(-dock.size.y * 0.045))
+		if active and is_dragging_tile():
+			continue
 		if pair == Logic.IN_TRAY:
-			if active and vertical:
-				draw_style_box(MenuStyle.panel(Color(GOLD, 0.12), int(dock.size.y * 0.2), GOLD), dock)
-				var extent := Vector2(0.52, 1.08) * dock.size.y
-				dock = Rect2(dock.get_center() - extent * 0.5, extent)
-			_draw_tile(dock, _ordered(tile) if active else tile, active and vertical, GOLD if active else IVORY)
-		else:
-			draw_style_box(MenuStyle.panel(Color(MenuStyle.ink(), 0.04), int(dock.size.y * 0.2),
-					Color(MenuStyle.ink(), 0.17)), dock)
-			if not active or preview_pair == Logic.IN_TRAY:
-				_draw_placed(pair, tile, active)
+			_draw_tile(dock.get_center(), dock.size.y * TRAY_PITCH, _ordered(tile) if active else tile,
+					active and vertical, GOLD if active else IVORY)
+		elif not active or preview_pair == Logic.IN_TRAY:
+			_draw_placed(pair, tile, active)
+	var side := cell_rect(0).size.x
 	if preview_pair != Logic.IN_TRAY:
-		var target := cell_rect(preview_pair.x).merge(cell_rect(preview_pair.y))
-		var side := cell_rect(0).size.x
-		draw_style_box(MenuStyle.panel(Color(GOLD, 0.16), int(side * 0.12), GOLD), target.grow(-1))
+		var frame := MenuStyle.panel(Color(GOLD, 0.24), int(side * 0.12), GOLD)
+		frame.set_border_width_all(maxi(2, roundi(side * 0.04)))
+		draw_style_box(frame, _pair_rect(preview_pair).grow(-1))
 		_draw_placed(preview_pair, logic.pieces[selected], true)
 	elif blocked_cell >= 0:
-		draw_rect(cell_rect(blocked_cell).grow(-2), ERROR, false, cell_rect(0).size.x * 0.05)
-	if is_dragging_tile() and preview_pair == Logic.IN_TRAY and Rect2(Vector2.ZERO, size).has_point(_pointer):
-		var extent := (Vector2(1, 2) if vertical else Vector2(2, 1)) * cell_rect(0).size.x * 0.61
-		var ghost := Rect2(_pointer - extent * 0.5, extent)
-		var color := ERROR if grid_rect().has_point(_pointer) else GOLD
-		_draw_tile(ghost, _ordered(logic.pieces[selected]), vertical, Color(color, 0.72))
+		draw_rect(cell_rect(blocked_cell).grow(-2), ERROR, false, side * 0.05)
 	for i in logic.clues.size():
 		if logic.clues[i].kind != "free":
 			_draw_badge(i)
 	if hint_cell >= 0:
 		var rect := cell_rect(hint_cell)
 		draw_rect(rect.grow(-1), GOLD, false, rect.size.x * 0.055)
+	if is_dragging_tile() and preview_pair == Logic.IN_TRAY and Rect2(Vector2.ZERO, size).has_point(_pointer):
+		var center := _held_center()
+		var fill := Color(ERROR, 0.78) if grid_rect().has_point(center) else GOLD
+		_draw_tile(center, side, _ordered(logic.pieces[selected]), vertical, fill)
 
 
 func _draw_region(index: int) -> void:
@@ -378,8 +404,7 @@ func _draw_region(index: int) -> void:
 			if corners[i] and corners[(i + 1) % 4]:
 				box.set_corner_radius(i, int(side * 0.14))
 		draw_style_box(box, rect)
-		var center := _face_rect(cell).get_center()
-		draw_arc(center, side * 0.07, 0, TAU, 20, Color(tint, 0.46), side * 0.022, true)
+		draw_arc(cell_rect(cell).get_center(), side * 0.07, 0, TAU, 20, Color(tint, 0.46), side * 0.022, true)
 
 
 func _draw_badge(index: int) -> void:
@@ -392,7 +417,7 @@ func _draw_badge(index: int) -> void:
 		"distinct": text = "≠"
 	var rect := cell_rect(clue.cells.min())
 	var side := rect.size.x
-	var font_size := maxi(1, roundi(side * 0.218))
+	var font_size := maxi(1, roundi(side * 0.205))
 	var tint := _colors[index]
 	if logic.states[index] == Clue.CONFLICT:
 		tint = ERROR
@@ -401,32 +426,26 @@ func _draw_badge(index: int) -> void:
 		tint = MINT
 		text += "✓"
 	var width := _bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	var tag := Rect2(rect.position + Vector2(0.065, 0.055) * side,
-			Vector2(maxf(width + side * 0.14, side * 0.34), side * 0.27))
-	draw_style_box(MenuStyle.panel(tint, int(side * 0.09)), tag)
+	var tag := Rect2(rect.position + Vector2(0.055, -0.015) * side,
+			Vector2(maxf(width + side * 0.14, side * 0.34), side * 0.24))
+	draw_style_box(MenuStyle.panel(tint, int(side * 0.09), INK), tag)
 	var baseline := tag.get_center().y + (_bold.get_ascent(font_size) - _bold.get_descent(font_size)) * 0.5
 	draw_string(_bold, Vector2(tag.position.x, baseline), text, HORIZONTAL_ALIGNMENT_CENTER,
 			tag.size.x, font_size, INK)
 
 
-func _face_rect(cell: int) -> Rect2:
-	var rect := cell_rect(cell)
-	var side := rect.size.x
-	return Rect2(rect.position + Vector2(0.115, 0.31) * side, Vector2(0.77, 0.59) * side)
-
-
 func _draw_placed(pair: Vector2i, tile: Vector2i, active: bool) -> void:
-	var a := _face_rect(pair.x)
-	var b := _face_rect(pair.y)
 	if pair.x > pair.y:
 		tile = Vector2i(tile.y, tile.x)
-	_draw_tile(a.merge(b), tile, pair.x % WIDTH == pair.y % WIDTH, GOLD if active else IVORY, a.size.y)
+	_draw_tile(_pair_rect(pair).get_center(), cell_rect(0).size.x, tile,
+			absi(pair.x - pair.y) == WIDTH, GOLD if active else IVORY)
 
 
-func _draw_tile(rect: Rect2, tile: Vector2i, upright: bool, fill: Color, face_size := 0.0) -> void:
-	var length := rect.size.y if upright else rect.size.x
-	var width := rect.size.x if upright else rect.size.y
-	var side := face_size if face_size > 0 else minf(length * 0.5, width)
+func _draw_tile(center: Vector2, pitch: float, tile: Vector2i, upright: bool, fill: Color) -> void:
+	# The same rigid 2:1 body everywhere. The two pip centers are one cell apart.
+	var extent := (Vector2(1, 2) if upright else Vector2(2, 1)) * pitch * 0.85
+	var rect := Rect2(center - extent * 0.5, extent)
+	var side := pitch * 0.69
 	var active := fill == GOLD
 	var box := MenuStyle.panel(fill, roundi(side * 0.21), Color.WHITE)
 	box.border_color = fill.lerp(Color("ab5a0a") if active else Color("278f85"), 0.55)
@@ -437,18 +456,18 @@ func _draw_tile(rect: Rect2, tile: Vector2i, upright: bool, fill: Color, face_si
 	draw_style_box(box, rect)
 	draw_line(rect.position + Vector2(side * 0.2, side * 0.055),
 			rect.position + Vector2(rect.size.x - side * 0.2, side * 0.055), Color.WHITE, side * 0.045, true)
-	var center := rect.get_center()
 	var axis := Vector2.DOWN if upright else Vector2.RIGHT
-	var distance := length * 0.25 if face_size == 0 else cell_rect(0).size.x * 0.5
 	var bar := axis.orthogonal() * side * 0.31
 	draw_line(center - bar, center + bar, Color(INK, 0.42), maxf(1, side * 0.037), true)
-	_draw_pips(center - axis * distance, side, tile.x)
-	_draw_pips(center + axis * distance, side, tile.y)
+	_draw_pips(center - axis * pitch * 0.5, side, tile.x, upright)
+	_draw_pips(center + axis * pitch * 0.5, side, tile.y, upright)
 
 
-func _draw_pips(center: Vector2, side: float, value: int) -> void:
+func _draw_pips(center: Vector2, side: float, value: int, upright: bool) -> void:
 	var pattern: int = [0, 16, 257, 273, 325, 341, 365][value]
 	for i in 9:
 		if pattern & (1 << i):
-			var pos := center + Vector2(i % 3 - 1, i / 3 - 1) * side * 0.25
-			draw_circle(pos, side * 0.09, INK, true, -1, true)
+			var offset := Vector2(i % 3 - 1, i / 3 - 1)
+			if upright:
+				offset = Vector2(-offset.y, offset.x)
+			draw_circle(center + offset * side * 0.25, side * 0.09, INK, true, -1, true)

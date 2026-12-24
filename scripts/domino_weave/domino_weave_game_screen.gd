@@ -207,9 +207,9 @@ func _refresh() -> void:
 	elif logic.is_completed:
 		status.text = "Every clue matched!"
 	elif board.is_dragging_tile():
-		status.text = "Drag over two open squares." if board.preview_pair == Logic.IN_TRAY else "Release to place."
+		status.text = "Find two open squares." if board.preview_pair == Logic.IN_TRAY else "Release to place."
 		if not DisplayServer.is_touchscreen_available():
-			status.text += " R to rotate."
+			status.text += " Right-click or R to rotate."
 	elif board.blocked_cell >= 0:
 		status.text = "No room here. Rotate or try another spot."
 	elif slot >= 0 and not placed:

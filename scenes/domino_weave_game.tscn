@@ -23,7 +23,8 @@ script = ExtResource("2")
 [node name="Layout" parent="MarginContainer" index=0]
 scenery = ExtResource("4")
 accent = Color(0.47, 0.96, 0.84, 1)
-portrait_board_ratio = 1.15
+board_gap = 16.0
+portrait_board_ratio = 1.28
 
 [node name="Title" parent="MarginContainer/Layout/Header" index=1]
 text = "Domino Weave"

@@ -90,6 +90,24 @@ func test_tray_drop_places_a_whole_tile_without_tracing_a_path() -> void:
 	assert_eq(board.logic.history.undo_size(), 1)
 
 
+func test_tray_drag_keeps_the_grabbed_end_over_the_target_square() -> void:
+	var screen = await _open()
+	var board: DominoWeaveBoard = screen.board
+	var tray := board.tray_rect(2)
+	var end := Vector2(tray.size.x * 0.22, 0)
+	var target := board.cell_rect(2).get_center()
+	_drag(board, tray.get_center() + end, [target])
+	assert_eq(board.logic.placements[2], Vector2i(1, 2))
+	screen._on_undo()
+	_drag(board, tray.get_center() - end, [target])
+	assert_eq(board.logic.placements[2], Vector2i(2, 3))
+	screen._on_undo()
+	_click(board, tray.get_center())
+	_click(board, tray.get_center())
+	_drag(board, tray.get_center() + Vector2.DOWN * tray.size.y * 0.25, [board.cell_rect(9).get_center()])
+	assert_eq(board.logic.placements[2], Vector2i(4, 9))
+
+
 func test_tray_tile_can_turn_vertical_before_touching_the_board() -> void:
 	var screen = await _open()
 	var board: DominoWeaveBoard = screen.board
@@ -102,6 +120,40 @@ func test_tray_tile_can_turn_vertical_before_touching_the_board() -> void:
 	_click(board, board.cell_rect(4).get_center())
 	assert_eq(board.logic.placements[2], Vector2i(4, 3))
 	screen._on_undo()
+	assert_eq(board.logic.placements[2], Vector2i(4, 9))
+
+
+func test_tapping_a_placed_domino_turns_around_the_touched_square() -> void:
+	var screen = await _open()
+	var board: DominoWeaveBoard = screen.board
+	_drag(board, board.tray_rect(2).get_center(), [board.cell_rect(11).merge(board.cell_rect(12)).get_center()])
+	_click(board, board.cell_rect(12).get_center())
+	assert_eq(board.logic.placements[2], Vector2i(12, 17))
+	screen._on_undo()
+	assert_eq(board.logic.placements[2], Vector2i(11, 12))
+
+
+func test_right_click_while_dragging_turns_the_held_tile_without_returning_another() -> void:
+	var screen = await _open()
+	var board: DominoWeaveBoard = screen.board
+	var viewport := board.get_viewport()
+	var target := board.cell_rect(1).merge(board.cell_rect(2)).get_center()
+	_drag(board, board.tray_rect(1).get_center(), [target])
+	var start := board.global_position + board.tray_rect(2).get_center()
+	viewport.push_input(GutInputFactory.mouse_left_button_down(start), true)
+	var motion := GutInputFactory.mouse_motion(board.global_position + target)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	viewport.push_input(motion, true)
+	var turn := GutInputFactory.mouse_right_button_down(motion.position)
+	turn.button_mask = MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_RIGHT
+	viewport.push_input(turn, true)
+	turn.pressed = false
+	turn.button_mask = MOUSE_BUTTON_MASK_LEFT
+	viewport.push_input(turn, true)
+	motion.position = board.global_position + board.cell_rect(4).merge(board.cell_rect(9)).get_center()
+	viewport.push_input(motion, true)
+	viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
+	assert_eq(board.logic.placements[1], Vector2i(1, 2))
 	assert_eq(board.logic.placements[2], Vector2i(4, 9))
 
 
