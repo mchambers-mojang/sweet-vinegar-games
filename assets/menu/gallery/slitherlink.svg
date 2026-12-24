@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="708" viewBox="0 0 512 472">
+  <defs>
+    <radialGradient id="sky" cx=".5" cy=".39" r=".59">
+      <stop stop-color="#a860e5"/><stop offset=".53" stop-color="#543297"/><stop offset="1" stop-color="#150f35"/>
+    </radialGradient>
+    <linearGradient id="trail" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#fcf8ff"/><stop offset=".5" stop-color="#ffbeef"/><stop offset="1" stop-color="#9ce8ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="472" rx="52" fill="url(#sky)"/>
+  <path fill="#30216a" d="M0 294 83 209 180 341 292 258 341 301 455 204 512 267V396H0Z"/>
+  <path fill="#21174c" d="M0 321 41 284 176 379 227 334 293 377 389 275 436 310 512 254V409H0Z"/>
+  <path fill="#150f35" d="M0 321 103 377 145 357 268 396 344 364 414 374 512 315V420H0Z"/>
+  <g transform="rotate(-9 256 195)" fill="none" stroke-linejoin="round">
+    <path stroke="#e2abff" opacity=".3" stroke-width="44" d="M136 75H376V195H256V315H136Z"/>
+    <path stroke="#a852ff" stroke-width="25" d="M136 75H376V195H256V315H136Z"/>
+    <path stroke="url(#trail)" stroke-width="13" d="M136 75H376V195H256V315H136Z"/>
+    <g fill="#fffdf1" stroke="#f6c1ff" stroke-width="4">
+      <circle cx="136" cy="75" r="16"/><circle cx="256" cy="75" r="16"/><circle cx="376" cy="75" r="16"/>
+      <circle cx="136" cy="195" r="16"/><circle cx="256" cy="195" r="16"/><circle cx="376" cy="195" r="16"/>
+      <circle cx="136" cy="315" r="16"/><circle cx="256" cy="315" r="16"/><circle cx="376" cy="315" r="10" opacity=".55"/>
+    </g>
+  </g>
+  <path fill="#ffefa6" d="m194 129 8 24 23 8-23 7-8 25-7-25-24-7 24-8ZM409 77l4 15 16 4-16 5-4 15-5-15-15-5 15-4ZM74 177l4 12 13 4-13 4-4 13-4-13-13-4 13-4Z"/>
+  <g fill="#ffe8ff"><circle cx="62" cy="82" r="4"/><circle cx="238" cy="30" r="3"/><circle cx="335" cy="250" r="5"/><circle cx="464" cy="158" r="4"/><circle cx="82" cy="288" r="4"/><circle cx="424" cy="231" r="2"/></g>
+</svg>

@@ -60,6 +60,21 @@ const CHARGE_GRID_MENU := "res://scenes/charge_grid_menu.tscn"
 const CHARGE_GRID_GAME := "res://scenes/charge_grid_game.tscn"
 const CHARGE_GRID_STATS := "res://scenes/charge_grid_stats.tscn"
 
+# Bridges
+const BRIDGES_MENU := "res://scenes/bridges_menu.tscn"
+const BRIDGES_GAME := "res://scenes/bridges_game.tscn"
+const BRIDGES_STATS := "res://scenes/bridges_stats.tscn"
+
+# Slitherlink
+const SLITHERLINK_MENU := "res://scenes/slitherlink_menu.tscn"
+const SLITHERLINK_GAME := "res://scenes/slitherlink_game.tscn"
+const SLITHERLINK_STATS := "res://scenes/slitherlink_stats.tscn"
+
+# Skyscrapers
+const SKYSCRAPERS_MENU := "res://scenes/skyscrapers_menu.tscn"
+const SKYSCRAPERS_GAME := "res://scenes/skyscrapers_game.tscn"
+const SKYSCRAPERS_STATS := "res://scenes/skyscrapers_stats.tscn"
+
 # Carom
 const CAROM_MENU := "res://scenes/carom_menu.tscn"
 const CAROM_ONLINE_MENU := "res://carom/scenes/carom_online_menu.tscn"

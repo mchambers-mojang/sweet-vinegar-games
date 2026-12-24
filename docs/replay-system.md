@@ -71,12 +71,15 @@ The active (in-progress) replay is snapshotted to `user://active_replay.json` fo
 | Akari        | `scripts/akari/akari_replay_adapter.gd`               |
 | Aquarium     | `scripts/aquarium/aquarium_replay_adapter.gd`         |
 | Blockudoku   | `scripts/blockudoku/blockudoku_replay_adapter.gd`     |
+| Bridges      | `scripts/bridges/bridges_replay_adapter.gd`           |
 | Charge Grid  | `scripts/charge_grid/charge_grid_replay_adapter.gd`   |
 | Crown Grid   | `scripts/crown_grid/crown_grid_replay_adapter.gd`     |
 | Domino Weave | `scripts/domino_weave/domino_weave_replay_adapter.gd` |
 | Eclipse Grid | `scripts/eclipse_grid/eclipse_grid_replay_adapter.gd` |
 | Number Path  | `scripts/number_path/number_path_replay_adapter.gd`   |
 | Shikaku      | `scripts/shikaku/shikaku_replay_adapter.gd`           |
+| Skyscrapers  | `scripts/skyscrapers/skyscrapers_replay_adapter.gd`   |
+| Slitherlink  | `scripts/slitherlink/slitherlink_replay_adapter.gd`   |
 | Sudoku       | `scripts/sudoku/sudoku_replay_adapter.gd`             |
 
 The adapter interface:
@@ -115,6 +118,11 @@ func get_visual_event_types() -> Array[String]
 
 - Starts from the tank layout, row and column targets, and water levels.
 - Taps, undo, and redo record `level_changed` with the tank and resulting water level. Playback recalculates the wet cells and line counts.
+
+### Bridges, Slitherlink and Skyscrapers
+
+- `DeductionReplayAdapter` reconstructs a unique board from its tier, clues and any locked towers. A list of prior edits plus a cursor preserves undo and redo when a recording starts on resume.
+- `puzzle_edit` and `hint_applied` record an index and the resulting value: bridge count, edge state (including optional X marks), or tower height. Routes and edges are indexed in row-major order, right before down; towers use row-major cell order. `board_reset`, `undo_applied` and `redo_applied` use the same history as live play.
 
 ### Charge Grid
 
