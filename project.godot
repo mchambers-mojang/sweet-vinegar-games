@@ -36,6 +36,10 @@ GameStatsManager="*res://scripts/autoload/game_stats_manager.gd"
 PlayerIdentity="*res://scripts/autoload/player_identity.gd"
 LeaderboardManager="*res://scripts/autoload/leaderboard_manager.gd"
 
+[audio]
+
+buses/default_bus_layout="res://assets/audio/bus_layout.tres"
+
 [debug]
 
 file_logging/enable_file_logging=true

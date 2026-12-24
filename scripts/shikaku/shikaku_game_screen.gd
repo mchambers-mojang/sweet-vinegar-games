@@ -236,6 +236,7 @@ func _on_rectangle_placed(rect: Rect2i) -> void:
 		return
 	var result: ShikakuLogic.PlaceRectResult = logic.place_rectangle(rect.position.x, rect.position.y, rect.size.x, rect.size.y)
 	if not result.valid:
+		_sound.play_error()
 		return
 	GameEvents.move_made.emit("shikaku", {
 		"elapsed_time": elapsed_time,
@@ -275,6 +276,7 @@ func _on_rectangle_tapped(index: int) -> void:
 		return
 	_recorder.record_input(elapsed_time, "rectangle_removed", {"index": index})
 	board.remove_rect(index)
+	_sound.play_erase()
 	_refresh_error_display()
 	_haptic.vibrate_light()
 	_update_button_states()
@@ -287,6 +289,7 @@ func _on_undo() -> void:
 	var result: ShikakuLogic.UndoRedoResult = logic.undo()
 	if result.action_type.is_empty():
 		return
+	_sound.play_erase()
 	if result.action_type == "place":
 		# Undo a placement = remove the last rect
 		var placed_rect: Rect2i = _rect_from_dict(result.rect)
@@ -317,6 +320,7 @@ func _on_redo() -> void:
 	var result: ShikakuLogic.UndoRedoResult = logic.redo()
 	if result.action_type.is_empty():
 		return
+	_sound.play_place()
 	if result.action_type == "place":
 		var redo_rect: Rect2i = _rect_from_dict(result.rect)
 		_recorder.record_input(elapsed_time, "rectangle_placed", {
@@ -363,7 +367,7 @@ func _on_hint() -> void:
 	})
 	board.add_rect(hint_rect)
 	_refresh_error_display()
-	_sound.play_place()
+	_sound.play_cue(&"hint")
 	_haptic.vibrate_medium()
 	_update_button_states()
 	if result.game_won:
@@ -483,7 +487,10 @@ func _show_dimensions(span: Vector2i) -> void:
 	if is_paused:
 		%Status.text = "Tap Resume to continue."
 	elif span != Vector2i.ZERO:
-		%Status.text = "%d × %d  =  %d" % [span.x, span.y, span.x * span.y]
+		var dimensions := "%d × %d  =  %d" % [span.x, span.y, span.x * span.y]
+		if %Status.text != dimensions:
+			_sound.play_pencil()
+		%Status.text = dimensions
 	elif board.rect_is_wrong.has(true):
 		%Status.text = "Tap a striped rectangle to remove it."
 	else:

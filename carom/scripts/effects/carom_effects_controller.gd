@@ -68,6 +68,7 @@ func play_goal_scored(
 	goal_puck: CaromPuck = null,
 	goal_zone: Area3D = null
 ) -> Node3D:
+	FeedbackManager.play_cue(&"goal")
 	var celebration: Node3D = null
 	if _arena != null and (goal_zone != null or goal_puck != null or scoring_side != StringName()):
 		var celebration_position := goal_zone.global_position if is_instance_valid(goal_zone) else goal_position

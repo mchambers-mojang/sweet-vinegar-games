@@ -215,7 +215,7 @@ func _on_cell_tapped(index: int) -> void:
 		return
 	if result.rejected:
 		# Strict mode feedback
-		_sound.play_place() if _sound.has_method("play_place") else _sound.call("play_error") if _sound.has_method("play_error") else null
+		_sound.play_error()
 		_haptic.vibrate_light()
 		return
 	_recorder.record_input(elapsed_time, "glyph_changed", {
@@ -224,6 +224,10 @@ func _on_cell_tapped(index: int) -> void:
 		"new_value": result.new_value,
 	})
 	_refresh_board()
+	if result.new_value == EclipseGridLogic.EMPTY:
+		_sound.play_erase()
+	else:
+		_sound.play_place()
 	_haptic.vibrate_light()
 	_update_button_states()
 	if result.game_won:
@@ -237,6 +241,7 @@ func _on_undo() -> void:
 	var result: EclipseGridLogic.UndoRedoResult = logic.undo()
 	if result.index < 0:
 		return
+	_sound.play_erase()
 	_recorder.record_input(elapsed_time, "glyph_changed", {
 		"index": result.index,
 		"old_value": result.old_value,
@@ -253,6 +258,7 @@ func _on_redo() -> void:
 	var result: EclipseGridLogic.UndoRedoResult = logic.redo()
 	if result.index < 0:
 		return
+	_sound.play_place()
 	_recorder.record_input(elapsed_time, "glyph_changed", {
 		"index": result.index,
 		"old_value": result.old_value,
@@ -269,6 +275,7 @@ func _on_hint() -> void:
 	var result: EclipseGridLogic.HintResult = logic.use_hint()
 	if not result.had_step:
 		return
+	_sound.play_cue(&"hint")
 	_crash.register_user_action("eclipse_grid_hint_used")
 	_recorder.record_input(elapsed_time, "hint_applied", {"index": result.index, "value": result.value})
 	_refresh_board()

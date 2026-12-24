@@ -426,6 +426,7 @@ func _process_disconnect(delta: float) -> void:
 		hud.hide_disconnect_overlay()
 		phase = Phase.GAME_OVER
 		set_process(false)
+		FeedbackManager.play_win()
 		match_ended.emit(true, _player_score, _opponent_score, true)
 
 
@@ -575,6 +576,7 @@ func _finish_match() -> void:
 	set_process(false)
 	_match_round.end_round()
 	var won: bool = _player_score > _opponent_score
+	FeedbackManager.play_cue(&"win" if won else &"loss")
 	match_ended.emit(won, _player_score, _opponent_score, false)
 
 

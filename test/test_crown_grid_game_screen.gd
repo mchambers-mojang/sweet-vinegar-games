@@ -105,6 +105,7 @@ class MockStats:
 
 
 class MockSound:
+	func play_cue(_cue: StringName) -> void: pass
 	func play_place() -> void: pass
 	func play_win() -> void: pass
 	func play_pencil() -> void: pass

@@ -15,6 +15,8 @@ signal puck_zone_entered(body_id: int, zone_id: int)
 ## Emitted once per tick when a projectile body centre enters a goal zone.
 signal projectile_zone_entered(body_id: int, zone_id: int)
 
+signal puck_contact(hit_puck: bool)
+
 
 ## Iterate zone events from the last SimWorld.advance() and emit the matching
 ## signals.  puck_body_ids is used to distinguish pucks from projectiles;
@@ -40,6 +42,12 @@ func dispatch_collision_events(
 		projectile_nodes: Dictionary) -> void:
 	for ev: Dictionary in collision_events:
 		var body_id: int = ev.body_id
+		if puck_body_ids.has(body_id):
+			var other_id: int = ev.other_id
+			if other_id == -1:
+				puck_contact.emit(false)
+			elif puck_body_ids.has(other_id) and body_id < other_id:
+				puck_contact.emit(true)
 		if not projectile_nodes.has(body_id):
 			continue
 		var projectile := projectile_nodes[body_id] as CaromProjectile

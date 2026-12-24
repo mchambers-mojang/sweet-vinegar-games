@@ -360,6 +360,7 @@ func toggle_pause_ui(
 	crash_action: String = ""
 ) -> bool:
 	var next_paused := not currently_paused
+	_sound.play_select()
 	if pause_button != null:
 		pause_button.text = "Resume" if next_paused else "Pause"
 	if board_control != null:

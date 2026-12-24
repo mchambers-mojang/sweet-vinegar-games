@@ -45,6 +45,8 @@ signal puck_zone_entered(body_id: int, zone_id: int)
 ## Emitted once per tick when a projectile body centre enters a goal zone.
 signal projectile_zone_entered(body_id: int, zone_id: int)
 
+signal puck_contact(hit_puck: bool)
+
 # ---------------------------------------------------------------------------
 # State
 # ---------------------------------------------------------------------------
@@ -77,6 +79,7 @@ var _proj_curr_pos: Dictionary = {}
 func _ready() -> void:
 	_event_dispatcher.puck_zone_entered.connect(puck_zone_entered.emit)
 	_event_dispatcher.projectile_zone_entered.connect(projectile_zone_entered.emit)
+	_event_dispatcher.puck_contact.connect(puck_contact.emit)
 
 
 # ---------------------------------------------------------------------------

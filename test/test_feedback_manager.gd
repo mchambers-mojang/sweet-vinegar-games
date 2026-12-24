@@ -1,8 +1,6 @@
 extends GutTest
 
-## Unit tests for FeedbackManager — sound_enabled gating, audio player pool
-## rotation, haptic_enabled gating, THROTTLE_MS debounce via clock seam, and
-## stop() bypassing haptic_enabled.
+## Sound palette, variation, voice budget, UI wiring and haptic feedback.
 
 const FeedbackManagerScript := preload("res://scripts/autoload/feedback_manager.gd")
 
@@ -40,95 +38,173 @@ func test_ready_initializes_audio_player_pool() -> void:
 	assert_eq(_fb._players.size(), FeedbackManagerScript.POOL_SIZE)
 	for player in _fb._players:
 		assert_true(player is AudioStreamPlayer)
-		assert_eq(player.bus, "Master")
+		assert_eq(player.bus, "SFX")
 		assert_null(player.stream)
 
 
 func test_sound_disabled_keeps_all_players_silent() -> void:
 	PlatformSettings.sound_enabled = false
 
-	_fb.play_place()
-	_fb.play_pencil()
-	_fb.play_erase()
-	_fb.play_error()
-	_fb.play_select()
-	_fb.play_unit_complete()
-	_fb.play_win()
+	for cue in FeedbackManagerScript.SOUNDS:
+		_fb.play_cue(cue)
 
 	for player in _fb._players:
 		assert_null(player.stream, "No audio stream should be assigned when sound_enabled is false")
 		assert_false(player.playing, "No player should play when sound_enabled is false")
 
 
-func test_sound_enabled_generates_and_plays_wav_stream() -> void:
+func test_sound_enabled_plays_cached_high_quality_sample() -> void:
 	PlatformSettings.sound_enabled = true
 
 	_fb.play_place()
 
 	var player: AudioStreamPlayer = _fb._players[0]
-	assert_not_null(player.stream, "play_place() should assign an AudioStreamWAV")
+	assert_not_null(player.stream)
 	assert_true(player.stream is AudioStreamWAV)
 	var wav := player.stream as AudioStreamWAV
 	assert_eq(wav.mix_rate, FeedbackManagerScript.SAMPLE_RATE)
-	assert_eq(wav.format, AudioStreamWAV.FORMAT_8_BITS)
+	assert_ne(wav.format, AudioStreamWAV.FORMAT_8_BITS)
 	assert_false(wav.stereo)
-	assert_eq(wav.data.size(), int(FeedbackManagerScript.SAMPLE_RATE * 0.06))
+	assert_almost_eq(wav.get_length(), 0.16, 0.001)
+	assert_has(FeedbackManagerScript.SOUNDS[&"place"], player.stream)
 	assert_almost_eq(player.volume_db, -12.0, 0.001)
 	assert_true(player.playing, "Player should be playing immediately after play_place()")
 
 
-func test_sound_methods_each_assign_expected_volume_and_duration() -> void:
+func test_every_cue_has_playable_audio_and_respects_its_mix() -> void:
 	PlatformSettings.sound_enabled = true
 
-	var cases := [
-		["play_pencil", 0.03, -18.0],
-		["play_erase", 0.08, -14.0],
-		["play_error", 0.15, -10.0],
-		["play_select", 0.03, -20.0],
-		["play_unit_complete", 0.08, -14.0],
-		["play_win", 0.12, -10.0],
-	]
-
-	for entry in cases:
+	for cue in FeedbackManagerScript.SOUNDS:
 		for p in _fb._players:
 			p.stop()
 			p.stream = null
-		_fb.call(entry[0])
+		_fb.play_cue(cue)
 		var player: AudioStreamPlayer = _fb._players[0]
-		assert_not_null(player.stream, "%s should assign an audio stream" % entry[0])
+		assert_not_null(player.stream, "%s should assign an audio stream" % cue)
 		var wav := player.stream as AudioStreamWAV
-		assert_eq(wav.data.size(), int(FeedbackManagerScript.SAMPLE_RATE * float(entry[1])),
-			"%s sample count should match duration" % entry[0])
-		assert_almost_eq(player.volume_db, float(entry[2]), 0.001,
-			"%s volume_db should match expected level" % entry[0])
+		assert_gt(wav.get_length(), 0.05)
+		assert_almost_eq(player.volume_db, float(FeedbackManagerScript.PROFILES[cue][0]), 0.001)
 
 
-func test_audio_player_pool_rotates_and_wraps_when_full() -> void:
+func test_imported_palette_decodes_with_matched_loudness_and_headroom() -> void:
+	for cue in FeedbackManagerScript.SOUNDS:
+		for stream: AudioStreamWAV in FeedbackManagerScript.SOUNDS[cue]:
+			var playback := stream.instantiate_playback()
+			playback.start()
+			var frames := playback.mix_audio(1.0, ceili(AudioServer.get_mix_rate() * stream.get_length()))
+			var energy := 0.0
+			var peak := 0.0
+			for frame in frames:
+				energy += frame.x * frame.x
+				peak = maxf(peak, absf(frame.x))
+			assert_gt(energy, 0.0, "%s must decode to audible samples" % cue)
+			var rms_db := linear_to_db(sqrt(energy / frames.size()))
+			assert_almost_eq(rms_db, -18.0, 0.5, "%s imported source loudness" % cue)
+			assert_lt(peak, db_to_linear(-0.8), "%s must retain peak headroom" % cue)
+			playback.stop()
+
+
+func test_repeated_input_varies_samples_and_pitch_within_bounds() -> void:
 	PlatformSettings.sound_enabled = true
+	_fb._rng.seed = 1234
+	var last_stream: AudioStream
+	var last_pitch := 0.0
+	for i in 12:
+		_fb.play_place()
+		var player: AudioStreamPlayer = _fb._players[0]
+		assert_ne(player.stream, last_stream)
+		assert_ne(player.pitch_scale, last_pitch)
+		assert_between(player.pitch_scale, 0.95499, 1.04501)
+		last_stream = player.stream
+		last_pitch = player.pitch_scale
+		player.stop()
+		_clock_msec += 50
 
-	# Trigger 4 concurrent tones (long enough to stay playing during synchronous calls).
-	_fb._play_tone(400.0, 0.5, -10.0)
-	_fb._play_tone(500.0, 0.5, -11.0)
-	_fb._play_tone(600.0, 0.5, -12.0)
-	_fb._play_tone(700.0, 0.5, -13.0)
 
-	assert_almost_eq(_fb._players[0].volume_db, -10.0, 0.001)
-	assert_almost_eq(_fb._players[1].volume_db, -11.0, 0.001)
-	assert_almost_eq(_fb._players[2].volume_db, -12.0, 0.001)
-	assert_almost_eq(_fb._players[3].volume_db, -13.0, 0.001)
-	for i in range(FeedbackManagerScript.POOL_SIZE):
-		assert_true(_fb._players[i].playing, "Pool player %d should be active" % i)
+func test_rapid_cues_are_coalesced_but_distinct_events_can_overlap() -> void:
+	PlatformSettings.sound_enabled = true
+	_fb.play_place()
+	_clock_msec = 29
+	_fb.play_place()
+	assert_null(_fb._players[1].stream, "Same cue inside its interval must not stack")
+	_fb.play_pencil()
+	assert_true(_fb._players[1].playing, "A distinct cue may overlap")
+	_clock_msec = 30
+	_fb.play_place()
+	assert_true(_fb._players[2].playing, "The exact interval boundary is allowed")
 
-	# 5th concurrent tone must fall back to player 0 when all slots are busy.
-	_fb._play_tone(800.0, 0.5, -6.0)
-	assert_almost_eq(_fb._players[0].volume_db, -6.0, 0.001,
-		"Full pool should wrap back to player 0")
 
-	# Releasing slot 2 should cause the next tone to pick slot 2 instead of slot 0.
-	_fb._players[2].stop()
-	_fb._play_tone(900.0, 0.5, -8.0)
-	assert_almost_eq(_fb._players[2].volume_db, -8.0, 0.001,
-		"Next call should reuse the first idle player in pool order")
+func test_quiet_inputs_cannot_steal_milestones_and_equal_priority_steals_oldest() -> void:
+	PlatformSettings.sound_enabled = true
+	for i in FeedbackManagerScript.POOL_SIZE:
+		_fb.play_win()
+		_clock_msec += 600
+	_fb.play_select()
+	for player in _fb._players:
+		assert_eq(player.stream, FeedbackManagerScript.SOUNDS[&"win"][0])
+	_fb.play_cue(&"loss")
+	assert_eq(_fb._players[0].stream, FeedbackManagerScript.SOUNDS[&"loss"][0])
+	assert_eq(_fb._players[1].stream, FeedbackManagerScript.SOUNDS[&"win"][0])
+
+
+func test_muting_stops_an_active_celebration_without_later_notes() -> void:
+	PlatformSettings.sound_enabled = true
+	_fb.play_win()
+	PlatformSettings.sound_enabled = false
+	_fb._process(0.0)
+	for player in _fb._players:
+		assert_false(player.playing)
+	await get_tree().create_timer(0.15).timeout
+	for player in _fb._players:
+		assert_false(player.playing)
+
+
+func test_dynamic_button_gets_one_cue_and_programmatic_toggle_is_silent() -> void:
+	PlatformSettings.sound_enabled = true
+	var button := Button.new()
+	button.toggle_mode = true
+	add_child_autofree(button)
+	await get_tree().process_frame
+	_fb._bind_control(button)
+	button.button_pressed = true
+	await get_tree().process_frame
+	assert_null(_fb._players[0].stream)
+	button.pressed.emit()
+	await get_tree().process_frame
+	assert_has(FeedbackManagerScript.SOUNDS[&"select"], _fb._players[0].stream)
+	assert_null(_fb._players[1].stream)
+
+
+func test_button_with_gameplay_feedback_does_not_also_click() -> void:
+	PlatformSettings.sound_enabled = true
+	var button := Button.new()
+	button.pressed.connect(_fb.play_place)
+	add_child_autofree(button)
+	await get_tree().process_frame
+	button.pressed.emit()
+	await get_tree().process_frame
+	assert_has(FeedbackManagerScript.SOUNDS[&"place"], _fb._players[0].stream)
+	assert_null(_fb._players[1].stream)
+
+
+func test_programmatic_slider_changes_stay_silent_even_when_focused() -> void:
+	PlatformSettings.sound_enabled = true
+	var slider := HSlider.new()
+	add_child_autofree(slider)
+	await get_tree().process_frame
+	slider.value = 25.0
+	await get_tree().process_frame
+	assert_null(_fb._players[0].stream)
+	slider.grab_focus()
+	slider.value = 30.0
+	await get_tree().process_frame
+	assert_null(_fb._players[0].stream)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	slider.gui_input.emit(click)
+	await get_tree().process_frame
+	assert_has(FeedbackManagerScript.SOUNDS[&"select"], _fb._players[0].stream)
 
 
 # ============================================================
