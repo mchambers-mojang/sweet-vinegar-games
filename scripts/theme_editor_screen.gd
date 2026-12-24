@@ -1,35 +1,34 @@
-extends Control
+extends "res://scripts/menu/settings_page.gd"
 
-## Theme editor screen — manage named custom palettes and edit their colors.
-## Provides a palette list picker, 4 ColorPickerButton slots, a live preview
-## demo board, and save/apply controls.
+## The pickers hold the draft. Only Apply changes the running theme.
+const ROLES := {
+	"bg": ["Background", "Pages and cells"],
+	"accent": ["Primary", "Text, controls and clues"],
+	"secondary": ["Secondary", "Moves, hints and timer"],
+	"error": ["Error", "Mistakes and conflicts"],
+}
 
-@onready var back_button: Button = %BackButton
-@onready var editor_content: VBoxContainer = %EditorContent
-
-# Built dynamically in _build_ui()
-var _palette_option: OptionButton = null
-var _rename_button: Button = null
-var _duplicate_button: Button = null
-var _delete_button: Button = null
-var _bg_picker: ColorPickerButton = null
-var _accent_picker: ColorPickerButton = null
-var _secondary_picker: ColorPickerButton = null
-var _error_picker: ColorPickerButton = null
-var _preview_board: _PreviewBoard = null
-var _apply_button: Button = null
-
-# Editing state
-var _editing_index: int = -1  # Index of the palette currently being edited
-var _unsaved: bool = false     # Whether the current pickers differ from saved
+var _palette_option := OptionButton.new()
+var _actions := HBoxContainer.new()
+var _pickers: Dictionary[String, ColorPickerButton] = {}
+var _values: Dictionary[String, Label] = {}
+var _preview := _Preview.new()
+var _status := Label.new()
+var _warning := Label.new()
+var _editing_index := -1
+var _unsaved := false
 
 
 func _ready() -> void:
+	setup_settings("Color palettes")
 	back_button.pressed.connect(_on_back)
-	_build_ui()
-	_ensure_default_palette()
+	var first := _add_stack()
+	_build_library(first)
+	_build_colors(first)
+	_build_preview(_add_stack())
+	if AppTheme.palette.ensure_default_palette():
+		AppTheme.palette.save()
 	_reload_palette_list()
-	AppTheme.bind_theme_changed(self, _apply_theme)
 	CrashCollector.register_state_provider(_get_crash_state)
 
 
@@ -38,517 +37,326 @@ func _exit_tree() -> void:
 
 
 func _get_crash_state() -> Dictionary:
-	var pal_name := ""
-	if _editing_index >= 0:
-		var pal: Dictionary = AppTheme.palette.get_custom_palette(_editing_index)
-		if not pal.is_empty():
-			pal_name = str(pal.get("name", ""))
 	return {
 		"screen": "theme_editor",
 		"editing_palette_index": _editing_index,
-		"editing_palette_name": pal_name,
+		"editing_palette_name": _palette_option.text,
 		"unsaved_changes": _unsaved,
 		"total_palettes": AppTheme.palette.custom_palettes.size(),
 		"active_palette_index": AppTheme.palette.active_custom_palette_index,
 	}
 
 
-# ---------------------------------------------------------------------------
-# UI construction
-# ---------------------------------------------------------------------------
-
-func _build_ui() -> void:
-	for child in editor_content.get_children():
-		child.queue_free()
-
-	# --- Saved Palettes ---
-	_add_header("Saved Palettes")
-
-	var palette_row := HBoxContainer.new()
-	palette_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	palette_row.mouse_filter = Control.MOUSE_FILTER_PASS
-	editor_content.add_child(palette_row)
-
-	_palette_option = OptionButton.new()
-	_palette_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+func _build_library(stack: VBoxContainer) -> void:
+	var card := _add_section(stack, "Saved palettes")
+	var row := _padded_row(card)
+	_palette_option.accessibility_name = "Saved palette"
+	_palette_option.size_flags_horizontal = SIZE_EXPAND_FILL
+	_palette_option.custom_minimum_size.y = 40
+	_palette_option.size_flags_vertical = SIZE_SHRINK_CENTER
+	_palette_option.mouse_filter = MOUSE_FILTER_PASS
+	_palette_option.fit_to_longest_item = false
+	_palette_option.clip_text = true
 	_palette_option.item_selected.connect(_on_palette_selected)
-	palette_row.add_child(_palette_option)
-
-	var new_button := Button.new()
-	new_button.text = "New"
-	new_button.pressed.connect(_on_new_palette)
-	palette_row.add_child(new_button)
-
-	var action_row := HBoxContainer.new()
-	action_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	action_row.mouse_filter = Control.MOUSE_FILTER_PASS
-	editor_content.add_child(action_row)
-
-	_rename_button = Button.new()
-	_rename_button.text = "Rename"
-	_rename_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_rename_button.pressed.connect(_on_rename_palette)
-	action_row.add_child(_rename_button)
-
-	_duplicate_button = Button.new()
-	_duplicate_button.text = "Duplicate"
-	_duplicate_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_duplicate_button.pressed.connect(_on_duplicate_palette)
-	action_row.add_child(_duplicate_button)
-
-	_delete_button = Button.new()
-	_delete_button.text = "Delete"
-	_delete_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_delete_button.pressed.connect(_on_delete_palette)
-	action_row.add_child(_delete_button)
-
-	_add_separator()
-
-	# --- Color pickers ---
-	_add_header("Colors")
-
-	_bg_picker = _add_color_row("Background", Color(0.04, 0.04, 0.1))
-	_accent_picker = _add_color_row("Accent", Color(0.0, 1.5, 1.5))
-	_secondary_picker = _add_color_row("Secondary", Color(2.0, 0.3, 1.8))
-	_error_picker = _add_color_row("Error", Color(2.0, 0.0, 0.2))
-
-	_bg_picker.color_changed.connect(_on_color_changed)
-	_accent_picker.color_changed.connect(_on_color_changed)
-	_secondary_picker.color_changed.connect(_on_color_changed)
-	_error_picker.color_changed.connect(_on_color_changed)
-
-	var reset_button := Button.new()
-	reset_button.text = "Reset to Default"
-	reset_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	reset_button.pressed.connect(_on_reset_to_default)
-	editor_content.add_child(reset_button)
-
-	_add_separator()
-
-	# --- Apply / Save ---
-	_apply_button = Button.new()
-	_apply_button.text = "Apply & Save"
-	_apply_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button.pressed.connect(_on_apply_and_save)
-	editor_content.add_child(_apply_button)
-
-	_add_separator()
-
-	# --- Preview ---
-	_add_header("Preview")
-
-	_preview_board = _PreviewBoard.new()
-	_preview_board.custom_minimum_size = Vector2(0, 220)
-	_preview_board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	editor_content.add_child(_preview_board)
+	row.add_child(_palette_option)
+	var create := _button(row, "New", _on_new_palette)
+	create.size_flags_horizontal = SIZE_SHRINK_CENTER
+	create.custom_minimum_size.x = 64
+	_add_row(card, _actions)
+	_button(_actions, "Rename", _on_rename_palette)
+	_button(_actions, "Duplicate", _on_duplicate_palette)
+	var remove := _button(_actions, "Delete", _on_delete_palette)
+	AppTheme.bind_theme_changed(remove, func() -> void:
+		MenuStyle.button(remove, MenuStyle.warning(Color("ffacac")))
+	)
 
 
-func _add_header(text: String) -> void:
+func _build_colors(stack: VBoxContainer) -> void:
+	var card := _add_section(stack, "Colors")
+	for key: String in ROLES:
+		var row := _padded_row(card)
+		var labels := VBoxContainer.new()
+		labels.size_flags_horizontal = SIZE_EXPAND_FILL
+		labels.size_flags_vertical = SIZE_SHRINK_CENTER
+		labels.add_theme_constant_override("separation", 1)
+		row.add_child(labels)
+		var title := Label.new()
+		title.text = ROLES[key][0]
+		labels.add_child(title)
+		var detail := _caption(labels, ROLES[key][1])
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_values[key] = _caption(row, "")
+		var picker := ColorPickerButton.new()
+		picker.accessibility_name = title.text
+		picker.edit_alpha = false
+		picker.custom_minimum_size = Vector2(60, 44)
+		picker.size_flags_vertical = SIZE_SHRINK_CENTER
+		picker.color_changed.connect(_on_color_changed)
+		row.add_child(picker)
+		AppTheme.bind_theme_changed(picker, func() -> void:
+			MenuStyle.button(picker, MenuStyle.ink(), Color(MenuStyle.ink(), 0.05), Color(MenuStyle.ink(), 0.25), 10)
+			MenuStyle.pad_button(picker, 6, 6)
+		)
+		_pickers[key] = picker
+	var presets := HBoxContainer.new()
+	_add_row(card, presets)
+	_button(presets, "Blue & gold", _set_colors.bind(ThemePalette.blue_and_gold_colors()))
+	_button(presets, "Reset to Neon", _set_colors.bind(ThemePalette.default_palette_colors()))
+
+
+func _build_preview(stack: VBoxContainer) -> void:
+	var card := _add_section(stack, "Preview")
+	_preview.mouse_filter = MOUSE_FILTER_IGNORE
+	_preview.custom_minimum_size.y = 104
+	card.add_child(_preview)
+	var footer := VBoxContainer.new()
+	footer.add_theme_constant_override("separation", 10)
+	stack.add_child(footer)
+	for label: Label in [_warning, _status]:
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.add_theme_font_size_override("font_size", 14)
+		footer.add_child(label)
+	var apply := _button(footer, "Apply & save", _on_apply_and_save)
+	apply.custom_minimum_size.y = 50
+	AppTheme.bind_theme_changed(apply, func() -> void:
+		MenuStyle.primary(apply, MenuStyle.accent())
+		_status.add_theme_color_override("font_color", MenuStyle.muted())
+		_preview.queue_redraw()
+	)
+
+
+func _padded_row(card: VBoxContainer) -> HBoxContainer:
+	var padding := MarginContainer.new()
+	padding.add_theme_constant_override("margin_left", 14)
+	padding.add_theme_constant_override("margin_right", 14)
+	_add_row(card, padding)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	padding.add_child(row)
+	return row
+
+
+func _button(parent: Container, text: String, callback: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.size_flags_horizontal = SIZE_EXPAND_FILL
+	button.custom_minimum_size.y = 44
+	button.pressed.connect(callback)
+	parent.add_child(button)
+	AppTheme.bind_theme_changed(button, func() -> void: MenuStyle.button(button, MenuStyle.accent()))
+	return button
+
+
+func _caption(parent: Container, text: String) -> Label:
 	var label := Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", 20)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	label.mouse_filter = Control.MOUSE_FILTER_PASS
-	editor_content.add_child(label)
+	label.add_theme_font_size_override("font_size", 12)
+	parent.add_child(label)
+	AppTheme.bind_theme_changed(label, func() -> void: label.add_theme_color_override("font_color", MenuStyle.muted()))
+	return label
 
 
-func _add_separator() -> void:
-	var sep := HSeparator.new()
-	sep.custom_minimum_size = Vector2(0, 10)
-	sep.mouse_filter = Control.MOUSE_FILTER_PASS
-	editor_content.add_child(sep)
-
-
-## Creates a labeled row with a ColorPickerButton and returns the picker.
-func _add_color_row(label_text: String, default_color: Color) -> ColorPickerButton:
-	var row := HBoxContainer.new()
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.mouse_filter = Control.MOUSE_FILTER_PASS
-
-	var label := Label.new()
-	label.text = label_text
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.mouse_filter = Control.MOUSE_FILTER_PASS
-	row.add_child(label)
-
-	var picker := ColorPickerButton.new()
-	picker.color = Color(default_color.r, default_color.g, default_color.b, 1.0)
-	picker.edit_alpha = false
-	picker.custom_minimum_size = Vector2(80, 36)
-	row.add_child(picker)
-
-	editor_content.add_child(row)
-	return picker
-
-
-# ---------------------------------------------------------------------------
-# Palette list management
-# ---------------------------------------------------------------------------
-
-func _ensure_default_palette() -> void:
-	if AppTheme.palette.ensure_default_palette():
-		AppTheme.palette.save()
-
-
-func _reload_palette_list() -> void:
-	if not _palette_option:
-		return
+func _reload_palette_list(index := AppTheme.palette.active_custom_palette_index) -> void:
 	_palette_option.clear()
-	var palettes := AppTheme.palette.custom_palettes
-	for p in palettes:
-		_palette_option.add_item(str(p.get("name", "Palette")))
-
-	var has_palettes := palettes.size() > 0
-	_rename_button.disabled = not has_palettes
-	_duplicate_button.disabled = not has_palettes
-	_delete_button.disabled = not has_palettes
-	if _apply_button:
-		_apply_button.disabled = not has_palettes
-
-	if has_palettes:
-		# Select the active palette, or default to first
-		var active := AppTheme.palette.active_custom_palette_index
-		var idx := clampi(active if active >= 0 else 0, 0, palettes.size() - 1)
-		_palette_option.selected = idx
-		_editing_index = idx
-		_load_palette_into_pickers(idx)
-	else:
-		_editing_index = -1
-		_load_default_colors_into_pickers()
-
-	_update_preview()
+	for palette in AppTheme.palette.custom_palettes:
+		_palette_option.add_item(palette.name)
+	var empty := _palette_option.item_count == 0
+	_palette_option.disabled = empty
+	for button: Button in _actions.get_children():
+		button.disabled = empty
+	_select(-1 if empty else clampi(index, 0, _palette_option.item_count - 1))
 
 
-func _load_palette_into_pickers(index: int) -> void:
-	var pal: Dictionary = AppTheme.palette.get_custom_palette(index)
-	if pal.is_empty():
-		return
-	_bg_picker.color = Color(pal["bg"], 1.0)
-	_accent_picker.color = Color(pal["accent"], 1.0)
-	_secondary_picker.color = Color(pal["secondary"], 1.0)
-	_error_picker.color = Color(pal["error"], 1.0)
-	_unsaved = false
-
-
-func _load_default_colors_into_pickers() -> void:
-	var defaults: Dictionary = ThemePalette.default_palette_colors()
-	_bg_picker.color = Color(defaults["bg"], 1.0)
-	_accent_picker.color = Color(defaults["accent"], 1.0)
-	_secondary_picker.color = Color(defaults["secondary"], 1.0)
-	_error_picker.color = Color(defaults["error"], 1.0)
-	_unsaved = false
-
-
-func _update_preview() -> void:
-	if not _preview_board or not _bg_picker:
-		return
-	var pal := ThemePalette.build_custom(
-		_bg_picker.color, _accent_picker.color,
-		_secondary_picker.color, _error_picker.color
-	)
-	_preview_board.set_palette(pal)
-
-
-# ---------------------------------------------------------------------------
-# Signal handlers
-# ---------------------------------------------------------------------------
-
-func _on_back() -> void:
-	if _unsaved:
-		_show_unsaved_dialog(func() -> void: SceneTransition.pop())
-		return
-	SceneTransition.pop()
-
-
-func _on_palette_selected(index: int) -> void:
-	if _unsaved and index != _editing_index:
-		_show_unsaved_dialog(func() -> void:
-			_editing_index = index
-			_load_palette_into_pickers(index)
-			_update_preview()
-		)
-		# Revert the OptionButton visual back to the current editing index
-		# (the dialog callback will update it if the user confirms)
-		if _editing_index >= 0:
-			_palette_option.selected = _editing_index
-		return
+func _select(index: int) -> void:
 	_editing_index = index
-	_load_palette_into_pickers(index)
-	_update_preview()
+	_palette_option.selected = index
+	_set_colors(ThemePalette.default_palette_colors() if index < 0 else AppTheme.palette.get_custom_palette(index))
 
 
-func _on_new_palette() -> void:
-	if _unsaved:
-		_show_unsaved_dialog(func() -> void: _on_new_palette())
-		return
-	_show_name_dialog("New Palette", "My Palette", func(name: String) -> void:
-		var defaults: Dictionary = ThemePalette.default_palette_colors()
-		var new_idx := AppTheme.palette.add_custom_palette(
-			name,
-			defaults["bg"], defaults["accent"], defaults["secondary"], defaults["error"]
-		)
-		AppTheme.palette.save()
-		_reload_palette_list()
-		_palette_option.selected = new_idx
-		_editing_index = new_idx
-		_load_palette_into_pickers(new_idx)
-		_update_preview()
-	)
-
-
-func _on_rename_palette() -> void:
-	if _editing_index < 0:
-		return
-	var current_pal: Dictionary = AppTheme.palette.get_custom_palette(_editing_index)
-	if current_pal.is_empty():
-		return
-	var current_name: String = str(current_pal.get("name", "Palette"))
-	_show_name_dialog("Rename Palette", current_name, func(name: String) -> void:
-		var pal: Dictionary = AppTheme.palette.get_custom_palette(_editing_index)
-		if pal.is_empty():
-			return
-		AppTheme.palette.update_custom_palette(
-			_editing_index, name,
-			pal["bg"], pal["accent"], pal["secondary"], pal["error"]
-		)
-		AppTheme.palette.save()
-		var was_editing := _editing_index
-		_reload_palette_list()
-		_palette_option.selected = was_editing
-		_editing_index = was_editing
-		_load_palette_into_pickers(was_editing)
-	)
-
-
-func _on_duplicate_palette() -> void:
-	if _editing_index < 0:
-		return
-	if _unsaved:
-		_show_unsaved_dialog(func() -> void: _on_duplicate_palette())
-		return
-	var new_idx := AppTheme.palette.duplicate_custom_palette(_editing_index)
-	if new_idx >= 0:
-		AppTheme.palette.save()
-		_reload_palette_list()
-		_palette_option.selected = new_idx
-		_editing_index = new_idx
-		_load_palette_into_pickers(new_idx)
-		_update_preview()
-
-
-func _on_delete_palette() -> void:
-	if _editing_index < 0:
-		return
-	var dialog := ConfirmationDialog.new()
-	dialog.title = "Delete Palette"
-	dialog.dialog_text = "Delete this palette? This cannot be undone."
-	dialog.confirmed.connect(func() -> void:
-		var was_active := AppTheme.palette.active_custom_palette_index == _editing_index
-		AppTheme.palette.remove_custom_palette(_editing_index)
-		if was_active:
-			AppTheme.palette.set_mode("neon")
-		AppTheme.palette.save()
-		_reload_palette_list()
-		dialog.queue_free()
-	)
-	dialog.canceled.connect(func() -> void: dialog.queue_free())
-	add_child(dialog)
-	dialog.popup_centered()
-
-
-func _on_reset_to_default() -> void:
-	_load_default_colors_into_pickers()
-	_unsaved = true
+func _set_colors(colors: Dictionary) -> void:
+	for key: String in ROLES:
+		_pickers[key].color = Color(colors[key], 1.0)
 	_update_preview()
 
 
 func _on_color_changed(_color: Color) -> void:
-	_unsaved = true
 	_update_preview()
+
+
+func _update_preview() -> void:
+	var saved := AppTheme.palette.get_custom_palette(_editing_index)
+	if saved.is_empty():
+		saved = ThemePalette.default_palette_colors()
+	_unsaved = false
+	var low_contrast := PackedStringArray()
+	var bg := _pickers.bg.color
+	for key: String in ROLES:
+		var color := _pickers[key].color
+		var hex := "#" + color.to_html(false).to_upper()
+		_values[key].text = hex
+		_pickers[key].accessibility_description = "%s, %s" % [ROLES[key][1], hex]
+		if not color.is_equal_approx(saved[key]):
+			_unsaved = true
+		if key != "bg" and ThemePalette.contrast_ratio(color, bg) < 4.5:
+			low_contrast.append(ROLES[key][0])
+	_warning.visible = not low_contrast.is_empty()
+	_warning.text = "Low contrast against background: %s" % ", ".join(low_contrast)
+	var active := AppTheme.palette.is_custom() and _editing_index == AppTheme.palette.active_custom_palette_index
+	_status.text = "Unsaved changes" if _unsaved else ("In use" if active else "Preview only")
+	_preview.colors = ThemePalette.build_custom(bg, _pickers.accent.color, _pickers.secondary.color, _pickers.error.color)
+	_preview.queue_redraw()
+
+
+func _on_back() -> void:
+	_after_discard(SceneTransition.pop)
+
+
+func _on_palette_selected(index: int) -> void:
+	_palette_option.selected = _editing_index
+	if index != _editing_index:
+		_after_discard(_select.bind(index))
+
+
+func _after_discard(action: Callable) -> void:
+	if not _unsaved:
+		action.call()
+		return
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Unsaved changes"
+	dialog.dialog_text = "Discard your unsaved color changes?"
+	dialog.ok_button_text = "Discard"
+	MenuStyle.destructive_confirmation(self, dialog, func() -> void:
+		_select(_editing_index)
+		action.call()
+	)
+
+
+func _on_new_palette() -> void:
+	_after_discard(_show_name_dialog.bind("New palette", "My Palette", _create_palette))
+
+
+func _create_palette(palette_name: String) -> void:
+	var colors := ThemePalette.default_palette_colors()
+	var index := AppTheme.palette.add_custom_palette(palette_name, colors.bg, colors.accent, colors.secondary, colors.error)
+	AppTheme.palette.save()
+	_reload_palette_list(index)
+
+
+func _on_rename_palette() -> void:
+	_show_name_dialog("Rename palette", _palette_option.text, func(new_name: String) -> void:
+		var saved := AppTheme.palette.get_custom_palette(_editing_index)
+		AppTheme.palette.update_custom_palette(_editing_index, new_name, saved.bg, saved.accent, saved.secondary, saved.error)
+		AppTheme.palette.save()
+		_palette_option.set_item_text(_editing_index, new_name)
+	)
+
+
+func _on_duplicate_palette() -> void:
+	_after_discard(func() -> void:
+		var index := AppTheme.palette.duplicate_custom_palette(_editing_index)
+		AppTheme.palette.save()
+		_reload_palette_list(index)
+	)
+
+
+func _on_delete_palette() -> void:
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Delete palette"
+	dialog.dialog_text = "Delete \"%s\"? This cannot be undone." % _palette_option.text
+	dialog.ok_button_text = "Delete"
+	MenuStyle.destructive_confirmation(self, dialog, func() -> void:
+		var palette := AppTheme.palette
+		var active := palette.is_custom() and palette.active_custom_palette_index == _editing_index
+		palette.remove_custom_palette(_editing_index)
+		if active:
+			AppTheme.set_theme_mode("neon")
+		else:
+			palette.save()
+		_reload_palette_list()
+	)
 
 
 func _on_apply_and_save() -> void:
 	if _editing_index < 0:
-		# No palette exists yet — create one with current picker colors
-		_show_name_dialog("Save Palette", "My Palette", func(name: String) -> void:
-			var new_idx := AppTheme.palette.add_custom_palette(
-				name,
-				_bg_picker.color, _accent_picker.color,
-				_secondary_picker.color, _error_picker.color
-			)
-			AppTheme.palette.active_custom_palette_index = new_idx
-			AppTheme.palette.set_mode("custom")
-			AppTheme.palette.save()
-			_reload_palette_list()
-		)
-		return
-
-	# Save current pickers into the selected palette
-	var existing_pal: Dictionary = AppTheme.palette.get_custom_palette(_editing_index)
-	var existing_name: String = str(existing_pal.get("name", "Palette")) if not existing_pal.is_empty() else "Palette"
-	AppTheme.palette.update_custom_palette(
-		_editing_index,
-		existing_name,
-		_bg_picker.color, _accent_picker.color,
-		_secondary_picker.color, _error_picker.color
-	)
-	AppTheme.palette.active_custom_palette_index = _editing_index
-	AppTheme.palette.set_mode("custom")
-	AppTheme.palette.save()
-	_unsaved = false
+		_show_name_dialog("Save palette", "My Palette", _save_palette)
+	else:
+		_save_palette(_palette_option.text)
 
 
-# ---------------------------------------------------------------------------
-# Name input dialog
-# ---------------------------------------------------------------------------
-
-func _show_unsaved_dialog(on_discard: Callable) -> void:
-	var dialog := ConfirmationDialog.new()
-	dialog.title = "Unsaved Changes"
-	dialog.dialog_text = "You have unsaved changes. Discard them?"
-	dialog.ok_button_text = "Discard"
-	dialog.confirmed.connect(func() -> void:
-		_unsaved = false
-		on_discard.call()
-		dialog.queue_free()
-	)
-	dialog.canceled.connect(func() -> void: dialog.queue_free())
-	add_child(dialog)
-	dialog.popup_centered()
+func _save_palette(palette_name: String) -> void:
+	var palette := AppTheme.palette
+	if _editing_index < 0:
+		_editing_index = palette.add_custom_palette(palette_name, _pickers.bg.color,
+				_pickers.accent.color, _pickers.secondary.color, _pickers.error.color)
+	else:
+		palette.update_custom_palette(_editing_index, palette_name, _pickers.bg.color,
+				_pickers.accent.color, _pickers.secondary.color, _pickers.error.color)
+	palette.active_custom_palette_index = _editing_index
+	AppTheme.set_theme_mode("custom")
+	_reload_palette_list()
 
 
 func _show_name_dialog(title: String, initial: String, on_confirmed: Callable) -> void:
-	var dialog := AcceptDialog.new()
+	var dialog := ConfirmationDialog.new()
 	dialog.title = title
-	dialog.ok_button_text = "OK"
-
+	dialog.borderless = true
+	dialog.ok_button_text = "Save"
+	var box := MenuStyle.panel(MenuStyle.background(), 0, Color(MenuStyle.ink(), 0.2))
+	box.set_content_margin_all(18)
+	dialog.add_theme_stylebox_override("panel", box)
+	dialog.add_theme_constant_override("buttons_min_height", 44)
+	dialog.add_theme_constant_override("buttons_min_width", 110)
+	MenuStyle.primary(dialog.get_ok_button(), MenuStyle.accent())
+	MenuStyle.button(dialog.get_cancel_button(), MenuStyle.ink(), Color(MenuStyle.ink(), 0.1))
+	var content := VBoxContainer.new()
+	content.theme = columns.theme
+	content.add_theme_constant_override("separation", 12)
+	content.add_child(MenuStyle.section(title))
 	var line := LineEdit.new()
+	line.accessibility_name = "Palette name"
 	line.text = initial
-	line.custom_minimum_size = Vector2(260, 0)
 	line.select_all_on_focus = true
-	dialog.get_vbox().add_child(line)
-
+	line.custom_minimum_size.y = 44
+	content.add_child(line)
+	dialog.add_child(content)
+	dialog.register_text_enter(line)
 	dialog.confirmed.connect(func() -> void:
 		var entered := line.text.strip_edges()
-		if entered.is_empty():
-			entered = initial
-		on_confirmed.call(entered)
+		on_confirmed.call(initial if entered.is_empty() else entered)
 		dialog.queue_free()
 	)
-	dialog.canceled.connect(func() -> void: dialog.queue_free())
-	add_child(dialog)
-	dialog.popup_centered(Vector2i(320, 120))
+	MenuStyle.attach_modal(self, dialog)
+	dialog.popup_centered(Vector2i(320, 0))
 	line.grab_focus()
 
 
-# ---------------------------------------------------------------------------
-# Theme application
-# ---------------------------------------------------------------------------
-
-func _apply_theme() -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = AppTheme.get_color("background")
-	add_theme_stylebox_override("panel", style)
-
-
-# ---------------------------------------------------------------------------
-# Preview board — inner class that draws a mini palette demo
-# ---------------------------------------------------------------------------
-
-class _PreviewBoard extends Control:
-	var _palette: Dictionary = {}
-
-	func set_palette(palette: Dictionary) -> void:
-		_palette = palette
-		queue_redraw()
+class _Preview extends Control:
+	const HINT := preload("res://assets/icons/hint.svg")
+	var colors: Dictionary
 
 	func _draw() -> void:
-		if _palette.is_empty():
-			return
-
-		var w := size.x
-		var h := size.y
-		var cols := 5
-		var rows := 4
-		var cell_w := w / cols
-		var cell_h := h / rows
-
-		# Background
-		draw_rect(Rect2(0, 0, w, h), _c("background"))
-
-		# Cell states to demonstrate:
-		# [row][col] → state key
-		var layout := [
-			["given",      "given",      "normal",     "selected",   "normal"],
-			["normal",     "error",      "given",      "highlighted","given"],
-			["placed",     "normal",     "same_number","normal",     "placed"],
-			["normal",     "given",      "normal",     "pencil",     "normal"],
-		]
-		var numbers := [
-			[5, 3, 0, 7, 0],
-			[0, 0, 8, 0, 4],
-			[2, 0, 0, 0, 6],
-			[0, 9, 0, 0, 0],
-		]
-
-		var font := ThemeDB.fallback_font
-		var font_size := int(cell_h * 0.5)
-
-		for r in rows:
-			for c in cols:
-				var state: String = layout[r][c]
-				var rect := Rect2(c * cell_w, r * cell_h, cell_w, cell_h)
-
-				# Cell background
-				var bg_color: Color
-				match state:
-					"selected":    bg_color = _c("cell_selected")
-					"error":       bg_color = _c("cell_error")
-					"highlighted": bg_color = _c("cell_highlighted")
-					"same_number": bg_color = _c("cell_same_number")
-					"given":       bg_color = _c("cell_given")
-					_:             bg_color = _c("cell_background")
-				draw_rect(rect, bg_color)
-
-				# Grid lines
-				var is_thick_v := c % cols == 0
-				var is_thick_h := r % rows == 0
-				var line_color_v := _c("grid_line_thick") if is_thick_v else _c("grid_line_thin")
-				var line_color_h := _c("grid_line_thick") if is_thick_h else _c("grid_line_thin")
-				draw_line(Vector2(rect.position.x, rect.position.y),
-						  Vector2(rect.position.x, rect.end.y), line_color_v, 1.5)
-				draw_line(Vector2(rect.position.x, rect.position.y),
-						  Vector2(rect.end.x, rect.position.y), line_color_h, 1.5)
-
-				# Text
-				var num: int = numbers[r][c]
-				if state == "pencil" and num == 0:
-					# Draw pencil marks (small numbers)
-					var pm_size := font_size / 2
-					for pm in [1, 2, 4]:
-						var px := int((pm - 1) % 3)
-						var py := int((pm - 1) / 3)
-						var pm_pos := Vector2(
-							rect.position.x + (px + 0.2) * cell_w / 3.0,
-							rect.position.y + (py + 0.8) * cell_h / 3.0
-						)
-						draw_string(font, pm_pos, str(pm), HORIZONTAL_ALIGNMENT_LEFT, -1, pm_size, _c("text_pencil"))
-				elif num > 0:
-					var text_color: Color
-					match state:
-						"given":  text_color = _c("text_given")
-						"error":  text_color = _c("text_error")
-						_:        text_color = _c("text_placed")
-					var text_pos := Vector2(
-						rect.position.x + cell_w * 0.5,
-						rect.position.y + cell_h * 0.72
-					)
-					draw_string(font, text_pos, str(num), HORIZONTAL_ALIGNMENT_CENTER, -1, font_size, text_color)
-
-		# Right and bottom border
-		draw_line(Vector2(w, 0), Vector2(w, h), _c("grid_line_thick"), 1.5)
-		draw_line(Vector2(0, h), Vector2(w, h), _c("grid_line_thick"), 1.5)
-
-
-	func _c(key: String) -> Color:
-		return _palette.get(key, Color.MAGENTA)
+		var width := size.x / 4.0
+		var side := minf(width - 12, 52)
+		var font := get_theme_default_font()
+		var labels := ["Clue", "Your move", "Hint", "Error"]
+		var text := ["5", "2", "", "7"]
+		var error_fill: Color = colors.cell_error.lerp(colors.text_error.clamp(), 0.35)
+		var fills := [colors.cell_background, colors.cell_background.lerp(colors.text_placed.clamp(), 0.18),
+				colors.button_bg, error_fill]
+		var error_ink := Color.WHITE if ThemePalette.is_dark_color(error_fill) else Color.BLACK
+		var inks := [colors.text_given, colors.text_placed, colors.text_secondary, error_ink]
+		draw_style_box(MenuStyle.panel(colors.background, 12), Rect2(6, 6, size.x - 12, 66))
+		for i in 4:
+			var center := Vector2(width * (i + 0.5), 39)
+			var rect := Rect2(center - Vector2.ONE * side * 0.5, Vector2.ONE * side)
+			var border: Color = inks[i] if i == 3 else Color(colors.grid_line_thick, 0.5)
+			draw_style_box(MenuStyle.panel(fills[i], 9, border), rect)
+			if i == 2:
+				draw_texture_rect(HINT, rect.grow(-side * 0.22), false, inks[i])
+			else:
+				draw_string(font, rect.position + Vector2.DOWN * (side * 0.5 + 9),
+						text[i], HORIZONTAL_ALIGNMENT_CENTER, side, 26, inks[i])
+			if i == 3:
+				draw_line(center + Vector2(-8, 15), center + Vector2(8, 15), inks[i], 2)
+			draw_string(font, Vector2(i * width, 92), labels[i], HORIZONTAL_ALIGNMENT_CENTER, width, 12, MenuStyle.ink())

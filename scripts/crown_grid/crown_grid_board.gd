@@ -184,8 +184,10 @@ func _draw() -> void:
 		var state := cell_states[i]
 		if hint_cells.has(cell):
 			var hint_rect := get_cell_screen_rect(cell.x, cell.y).grow(-cs * 0.1)
-			draw_rect(hint_rect, Color("1a1837"), false, cs * 0.13)
-			draw_rect(hint_rect, Color.WHITE, false, cs * 0.07)
+			var hint := AppTheme.custom_color("text_secondary", Color.WHITE)
+			var outline := MenuStyle.on_accent(hint) if AppTheme.palette.is_custom() else Color("1a1837")
+			draw_rect(hint_rect, outline, false, cs * 0.13)
+			draw_rect(hint_rect, hint, false, cs * 0.07)
 		if previewing and state != target and state != CrownGridLogic.CELL_CROWN and _drag_cells.has(cell):
 			_draw_swipe_preview(get_cell_center(cell.x, cell.y), cs, target)
 			continue
@@ -212,14 +214,17 @@ func _draw_counts(side: float) -> void:
 		var center := get_cell_center(0, i) + Vector2.LEFT * side if i < grid_size \
 				else get_cell_center(i - grid_size, 0) + Vector2.UP * side
 		var count := counts[i]
-		draw_circle(center, side * 0.28, Color("a80029") if count > 2 else Color("191630"), true, -1, true)
+		var fill := AppTheme.custom_color("button_bg", Color("191630"))
+		if count > 2:
+			fill = AppTheme.custom_color("text_error", Color("a80029"))
+		draw_circle(center, side * 0.28, fill, true, -1, true)
 		if count == 2:
 			draw_polyline([center + Vector2(-0.15, 0) * side, center + Vector2(-0.04, 0.12) * side,
-					center + Vector2(0.15, -0.12) * side], Color("77e59b"), side * 0.07, true)
+					center + Vector2(0.15, -0.12) * side], AppTheme.custom_color("text_primary", Color("77e59b")), side * 0.07, true)
 		else:
 			var baseline := (font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5
 			draw_string(font, center + Vector2(-0.5 * side, baseline), str(count),
-					HORIZONTAL_ALIGNMENT_CENTER, side, font_size, Color.WHITE)
+					HORIZONTAL_ALIGNMENT_CENTER, side, font_size, MenuStyle.on_accent(fill))
 
 
 func _draw_swipe_preview(center: Vector2, side: float, target: int) -> void:
@@ -250,15 +255,17 @@ func _draw_swipe_cues(cell: Vector2i, side: float) -> void:
 
 func _draw_conflict(rect: Rect2) -> void:
 	var side := rect.size.x
-	var ring := MenuStyle.panel(Color.TRANSPARENT, roundi(side * 0.14), Color("ff3552"))
+	var ring := MenuStyle.panel(Color.TRANSPARENT, roundi(side * 0.14), AppTheme.custom_color("text_error", Color("ff3552")))
 	ring.set_border_width_all(maxi(2, roundi(side * 0.065)))
 	draw_style_box(ring, rect.grow(-side * 0.04))
 	var badge := rect.get_center() + Vector2(0.29, 0.29) * side
-	draw_circle(badge, side * 0.18, Color.WHITE, true, -1, true)
-	draw_circle(badge, side * 0.15, Color("a80029"), true, -1, true)
+	var fill := AppTheme.custom_color("text_error", Color("a80029"))
+	var ink := MenuStyle.on_accent(fill)
+	draw_circle(badge, side * 0.18, ink, true, -1, true)
+	draw_circle(badge, side * 0.15, fill, true, -1, true)
 	draw_line(badge - Vector2.DOWN * side * 0.09, badge + Vector2.DOWN * side * 0.025,
-			Color.WHITE, side * 0.05, true)
-	draw_circle(badge + Vector2.DOWN * side * 0.08, side * 0.028, Color.WHITE, true, -1, true)
+			ink, side * 0.05, true)
+	draw_circle(badge + Vector2.DOWN * side * 0.08, side * 0.028, ink, true, -1, true)
 
 
 ## Flash all cells for win celebration

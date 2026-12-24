@@ -70,7 +70,7 @@ func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
 
 func _on_generated(puzzle: AkariPuzzle) -> void:
 	if puzzle == null:
-		status.text = "Could not build this puzzle. Return to the menu to try again."
+		%Layout.set_status("Could not build this puzzle. Return to the menu to try again.", "text_error")
 		return
 	logic = AkariLogic.new(puzzle)
 	begin_session({}, _generation_seed)
@@ -163,7 +163,8 @@ func _after_move(index: int, event_type: String) -> void:
 		return
 	if event_type == "hint_applied":
 		_sound.play_cue(&"hint")
-		status.text = "Hint: removed an incorrect bulb." if value == AkariLogic.EMPTY else "Hint: placed a bulb."
+		var message := "Hint: removed an incorrect bulb." if value == AkariLogic.EMPTY else "Hint: placed a bulb."
+		%Layout.set_status(message, "text_secondary")
 		_haptic.vibrate_medium()
 	elif logic.conflicts[index]:
 		_sound.play_error()
@@ -192,19 +193,19 @@ func _refresh_controls() -> void:
 	%Layout.set_progress("Lit  %d / %d" % [logic.lit_count, logic.open_count],
 			logic.lit_count, logic.open_count, "Clues  %d / %d" % [logic.matched_count, logic.clue_count])
 	if is_paused:
-		status.text = "Tap Resume to continue."
+		%Layout.set_status("Tap Resume to continue.")
 	elif logic.is_completed:
-		status.text = "All squares lit!"
+		%Layout.set_status("All squares lit!")
 	elif logic.bulb_conflict:
-		status.text = "Two bulbs can see each other."
+		%Layout.set_status("Two bulbs can see each other.", "text_error")
 	elif logic.clue_conflict:
-		status.text = "Check the outlined clue and nearby marks."
+		%Layout.set_status("Check the outlined clue and nearby marks.", "text_error")
 	elif mark_button.button_pressed:
-		status.text = "Tap to mark or unmark a square with an X."
+		%Layout.set_status("Tap to mark or unmark a square with an X.")
 	elif logic.lit_count == 0:
-		status.text = "Light every open square. Tap to place a bulb."
+		%Layout.set_status("Light every open square. Tap to place a bulb.")
 	else:
-		status.text = "Tap to place or remove a bulb."
+		%Layout.set_status("Tap to place or remove a bulb.")
 
 
 func _on_pause() -> void:

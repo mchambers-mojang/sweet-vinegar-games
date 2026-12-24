@@ -348,6 +348,7 @@ func _finish(pos: Vector2) -> void:
 func _draw() -> void:
 	if not logic or grid_rect().size.x < 5:
 		return
+	var highlight := AppTheme.custom_color("text_secondary", GOLD)
 	var void_tile := MenuStyle.panel(Color("0c1023"), roundi(cell_rect(0).size.x * 0.1))
 	for cell in logic.region.size():
 		if logic.region[cell] == -1:
@@ -359,40 +360,40 @@ func _draw() -> void:
 		var tile := logic.pieces[slot]
 		var active := slot == selected
 		var dock := tray_rect(slot)
-		var rim := GOLD if active and pair == Logic.IN_TRAY else Color(MenuStyle.ink(), 0.15)
+		var rim := highlight if active and pair == Logic.IN_TRAY else Color(MenuStyle.ink(), 0.15)
 		draw_style_box(MenuStyle.panel(Color(MenuStyle.ink(), 0.04), int(dock.size.y * 0.18), rim),
 				dock.grow(-dock.size.y * 0.045))
 		if active and is_dragging_tile():
 			continue
 		if pair == Logic.IN_TRAY:
 			_draw_tile(dock.get_center(), dock.size.y * TRAY_PITCH, _ordered(tile) if active else tile,
-					active and vertical, GOLD if active else IVORY)
+					active and vertical, active)
 		elif not active or preview_pair == Logic.IN_TRAY:
 			_draw_placed(pair, tile, active)
 	var side := cell_rect(0).size.x
 	if preview_pair != Logic.IN_TRAY:
-		var frame := MenuStyle.panel(Color(GOLD, 0.24), int(side * 0.12), GOLD)
+		var frame := MenuStyle.panel(Color(highlight, 0.24), int(side * 0.12), highlight)
 		frame.set_border_width_all(maxi(2, roundi(side * 0.04)))
 		draw_style_box(frame, _pair_rect(preview_pair).grow(-1))
 		_draw_placed(preview_pair, logic.pieces[selected], true)
 	elif blocked_cell >= 0:
-		draw_rect(cell_rect(blocked_cell).grow(-2), ERROR, false, side * 0.05)
+		draw_rect(cell_rect(blocked_cell).grow(-2), AppTheme.custom_color("text_error", ERROR), false, side * 0.05)
 	for i in logic.clues.size():
 		if logic.clues[i].kind != "free":
 			_draw_badge(i)
 	if hint_cell >= 0:
 		var rect := cell_rect(hint_cell)
-		draw_rect(rect.grow(-1), GOLD, false, rect.size.x * 0.055)
+		draw_rect(rect.grow(-1), highlight, false, rect.size.x * 0.055)
 	if is_dragging_tile() and preview_pair == Logic.IN_TRAY and Rect2(Vector2.ZERO, size).has_point(_pointer):
 		var center := _held_center()
-		var fill := Color(ERROR, 0.78) if grid_rect().has_point(center) else GOLD
-		_draw_tile(center, side, _ordered(logic.pieces[selected]), vertical, fill)
+		var blocked := grid_rect().has_point(center)
+		_draw_tile(center, side, _ordered(logic.pieces[selected]), vertical, not blocked, blocked)
 
 
 func _draw_region(index: int) -> void:
 	var tint := _colors[index]
 	var fill := Color("11172d").lerp(tint, 0.23)
-	var rim := tint if logic.states[index] != Clue.CONFLICT else ERROR
+	var rim := tint if logic.states[index] != Clue.CONFLICT else AppTheme.custom_color("text_error", ERROR)
 	for cell in logic.clues[index].cells:
 		var rect := cell_rect(cell)
 		var side := rect.size.x
@@ -427,37 +428,41 @@ func _draw_badge(index: int) -> void:
 	var font_size := maxi(1, roundi(side * 0.205))
 	var tint := _colors[index]
 	if logic.states[index] == Clue.CONFLICT:
-		tint = ERROR
+		tint = AppTheme.custom_color("text_error", ERROR)
 		text += "!"
 	elif logic.states[index] == Clue.MATCHED:
-		tint = MINT
+		tint = AppTheme.custom_color("text_primary", MINT)
 		text += "✓"
 	var width := _bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	var tag := Rect2(rect.position + Vector2(0.055, -0.015) * side,
 			Vector2(maxf(width + side * 0.14, side * 0.34), side * 0.24))
 	draw_style_box(MenuStyle.panel(tint, int(side * 0.09), INK), tag)
 	var baseline := tag.get_center().y + (_bold.get_ascent(font_size) - _bold.get_descent(font_size)) * 0.5
+	var ink := MenuStyle.on_accent(tint) if AppTheme.palette.is_custom() else INK
 	draw_string(_bold, Vector2(tag.position.x, baseline), text, HORIZONTAL_ALIGNMENT_CENTER,
-			tag.size.x, font_size, INK)
+			tag.size.x, font_size, ink)
 
 
 func _draw_placed(pair: Vector2i, tile: Vector2i, active: bool) -> void:
 	if pair.x > pair.y:
 		tile = Vector2i(tile.y, tile.x)
 	_draw_tile(_pair_rect(pair).get_center(), cell_rect(0).size.x, tile,
-			absi(pair.x - pair.y) == WIDTH, GOLD if active else IVORY)
+			absi(pair.x - pair.y) == WIDTH, active)
 
 
-func _draw_tile(center: Vector2, pitch: float, tile: Vector2i, upright: bool, fill: Color) -> void:
+func _draw_tile(center: Vector2, pitch: float, tile: Vector2i, upright: bool, active: bool, blocked := false) -> void:
 	# The same rigid 2:1 body everywhere. The two pip centers are one cell apart.
 	var extent := (Vector2(1, 2) if upright else Vector2(2, 1)) * pitch * 0.85
 	var rect := Rect2(center - extent * 0.5, extent)
 	var side := pitch * 0.69
-	var active := fill == GOLD
+	var fill := AppTheme.custom_color("text_secondary", GOLD) if active else IVORY
+	if blocked:
+		fill = AppTheme.custom_color("text_error", Color(ERROR, 0.78))
+	var ink := MenuStyle.on_accent(fill) if AppTheme.palette.is_custom() else INK
 	var box := MenuStyle.panel(fill, roundi(side * 0.21), Color.WHITE)
-	box.border_color = fill.lerp(Color("ab5a0a") if active else Color("278f85"), 0.55)
+	box.border_color = fill.darkened(0.28) if AppTheme.palette.is_custom() else fill.lerp(Color("ab5a0a") if active else Color("278f85"), 0.55)
 	box.border_width_bottom = maxi(1, roundi(side * 0.07))
-	box.shadow_color = Color(GOLD, 0.5) if active else Color("080e2299")
+	box.shadow_color = Color(fill, 0.5) if active else Color("080e2299")
 	box.shadow_offset = Vector2(0, side * 0.05)
 	box.shadow_size = roundi(side * (0.24 if active else 0.08))
 	draw_style_box(box, rect)
@@ -465,16 +470,16 @@ func _draw_tile(center: Vector2, pitch: float, tile: Vector2i, upright: bool, fi
 			rect.position + Vector2(rect.size.x - side * 0.2, side * 0.055), Color.WHITE, side * 0.045, true)
 	var axis := Vector2.DOWN if upright else Vector2.RIGHT
 	var bar := axis.orthogonal() * side * 0.31
-	draw_line(center - bar, center + bar, Color(INK, 0.42), maxf(1, side * 0.037), true)
-	_draw_pips(center - axis * pitch * 0.5, side, tile.x, upright)
-	_draw_pips(center + axis * pitch * 0.5, side, tile.y, upright)
+	draw_line(center - bar, center + bar, Color(ink, 0.42), maxf(1, side * 0.037), true)
+	_draw_pips(center - axis * pitch * 0.5, side, tile.x, upright, ink)
+	_draw_pips(center + axis * pitch * 0.5, side, tile.y, upright, ink)
 
 
-func _draw_pips(center: Vector2, side: float, value: int, upright: bool) -> void:
+func _draw_pips(center: Vector2, side: float, value: int, upright: bool, ink: Color) -> void:
 	var pattern: int = PIP_PATTERNS[value]
 	for i in 9:
 		if pattern & (1 << i):
 			var offset := Vector2(i % 3 - 1, i / 3 - 1)
 			if upright:
 				offset = Vector2(-offset.y, offset.x)
-			draw_circle(center + offset * side * 0.25, side * 0.09, INK, true, -1, true)
+			draw_circle(center + offset * side * 0.25, side * 0.09, ink, true, -1, true)

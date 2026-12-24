@@ -33,10 +33,8 @@ func _ready() -> void:
 
 func _apply_glass_theme() -> void:
 	super()
-	var paper := AppTheme.get_color("cell_background")
 	var rim := AppTheme.get_color("grid_line_thick")
 	var line := AppTheme.get_color("grid_line_thin").lerp(rim.clamp(), 0.35)
-	_surface.set_shader_parameter("paper", paper)
 	_surface.set_shader_parameter("line", line)
 	_surface.set_shader_parameter("neon_rim", rim)
 	if AppTheme.is_neon:

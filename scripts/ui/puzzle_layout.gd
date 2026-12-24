@@ -7,6 +7,8 @@ extends Container
 @export var board_gap := 22.0
 @export_range(1.0, 2.0) var portrait_board_ratio := 1.0
 
+var _status_role := ""
+
 
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_SORT_CHILDREN or not is_node_ready():
@@ -50,6 +52,9 @@ func _draw() -> void:
 	draw_texture_rect_region(scenery, sky, Rect2((source - crop) * 0.5, crop), MenuStyle.content_tint())
 	var top := Color("100b28a8")
 	var middle := Color("100b2833")
+	if AppTheme.palette.is_custom() and not AppTheme.is_dark:
+		top = Color(bg, 0.9)
+		middle = Color(bg, 0.52)
 	draw_polygon([sky.position, sky.position + Vector2(sky.size.x, 0), sky.end,
 			sky.position + Vector2(0, sky.size.y)], [top, top, middle, middle])
 	var fade := sky.position + Vector2(0, sky.size.y * 0.38)
@@ -66,8 +71,24 @@ func set_progress(label: String, current: int, total: int, detail := "") -> void
 	%ProgressDetail.text = detail
 
 
+func set_status(text: String, role := "") -> void:
+	%Status.text = text
+	if role == _status_role:
+		return
+	_status_role = role
+	_style_status()
+
+
+func _style_status() -> void:
+	var color := MenuStyle.muted()
+	if not _status_role.is_empty():
+		color = AppTheme.custom_color(_status_role, color)
+	%Status.add_theme_color_override("font_color", color)
+
+
 func apply_theme() -> void:
 	var neon := AppTheme.is_neon
+	var custom := AppTheme.palette.is_custom()
 	var ink := AppTheme.get_color("button_text") if neon else MenuStyle.ink()
 	var hint := AppTheme.get_color("timer_text") if neon else MenuStyle.accent()
 	var action := ink if neon else MenuStyle.muted()
@@ -75,11 +96,12 @@ func apply_theme() -> void:
 	var rim := ink.clamp()
 	%Header.modulate = MenuStyle.content_tint()
 	%Deck.modulate = MenuStyle.content_tint()
-	for label: Label in [%Progress, %ProgressDetail]:
-		label.add_theme_color_override("font_color", Color.WHITE)
+	%Progress.add_theme_color_override("font_color", ink if custom else Color.WHITE)
+	%ProgressDetail.add_theme_color_override("font_color", hint if custom else Color.WHITE)
 	for label: Label in [%TimerLabel, %Title]:
-		label.add_theme_color_override("font_color", ink if neon else Color.WHITE)
-		label.add_theme_color_override("font_outline_color", Color("0d0a25aa"))
+		var color := hint if custom and label == %TimerLabel else ink
+		label.add_theme_color_override("font_color", color if neon else Color.WHITE)
+		label.add_theme_color_override("font_outline_color", shade if custom else Color("0d0a25aa"))
 		label.add_theme_constant_override("outline_size", 4)
 	for node in %TopBar.get_children():
 		if not node is Button:
@@ -92,13 +114,15 @@ func apply_theme() -> void:
 			MenuStyle.button(node, Color.WHITE, Color("140d29a8"), Color("ffffff44"), 22)
 		else:
 			MenuStyle.circle(node, true)
-	var panel := MenuStyle.panel(Color("110e27d9"), 15, Color("ffffff36"))
+	var panel := MenuStyle.panel(shade if custom else Color("110e27d9"), 15,
+			Color(rim, 0.21) if custom else Color("ffffff36"))
 	panel.content_margin_left = 14
 	panel.content_margin_right = 14
 	%ProgressPanel.add_theme_stylebox_override("panel", panel)
-	%ProgressMeter.add_theme_stylebox_override("background", MenuStyle.panel(Color("ffffff38"), 3))
+	var track := Color(rim, 0.22) if custom else Color("ffffff38")
+	%ProgressMeter.add_theme_stylebox_override("background", MenuStyle.panel(track, 3))
 	%ProgressMeter.add_theme_stylebox_override("fill", MenuStyle.panel(ink if neon else accent, 3))
-	%Status.add_theme_color_override("font_color", MenuStyle.muted())
+	_style_status()
 	%Paused.add_theme_color_override("font_color", MenuStyle.ink())
 	for btn: Button in %Tools.get_children():
 		btn.expand_icon = true

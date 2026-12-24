@@ -563,7 +563,7 @@ func test_custom_palette_recolors_the_live_board_and_keypad_without_resetting_no
 	var screen = load(Scenes.SUDOKU_GAME).instantiate()
 	screen._suppress_auto_resume = true
 	add_child_autofree(screen)
-	screen._setup_game(_make_logic_9x9(false).serialize())
+	screen._setup_game(_make_logic_9x9(true).serialize())
 	screen._on_notes_pressed()
 	var key: Button = screen.number_container.get_child(0)
 	var board: SudokuBoard = screen.board
@@ -575,9 +575,15 @@ func test_custom_palette_recolors_the_live_board_and_keypad_without_resetting_no
 	assert_eq(board._surface.get_shader_parameter("neon_rim"), accent)
 	assert_eq(key.get_theme_color("font_color"), accent)
 	assert_eq(screen.hint_button.get_theme_color("font_color"), secondary)
+	assert_eq(screen.get_node("%TimerLabel").get_theme_color("font_color"), secondary)
+	assert_eq(screen.get_node("%Progress").get_theme_color("font_color"), accent)
+	screen.logic.strikes = 1
+	screen._update_number_completion()
+	assert_eq(screen.get_node("%ProgressDetail").get_theme_color("font_color"), Color.RED)
 	assert_true(screen.notes_button.button_pressed)
 	assert_true(screen.color_container.visible)
 	AppTheme.set_theme_mode("light")
+	assert_eq(screen.get_node("%ProgressDetail").get_theme_color("font_color"), Color.WHITE)
 	assert_false(board._surface.get_shader_parameter("neon"))
 	assert_ne(key.get_theme_color("font_color"), accent)
 	palette.remove_custom_palette(index)

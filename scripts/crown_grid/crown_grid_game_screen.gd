@@ -33,7 +33,6 @@ var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 @onready var board: CrownGridBoard = %CrownGridBoard
 @onready var inspect_button: Button = %SecondTool
 @onready var regions: Control = %Regions
-@onready var status: Label = %Status
 @onready var undo_button: Button = %UndoButton
 @onready var redo_button: Button = %RedoButton
 @onready var hint_button: Button = %HintButton
@@ -321,7 +320,7 @@ func _on_cell_tapped(cell: Vector2i, direct_crown := false) -> void:
 	var result := logic.tap_cell(cell.x, cell.y, direct_crown)
 	if not result.changed:
 		if result.rejected:
-			status.text = "Strict assistance: a crown cannot go here."
+			%Layout.set_status("Strict assistance: a crown cannot go here.", "text_error")
 			_sound.play_error()
 			_haptic.vibrate_light()
 		return
@@ -416,7 +415,7 @@ func _on_hint() -> void:
 	if board:
 		_refresh_board()
 		if logic.rule_set == CrownGridLogic.RULE_DOUBLE and not result.game_won:
-			status.text = result.reason
+			%Layout.set_status(result.reason, "text_secondary")
 			board.hint_cells.assign([result.cell] if result.cell.x >= 0 else result.changed_cells)
 
 	_crash.register_user_action("crown_grid_hint_used")
@@ -552,26 +551,26 @@ func _update_button_states() -> void:
 	hint_button.disabled = not editing
 	regions.queue_redraw()
 	if _is_paused:
-		status.text = "Tap Resume to continue."
+		%Layout.set_status("Tap Resume to continue.")
 	elif not _is_initialized():
-		status.text = ""
+		%Layout.set_status("")
 	elif logic.is_completed:
-		status.text = "All crowns placed!"
+		%Layout.set_status("All crowns placed!")
 	elif inspect_button.button_pressed:
 		var region := board.inspected_region
 		if region < 0:
-			status.text = "Tap a square to trace its region."
+			%Layout.set_status("Tap a square to trace its region.")
 		else:
 			var squares := logic.regions.count(region)
 			var crowns := board.counts[2 * logic.size + region]
-			status.text = "Region %d  ·  %d %s  ·  %d %s" % [region + 1, squares,
-					"square" if squares == 1 else "squares", crowns, "crown" if crowns == 1 else "crowns"]
+			%Layout.set_status("Region %d  ·  %d %s  ·  %d %s" % [region + 1, squares,
+					"square" if squares == 1 else "squares", crowns, "crown" if crowns == 1 else "crowns"])
 	elif not board.violation_cells.is_empty():
-		status.text = "Outlined crowns conflict. Tap one to clear it."
+		%Layout.set_status("Outlined crowns conflict. Tap one to clear it.", "text_error")
 	elif logic.rule_set == CrownGridLogic.RULE_DOUBLE:
-		status.text = "Two per row, column and region. No touching.\nTap for X, then crown. Swipe to mark or erase."
+		%Layout.set_status("Two per row, column and region. No touching.\nTap for X, then crown. Swipe to mark or erase.")
 	else:
-		status.text = "Tap for X, twice for a crown.\nSwipe from a blank to mark or an X to erase."
+		%Layout.set_status("Tap for X, twice for a crown.\nSwipe from a blank to mark or an X to erase.")
 
 
 func _on_inspect_toggled(_enabled: bool) -> void:

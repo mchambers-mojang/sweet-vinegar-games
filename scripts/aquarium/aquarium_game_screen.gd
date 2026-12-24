@@ -39,7 +39,7 @@ func _apply_game_theme() -> void:
 	var ocean := %Ocean.material as ShaderMaterial
 	ocean.set_shader_parameter("background", AppTheme.get_color("background"))
 	ocean.set_shader_parameter("light_mode", not AppTheme.is_dark)
-	if not AppTheme.is_dark:
+	if not AppTheme.is_dark and not AppTheme.palette.is_custom():
 		for label: Label in [%Title, timer_label]:
 			label.add_theme_color_override("font_color", Color("082e47"))
 			label.add_theme_constant_override("outline_size", 0)
@@ -103,7 +103,7 @@ func _get_crash_state() -> Dictionary:
 func _setup_game(saved_data: Dictionary) -> void:
 	var puzzle := saved_data if not saved_data.is_empty() else AquariumGenerator.generate(_size, random_seed)
 	if puzzle.is_empty():
-		%Status.text = "Couldn't build a puzzle. Go back and try again."
+		%Layout.set_status("Couldn't build a puzzle. Go back and try again.", "text_error")
 		return
 	logic.setup(puzzle)
 	board.setup(logic)
@@ -170,7 +170,7 @@ func _refresh() -> void:
 		if logic.column_counts[i] == logic.column_targets[i]:
 			matched += 1
 	%Layout.set_progress("%d / %d lines matched" % [matched, 2 * _size], matched, 2 * _size)
-	%Status.text = "Tap Resume to continue." if is_paused else "Tap dry cells to fill. Tap water to drain."
+	%Layout.set_status("Tap Resume to continue." if is_paused else "Tap dry cells to fill. Tap water to drain.")
 	board.queue_redraw()
 
 

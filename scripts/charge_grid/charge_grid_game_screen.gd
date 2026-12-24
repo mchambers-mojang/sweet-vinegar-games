@@ -36,11 +36,13 @@ func _should_tick_timer() -> bool:
 
 func _apply_game_theme() -> void:
 	%Layout.apply_theme()
-	%Progress.add_theme_color_override("font_color", ChargeGridBoard.MINT)
-	%ProgressDetail.add_theme_color_override("font_color", ChargeGridBoard.GOLD)
-	%ProgressMeter.add_theme_stylebox_override("fill", MenuStyle.panel(ChargeGridBoard.MINT, 3))
+	var a := ChargeGridBoard.battery_color(true)
+	var b := ChargeGridBoard.battery_color(false)
+	%Progress.add_theme_color_override("font_color", a)
+	%ProgressDetail.add_theme_color_override("font_color", b)
+	%ProgressMeter.add_theme_stylebox_override("fill", MenuStyle.panel(a, 3))
 	%BatteryB.add_theme_stylebox_override("background", %ProgressMeter.get_theme_stylebox("background"))
-	%BatteryB.add_theme_stylebox_override("fill", MenuStyle.panel(ChargeGridBoard.GOLD, 3))
+	%BatteryB.add_theme_stylebox_override("fill", MenuStyle.panel(b, 3))
 	_refresh()
 
 
@@ -74,7 +76,7 @@ func resume_game(data: Dictionary) -> void:
 	_suppress_auto_resume = true
 	logic = ChargeGridLogic.from_state(data)
 	if not logic:
-		status.text = "Could not load this board. Start a new puzzle."
+		%Layout.set_status("Could not load this board. Start a new puzzle.", "text_error")
 		return
 	begin_session(data)
 
@@ -200,27 +202,26 @@ func _refresh() -> void:
 	%Layout.set_progress("A  %d / %d" % [a, goal_a], a, goal_a, "B  %d / %d" % [b, goal_b])
 	%BatteryB.max_value = goal_b
 	%BatteryB.value = b
-	var warning := logic.dead_end or not board.notice.is_empty()
-	var alert := AppTheme.get_color("text_error").lerp(MenuStyle.ink(), 0.28)
-	status.add_theme_color_override("font_color", alert if active and warning else MenuStyle.muted())
 	if is_paused:
-		status.text = "Tap Resume to continue."
+		%Layout.set_status("Tap Resume to continue.")
 	elif logic.is_completed:
-		status.text = "Both batteries full. No charge wasted!"
+		%Layout.set_status("Both batteries full. No charge wasted!")
 	elif logic.dead_end:
 		var high: int = logic.values.max()
 		if high > maxi(-logic.values[0], -logic.values[-1]):
-			status.text = "%d will not fit in either battery. Undo to recover." % high
+			%Layout.set_status("%d will not fit in either battery. Undo to recover." % high, "text_error")
 		else:
-			status.text = "No route fills both batteries exactly. Undo to recover."
+			%Layout.set_status("No route fills both batteries exactly. Undo to recover.", "text_error")
 	elif not board.notice.is_empty():
-		status.text = board.notice
+		%Layout.set_status(board.notice, "text_error")
 	elif board.target >= 0:
-		status.text = board.move_text()
+		%Layout.set_status(board.move_text(), "text_secondary" if board.showing_hint else "")
 	elif board.selected >= 0:
-		status.text = "Move %d to a highlighted neighbor. Tap again to cancel." % logic.values[board.selected]
+		%Layout.set_status("Move %d to a highlighted neighbor. Tap again to cancel." % logic.values[board.selected])
 	else:
-		status.text = "Drag along a wire, or tap a number and then its neighbor."
+		%Layout.set_status("Drag along a wire, or tap a number and then its neighbor.")
+	if active and (logic.dead_end or not board.notice.is_empty()) and not AppTheme.palette.is_custom():
+		status.add_theme_color_override("font_color", AppTheme.get_color("text_error").lerp(MenuStyle.ink(), 0.28))
 
 
 func _on_pause() -> void:
