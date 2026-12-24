@@ -500,6 +500,8 @@ func test_sudoku_game_screen_delegates_input_to_interaction() -> void:
 	sudoku._on_notes_pressed()
 	assert_true(sudoku.notes_mode)
 	assert_true(sudoku.interaction.notes_mode)
+	assert_true(sudoku.notes_button.button_pressed)
+	assert_true(sudoku.color_container.visible)
 
 	sudoku._on_number_pressed(4)
 	assert_eq(sudoku.logic.pencil_marks[2], [4])
@@ -507,17 +509,50 @@ func test_sudoku_game_screen_delegates_input_to_interaction() -> void:
 
 	sudoku._on_notes_pressed()
 	assert_false(sudoku.notes_mode)
+	assert_false(sudoku.color_container.visible, "Hidden swatches must not receive taps")
 
 	sudoku._on_number_pressed(4)
 	assert_eq(sudoku.logic.current_grid[2], 4)
 	assert_eq(sudoku.board.cells[2].value, 4)
+	assert_eq(sudoku.get_node("%FillMeter").value, 31.0)
 
 	sudoku._on_erase_pressed()
 	assert_eq(sudoku.logic.current_grid[2], 0)
 	assert_eq(sudoku.board.cells[2].value, 0)
+	assert_eq(sudoku.get_node("%FillMeter").value, 30.0)
 
 	GameRulesRegistry.set_rule("sudoku", "input_mode", orig_input_mode)
 	GameRulesRegistry.set_rule("sudoku", "error_mode", orig_error_mode)
+
+
+func test_mini_keypad_keeps_number_and_layout_when_toggling_notes_and_pausing() -> void:
+	var old_mode = GameRulesRegistry.get_rule("sudoku", "input_mode")
+	GameRulesRegistry.set_rule("sudoku", "input_mode", "number_first")
+	var screen = load(Scenes.SUDOKU_GAME).instantiate()
+	screen._suppress_auto_resume = true
+	add_child_autofree(screen)
+	screen.rule_set = SudokuVariants.MINI
+	screen._setup_game(_make_logic_6x6().serialize())
+	await wait_process_frames(3)
+	assert_eq(screen.number_container.get_child_count(), 6)
+	var keys: Rect2 = screen.number_container.get_global_rect()
+	var two: Button = screen.number_container.get_child(1)
+	two.pressed.emit()
+	assert_true(two.button_pressed)
+	screen.notes_button.pressed.emit()
+	await wait_process_frames(3)
+	assert_eq(screen.number_container.get_global_rect(), keys)
+	assert_true(screen.color_container.visible)
+	screen.pause_button.pressed.emit()
+	assert_true(two.disabled)
+	assert_false(screen.color_container.visible)
+	screen._on_number_pressed(5)
+	assert_eq(screen.interaction.selected_number, 2)
+	screen.pause_button.pressed.emit()
+	assert_true(two.button_pressed)
+	assert_false(two.disabled)
+	assert_true(screen.color_container.visible)
+	GameRulesRegistry.set_rule("sudoku", "input_mode", old_mode)
 
 
 # ---------------------------------------------------------------------------
