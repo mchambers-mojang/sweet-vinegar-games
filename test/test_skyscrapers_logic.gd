@@ -63,17 +63,21 @@ func test_import_rejects_malformed_clues_and_givens() -> void:
 
 
 func test_seeded_puzzles_are_varied_deducible_and_rebuild_from_json() -> void:
-	for tier in 2:
+	var expected_progress := [Vector2i(2, 16), Vector2i(0, 25), Vector2i(0, 36)]
+	for tier in SkyscrapersLogic.SIZES.size():
 		var layouts := []
 		for puzzle_seed in [1, 42, 982451653]:
 			var game := SkyscrapersGenerator.generate(tier, puzzle_seed)
+			assert_not_null(game)
+			assert_eq(game.n, SkyscrapersLogic.SIZES[tier])
 			var data := game.puzzle_data()
-			assert_eq(game.progress(), Vector2i(2, 16) if tier == 0 else Vector2i(0, 25))
+			assert_eq(game.progress(), expected_progress[tier])
 			assert_eq(SkyscrapersGenerator.generate(tier, puzzle_seed).puzzle_data(), data)
 			assert_false(layouts.has(data))
 			layouts.append(data)
 			assert_eq(SkyscrapersLogic.Solver.new(game).solve(game.initial), game.solution)
 			var loaded := SkyscrapersLogic.from_puzzle(JSON.parse_string(JSON.stringify(data)), tier)
+			assert_not_null(loaded)
 			assert_eq(loaded.solution, game.solution)
 			for i in game.values.size():
 				if not game.initial[i]:
@@ -82,6 +86,38 @@ func test_seeded_puzzles_are_varied_deducible_and_rebuild_from_json() -> void:
 			for i in game.clues.size():
 				if game.clues[i]:
 					assert_eq(game.sight(i), SkyscrapersLogic.Sight.MET)
+	assert_null(SkyscrapersGenerator.generate(SkyscrapersLogic.SIZES.size(), 1))
+	assert_null(SkyscrapersLogic.from_puzzle(STARTER, SkyscrapersLogic.SIZES.size()))
+
+
+func test_hard_6x6_accepts_height_six_in_moves_actions_history_and_board_input() -> void:
+	var game := SkyscrapersGenerator.generate(2, 42)
+	assert_not_null(game)
+	assert_eq(game.n, 6)
+	var six_cell := game.solution.find(6)
+	assert_gte(six_cell, 0)
+	assert_false(game.apply_action("puzzle_edit", {"index": six_cell, "value": 7}))
+	assert_true(game.apply_action("puzzle_edit", {"index": six_cell, "value": 6}))
+	assert_eq(game.values[six_cell], 6)
+	var saved := game.serialize()
+	var restored := SkyscrapersLogic.from_puzzle(saved.puzzle, 2)
+	assert_not_null(restored)
+	assert_true(restored.restore_history(saved))
+	assert_eq(restored.values[six_cell], 6)
+	var board := SkyscrapersBoard.new()
+	board.size = Vector2(480, 480)
+	add_child_autofree(board)
+	board.setup(restored)
+	var edits: Array[Vector2i] = []
+	board.move_requested.connect(func(i: int, h: int) -> void: edits.append(Vector2i(i, h)))
+	var other_cell := (six_cell + 1) % 36
+	board._selected = other_cell
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = KEY_6
+	board._gui_input(key)
+	assert_eq(edits, [Vector2i(other_cell, 6)])
+	assert_lt(6, SkyscrapersBoard.PALETTE.size(), "Height 6 must have a distinct palette entry")
 
 
 func test_board_requests_moves_without_mutation_and_preview_ignores_input() -> void:

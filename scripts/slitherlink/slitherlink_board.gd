@@ -61,7 +61,7 @@ func _edge_at(point: Vector2) -> int:
 	var grid := grid_rect()
 	var step := grid.size.x / (logic.size + 1)
 	var nearest := -1
-	var distance := step * 0.41
+	var distance := step * 0.44
 	for i in logic.edges.size():
 		var edge := logic.edges[i]
 		var a := _dot_position(edge.x, grid, step)
@@ -88,15 +88,20 @@ func _draw() -> void:
 	for i in logic.edges.size():
 		var edge := logic.edges[i]
 		_draw_edge(i, _dot_position(edge.x, grid, step), _dot_position(edge.y, grid, step), step)
+	var dot_color := AppTheme.custom_color("text_primary", Color.WHITE)
+	var error_color := AppTheme.custom_color("text_error", ERROR)
+	var dot_radius := maxf(step * 0.076, 2.7)
 	for dot in logic.dots.size():
 		var center := _dot_position(dot, grid, step)
 		var bad := logic.dot_conflict(dot)
-		draw_circle(center, step * 0.076, ERROR if bad else Color.WHITE, true, -1, true)
+		draw_circle(center, dot_radius, error_color if bad else dot_color, true, -1, true)
 		if bad:
-			draw_circle(center, step * 0.15, ERROR, false, step * 0.04, true)
+			draw_circle(center, maxf(step * 0.15, 5.2), error_color, false, maxf(step * 0.04, 1.5), true)
 
 
 func _draw_sky(grid: Rect2) -> void:
+	if AppTheme.palette.is_custom() and not AppTheme.is_dark:
+		return
 	for i in 85:
 		var point := Vector2(11 + (i * 137) % 458, 11 + (i * 53) % 458) / 480.0
 		var radius := grid.size.x * (0.003 if i % 3 == 0 else 0.002)
@@ -112,32 +117,37 @@ func _draw_sky(grid: Rect2) -> void:
 func _draw_edge(index: int, a: Vector2, b: Vector2, step: float) -> void:
 	var center := (a + b) * 0.5
 	var hint := index == highlight
+	var accent := AppTheme.custom_color("text_secondary", GOLD)
 	if logic.values[index] == SlitherlinkLogic.LINE:
-		draw_line(a, b, Color(GOLD, 0.32) if hint else Color("a077ff55"), step * 0.18, true)
-		draw_line(a, b, GOLD if hint else Color("d9bcff"), step * 0.085, true)
+		var line_color := accent if hint else AppTheme.custom_color("text_secondary", Color("d9bcff"))
+		var halo := Color(accent, 0.32) if hint else AppTheme.custom_color("text_secondary", Color("a077ff55"))
+		draw_line(a, b, halo, maxf(step * 0.18, 6.0), true)
+		draw_line(a, b, line_color, maxf(step * 0.09, 3.0), true)
 	else:
-		draw_dashed_line(a, b, GOLD if hint else Color("aaa3e099"),
-				step * (0.055 if hint else 0.03), step * 0.065, true, true)
+		var guide := accent if hint else AppTheme.custom_color("text_primary", Color("aaa3e099"))
+		draw_dashed_line(a, b, guide,
+				maxf(step * (0.055 if hint else 0.032), 2.0 if hint else 1.3),
+				maxf(step * 0.065, 2.5), true, true)
 		if logic.values[index] == SlitherlinkLogic.CROSS:
-			_draw_mark(center, step * 0.65, Color("f39ac9"))
+			_draw_mark(center, step * 0.65, AppTheme.custom_color("text_error", Color("f39ac9")))
 	if hint or (index == keyboard_link and has_focus(true) and not logic.is_completed):
 		# Removals need a visible target even when the edge is now empty.
-		draw_circle(center, step * 0.18, GOLD, false, step * 0.038, true)
+		draw_circle(center, maxf(step * 0.18, 6.0), accent, false, maxf(step * 0.038, 1.5), true)
 
 
 func _draw_clue(cell: int, center: Vector2, step: float) -> void:
 	var check := logic.clue_check(cell)
-	var ink := Color("f1eaff")
+	var ink := AppTheme.custom_color("text_primary", Color("f1eaff"))
 	var font := get_theme_default_font()
-	var font_size := maxi(1, roundi(step * 0.43))
+	var font_size := maxi(1, roundi(step * 0.46))
 	if check == SlitherlinkLogic.Check.CONFLICT:
-		ink = ERROR
+		ink = AppTheme.custom_color("text_error", ERROR)
 		draw_string(font, center + Vector2(0.18, 0.09) * step, "!", HORIZONTAL_ALIGNMENT_LEFT,
-				-1, maxi(1, roundi(step * 0.31)), ink)
+				-1, maxi(1, roundi(step * 0.32)), ink)
 	elif check == SlitherlinkLogic.Check.MET:
-		ink = MINT
-		draw_line(center + Vector2(-0.15, 0.25) * step, center + Vector2(0.15, 0.25) * step,
-				ink, step * 0.038, true)
+		ink = AppTheme.custom_color("text_secondary", MINT)
+		draw_line(center + Vector2(-0.15, 0.26) * step, center + Vector2(0.15, 0.26) * step,
+				ink, maxf(step * 0.04, 1.5), true)
 	var baseline := (font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5
 	draw_string(font, center + Vector2(-step * 0.5, baseline), str(logic.clues[cell]),
 			HORIZONTAL_ALIGNMENT_CENTER, step, font_size, ink)

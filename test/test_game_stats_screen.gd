@@ -487,13 +487,22 @@ func test_deduction_statistics_keep_starter_and_challenge_times_separate() -> vo
 	mock.record("bridges", {"tier": 0, "time": 40.0})
 	mock.record("bridges", {"tier": 1, "time": 90.0})
 	mock.record("bridges", {"tier": 0, "time": 50.0})
+	mock.record("bridges", {"tier": 2, "time": 180.0})
+	mock.record("bridges", {"tier": 3, "time": 300.0})
 	var screen := load(Scenes.BRIDGES_STATS).instantiate() as GameStatsScreen
 	screen._stats = mock
 	add_child_autofree(screen)
-	assert_eq(_collect_headers(screen.columns), ["Overall", "Starter", "Challenge"])
+	assert_eq(_collect_headers(screen.columns), ["Overall", "Starter", "Challenge", "Hard", "Expert"])
 	var rows := _collect_stat_rows(screen.columns)
 	assert_eq(_find_row_value(rows, "Average Time"), "00:45.00")
 	assert_has(rows, ["Average Time", "01:30.00"])
+	assert_has(rows, ["Average Time", "03:00.00"])
+	assert_has(rows, ["Average Time", "05:00.00"])
+
+	var sky_screen := load(Scenes.SKYSCRAPERS_STATS).instantiate() as GameStatsScreen
+	sky_screen._stats = MockStatsStore.new()
+	add_child_autofree(sky_screen)
+	assert_eq(_collect_headers(sky_screen.columns), ["Overall", "Starter", "Challenge", "Hard"])
 
 
 func test_all_packed_stats_scenes_set_title_label_from_display_name() -> void:

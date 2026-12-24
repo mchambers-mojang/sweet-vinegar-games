@@ -34,7 +34,7 @@ func should_include_frame(frame: Dictionary) -> bool:
 		return false
 	if event.type in ["puzzle_edit", "hint_applied"]:
 		return DeductionPuzzle.in_range(event.payload.get("index"), 0, 0x7fffffff) \
-				and DeductionPuzzle.in_range(event.payload.get("value"), -1, 5)
+				and DeductionPuzzle.in_range(event.payload.get("value"), DeductionPuzzle.MIN_VALUE, DeductionPuzzle.MAX_VALUE)
 	return true
 
 

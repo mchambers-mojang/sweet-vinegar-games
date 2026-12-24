@@ -65,13 +65,18 @@ func test_crossing_capacity_and_hints_after_a_blocking_move() -> void:
 
 
 func test_seeded_boards_recover_the_same_solution_from_json_clues_alone() -> void:
-	for level in 2:
+	for level in BridgesLogic.SIZES.size():
+		var reserve := BridgesLogic.from_puzzle({"clues": BridgesGenerator.RESERVE[level]}, level)
+		assert_not_null(reserve, "Bridges reserve tier %d must solve uniquely" % level)
 		var layouts := []
 		for puzzle_seed in [1, 42, 100, 982451653]:
 			var model := BridgesGenerator.generate(level, puzzle_seed)
+			assert_not_null(model)
+			assert_eq(model.side, BridgesLogic.SIZES[level])
 			var data := model.puzzle_data()
 			assert_eq(data, BridgesGenerator.generate(level, puzzle_seed).puzzle_data())
 			var restored := BridgesLogic.from_puzzle(JSON.parse_string(JSON.stringify(data)), level)
+			assert_not_null(restored)
 			assert_eq(restored.solution, model.solution)
 			if not layouts.has(model.points):
 				layouts.append(model.points)
@@ -81,6 +86,8 @@ func test_seeded_boards_recover_the_same_solution_from_json_clues_alone() -> voi
 			assert_true(restored.is_completed)
 			assert_eq(restored.progress().x, model.points.size())
 		assert_gt(layouts.size(), 1)
+	assert_null(BridgesGenerator.generate(BridgesLogic.SIZES.size(), 1))
+	assert_null(BridgesLogic.from_puzzle(_square(2), BridgesLogic.SIZES.size()))
 
 
 func test_drag_and_route_tap_request_moves_without_mutating_the_model() -> void:

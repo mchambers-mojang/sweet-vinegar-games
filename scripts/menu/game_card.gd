@@ -125,8 +125,8 @@ static func save_details(data: Dictionary, config: MenuConfig = null) -> String:
 	if w > 0 and config and not config.save_size_unit.is_empty():
 		details = "%d %s" % [w, config.save_size_unit]
 	if config and config.game_id in ["bridges", "slitherlink", "skyscrapers"] \
-			and DeductionPuzzle.in_range(data.get("tier"), 0, DeductionPuzzle.MODES.size() - 1):
-		details = DeductionPuzzle.MODES[int(data.tier)].capitalize()
+			and DeductionPuzzle.in_range(data.get("tier"), 0, config.leaderboard_modes.size() - 1):
+		details = DeductionPuzzle.mode_name(config.leaderboard_modes, int(data.tier))
 	if config and config.game_id == "crown_grid" and data.get("rule_set", 0) == CrownGridLogic.RULE_DOUBLE:
 		details = "Double " + details
 	if data.has("score"):

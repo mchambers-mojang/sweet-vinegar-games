@@ -1,6 +1,8 @@
 class_name SkyscrapersLogic
 extends DeductionPuzzle
 
+const SIZES := [4, 5, 6]
+
 enum Sight { OPEN, MET, CONFLICT }
 
 var n: int
@@ -27,9 +29,9 @@ func puzzle_data() -> Dictionary:
 
 
 static func from_puzzle(data: Dictionary, level: int) -> SkyscrapersLogic:
-	if level not in [0, 1] or data.size() != 2 or not data.get("clues") is Array or not data.get("givens") is Array:
+	if level < 0 or level >= SIZES.size() or data.size() != 2 or not data.get("clues") is Array or not data.get("givens") is Array:
 		return null
-	var width := level + 4
+	var width: int = SIZES[level]
 	if data.clues.size() != 4 * width or data.givens.size() != width * width:
 		return null
 	var game := SkyscrapersLogic.new(width)
@@ -49,6 +51,14 @@ static func from_puzzle(data: Dictionary, level: int) -> SkyscrapersLogic:
 		return null
 	game.configure(level, start, answer)
 	return game
+
+
+func min_value() -> int:
+	return 0
+
+
+func max_value() -> int:
+	return n
 
 
 func can_set(index: int, value: int) -> bool:
@@ -113,9 +123,11 @@ func hint() -> Vector2i:
 
 
 ## Each line is a permutation, filtered by its two clues. Pack one bit per
-## possible height per position (25 bits at most) so intersecting a line with
+## possible height per position (36 bits at most) so intersecting a line with
 ## all its crossing constraints takes one mask comparison per permutation.
 class Solver:
+	static var _cache: Dictionary = {}
+
 	var rows: Array[Array] = []
 	var _game: SkyscrapersLogic
 	var _n: int
@@ -124,9 +136,15 @@ class Solver:
 	func _init(game: SkyscrapersLogic) -> void:
 		_game = game
 		_n = game.n
+		if _cache.has(_n):
+			var cached: Dictionary = _cache[_n]
+			rows = cached.rows
+			_options = cached.options
+			return
 		for i in (_n + 1) * (_n + 1):
 			_options.append([])
 		_index_rows([])
+		_cache[_n] = {"rows": rows, "options": _options}
 
 	func _index_rows(row: Array[int]) -> void:
 		if row.size() < _n:
@@ -156,8 +174,9 @@ class Solver:
 
 	func solve(start: Array[int], allow_search := false) -> Array[int]:
 		var cells: Array[int] = []
+		var full_mask := (1 << _n) - 1
 		for height in start:
-			cells.append((1 << _n) - 1 if height == 0 else 1 << (height - 1))
+			cells.append(full_mask if height == 0 else 1 << (height - 1))
 		var choices: Array[Array] = []
 		for i in 2 * _n:
 			var pair := _game.clues[i] * (_n + 1) + _game.clues[i + 2 * _n]
@@ -169,41 +188,68 @@ class Solver:
 		return []
 
 	func _search(cells: Array[int], choices: Array[Array], allow_search: bool, answers: Array[Array]) -> void:
-		var changed := true
-		while changed:
-			changed = false
-			for i in choices.size():
-				var line := _game.lines[i]
+		var active: Array[Array] = choices.duplicate()
+		var dirty := (1 << active.size()) - 1
+		var full_mask := (1 << _n) - 1
+		while dirty != 0:
+			var next_dirty := 0
+			for i in active.size():
+				if (dirty & (1 << i)) == 0:
+					continue
+				var line: Array = _game.lines[i]
 				var allowed := 0
 				for j in _n:
 					allowed |= cells[line[j]] << (j * _n)
 				var matching := 0
-				for pattern: int in choices[i]:
+				var kept: Array[int] = []
+				for pattern: int in active[i]:
 					if (pattern & allowed) == pattern:
 						matching |= pattern
+						kept.append(pattern)
 				if matching == 0:
 					return
+				active[i] = kept
 				if matching != allowed:
-					changed = true
 					for j in _n:
-						cells[line[j]] = (matching >> (j * _n)) & ((1 << _n) - 1)
+						var cell: int = line[j]
+						var reduced := (matching >> (j * _n)) & full_mask
+						if cells[cell] != reduced:
+							cells[cell] = reduced
+							# Mark the crossing line dirty (column <-> row).
+							var cross := (_n + cell / _n) if i < _n else (cell % _n)
+							next_dirty |= 1 << cross
+			dirty = next_dirty
 
-		var answer: Array[int] = []
+		var best := -1
+		var best_count := _n + 1
 		for i in cells.size():
 			var mask := cells[i]
 			if mask & (mask - 1):
-				# Generation requires a deduction-only proof. For imported clues,
-				# also accept a unique solution requiring search; stop at two.
 				if not allow_search:
 					return
-				for h in _n:
-					if mask & (1 << h):
-						var branch := cells.duplicate()
-						branch[i] = 1 << h
-						_search(branch, choices, true, answers)
-						if answers.size() > 1:
-							return
-				return
+				var count := 0
+				var tmp := mask
+				while tmp != 0:
+					tmp &= tmp - 1
+					count += 1
+				if count < best_count:
+					best_count = count
+					best = i
+					if count == 2:
+						break
+		if best >= 0:
+			var mask := cells[best]
+			for h in _n:
+				if mask & (1 << h):
+					var branch := cells.duplicate()
+					branch[best] = 1 << h
+					_search(branch, active, true, answers)
+					if answers.size() > 1:
+						return
+			return
+		var answer: Array[int] = []
+		for i in cells.size():
+			var mask := cells[i]
 			for h in _n:
 				if mask == (1 << h):
 					answer.append(h + 1)

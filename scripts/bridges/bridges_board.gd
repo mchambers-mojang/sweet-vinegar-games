@@ -72,7 +72,7 @@ func _hit(pos: Vector2) -> Vector2i:
 		if pos.distance_to(_center(i, grid)) < gap * 0.52:
 			return Vector2i(i, -1)
 	var best := -1
-	var distance := gap * 0.34
+	var distance := gap * 0.42
 	for i in logic.routes.size():
 		var pair := logic.routes[i]
 		var a := _center(pair.x, grid)
@@ -164,22 +164,25 @@ func _draw() -> void:
 	var unit := grid.size.x / 480.0
 	if unit < 0.05:
 		return
-	var radius := grid.size.x * 0.4 / (logic.side + 0.8)
+	var gap := grid.size.x / (logic.side + 0.8)
+	var radius := gap * (0.4 if logic.side <= 7 else 0.44)
+	var route_unit := minf(unit, gap / 56.0)
+	var accent := AppTheme.custom_color("text_secondary", GOLD)
 	_draw_waves(grid, unit)
 	for i in logic.routes.size():
 		if logic.values[i] == 0:
-			_draw_route(i, grid, unit)
+			_draw_route(i, grid, route_unit)
 	for i in logic.routes.size():
 		if logic.values[i] > 0:
-			_draw_route(i, grid, unit)
+			_draw_route(i, grid, route_unit)
 	if has_focus(true) and not logic.is_completed:
 		var pair := logic.routes[keyboard_link]
-		draw_dashed_line(_center(pair.x, grid), _center(pair.y, grid), GOLD, 5 * unit, 10 * unit)
+		draw_dashed_line(_center(pair.x, grid), _center(pair.y, grid), accent, 5 * route_unit, 10 * route_unit)
 	if _pressed.x >= 0:
 		var start := _center(_pressed.x, grid)
 		var end := _pointer.clamp(grid.position, grid.end)
 		if start.distance_to(end) > radius:
-			draw_dashed_line(start, end, GOLD, 5 * unit, 9 * unit)
+			draw_dashed_line(start, end, accent, 5 * route_unit, 9 * route_unit)
 	for i in logic.points.size():
 		_draw_island(i, _center(i, grid), radius)
 
@@ -199,13 +202,14 @@ func _draw_route(index: int, grid: Rect2, unit: float) -> void:
 	var count := logic.values[index]
 	var hinted := index == highlight
 	var lit := pair.x == _selected or pair.y == _selected or index == _hover.y
+	var accent := AppTheme.custom_color("text_secondary", GOLD)
 	if count == 0:
-		var guide := MINT if lit else Color("83d7df99")
-		draw_dashed_line(a, b, GOLD if hinted else guide, (5 if hinted or lit else 3) * unit, 6 * unit)
+		var guide := AppTheme.custom_color("text_primary", MINT if lit else Color("83d7df99"))
+		draw_dashed_line(a, b, accent if hinted else guide, (5 if hinted or lit else 3) * unit, 6 * unit)
 		if hinted:
 			var center := (a + b) * 0.5
 			draw_circle(center, 13 * unit, INK, true, -1, true)
-			_draw_mark(center, 44 * unit, GOLD)
+			_draw_mark(center, 44 * unit, accent)
 		return
 	var normal := a.direction_to(b).orthogonal() * unit
 	var deck := Color.WHITE if lit else Color("a0fff1")
@@ -214,7 +218,7 @@ func _draw_route(index: int, grid: Rect2, unit: float) -> void:
 		var start := a + offset
 		var end := b + offset
 		draw_line(start, end, INK, 13 * unit, true)
-		draw_line(start, end, GOLD if hinted else deck, 9 * unit, true)
+		draw_line(start, end, accent if hinted else deck, 9 * unit, true)
 		draw_dashed_line(start, end, Color("1b4d6370"), 7 * unit, 4 * unit)
 
 
@@ -222,6 +226,7 @@ func _draw_island(index: int, center: Vector2, radius: float) -> void:
 	var full := logic.count_at(index) == logic.needs[index]
 	var selected := index == _selected or index == _pressed.x
 	var hinted := highlight >= 0 and logic.incident[index].has(highlight)
+	var accent := AppTheme.custom_color("text_secondary", GOLD)
 	var face := MINT if full else Color("e0f7f5")
 	if index == _hover.x:
 		face = Color.WHITE
@@ -232,8 +237,8 @@ func _draw_island(index: int, center: Vector2, radius: float) -> void:
 	draw_circle(center, radius * 1.06, MINT if full else Color("87d7e4"), true, -1, true)
 	draw_circle(center, radius * 0.97, GOLD if selected else face, true, -1, true)
 	if selected or hinted:
-		draw_circle(center, radius * 1.24, GOLD, false, radius * 0.11, true)
-	var font_size := maxi(1, roundi(radius * 1.09))
+		draw_circle(center, radius * 1.24, accent, false, radius * 0.11, true)
+	var font_size := maxi(1, roundi(radius * 1.12))
 	var baseline := (_bold.get_ascent(font_size) - _bold.get_descent(font_size)) * 0.5
 	draw_string(_bold, center + Vector2(-radius, baseline), str(logic.needs[index]),
 			HORIZONTAL_ALIGNMENT_CENTER, radius * 2, font_size, INK)

@@ -27,9 +27,9 @@ static func details(replay: Dictionary) -> String:
 	var tier := int(state.get("tier", state.get("difficulty", final.get("tier", final.get("difficulty", -1)))))
 	match header.get("game_mode"):
 		"bridges", "slitherlink", "skyscrapers":
-			if tier >= 0 and tier < DeductionPuzzle.MODES.size():
-				return DeductionPuzzle.MODES[tier].capitalize()
-			return ""
+			var entry := game(replay)
+			var modes := entry.menu_config.leaderboard_modes if entry and entry.menu_config else PackedStringArray()
+			return DeductionPuzzle.mode_name(modes, tier)
 		"sudoku":
 			var rules := int(state.get("rule_set", SudokuVariants.STANDARD))
 			match rules:

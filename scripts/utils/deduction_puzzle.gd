@@ -3,8 +3,10 @@ extends RefCounted
 
 ## A move changes one indexed route, edge or cell. The puzzle owns the rules;
 ## undo, replay and hints use the same edit operation as the player.
-const MODES: Array[String] = ["starter", "challenge"]
+const MODES: Array[String] = ["starter", "challenge", "hard", "expert"]
 const EVENTS: Array[String] = ["puzzle_edit", "hint_applied", "undo_applied", "redo_applied", "board_reset"]
+const MIN_VALUE := -1
+const MAX_VALUE := 6
 
 var tier: int
 var initial: Array[int]
@@ -26,6 +28,14 @@ func configure(level: int, start: Array[int], answer: Array[int]) -> void:
 
 func can_set(index: int, value: int) -> bool:
 	return index >= 0 and index < values.size() and values[index] != value
+
+
+func min_value() -> int:
+	return MIN_VALUE
+
+
+func max_value() -> int:
+	return MAX_VALUE
 
 
 func solved() -> bool:
@@ -103,7 +113,7 @@ func apply_action(event: String, payload: Dictionary) -> bool:
 			return reset()
 		"puzzle_edit", "hint_applied":
 			if not in_range(payload.get("index"), 0, values.size() - 1) \
-					or not in_range(payload.get("value"), -1, 5):
+					or not in_range(payload.get("value"), min_value(), max_value()):
 				return false
 			if not move(int(payload.index), int(payload.value)):
 				return false
@@ -137,12 +147,18 @@ func restore_history(data: Dictionary) -> bool:
 			if not reset():
 				return false
 		elif action.size() != 2 or not in_range(action[0], 0, values.size() - 1) \
-				or not in_range(action[1], -1, 5) or not move(int(action[0]), int(action[1])) or is_completed:
+				or not in_range(action[1], min_value(), max_value()) or not move(int(action[0]), int(action[1])) or is_completed:
 			return false
 	while history.undo_size() > data.cursor:
 		undo()
 	hints_used = int(data.hints_used)
 	return true
+
+
+static func mode_name(modes: PackedStringArray, level: int) -> String:
+	if level >= 0 and level < modes.size():
+		return modes[level].capitalize()
+	return ""
 
 
 static func in_range(value: Variant, low: int, high: int) -> bool:

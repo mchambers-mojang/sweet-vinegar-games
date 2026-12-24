@@ -56,10 +56,11 @@ func test_menu_launch_pause_and_layout(game = use_parameters(GAMES)) -> void:
 	var menu := (load(entry.menu_scene_path) as PackedScene).instantiate() as GameMenu
 	add_child_autofree(menu)
 	var screen := _screen(entry)
-	for tier in 2:
+	var expected_modes := entry.menu_config.leaderboard_modes
+	for tier in expected_modes.size():
 		menu.get_node("%TierButton").selected = tier
 		var entries := menu._get_leaderboard_entries()
-		assert_eq(entries.modes[entries.selected_index], ["starter", "challenge"][tier])
+		assert_eq(entries.modes[entries.selected_index], expected_modes[tier])
 		screen.launch(menu._build_launch_params(menu._get_current_option_value()))
 		assert_eq(screen.logic.tier, tier)
 		assert_same(screen.board.puzzle, screen.logic)
@@ -180,3 +181,91 @@ func test_resume_without_recording_keeps_prior_undo_and_rejects_invalid_history(
 			save.actions.append([i, SlitherlinkLogic.LINE])
 	save.cursor = save.actions.size()
 	assert_null(adapter.decode(save), "Already solved")
+
+
+func test_largest_tier_save_resume_replay_and_leaderboard(game = use_parameters(GAMES)) -> void:
+	const GameCardScript := preload("res://scripts/menu/game_card.gd")
+	var entry := GameRegistry.get_entry(game)
+	var max_tier := entry.menu_config.leaderboard_modes.size() - 1
+	var mode_key := entry.menu_config.leaderboard_modes[max_tier]
+	var screen := _screen(entry)
+	screen.start_new_game(max_tier, 7)
+	assert_eq(screen.logic.tier, max_tier)
+	screen.elapsed_time = 123.25
+	if game == "skyscrapers":
+		var six_idx := screen.logic.solution.find(6)
+		assert_gte(six_idx, 0)
+		screen.board.move_requested.emit(six_idx, 6)
+		assert_eq(screen.logic.values[six_idx], 6)
+	else:
+		screen.get_node("%HintButton").pressed.emit()
+	var after_first := screen.logic.values.duplicate()
+	var saved := screen._save_adapter.restore_if_resumable()
+	assert_false(saved.is_empty())
+	assert_eq(int(saved.tier), max_tier)
+	assert_true(GameCardScript.save_details(saved, entry.menu_config).begins_with(mode_key.capitalize()))
+
+	var resumed := _screen(entry)
+	resumed._try_auto_resume()
+	assert_eq(resumed.logic.tier, max_tier)
+	assert_eq(resumed.logic.values, after_first)
+	watch_signals(GameEvents)
+	for i in resumed.logic.values.size():
+		if resumed.logic.values[i] != resumed.logic.solution[i]:
+			resumed.board.move_requested.emit(i, resumed.logic.solution[i])
+	assert_true(resumed.logic.is_completed)
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", [game, mode_key, 123.25])
+	assert_eq(_stats.get_counter(game, "started_t%d" % max_tier), 1)
+	assert_eq(_stats.get_counter(game, "completed_t%d" % max_tier), 1)
+	assert_eq(_stats.get_counter(game, "best_t%d" % max_tier), 123250)
+
+	var replay := _replays.get_replay_by_id(resumed.replay_id)
+	assert_eq(ReplayUI.details(replay), mode_key.capitalize())
+	var player := GameRegistry.create_replay_adapter(game) as DeductionReplayAdapter
+	var initial := player.get_initial_state(replay)
+	var visual := player.setup_playback(initial) as DeductionBoard
+	add_child_autofree(visual)
+	player.reset_to_state(initial, visual)
+	for frame in replay.frames:
+		assert_true(player.should_include_frame(frame))
+		player.apply_frame(frame, visual, true)
+	assert_eq(visual.puzzle.values, resumed.logic.values)
+	assert_true(visual.puzzle.is_completed)
+
+
+func test_skyscrapers_rejects_tier_three_in_launch_and_save_decode() -> void:
+	var entry := GameRegistry.get_entry("skyscrapers")
+	var screen := _screen(entry)
+	screen.start_new_game(3, 1)
+	assert_null(screen.logic)
+	var game := SkyscrapersGenerator.generate(2, 1)
+	var bad_save := game.serialize()
+	bad_save.tier = 3
+	assert_null(screen._save_adapter.decode(bad_save))
+
+
+func test_palette_switch_preserves_board_state_on_largest_tier(game = use_parameters(GAMES)) -> void:
+	var palette := AppTheme.palette
+	var original_mode := palette.get_mode()
+	var original_index := palette.active_custom_palette_index
+	var entry := GameRegistry.get_entry(game)
+	var max_tier := entry.menu_config.leaderboard_modes.size() - 1
+	var screen := _screen(entry)
+	screen.start_new_game(max_tier, 11)
+	screen.get_node("%HintButton").pressed.emit()
+	var before := screen.logic.values.duplicate()
+	var expected_highlight := screen.board.highlight
+	for bg in [Color("0f1024"), Color("f6f8fc")]:
+		var accent := Color("ffe37a") if bg == Color("0f1024") else Color("173a8a")
+		var secondary := Color("66f2df") if bg == Color("0f1024") else Color("6a2ca0")
+		var conflict := Color("ff6e89") if bg == Color("0f1024") else Color("b01638")
+		var idx := palette.add_custom_palette("DeductionTest", bg, accent, secondary, conflict)
+		palette.active_custom_palette_index = idx
+		AppTheme.set_theme_mode("custom")
+		await wait_process_frames(2)
+		assert_eq(screen.logic.values, before)
+		assert_eq(screen.board.highlight, expected_highlight)
+		assert_eq(screen.get_node("%Title").get_theme_color("font_color"), accent)
+		palette.remove_custom_palette(idx)
+	palette.active_custom_palette_index = original_index
+	AppTheme.set_theme_mode(original_mode)
