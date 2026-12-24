@@ -265,7 +265,7 @@ func _show_win_dialog() -> void:
 	var body := "%d tiles solved in %s\nHints used: %d" % [
 		n, TimeFormat.format_time(elapsed_time, true), logic.hints_used,
 	]
-	show_completion_dialog("Domino Weave solved!", body, Scenes.DOMINO_WEAVE_MENU, func() -> void:
+	show_completion_dialog("Puzzle solved!", body, Scenes.DOMINO_WEAVE_MENU, func() -> void:
 		SceneTransition.navigate(Scenes.DOMINO_WEAVE_GAME, func(scene: Node) -> void:
 			scene.start_new_game(n)
 		)

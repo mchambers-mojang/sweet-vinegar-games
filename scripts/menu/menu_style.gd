@@ -55,6 +55,21 @@ static func card() -> StyleBoxFlat:
 	return panel(Color(ink(), 0.05), 18, Color(ink(), 0.14))
 
 
+static func game_accent(entry: GameEntry) -> Color:
+	return entry.accent if entry and neon() else accent()
+
+
+static func game_cover(entry: GameEntry, side: int) -> TextureRect:
+	var art := TextureRect.new()
+	art.texture = entry.cover
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	art.custom_minimum_size = Vector2.ONE * side
+	art.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return art
+
+
 static func button(btn: Button, color: Color, fill: Color = Color.TRANSPARENT,
 		border: Color = Color.TRANSPARENT, radius: int = 14) -> void:
 	btn.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -89,6 +104,42 @@ static func pad_button(btn: Button, horizontal: int, vertical := 0) -> void:
 		box.content_margin_right = horizontal
 		box.content_margin_top = vertical
 		box.content_margin_bottom = vertical
+
+
+static func attach_modal(host: Node, dialog: AcceptDialog) -> void:
+	var shade := CanvasLayer.new()
+	var dim := ColorRect.new()
+	dim.color = Color(0.01, 0.02, 0.06, 0.68)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	host.add_child(shade)
+	host.add_child(dialog)
+	dialog.tree_exiting.connect(shade.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+
+
+static func destructive_confirmation(host: Node, dialog: ConfirmationDialog, confirmed: Callable) -> void:
+	dialog.borderless = true
+	dialog.min_size = Vector2i(320, 0)
+	dialog.dialog_autowrap = true
+	var box := panel(background().lerp(ink(), 0.06), 0, Color(ink(), 0.2))
+	box.set_content_margin_all(18)
+	dialog.add_theme_stylebox_override("panel", box)
+	dialog.add_theme_constant_override("buttons_min_height", 46)
+	dialog.add_theme_constant_override("buttons_min_width", 110)
+	dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dialog.get_label().add_theme_color_override("font_color", ink())
+	dialog.get_label().add_theme_font_size_override("font_size", 15)
+	button(dialog.get_ok_button(), Color("ff848d") if neon() else AppTheme.get_color("text_error"))
+	button(dialog.get_cancel_button(), ink(), Color(ink(), 0.1))
+	pad_button(dialog.get_ok_button(), 12, 10)
+	pad_button(dialog.get_cancel_button(), 18, 10)
+	attach_modal(host, dialog)
+	dialog.confirmed.connect(confirmed)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.popup_centered()
+	dialog.get_cancel_button().grab_focus()
 
 
 static func size_circle(btn: Button) -> void:

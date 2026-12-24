@@ -256,7 +256,7 @@ func _show_win_dialog() -> void:
 	var tier := logic.tier
 	var body := "%s solved in %s\nHints used: %d" % [
 			ChargeGridLogic.MODES[tier].capitalize(), TimeFormat.format_time(elapsed_time, true), logic.hints_used]
-	show_completion_dialog("Charge Grid solved!", body, Scenes.CHARGE_GRID_MENU, func() -> void:
+	show_completion_dialog("Puzzle solved!", body, Scenes.CHARGE_GRID_MENU, func() -> void:
 		SceneTransition.navigate(Scenes.CHARGE_GRID_GAME, func(scene: Node) -> void:
 			scene.start_new_game(tier)
 		)

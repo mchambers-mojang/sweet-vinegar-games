@@ -188,7 +188,7 @@ func _handle_win() -> void:
 
 func _show_win_dialog() -> void:
 	var body := "%s solved in %s!" % [AquariumLogic.SIZE_NAMES[_size], TimeFormat.format_time(elapsed_time, true)]
-	show_completion_dialog("Aquarium solved!", body, Scenes.AQUARIUM_MENU, _play_again)
+	show_completion_dialog("Puzzle solved!", body, Scenes.AQUARIUM_MENU, _play_again)
 
 
 func _play_again() -> void:

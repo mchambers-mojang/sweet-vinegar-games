@@ -80,7 +80,7 @@ func test_tier_choices_drive_game_dimensions_and_time_modes_with_phone_and_wide_
 				assert_eq(board._cell_at(board.cell_rect(cell).get_center()), cell)
 	var stats := preload("res://scenes/charge_grid_stats.tscn").instantiate()
 	add_child_autofree(stats)
-	assert_eq(stats.get_node("%Title").text, "Charge Grid Statistics")
+	assert_eq(stats.get_node("%PageTitle").text, "Charge Grid Statistics")
 
 
 func test_taps_dead_end_reset_undo_pause_and_hint_preview() -> void:

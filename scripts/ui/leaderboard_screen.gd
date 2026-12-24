@@ -1,5 +1,5 @@
 class_name LeaderboardScreen
-extends PanelContainer
+extends CollectionPage
 
 ## Full-screen leaderboard view. Shows top 10 + pinned player rank.
 ## Navigated from a Game Menu via SceneTransition.navigate() with a setup callback.
@@ -17,20 +17,19 @@ var _current_mode: String = ""
 var _cache: Dictionary = {}
 var _inflight_key: String = ""
 var _stats: Object = GameStatsManager
+var _standings: Dictionary = {}
 
-@onready var _back_button: Button = %BackButton
-@onready var _title_label: Label = %TitleLabel
 @onready var _mode_dropdown: OptionButton = %ModeDropdown
 @onready var _status_label: Label = %StatusLabel
 @onready var _entry_list: VBoxContainer = %EntryList
-@onready var _player_row: HBoxContainer = %PlayerRow
-@onready var _player_label: Label = %PlayerLabel
+@onready var _player_row: MarginContainer = %PlayerRow
 @onready var _http: HTTPRequest = $HTTPRequest
 
 
 func _ready() -> void:
+	setup_page("Leaderboard")
 	_http.request_completed.connect(_on_request_completed)
-	_back_button.pressed.connect(_on_back_pressed)
+	back_button.pressed.connect(_on_back_pressed)
 	_mode_dropdown.item_selected.connect(_on_mode_selected)
 	AppTheme.bind_theme_changed(self, _apply_theme)
 	if not _game_id.is_empty():
@@ -53,7 +52,10 @@ func setup(game_id: String, modes: PackedStringArray, mode_labels: PackedStringA
 var _pending_selected_index: int = 0
 
 func _apply_setup() -> void:
+	var entry := GameRegistry.get_entry(_game_id)
+	set_game_heading(_game_id, entry.title + " Leaderboard" if entry else "Leaderboard")
 	_mode_dropdown.clear()
+	_current_mode = ""
 	if _modes.size() > 1:
 		_mode_dropdown.visible = true
 		for i in range(_modes.size()):
@@ -81,8 +83,11 @@ func _on_back_pressed() -> void:
 
 
 func _fetch() -> void:
+	# A cached selection must also cancel any request for the previous mode.
+	_http.cancel_request()
+	scroll.scroll_vertical = 0
 	if _current_mode.is_empty():
-		_show_error("No leaderboard for this mode")
+		_show_status("No leaderboard for this mode")
 		return
 
 	var key := "%s:%s" % [_game_id, _current_mode]
@@ -96,15 +101,14 @@ func _fetch() -> void:
 			_show_data(entry.get("data", {}))
 			return
 
-	_show_loading()
-	_http.cancel_request()
+	_show_status("Loading…")
 
 	var device_id: String = PlayerIdentity.device_id
 	var url := "%s/leaderboard?game=%s&mode=%s&device_id=%s" % [
 		PlayerIdentity.REST_BASE_URL, _game_id, _current_mode, device_id,
 	]
 	if _http.request(url) != OK:
-		_show_error("Network error")
+		_show_status("Network error")
 
 
 func _on_request_completed(
@@ -117,11 +121,11 @@ func _on_request_completed(
 	if _inflight_key != key:
 		return
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
-		_show_error("Leaderboard unavailable")
+		_show_status("Leaderboard unavailable")
 		return
 	var parsed = JSON.parse_string(body.get_string_from_utf8())
 	if not (parsed is Dictionary):
-		_show_error("Leaderboard unavailable")
+		_show_status("Leaderboard unavailable")
 		return
 	_cache[key] = {
 		"time": Time.get_unix_time_from_system(),
@@ -130,14 +134,8 @@ func _on_request_completed(
 	_show_data(parsed)
 
 
-func _show_loading() -> void:
-	_status_label.visible = true
-	_status_label.text = "Loading…"
-	_entry_list.visible = false
-	_player_row.visible = false
-
-
-func _show_error(msg: String = "Leaderboard unavailable") -> void:
+func _show_status(msg: String) -> void:
+	_standings = {}
 	_status_label.visible = true
 	_status_label.text = msg
 	_entry_list.visible = false
@@ -145,25 +143,30 @@ func _show_error(msg: String = "Leaderboard unavailable") -> void:
 
 
 func _show_data(data: Dictionary) -> void:
-	var top: Array = data.get("top", [])
-	var player_rank = data.get("player_rank", null)
-	var player_score = data.get("player_score", null)
-	_sync_personal_best(player_score)
+	_sync_personal_best(data.get("player_score"))
+	_standings = data
+	_render_rows()
 
+
+func _render_rows() -> void:
+	var top: Array = _standings.get("top", [])
+	var player_rank = _standings.get("player_rank")
+	var player_score = _standings.get("player_score")
 	_status_label.visible = top.is_empty()
 	if top.is_empty():
 		_status_label.text = "No scores yet"
 
-	# Rebuild entry rows
 	_entry_list.visible = not top.is_empty()
-	for child in _entry_list.get_children():
-		child.queue_free()
+	for list in [_entry_list, _player_row]:
+		for child in list.get_children():
+			list.remove_child(child)
+			child.queue_free()
 
 	var device_id: String = PlayerIdentity.device_id
 	var player_in_top := false
 
-	for entry in top:
-		var is_player: bool = entry.get("device_id", "") == device_id
+	for entry in top.slice(0, 10):
+		var is_player: bool = not device_id.is_empty() and entry.get("device_id", "") == device_id
 		if is_player:
 			player_in_top = true
 		var rank: int = entry.get("rank", 0)
@@ -175,11 +178,7 @@ func _show_data(data: Dictionary) -> void:
 	# Pinned player row (shown only if not in top 10)
 	if player_rank != null and not player_in_top and player_score != null:
 		_player_row.visible = true
-		_player_label.text = "#%d  %s  %s" % [
-			int(player_rank),
-			PlayerIdentity.display_name,
-			_format_value(float(player_score)),
-		]
+		_player_row.add_child(_create_entry_row(int(player_rank), PlayerIdentity.display_name, float(player_score), true))
 	else:
 		_player_row.visible = false
 
@@ -193,34 +192,42 @@ func _sync_personal_best(player_score: Variant) -> void:
 		_stats.set_counter("blockudoku", "high_score", remote_best)
 
 
-func _create_entry_row(rank: int, display_name: String, value: float, is_player: bool) -> HBoxContainer:
+func _create_entry_row(rank: int, display_name: String, value: float, is_player: bool) -> PanelContainer:
+	var accent := MenuStyle.game_accent(GameRegistry.get_entry(_game_id))
+	var card := PanelContainer.new()
+	card.mouse_filter = MOUSE_FILTER_PASS
+	card.custom_minimum_size.y = 52
+	var style := MenuStyle.card()
+	style.set_content_margin_all(12)
+	if is_player:
+		style.bg_color = Color(accent, 0.13)
+		style.border_color = Color(accent, 0.8)
+	card.add_theme_stylebox_override("panel", style)
 	var row := HBoxContainer.new()
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
 
 	var rank_label := Label.new()
 	rank_label.text = "#%d" % rank
-	rank_label.custom_minimum_size = Vector2(40, 0)
-	rank_label.add_theme_font_size_override("font_size", 15)
+	rank_label.custom_minimum_size.x = 36
+	rank_label.add_theme_font_override("font", MenuStyle.bold())
+	rank_label.add_theme_color_override("font_color", accent if rank <= 3 or is_player else MenuStyle.muted())
 	row.add_child(rank_label)
 
 	var name_label := Label.new()
-	name_label.text = display_name
+	name_label.text = "You · " + display_name if is_player else display_name
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_label.add_theme_font_size_override("font_size", 15)
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name_label.add_theme_color_override("font_color", MenuStyle.ink())
 	row.add_child(name_label)
 
 	var value_label := Label.new()
 	value_label.text = _format_value(value)
 	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	value_label.add_theme_font_size_override("font_size", 15)
+	value_label.add_theme_font_override("font", MenuStyle.bold())
+	value_label.add_theme_color_override("font_color", accent if is_player else MenuStyle.ink())
 	row.add_child(value_label)
-
-	var color := AppTheme.get_color("text_primary")
-	rank_label.add_theme_color_override("font_color", color)
-	name_label.add_theme_color_override("font_color", color)
-	value_label.add_theme_color_override("font_color", color)
-
-	return row
+	return card
 
 
 func _format_value(value: float) -> String:
@@ -230,14 +237,9 @@ func _format_value(value: float) -> String:
 
 
 func _apply_theme() -> void:
-	theme = AppTheme.get_theme_resource()
-	var style := StyleBoxFlat.new()
-	style.bg_color = AppTheme.get_color("background")
-	add_theme_stylebox_override("panel", style)
-
-	if _title_label:
-		_title_label.add_theme_color_override("font_color", AppTheme.get_color("text_primary"))
-	if _status_label:
-		_status_label.add_theme_color_override("font_color", AppTheme.get_color("text_primary"))
-	if _player_label:
-		_player_label.add_theme_color_override("font_color", AppTheme.get_color("text_primary"))
+	MenuStyle.button(_mode_dropdown, MenuStyle.ink(), Color(MenuStyle.ink(), 0.06), Color(MenuStyle.ink(), 0.18))
+	MenuStyle.pad_button(_mode_dropdown, 14)
+	_status_label.add_theme_stylebox_override("normal", MenuStyle.card())
+	_status_label.add_theme_color_override("font_color", MenuStyle.muted())
+	if not _standings.is_empty():
+		_render_rows()

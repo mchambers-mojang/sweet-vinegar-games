@@ -57,7 +57,7 @@ func _get_help_topic() -> String:
 
 
 func _show_help() -> void:
-	HowToPlay.show_for(self, _get_help_topic())
+	HowToPlay.show_for(self, _get_help_topic(), _get_game_id())
 
 
 ## Whether this menu supports save/continue flow

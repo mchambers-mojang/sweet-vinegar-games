@@ -524,7 +524,8 @@ func _show_win_dialog() -> void:
 	var body_text := "You solved the %s puzzle\nin %s!" % [tier_name, TimeFormat.format_time(elapsed_time, true)]
 	if logic.hints_used > 0:
 		body_text += "\nHints used: %d" % logic.hints_used
-	show_completion_dialog(_puzzle_name() + " Complete!", body_text, Scenes.CROWN_GRID_MENU, _restart_same_tier)
+	var heading := "Double Crown complete!" if logic.rule_set == CrownGridLogic.RULE_DOUBLE else "Puzzle solved!"
+	show_completion_dialog(heading, body_text, Scenes.CROWN_GRID_MENU, _restart_same_tier)
 
 
 func _restart_same_tier() -> void:
