@@ -2,9 +2,9 @@ shader_type canvas_item;
 render_mode unshaded;
 
 uniform int side;
-uniform int regions[81];
-uniform vec4 tints[9] : source_color;
-uniform vec4 bounds[9];
+uniform int regions[100];
+uniform vec4 tints[10] : source_color;
+uniform vec4 bounds[10];
 uniform int inspected = -1;
 uniform bool neon;
 

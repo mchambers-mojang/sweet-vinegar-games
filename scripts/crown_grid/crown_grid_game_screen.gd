@@ -25,7 +25,6 @@ var _is_paused: bool = false
 
 # Logic
 var logic: CrownGridLogic = CrownGridLogic.new()
-var _region_counts := PackedInt32Array()
 
 # Background puzzle generator
 var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
@@ -56,6 +55,14 @@ func _get_scene_path() -> String:
 	return Scenes.CROWN_GRID_GAME
 
 
+func _get_help_topic() -> String:
+	return "crown_grid_double" if logic.rule_set == CrownGridLogic.RULE_DOUBLE else "crown_grid"
+
+
+func _puzzle_name() -> String:
+	return "Double Crown" if logic.rule_set == CrownGridLogic.RULE_DOUBLE else "Crown Grid"
+
+
 func _is_initialized() -> bool:
 	return logic.size > 0 and not logic.regions.is_empty()
 
@@ -80,6 +87,7 @@ func _deserialize_state(data: Dictionary) -> void:
 func _get_crash_state() -> Dictionary:
 	return {
 		"game": "crown_grid",
+		"rule_set": logic.rule_set,
 		"tier": _tier,
 		"size": _tier_size,
 		"elapsed_time": elapsed_time,
@@ -96,7 +104,9 @@ func _apply_game_theme() -> void:
 
 func _on_game_screen_ready() -> void:
 	board.cell_tapped.connect(_on_cell_tapped)
+	board.crown_requested.connect(_on_cell_tapped.bind(true))
 	board.cells_dragged.connect(_on_cells_dragged)
+	GameRulesRegistry.rule_changed.connect(_on_rule_changed)
 	inspect_button.toggled.connect(_on_inspect_toggled)
 	regions.draw.connect(_draw_regions)
 	undo_button.pressed.connect(_on_undo)
@@ -107,20 +117,27 @@ func _on_game_screen_ready() -> void:
 	_update_button_states()
 
 
-func start_new_game(tier: int) -> void:
+func start_new_game(tier: int, rule_set := CrownGridLogic.RULE_CLASSIC) -> void:
 	_suppress_auto_resume = true  # prevent deferred auto-resume while generating
+	logic.rule_set = rule_set
 	_tier = tier
-	_tier_size = CrownGridGenerator.TIER_SIZES.get(tier, 6)
+	var sizes := DoubleCrownGenerator.TIER_SIZES if rule_set == CrownGridLogic.RULE_DOUBLE else CrownGridGenerator.TIER_SIZES
+	if not sizes.has(tier) or rule_set not in [CrownGridLogic.RULE_CLASSIC, CrownGridLogic.RULE_DOUBLE]:
+		push_warning("Crown Grid: invalid rule set %d or tier %d" % [rule_set, tier])
+		_show_generation_failed_dialog()
+		return
+	_tier_size = sizes[tier]
 	_start_generation()  # begin_session() is deferred to _on_generation_done()
 
 
 func launch(params: LaunchParams) -> void:
-	start_new_game(params.option_value)
+	start_new_game(params.option_value, params.rule_set)
 
 
 func resume_game(data: Dictionary) -> void:
+	logic.rule_set = int(data.get("rule_set", CrownGridLogic.RULE_CLASSIC))
 	_tier = int(data.get("tier", CrownGridGenerator.TIER_EASY))
-	_tier_size = CrownGridGenerator.TIER_SIZES.get(_tier, 6)
+	_tier_size = int(data.get("size", 6))
 	begin_session(data)
 
 
@@ -133,20 +150,22 @@ func _should_tick_timer() -> bool:
 
 
 func _get_start_crash_params() -> Dictionary:
-	return {"tier": _tier, "size": _tier_size}
+	return {"tier": _tier, "size": _tier_size, "rule_set": logic.rule_set}
 
 
-func _get_resume_crash_params(saved_data: Dictionary) -> Dictionary:
-	var t := int(saved_data.get("tier", CrownGridGenerator.TIER_EASY))
-	return {"tier": t, "size": CrownGridGenerator.TIER_SIZES.get(t, 6)}
+func _get_resume_crash_params(_saved_data: Dictionary) -> Dictionary:
+	return _get_start_crash_params()
 
 
 func _get_initial_state() -> Dictionary:
 	return {
 		"tier": _tier,
+		"rule_set": logic.rule_set,
 		"size": logic.size,
 		"regions": Array(logic.regions),
 		"solution": logic.solution.duplicate(),
+		"cells": Array(logic.cells),
+		"auto_mark": logic.auto_mark,
 	}
 
 
@@ -163,11 +182,11 @@ func _setup_game(saved_data: Dictionary) -> void:
 
 func _increment_stats() -> void:
 	_stats.increment_counter("crown_grid", "games_started")
-	_stats.increment_counter("crown_grid", "started_t%d" % _tier)
+	_stats.increment_counter("crown_grid", "started_" + CrownGridStatsScreen.tier_key(_tier, logic.rule_set))
 
 
 func _get_analytics_params() -> Dictionary:
-	return {"game": "crown_grid", "tier": _tier, "size": _tier_size}
+	return {"game": "crown_grid", "tier": _tier, "size": _tier_size, "rule_set": logic.rule_set}
 
 
 # ---------------------------------------------------------------------------
@@ -177,13 +196,17 @@ func _get_analytics_params() -> Dictionary:
 func _start_generation() -> void:
 	if spinner:
 		spinner.visible = true
+	settings_button.disabled = true
 	board.visible = false
 	_update_button_states()
 
 	var tier := _tier
+	var is_double := logic.rule_set == CrownGridLogic.RULE_DOUBLE
 	var gen_seed := _create_session_seed()
 	_async_gen.start(
 		func(is_cancelled: Callable) -> Dictionary:
+			if is_double:
+				return DoubleCrownGenerator.generate(tier, gen_seed, is_cancelled)
 			return CrownGridGenerator.generate(tier, gen_seed, is_cancelled),
 		func(result: Variant) -> void:
 			_on_generation_done(result if result is Dictionary else {}, gen_seed)
@@ -196,6 +219,8 @@ func _on_generation_done(result: Dictionary, gen_seed: int) -> void:
 
 	if spinner:
 		spinner.visible = false
+	if settings_button:
+		settings_button.disabled = false
 
 	if result.is_empty():
 		_suppress_auto_resume = true
@@ -211,7 +236,7 @@ func _on_generation_done(result: Dictionary, gen_seed: int) -> void:
 	if GameRulesRegistry.get_rule("crown_grid", "strict_assistance", false):
 		p_assistance = CrownGridLogic.ASSISTANCE_STRICT
 
-	logic.init_new_game(p_size, p_regions, p_solution, p_auto_mark, p_assistance)
+	logic.init_new_game(p_size, p_regions, p_solution, p_auto_mark, p_assistance, logic.rule_set)
 	_tier_size = p_size
 
 	# Now run the full session ceremony: replay setup, stats, achievements, initial save.
@@ -228,23 +253,38 @@ func _load_from_save(data: Dictionary) -> void:
 
 
 func _apply_board_from_logic() -> void:
-	board.setup(logic.size, logic.regions)
+	board.setup(logic.size, logic.regions, logic.rule_set, logic.auto_mark)
 	board.visible = true
-	%Title.text = "Crown Grid  ·  " + TIER_NAMES.get(_tier, "")
+	%Title.text = _puzzle_name() + "  ·  " + TIER_NAMES.get(_tier, "")
 	_refresh_board()
 	# _save_current_state() is not called here — begin_session() / callers handle it.
 
 
 func _refresh_board() -> void:
 	board.set_cells(logic.cells)
-	board.set_violations(logic.get_violations())
-	_region_counts.resize(logic.size)
-	_region_counts.fill(0)
-	for i in logic.cells.size():
-		if logic.cells[i] == CrownGridLogic.CELL_CROWN:
-			_region_counts[logic.regions[i]] += 1
-	%Progress.text = "%d / %d crowns" % [logic.cells.count(CrownGridLogic.CELL_CROWN), logic.size]
+	if logic.rule_set == CrownGridLogic.RULE_CLASSIC:
+		board.set_violations(logic.get_violations())
+	%Progress.text = "%d / %d crowns" % [logic.cells.count(CrownGridLogic.CELL_CROWN), logic.size * logic.quota]
 	_update_button_states()
+
+
+func _on_rule_changed(game_id: String, key: String) -> void:
+	if game_id != _get_game_id() or not _is_initialized() or logic.is_completed:
+		return
+	if key == "auto_mark":
+		logic.auto_mark = GameRulesRegistry.get_rule(game_id, key, false)
+		board.auto_mark = logic.auto_mark
+		if logic.rule_set == CrownGridLogic.RULE_DOUBLE:
+			_recorder.record_input(elapsed_time, "board_state_snapshot", {
+				"cells": Array(logic.cells), "auto_mark": logic.auto_mark,
+			})
+	elif key == "strict_assistance":
+		logic.assistance_mode = CrownGridLogic.ASSISTANCE_STRICT if GameRulesRegistry.get_rule(game_id, key, false) \
+				else CrownGridLogic.ASSISTANCE_FREE
+	else:
+		return
+	_refresh_board()
+	_save_current_state()
 
 
 func _show_generation_failed_dialog() -> void:
@@ -269,7 +309,7 @@ func _can_edit() -> bool:
 	return _should_tick_timer() and not (inspect_button and inspect_button.button_pressed)
 
 
-func _on_cell_tapped(cell: Vector2i) -> void:
+func _on_cell_tapped(cell: Vector2i, direct_crown := false) -> void:
 	if not _should_tick_timer():
 		return
 	if inspect_button.button_pressed:
@@ -277,9 +317,10 @@ func _on_cell_tapped(cell: Vector2i) -> void:
 		_update_button_states()
 		return
 
-	var result := logic.tap_cell(cell.x, cell.y)
+	var result := logic.tap_cell(cell.x, cell.y, direct_crown)
 	if not result.changed:
 		if result.rejected:
+			status.text = "Strict assistance: a crown cannot go here."
 			_sound.play_error()
 			_haptic.vibrate_light()
 		return
@@ -362,10 +403,13 @@ func _on_hint() -> void:
 
 	if board:
 		_refresh_board()
+		if logic.rule_set == CrownGridLogic.RULE_DOUBLE and not result.game_won:
+			status.text = result.reason
+			board.hint_cells.assign([result.cell] if result.cell.x >= 0 else result.changed_cells)
 
 	_crash.register_user_action("crown_grid_hint_used")
 
-	if result.new_state == CrownGridLogic.CELL_CROWN and result.cell.x >= 0:
+	if result.cell.x >= 0:
 		_recorder.record_input(elapsed_time, "hint_applied", {
 			"col": result.cell.x,
 			"row": result.cell.y,
@@ -378,7 +422,10 @@ func _on_hint() -> void:
 				auto_cols.append(ac.x)
 				auto_rows.append(ac.y)
 			_recorder.record_input(elapsed_time, "exclusions_painted", {"cols": auto_cols, "rows": auto_rows})
-		_sound.play_place()
+		if result.new_state == CrownGridLogic.CELL_CROWN:
+			_sound.play_place()
+		else:
+			_sound.play_erase()
 		_haptic.vibrate_medium()
 	else:
 		var hint_cols: Array = []
@@ -406,37 +453,45 @@ func _on_pause() -> void:
 
 func _on_back() -> void:
 	_async_gen.cancel()
-	var completed: Dictionary = _recorder.finish_session("abandoned", 0, elapsed_time, {
-		"tier": _tier,
-		"size": _tier_size,
-	})
-	_storage.save_replay(completed)
 	_crash.register_user_action("crown_grid_back_to_menu")
-	if not logic.is_completed:
-		_stats.set_counter("general", "current_win_streak", 0)
-		_achievements.check_stats()
-	_save_current_state()
-	SceneTransition.navigate(Scenes.CROWN_GRID_MENU)
+	if _is_initialized() and not logic.is_completed:
+		if logic.rule_set == CrownGridLogic.RULE_CLASSIC:
+			var completed: Dictionary = _recorder.finish_session("abandoned", 0, elapsed_time, {
+				"tier": _tier, "size": _tier_size, "rule_set": logic.rule_set,
+			})
+			_storage.save_replay(completed)
+			_stats.set_counter("general", "current_win_streak", 0)
+			_achievements.check_stats()
+		_save_current_state()
+	navigate_to_menu(Scenes.CROWN_GRID_MENU)
 
 
 # ---------------------------------------------------------------------------
 # Win handling
 # ---------------------------------------------------------------------------
 
+func _get_leaderboard_mode() -> String:
+	var prefix := "double_" if logic.rule_set == CrownGridLogic.RULE_DOUBLE else ""
+	return prefix + TIER_KEYS[_tier]
+
+
 func _handle_win() -> void:
-	_recorder.record_input(elapsed_time, "game_completed", {"tier": _tier})
+	_recorder.record_input(elapsed_time, "game_completed", {"tier": _tier, "rule_set": logic.rule_set})
 	complete_session("win", logic.hints_used, {
 		"tier": _tier,
 		"size": _tier_size,
+		"rule_set": logic.rule_set,
 		"hints_used": logic.hints_used,
-	}, TIER_KEYS.get(_tier, "easy"), elapsed_time)
+	}, _get_leaderboard_mode(), elapsed_time)
 
+	var key := CrownGridStatsScreen.tier_key(_tier, logic.rule_set)
 	var is_new_best := record_timed_win(
-		"best_t%d" % _tier,
-		"completed_t%d" % _tier,
+		"best_" + key,
+		"completed_" + key,
 		{
 			"type": "completion",
 			"tier": _tier,
+			"rule_set": logic.rule_set,
 			"time": elapsed_time,
 		}
 	)
@@ -444,6 +499,7 @@ func _handle_win() -> void:
 		"game": "crown_grid",
 		"won": true,
 		"tier": _tier,
+		"rule_set": logic.rule_set,
 		"size": _tier_size,
 		"elapsed_time": elapsed_time,
 		"hints_used": logic.hints_used,
@@ -460,13 +516,14 @@ func _show_win_dialog() -> void:
 	var body_text := "You solved the %s puzzle\nin %s!" % [tier_name, TimeFormat.format_time(elapsed_time, true)]
 	if logic.hints_used > 0:
 		body_text += "\nHints used: %d" % logic.hints_used
-	show_completion_dialog("Crown Grid Complete!", body_text, Scenes.CROWN_GRID_MENU, _restart_same_tier)
+	show_completion_dialog(_puzzle_name() + " Complete!", body_text, Scenes.CROWN_GRID_MENU, _restart_same_tier)
 
 
 func _restart_same_tier() -> void:
 	var t := _tier
+	var rules := logic.rule_set
 	SceneTransition.navigate(Scenes.CROWN_GRID_GAME, func(scene: Node) -> void:
-		scene.start_new_game(t)
+		scene.start_new_game(t, rules)
 	)
 
 
@@ -497,11 +554,13 @@ func _update_button_states() -> void:
 			status.text = "Tap a square to trace its region."
 		else:
 			var squares := logic.regions.count(region)
-			var crowns := _region_counts[region]
+			var crowns := board.counts[2 * logic.size + region]
 			status.text = "Region %d  ·  %d %s  ·  %d %s" % [region + 1, squares,
 					"square" if squares == 1 else "squares", crowns, "crown" if crowns == 1 else "crowns"]
 	elif not board.violation_cells.is_empty():
 		status.text = "Outlined crowns conflict. Tap one to clear it."
+	elif logic.rule_set == CrownGridLogic.RULE_DOUBLE:
+		status.text = "Two per row, column and region. No touching.\nTap for X, then crown. Swipe to mark or erase."
 	else:
 		status.text = "Tap for X, twice for a crown.\nSwipe from a blank to mark or an X to erase."
 
@@ -524,12 +583,14 @@ func _draw_regions() -> void:
 			gem.set_border_width_all(2)
 			gem.border_color = Color.WHITE
 		regions.draw_style_box(gem, rect)
-		if _region_counts[r] == 1:
+		var count := board.counts[2 * logic.size + r]
+		if count == logic.quota:
 			regions.draw_polyline([center + Vector2(-0.24, 0) * side, center + Vector2(-0.06, 0.2) * side,
 					center + Vector2(0.24, -0.22) * side], Color("191630"), 1.8, true)
-		elif _region_counts[r] > 1:
+		elif count > 0:
 			regions.draw_string(get_theme_default_font(), rect.position + Vector2(0, side * 0.8),
-					"!", HORIZONTAL_ALIGNMENT_CENTER, side, int(side * 0.9), Color("191630"))
+					"!" if count > logic.quota else str(count),
+					HORIZONTAL_ALIGNMENT_CENTER, side, int(side * 0.9), Color("191630"))
 
 
 # ---------------------------------------------------------------------------

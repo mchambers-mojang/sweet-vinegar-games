@@ -15,7 +15,16 @@ motif = ExtResource("4")
 night = Color(0.125, 0.047, 0.145, 1)
 
 [node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
-text = "Place one crown in each region."
+text = "One crown per row, column and region.\nNo touching, even diagonally."
+
+[node name="ModeButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options" index=0]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("5")
+labels = PackedStringArray("Classic", "Double Crown")
+
+[node name="Section" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options/Divider" index=1]
+text = "DIFFICULTY"
 
 [node name="TierButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true
@@ -23,3 +32,11 @@ layout_mode = 2
 script = ExtResource("5")
 labels = PackedStringArray("6×6", "7×7", "8×8", "9×9")
 captions = PackedStringArray("Easy", "Medium", "Hard", "Expert")
+
+[node name="DoubleTierButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+script = ExtResource("5")
+labels = PackedStringArray("8×8", "9×9", "10×10")
+captions = PackedStringArray("Easy", "Medium", "Hard")

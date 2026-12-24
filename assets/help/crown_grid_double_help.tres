@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Double Crown"
+body = "Place exactly two crowns in every row, column and outlined region. Crowns cannot touch, even diagonally.\n\nTap to cycle: blank → × → crown → blank. Right-click to place or remove a crown directly.\n\nSwipe from a blank to add × marks or from an × to erase. Lift to commit. Crowns stay put. Undo reverses the whole swipe.\n\nEdge counts and region colors show progress. A check means two. Outlined crowns conflict. Inspect region isolates a color without making a move.\n\nAuto-mark shows faint × marks next to crowns and in full groups. They disappear when no longer blocked. Strict assistance rejects incorrect crowns.\n\nLook for squares needed by every possible pair. Hint applies one deduction or clears a mistake."

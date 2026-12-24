@@ -5,12 +5,18 @@ extends GlassBoard
 ## handles tap and drag input.
 
 signal cell_tapped(cell: Vector2i)
+signal crown_requested(cell: Vector2i)
 signal cells_dragged(cells: Array[Vector2i])
 
 # Board data (set via setup())
 var grid_size: int = 6
 var region_map: PackedInt32Array = PackedInt32Array()
 var cell_states: PackedByteArray = PackedByteArray()
+var rule_set := CrownGridLogic.RULE_CLASSIC
+var auto_mark := false
+var counts := PackedInt32Array()
+var blocked := PackedByteArray()
+var hint_cells: Array[Vector2i] = []
 var violation_cells: Dictionary = {}  # Vector2i -> bool
 var inspected_region := -1:
 	set(value):
@@ -32,7 +38,7 @@ const CROWN := preload("res://assets/icons/royal_crown.svg")
 const REGION_PALETTE: Array[Color] = [
 	Color("b49aff"), Color("ffcd58"), Color("52e1d8"),
 	Color("ff839e"), Color("b4e959"), Color("72afff"),
-	Color("ff9951"), Color("e78bef"), Color("77e59b"),
+	Color("ff9951"), Color("e78bef"), Color("77e59b"), Color("ffbba3"),
 ]
 
 
@@ -52,7 +58,8 @@ func _notification(what: int) -> void:
 		_cancel_drag()
 
 
-func setup(p_size: int, p_regions: PackedInt32Array) -> void:
+func setup(p_size: int, p_regions: PackedInt32Array,
+		p_rule_set := CrownGridLogic.RULE_CLASSIC, p_auto_mark := false) -> void:
 	_cancel_drag()
 	_tray.hide()
 	inspected_region = -1
@@ -60,6 +67,8 @@ func setup(p_size: int, p_regions: PackedInt32Array) -> void:
 		push_error("Crown Grid: invalid region map dimensions")
 		return
 	grid_size = p_size
+	rule_set = p_rule_set
+	auto_mark = p_auto_mark
 	region_map = p_regions.duplicate()
 	cell_states = PackedByteArray()
 	cell_states.resize(p_size * p_size)
@@ -79,17 +88,30 @@ func setup(p_size: int, p_regions: PackedInt32Array) -> void:
 		bounds[region] = Vector4(minf(x, box.x), minf(y, box.y), maxf(x + 1, box.z), maxf(y + 1, box.w))
 	# The shader has room for the largest board, regardless of the current tier.
 	var ids := region_map.duplicate()
-	ids.resize(81)
+	ids.resize(100)
 	_surface.set_shader_parameter("side", grid_size)
 	_surface.set_shader_parameter("regions", ids)
 	_surface.set_shader_parameter("bounds", bounds)
+	_layout_glass()
 	_tray.show()
-	queue_redraw()
+	refresh_counts()
 
 
 func set_cells(states: PackedByteArray) -> void:
 	_cancel_drag()
 	cell_states = states.duplicate()
+	refresh_counts()
+
+
+func refresh_counts() -> void:
+	hint_cells.clear()
+	counts = CrownGridSolver.group_counts(grid_size, region_map, cell_states)
+	if rule_set == CrownGridLogic.RULE_DOUBLE:
+		blocked = CrownGridSolver.blocked_cells(grid_size, region_map, cell_states, counts, 2)
+		violation_cells.clear()
+		for i in cell_states.size():
+			if cell_states[i] == CrownGridLogic.CELL_CROWN and blocked[i]:
+				violation_cells[Vector2i(i % grid_size, i / grid_size)] = true
 	queue_redraw()
 
 
@@ -103,6 +125,16 @@ func set_violations(viols: Array[Vector2i]) -> void:
 # ---------------------------------------------------------------------------
 # Drawing
 # ---------------------------------------------------------------------------
+
+func grid_rect() -> Rect2:
+	var grid := super.grid_rect()
+	if rule_set == CrownGridLogic.RULE_DOUBLE:
+		# Reserve the top and left gutters in the same rect used for hit testing.
+		var gutter := grid.size.x * 0.8 / (grid_size + 0.8)
+		grid.position += Vector2.ONE * gutter
+		grid.size -= Vector2.ONE * gutter
+	return grid
+
 
 func _get_cell_size() -> float:
 	return grid_rect().size.x / grid_size
@@ -139,6 +171,8 @@ func _draw() -> void:
 		return
 
 	var cs := _get_cell_size()
+	if rule_set == CrownGridLogic.RULE_DOUBLE:
+		_draw_counts(cs)
 	var previewing := swipe_enabled and not _drag_cells.is_empty()
 	var target := CrownGridLogic.CELL_EXCLUDED
 	# Keep a pressed X visible until the gesture is a swipe rather than a crown tap.
@@ -148,10 +182,16 @@ func _draw() -> void:
 	for i in cell_states.size():
 		var cell := Vector2i(i % grid_size, i / grid_size)
 		var state := cell_states[i]
+		if hint_cells.has(cell):
+			var hint_rect := get_cell_screen_rect(cell.x, cell.y).grow(-cs * 0.1)
+			draw_rect(hint_rect, Color("1a1837"), false, cs * 0.13)
+			draw_rect(hint_rect, Color.WHITE, false, cs * 0.07)
 		if previewing and state != target and state != CrownGridLogic.CELL_CROWN and _drag_cells.has(cell):
 			_draw_swipe_preview(get_cell_center(cell.x, cell.y), cs, target)
 			continue
 		if state == CrownGridLogic.CELL_EMPTY:
+			if rule_set == CrownGridLogic.RULE_DOUBLE and auto_mark and blocked[i]:
+				_draw_mark(get_cell_center(cell.x, cell.y), cs * 0.8, Color("1a183779"))
 			continue
 		var rect := get_cell_screen_rect(cell.x, cell.y)
 		var dim := inspected_region >= 0 and region_map[i] != inspected_region
@@ -163,6 +203,23 @@ func _draw() -> void:
 				_draw_conflict(rect)
 	if previewing and _drag_cells.size() == 1:
 		_draw_swipe_cues(_drag_cells[0], cs)
+
+
+func _draw_counts(side: float) -> void:
+	var font := MenuStyle.bold()
+	var font_size := maxi(1, roundi(side * 0.39))
+	for i in grid_size * 2:
+		var center := get_cell_center(0, i) + Vector2.LEFT * side if i < grid_size \
+				else get_cell_center(i - grid_size, 0) + Vector2.UP * side
+		var count := counts[i]
+		draw_circle(center, side * 0.28, Color("a80029") if count > 2 else Color("191630"), true, -1, true)
+		if count == 2:
+			draw_polyline([center + Vector2(-0.15, 0) * side, center + Vector2(-0.04, 0.12) * side,
+					center + Vector2(0.15, -0.12) * side], Color("77e59b"), side * 0.07, true)
+		else:
+			var baseline := (font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5
+			draw_string(font, center + Vector2(-0.5 * side, baseline), str(count),
+					HORIZONTAL_ALIGNMENT_CENTER, side, font_size, Color.WHITE)
 
 
 func _draw_swipe_preview(center: Vector2, side: float, target: int) -> void:
@@ -243,6 +300,12 @@ func _gui_input(event: InputEvent) -> void:
 		pointer = event.index
 		pos = event.position
 	elif event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_RIGHT and rule_set == CrownGridLogic.RULE_DOUBLE:
+			if event.pressed and not event.canceled and _drag_cells.is_empty() and swipe_enabled \
+					and _tray.visible and grid_rect().has_point(event.position):
+				crown_requested.emit(_pos_to_cell(event.position))
+				accept_event()
+			return
 		if event.button_index != MOUSE_BUTTON_LEFT:
 			return
 		pressed = event.pressed

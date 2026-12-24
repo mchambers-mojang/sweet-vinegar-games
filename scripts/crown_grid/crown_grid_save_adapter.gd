@@ -4,10 +4,7 @@ class_name CrownGridSaveAdapter extends GameSaveAdapter
 ## Validates tier, size, regions (topology + connectivity), cells, solution
 ## (range + puzzle compatibility), assistance_mode, and undo/redo entries.
 
-const VALID_TIERS := [0, 1, 2, 3]
 const VALID_ASSISTANCE_MODES := [0, 1]
-## Maps each tier to its required board size (Easy→6, Medium→7, Hard→8, Expert→9).
-const TIER_TO_SIZE := {0: 6, 1: 7, 2: 8, 3: 9}
 
 
 func _get_game_id() -> String:
@@ -25,21 +22,28 @@ func _can_resume_from(data: Dictionary) -> bool:
 	if bool(data.get("is_completed", false)):
 		return false
 
-	# Validate size
+	var rules: Variant = data.get("rule_set", CrownGridLogic.RULE_CLASSIC)
+	if typeof(rules) != TYPE_INT or rules not in [CrownGridLogic.RULE_CLASSIC, CrownGridLogic.RULE_DOUBLE]:
+		push_warning("CrownGridSaveAdapter: corrupted save — invalid rule set")
+		return false
+	var is_double: bool = rules == CrownGridLogic.RULE_DOUBLE
+	var tier_sizes := DoubleCrownGenerator.TIER_SIZES if is_double else CrownGridGenerator.TIER_SIZES
+	var quota := 2 if is_double else 1
+
 	var size = data.get("size", 0)
-	if typeof(size) != TYPE_INT or (size as int) < 6 or (size as int) > 9:
+	if typeof(size) != TYPE_INT or not tier_sizes.values().has(size):
 		push_warning("CrownGridSaveAdapter: corrupted save — invalid size")
 		return false
 	var sz: int = size as int
 
 	# Validate tier
 	var tier = data.get("tier", null)
-	if typeof(tier) != TYPE_INT or not VALID_TIERS.has(tier as int):
+	if typeof(tier) != TYPE_INT or not tier_sizes.has(tier):
 		push_warning("CrownGridSaveAdapter: corrupted save — invalid tier")
 		return false
 
 	# Validate tier-to-size mapping
-	var expected_size: int = TIER_TO_SIZE.get(tier as int, -1)
+	var expected_size: int = tier_sizes[tier]
 	if expected_size != sz:
 		push_warning("CrownGridSaveAdapter: corrupted save — tier/size mismatch")
 		return false
@@ -76,12 +80,11 @@ func _can_resume_from(data: Dictionary) -> bool:
 		push_warning("CrownGridSaveAdapter: corrupted save — missing solution")
 		return false
 	var sol_arr: Array = solution as Array if solution is Array else []
-	if sol_arr.size() != sz:
+	if sol_arr.size() != sz * quota:
 		push_warning("CrownGridSaveAdapter: corrupted save — solution length mismatch")
 		return false
 	for v in sol_arr:
-		var col := int(v)
-		if col < 0 or col >= sz:
+		if typeof(v) != TYPE_INT or v < 0 or v >= sz:
 			push_warning("CrownGridSaveAdapter: corrupted save — solution column out of range")
 			return false
 
@@ -93,7 +96,7 @@ func _can_resume_from(data: Dictionary) -> bool:
 	else:
 		p_regions = regions as PackedInt32Array
 
-	if not CrownGridSolver.validate_solution(sz, p_regions, sol_arr):
+	if not CrownGridSolver.validate_solution(sz, p_regions, sol_arr, quota):
 		push_warning("CrownGridSaveAdapter: corrupted save — solution incompatible with regions")
 		return false
 
@@ -223,7 +226,7 @@ static func _validate_cell_values(cells: Variant) -> bool:
 
 ## Validate an undo/redo entry for required fields, value ranges, coordinate
 ## bounds, and consistency between related fields.
-## sz must be the board size (6–9) so coordinate ranges can be checked.
+## sz must be the board size (6–10) so coordinate ranges can be checked.
 static func _validate_undo_entry(entry: Variant, sz: int = -1) -> bool:
 	if not (entry is Dictionary):
 		return false
