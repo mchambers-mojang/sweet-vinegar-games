@@ -297,6 +297,14 @@ func test_paint_entry_valid_accepted() -> void:
 	assert_true(adapter._can_resume_from(d))
 
 
+func test_paint_can_erase_but_cannot_place_crowns_on_redo() -> void:
+	var d := _valid_save()
+	d["redo_stack"] = [{"action": "paint", "to": 0, "changed": [[0, 1]], "old_states": {"0,1": 1}}]
+	assert_true(adapter._can_resume_from(d))
+	d["redo_stack"][0]["to"] = CrownGridLogic.CELL_CROWN
+	assert_false(adapter._can_resume_from(d))
+
+
 func test_hint_crown_entry_missing_cell_rejected() -> void:
 	var d := _valid_save()
 	d["undo_stack"] = [{"action": "hint_crown"}]
