@@ -7,8 +7,8 @@ var _generation_seed := 0
 
 @onready var board: AkariBoard = %AkariBoard
 @onready var pause_button: Button = %PauseButton
-@onready var bulb_button: Button = %BulbButton
-@onready var mark_button: Button = %MarkButton
+@onready var bulb_button: Button = %FirstTool
+@onready var mark_button: Button = %SecondTool
 @onready var undo_button: Button = %UndoButton
 @onready var redo_button: Button = %RedoButton
 @onready var hint_button: Button = %HintButton
@@ -36,10 +36,11 @@ func _should_tick_timer() -> bool:
 
 
 func _apply_game_theme() -> void:
-	var panel := StyleBoxFlat.new()
-	panel.bg_color = AppTheme.get_color("background")
-	add_theme_stylebox_override("panel", panel)
-	%Title.add_theme_color_override("font_color", AppTheme.get_color("text_primary"))
+	%Layout.apply_theme()
+	%Clues.add_theme_color_override("font_color", Color.WHITE)
+	%Clues.add_theme_font_override("font", MenuStyle.bold())
+	%LightMeter.add_theme_stylebox_override("background", MenuStyle.panel(Color("ffffff38"), 3))
+	%LightMeter.add_theme_stylebox_override("fill", MenuStyle.panel(Color("ffdf93"), 3))
 
 
 func _on_game_screen_ready() -> void:
@@ -187,13 +188,12 @@ func _refresh_controls() -> void:
 	redo_button.disabled = not active or not logic.history.can_redo()
 	bulb_button.disabled = not active
 	mark_button.disabled = not active
-	bulb_button.text = "✓ Bulb" if bulb_button.button_pressed else "Bulb"
-	mark_button.text = "✓ Mark" if mark_button.button_pressed else "Mark"
 	if logic == null:
 		return
-	%Progress.text = "Lit  %d / %d     ·     Clues  %d / %d" % [
-		logic.lit_count, logic.open_count, logic.matched_count, logic.clue_count,
-	]
+	%Progress.text = "Lit  %d / %d" % [logic.lit_count, logic.open_count]
+	%LightMeter.max_value = logic.open_count
+	%LightMeter.value = logic.lit_count
+	%Clues.text = "Clues  %d / %d" % [logic.matched_count, logic.clue_count]
 	if is_paused:
 		status.text = "Tap Resume to continue."
 	elif logic.is_completed:

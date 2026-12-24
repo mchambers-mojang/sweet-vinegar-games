@@ -1,5 +1,5 @@
 class_name CrownGridBoard
-extends Control
+extends GlassBoard
 
 ## Crown Grid board UI — draws grid, regions, crowns, excluded marks, and
 ## handles tap and drag input.
@@ -12,44 +12,66 @@ var grid_size: int = 6
 var region_map: PackedInt32Array = PackedInt32Array()
 var cell_states: PackedByteArray = PackedByteArray()
 var violation_cells: Dictionary = {}  # Vector2i -> bool
+var inspected_region := -1:
+	set(value):
+		inspected_region = value
+		_surface.set_shader_parameter("inspected", value)
+		queue_redraw()
 
 # Drag state
 var _dragging: bool = false
 var _drag_cells: Array[Vector2i] = []
 var _last_drag_cell: Vector2i = Vector2i(-1, -1)
 
-# Drawing constants
-const BORDER_WIDTH := 3.0
-const REGION_BORDER_WIDTH := 2.5
-const INNER_LINE_WIDTH := 0.5
-const MIN_CELL_TARGET := 44.0  # accessibility minimum
-
-# Region colour palette (light fills — region identity for monochrome uses borders)
+const CROWN := preload("res://assets/icons/royal_crown.svg")
 const REGION_PALETTE: Array[Color] = [
-	Color(0.75, 0.88, 1.00, 0.30),
-	Color(1.00, 0.88, 0.72, 0.30),
-	Color(0.78, 1.00, 0.78, 0.30),
-	Color(1.00, 0.78, 0.78, 0.30),
-	Color(0.88, 0.78, 1.00, 0.30),
-	Color(1.00, 1.00, 0.72, 0.30),
-	Color(0.72, 1.00, 0.92, 0.30),
-	Color(1.00, 0.80, 0.90, 0.30),
-	Color(0.85, 0.95, 0.75, 0.30),
+	Color("b49aff"), Color("ffcd58"), Color("52e1d8"),
+	Color("ff839e"), Color("b4e959"), Color("72afff"),
+	Color("ff9951"), Color("e78bef"), Color("77e59b"),
 ]
 
 
+func _init() -> void:
+	super(preload("res://scripts/crown_grid/royal_glass.gdshader"))
+	_surface.set_shader_parameter("tints", PackedColorArray(REGION_PALETTE))
+
+
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	super()
 	add_to_group("debug_grid_source")
 
 
 func setup(p_size: int, p_regions: PackedInt32Array) -> void:
+	_tray.hide()
+	inspected_region = -1
+	if p_size < 1 or p_size > REGION_PALETTE.size() or p_regions.size() != p_size * p_size:
+		push_error("Crown Grid: invalid region map dimensions")
+		return
 	grid_size = p_size
 	region_map = p_regions.duplicate()
 	cell_states = PackedByteArray()
 	cell_states.resize(p_size * p_size)
 	cell_states.fill(0)
 	violation_cells.clear()
+	var bounds := PackedVector4Array()
+	bounds.resize(REGION_PALETTE.size())
+	bounds.fill(Vector4(grid_size, grid_size, 0, 0))
+	for i in region_map.size():
+		var region := region_map[i]
+		if region < 0 or region >= grid_size:
+			push_error("Crown Grid: region outside the palette")
+			return
+		var x := i % grid_size
+		var y := i / grid_size
+		var box := bounds[region]
+		bounds[region] = Vector4(minf(x, box.x), minf(y, box.y), maxf(x + 1, box.z), maxf(y + 1, box.w))
+	# The shader has room for the largest board, regardless of the current tier.
+	var ids := region_map.duplicate()
+	ids.resize(81)
+	_surface.set_shader_parameter("side", grid_size)
+	_surface.set_shader_parameter("regions", ids)
+	_surface.set_shader_parameter("bounds", bounds)
+	_tray.show()
 	queue_redraw()
 
 
@@ -70,16 +92,11 @@ func set_violations(viols: Array[Vector2i]) -> void:
 # ---------------------------------------------------------------------------
 
 func _get_cell_size() -> float:
-	var available_w := size.x - BORDER_WIDTH * 2.0
-	var available_h := size.y - BORDER_WIDTH * 2.0
-	return minf(available_w / grid_size, available_h / grid_size)
+	return grid_rect().size.x / grid_size
 
 
 func _get_grid_origin() -> Vector2:
-	var cs := _get_cell_size()
-	var gw := cs * grid_size
-	var gh := cs * grid_size
-	return Vector2((size.x - gw) / 2.0, (size.y - gh) / 2.0)
+	return grid_rect().position
 
 
 func get_cell_screen_rect(col: int, row: int) -> Rect2:
@@ -105,101 +122,35 @@ func _pos_to_cell(pos: Vector2) -> Vector2i:
 
 
 func _draw() -> void:
-	if grid_size <= 0 or region_map.is_empty():
+	if not _tray.visible or _get_cell_size() < 1.0:
 		return
 
 	var cs := _get_cell_size()
-	var origin := _get_grid_origin()
-	var tm := AppTheme
-	var bg := tm.get_color("cell_background")
-	var text_col := tm.get_color("text_given")
-	var is_neon := tm.is_neon
-
-	# Background
-	var grid_rect := Rect2(origin, Vector2(cs * grid_size, cs * grid_size))
-	draw_rect(grid_rect, bg)
-
-	# Region fills
-	for r in range(grid_size):
-		for c in range(grid_size):
-			var reg := region_map[r * grid_size + c]
-			if reg >= 0:
-				var pal_col := REGION_PALETTE[reg % REGION_PALETTE.size()]
-				if is_neon:
-					pal_col = Color(pal_col.r * 0.5, pal_col.g * 0.5, pal_col.b * 0.5, 0.20)
-				draw_rect(Rect2(origin + Vector2(c * cs, r * cs), Vector2(cs, cs)), pal_col)
-
-	# Cell states (excluded and crown glyphs)
-	var font := ThemeDB.fallback_font
-	var crown_size := int(cs * 0.60)
-	var excl_size := int(cs * 0.45)
-
-	for r in range(grid_size):
-		for c in range(grid_size):
-			var st := int(cell_states[r * grid_size + c])
-			var cell_origin := origin + Vector2(c * cs, r * cs)
-			var center := cell_origin + Vector2(cs * 0.5, cs * 0.5)
-
-			if st == 1:  # EXCLUDED
-				var excl_col := text_col.darkened(0.3) if not is_neon else Color(0.6, 0.6, 0.6, 0.6)
-				_draw_x(center, cs * 0.22, excl_col)
-			elif st == 2:  # CROWN
-				var is_violation := violation_cells.has(Vector2i(c, r))
-				var crown_col := Color(1.0, 0.75, 0.1) if not is_neon else Color(1.5, 1.3, 0.0)
-				if is_violation:
-					crown_col = Color(1.0, 0.25, 0.2) if not is_neon else Color(2.0, 0.3, 0.2)
-				_draw_crown(center, cs * 0.38, crown_col, font, crown_size)
-
-	# Inner grid lines
-	var inner_col := text_col.darkened(0.6)
-	if is_neon:
-		inner_col = Color(0.15, 0.10, 0.35, 0.8)
-	for col in range(1, grid_size):
-		var x := origin.x + col * cs
-		draw_line(Vector2(x, origin.y), Vector2(x, origin.y + grid_size * cs), inner_col, INNER_LINE_WIDTH)
-	for row in range(1, grid_size):
-		var y := origin.y + row * cs
-		draw_line(Vector2(origin.x, y), Vector2(origin.x + grid_size * cs, y), inner_col, INNER_LINE_WIDTH)
-
-	# Region borders (thick lines on region boundaries — visible in monochrome)
-	var reg_border_col := text_col if not is_neon else Color(0.0, 1.5, 1.5)
-	for r in range(grid_size):
-		for c in range(grid_size):
-			var reg := region_map[r * grid_size + c]
-			var cell_orig := origin + Vector2(c * cs, r * cs)
-			# Top edge
-			if r == 0 or region_map[(r - 1) * grid_size + c] != reg:
-				draw_line(cell_orig, cell_orig + Vector2(cs, 0), reg_border_col, REGION_BORDER_WIDTH)
-			# Bottom edge
-			if r == grid_size - 1 or region_map[(r + 1) * grid_size + c] != reg:
-				draw_line(cell_orig + Vector2(0, cs), cell_orig + Vector2(cs, cs), reg_border_col, REGION_BORDER_WIDTH)
-			# Left edge
-			if c == 0 or region_map[r * grid_size + (c - 1)] != reg:
-				draw_line(cell_orig, cell_orig + Vector2(0, cs), reg_border_col, REGION_BORDER_WIDTH)
-			# Right edge
-			if c == grid_size - 1 or region_map[r * grid_size + (c + 1)] != reg:
-				draw_line(cell_orig + Vector2(cs, 0), cell_orig + Vector2(cs, cs), reg_border_col, REGION_BORDER_WIDTH)
-
-	# Outer border
-	var border_col := text_col if not is_neon else Color(0.0, 1.5, 1.5)
-	draw_rect(grid_rect, border_col, false, BORDER_WIDTH)
-	if is_neon:
-		draw_rect(Rect2(origin - Vector2(3, 3), Vector2(cs * grid_size + 6, cs * grid_size + 6)),
-				Color(0.0, 0.6, 0.6, 0.2), false, 5.0)
+	for i in cell_states.size():
+		if cell_states[i] == CrownGridLogic.CELL_EMPTY:
+			continue
+		var cell := Vector2i(i % grid_size, i / grid_size)
+		var rect := get_cell_screen_rect(cell.x, cell.y)
+		var dim := inspected_region >= 0 and region_map[i] != inspected_region
+		if cell_states[i] == CrownGridLogic.CELL_EXCLUDED:
+			_draw_mark(rect.get_center(), cs, Color("1a1837"), not dim)
+		else:
+			draw_texture_rect(CROWN, rect, false, Color.WHITE * 0.25 if dim else Color.WHITE)
+			if not dim and violation_cells.has(cell):
+				_draw_conflict(rect)
 
 
-func _draw_crown(center: Vector2, radius: float, color: Color, font: Font, font_size: int) -> void:
-	# Draw a crown symbol using a Unicode character
-	var crown_char := "♛"
-	var ts := font.get_string_size(crown_char, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
-	var pos := center - ts * 0.5
-	pos.y += ts.y * 0.85
-	draw_string(font, pos, crown_char, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
-
-
-func _draw_x(center: Vector2, half: float, color: Color) -> void:
-	draw_line(center + Vector2(-half, -half), center + Vector2(half, half), color, 1.5)
-	draw_line(center + Vector2(half, -half), center + Vector2(-half, half), color, 1.5)
+func _draw_conflict(rect: Rect2) -> void:
+	var side := rect.size.x
+	var ring := MenuStyle.panel(Color.TRANSPARENT, roundi(side * 0.14), Color("ff3552"))
+	ring.set_border_width_all(maxi(2, roundi(side * 0.065)))
+	draw_style_box(ring, rect.grow(-side * 0.04))
+	var badge := rect.get_center() + Vector2(0.29, 0.29) * side
+	draw_circle(badge, side * 0.18, Color.WHITE, true, -1, true)
+	draw_circle(badge, side * 0.15, Color("a80029"), true, -1, true)
+	draw_line(badge - Vector2.DOWN * side * 0.09, badge + Vector2.DOWN * side * 0.025,
+			Color.WHITE, side * 0.05, true)
+	draw_circle(badge + Vector2.DOWN * side * 0.08, side * 0.028, Color.WHITE, true, -1, true)
 
 
 ## Flash all cells for win celebration
@@ -260,9 +211,9 @@ func _gui_input(event: InputEvent) -> void:
 		return
 
 	if pressed:
-		var cell := _pos_to_cell(pos)
-		if not _in_bounds(pos):
+		if not grid_rect().has_point(pos):
 			return
+		var cell := _pos_to_cell(pos)
 		_dragging = true
 		_drag_cells = [cell]
 		_last_drag_cell = cell
@@ -286,10 +237,3 @@ func _gui_input(event: InputEvent) -> void:
 		_drag_cells.clear()
 		queue_redraw()
 		accept_event()
-
-
-func _in_bounds(local_pos: Vector2) -> bool:
-	var origin := _get_grid_origin()
-	var cs := _get_cell_size()
-	var bounds := Rect2(origin, Vector2(cs * grid_size, cs * grid_size))
-	return bounds.has_point(local_pos)

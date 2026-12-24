@@ -3,16 +3,13 @@ class_name CrownGridReplayAdapter extends GameReplayAdapter
 ## Replay adapter for Crown Grid.
 ## Reconstructs board state from recorded crown placements, exclusions, and hints.
 
-const _BoardScript := preload("res://scripts/crown_grid/crown_grid_board.gd")
-
-
 func get_initial_state(replay: Dictionary) -> Dictionary:
 	return super.get_initial_state(replay)
 
 
 func setup_playback(_initial_state: Dictionary) -> Control:
-	var board := Control.new()
-	board.set_script(_BoardScript)
+	var board := CrownGridBoard.new()
+	board.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return board
 
 

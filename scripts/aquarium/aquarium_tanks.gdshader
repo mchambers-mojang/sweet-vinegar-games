@@ -8,34 +8,14 @@ uniform float levels[20];
 uniform bool neon;
 uniform bool bubbles;
 
-int tank_at(ivec2 cell) {
+int region_at(ivec2 cell) {
 	if (cell.x < 0 || cell.y < 0 || cell.x >= side || cell.y >= side) {
 		return -1;
 	}
 	return tank_ids[cell.y * side + cell.x];
 }
 
-// Distance to the outline of the whole polyomino, not an individual square.
-float glass_edge(ivec2 cell, int tank, vec2 local) {
-	ivec2 dir = ivec2(sign(local - 0.5));
-	vec2 edge = min(local, 1.0 - local);
-	bool horizontal = tank_at(cell + ivec2(dir.x, 0)) != tank;
-	bool vertical = tank_at(cell + ivec2(0, dir.y)) != tank;
-	if (horizontal && vertical) {
-		vec2 d = 0.18 - edge;
-		return 0.18 - length(max(d, 0.0)) - min(max(d.x, d.y), 0.0);
-	}
-	if (horizontal) {
-		return edge.x;
-	}
-	if (vertical) {
-		return edge.y;
-	}
-	if (tank_at(cell + dir) != tank) {
-		return length(edge);
-	}
-	return 1.0;
-}
+#include "res://shaders/glass_edge.gdshaderinc"
 
 // Sparse, drifting pockets of air. Their coordinates are independent of the grid.
 float air(vec2 p, float time) {
@@ -71,7 +51,7 @@ void fragment() {
 	vec2 p = UV * float(side);
 	vec2 local = fract(p);
 	ivec2 cell = min(ivec2(floor(p)), ivec2(side - 1));
-	int tank = tank_at(cell);
+	int tank = region_at(cell);
 	float pixel = fwidth(p.x);
 	float edge = glass_edge(cell, tank, local);
 	float time = TIME + float(tank) * 2.39;

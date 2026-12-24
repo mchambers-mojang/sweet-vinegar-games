@@ -25,13 +25,16 @@ var _is_paused: bool = false
 
 # Logic
 var logic: CrownGridLogic = CrownGridLogic.new()
+var _region_counts := PackedInt32Array()
 
 # Background puzzle generator
 var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 
 # Node refs
 @onready var board: CrownGridBoard = %CrownGridBoard
-@onready var tier_label: Label = %TierLabel
+@onready var inspect_button: Button = %SecondTool
+@onready var regions: Control = %Regions
+@onready var status: Label = %Status
 @onready var undo_button: Button = %UndoButton
 @onready var redo_button: Button = %RedoButton
 @onready var hint_button: Button = %HintButton
@@ -87,12 +90,15 @@ func _get_crash_state() -> Dictionary:
 
 
 func _apply_game_theme() -> void:
-	_apply_panel_theme()
+	%Layout.apply_theme()
+	spinner.add_theme_color_override("font_color", MenuStyle.ink())
 
 
 func _on_game_screen_ready() -> void:
 	board.cell_tapped.connect(_on_cell_tapped)
 	board.cells_dragged.connect(_on_cells_dragged)
+	inspect_button.toggled.connect(_on_inspect_toggled)
+	regions.draw.connect(_draw_regions)
 	undo_button.pressed.connect(_on_undo)
 	redo_button.pressed.connect(_on_redo)
 	hint_button.pressed.connect(_on_hint)
@@ -223,11 +229,22 @@ func _load_from_save(data: Dictionary) -> void:
 
 func _apply_board_from_logic() -> void:
 	board.setup(logic.size, logic.regions)
-	board.set_cells(logic.cells)
 	board.visible = true
-	tier_label.text = TIER_NAMES.get(_tier, "")
-	_update_button_states()
+	%Title.text = "Crown Grid  ·  " + TIER_NAMES.get(_tier, "")
+	_refresh_board()
 	# _save_current_state() is not called here — begin_session() / callers handle it.
+
+
+func _refresh_board() -> void:
+	board.set_cells(logic.cells)
+	board.set_violations(logic.get_violations())
+	_region_counts.resize(logic.size)
+	_region_counts.fill(0)
+	for i in logic.cells.size():
+		if logic.cells[i] == CrownGridLogic.CELL_CROWN:
+			_region_counts[logic.regions[i]] += 1
+	%Progress.text = "%d / %d crowns" % [logic.cells.count(CrownGridLogic.CELL_CROWN), logic.size]
+	_update_button_states()
 
 
 func _show_generation_failed_dialog() -> void:
@@ -248,8 +265,16 @@ func _show_generation_failed_dialog() -> void:
 # Input handlers
 # ---------------------------------------------------------------------------
 
+func _can_edit() -> bool:
+	return _should_tick_timer() and not (inspect_button and inspect_button.button_pressed)
+
+
 func _on_cell_tapped(cell: Vector2i) -> void:
-	if not _is_initialized() or logic.is_completed:
+	if not _should_tick_timer():
+		return
+	if inspect_button.button_pressed:
+		board.inspected_region = logic.get_region(cell.x, cell.y)
+		_update_button_states()
 		return
 
 	var result := logic.tap_cell(cell.x, cell.y)
@@ -258,10 +283,6 @@ func _on_cell_tapped(cell: Vector2i) -> void:
 			_sound.play_error()
 			_haptic.vibrate_light()
 		return
-
-	board.set_cells(logic.cells)
-	if logic.assistance_mode == CrownGridLogic.ASSISTANCE_FREE:
-		board.set_violations(logic.get_violations())
 
 	_recorder.record_input(elapsed_time, "cell_state_changed", {
 		"col": cell.x,
@@ -286,7 +307,7 @@ func _on_cell_tapped(cell: Vector2i) -> void:
 	else:
 		_haptic.vibrate_light()
 
-	_update_button_states()
+	_refresh_board()
 	if result.game_won:
 		_handle_win()
 	else:
@@ -294,7 +315,7 @@ func _on_cell_tapped(cell: Vector2i) -> void:
 
 
 func _on_cells_dragged(paint_cells: Array) -> void:
-	if not _is_initialized() or logic.is_completed:
+	if not _can_edit():
 		return
 
 	var typed: Array[Vector2i] = []
@@ -305,10 +326,6 @@ func _on_cells_dragged(paint_cells: Array) -> void:
 	if result.changed_cells.is_empty():
 		return
 
-	board.set_cells(logic.cells)
-	if logic.assistance_mode == CrownGridLogic.ASSISTANCE_FREE:
-		board.set_violations(logic.get_violations())
-
 	var cols: Array = []
 	var rows: Array = []
 	for c in result.changed_cells:
@@ -316,43 +333,37 @@ func _on_cells_dragged(paint_cells: Array) -> void:
 		rows.append(c.y)
 	_recorder.record_input(elapsed_time, "exclusions_painted", {"cols": cols, "rows": rows})
 	_haptic.vibrate_light()
-	_update_button_states()
+	_refresh_board()
 	_save_current_state()
 
 
 func _on_undo() -> void:
-	if not logic.can_undo():
+	if not _can_edit() or not logic.can_undo():
 		return
 	logic.undo()
-	board.set_cells(logic.cells)
-	if logic.assistance_mode == CrownGridLogic.ASSISTANCE_FREE:
-		board.set_violations(logic.get_violations())
 	_recorder.record_input(elapsed_time, "board_state_snapshot", {"cells": Array(logic.cells)})
-	_update_button_states()
+	_refresh_board()
 	_save_current_state()
 
 
 func _on_redo() -> void:
-	if not logic.can_redo():
+	if not _can_edit() or not logic.can_redo():
 		return
 	logic.redo()
-	board.set_cells(logic.cells)
-	if logic.assistance_mode == CrownGridLogic.ASSISTANCE_FREE:
-		board.set_violations(logic.get_violations())
 	_recorder.record_input(elapsed_time, "board_state_snapshot", {"cells": Array(logic.cells)})
-	_update_button_states()
+	_refresh_board()
 	_save_current_state()
 
 
 func _on_hint() -> void:
+	if not _can_edit():
+		return
 	var result := logic.use_hint()
 	if not result.applied:
 		return
 
 	if board:
-		board.set_cells(logic.cells)
-		if logic.assistance_mode == CrownGridLogic.ASSISTANCE_FREE:
-			board.set_violations(logic.get_violations())
+		_refresh_board()
 
 	_crash.register_user_action("crown_grid_hint_used")
 
@@ -383,7 +394,6 @@ func _on_hint() -> void:
 			"rows": hint_rows,
 		})
 
-	_update_button_states()
 	if result.game_won:
 		_handle_win()
 	else:
@@ -392,6 +402,8 @@ func _on_hint() -> void:
 
 func _on_pause() -> void:
 	_is_paused = toggle_pause_ui(_is_paused, pause_button, board, "crown_grid_pause_toggled")
+	%Paused.visible = _is_paused
+	_update_button_states()
 
 
 func _on_back() -> void:
@@ -439,10 +451,8 @@ func _handle_win() -> void:
 		"hints_used": logic.hints_used,
 	})
 
-	var cs := board._get_cell_size()
-	var origin := board._get_grid_origin()
-	var center := origin + Vector2(cs * logic.size * 0.5, cs * logic.size * 0.5)
-	play_board_win_celebration(board, center, is_new_best, Color(1.5, 1.2, 0.0), cs * 7.0)
+	var grid := board.grid_rect()
+	play_board_win_celebration(board, grid.get_center(), is_new_best, Color(1.5, 1.2, 0.0), board._get_cell_size() * 7.0)
 	var t := get_tree().create_timer(0.5)
 	t.timeout.connect(_show_win_dialog)
 
@@ -467,15 +477,60 @@ func _restart_same_tier() -> void:
 # ---------------------------------------------------------------------------
 
 func _update_button_states() -> void:
-	undo_button.disabled = not logic.can_undo()
-	redo_button.disabled = not logic.can_redo()
-	hint_button.disabled = logic.is_completed
+	var active := _should_tick_timer()
+	var editing := _can_edit()
+	pause_button.disabled = not _is_initialized() or logic.is_completed
+	%FirstTool.disabled = not active
+	inspect_button.disabled = not active
+	undo_button.disabled = not editing or not logic.can_undo()
+	redo_button.disabled = not editing or not logic.can_redo()
+	hint_button.disabled = not editing
+	regions.queue_redraw()
+	if _is_paused:
+		status.text = "Tap Resume to continue."
+	elif not _is_initialized():
+		status.text = ""
+	elif logic.is_completed:
+		status.text = "All crowns placed!"
+	elif inspect_button.button_pressed:
+		var region := board.inspected_region
+		if region < 0:
+			status.text = "Tap a square to trace its region."
+		else:
+			var squares := logic.regions.count(region)
+			var crowns := _region_counts[region]
+			status.text = "Region %d  ·  %d %s  ·  %d %s" % [region + 1, squares,
+					"square" if squares == 1 else "squares", crowns, "crown" if crowns == 1 else "crowns"]
+	elif not board.violation_cells.is_empty():
+		status.text = "Outlined crowns conflict. Tap one to clear it."
+	else:
+		status.text = "Tap for X, twice for a crown. Drag to mark."
 
 
-func _apply_panel_theme() -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = AppTheme.get_color("background")
-	add_theme_stylebox_override("panel", style)
+func _on_inspect_toggled(_enabled: bool) -> void:
+	board.inspected_region = -1
+	_update_button_states()
+
+
+func _draw_regions() -> void:
+	if not _is_initialized() or _is_paused:
+		return
+	var step := minf(29, regions.size.x / logic.size)
+	var side := minf(21, step - 4)
+	for r in logic.size:
+		var center := Vector2(regions.size.x - (logic.size - r - 0.5) * step, regions.size.y * 0.5)
+		var rect := Rect2(center - Vector2.ONE * side * 0.5, Vector2.ONE * side)
+		var gem := MenuStyle.panel(CrownGridBoard.REGION_PALETTE[r], 6, Color("ffffff66"))
+		if r == board.inspected_region:
+			gem.set_border_width_all(2)
+			gem.border_color = Color.WHITE
+		regions.draw_style_box(gem, rect)
+		if _region_counts[r] == 1:
+			regions.draw_polyline([center + Vector2(-0.24, 0) * side, center + Vector2(-0.06, 0.2) * side,
+					center + Vector2(0.24, -0.22) * side], Color("191630"), 1.8, true)
+		elif _region_counts[r] > 1:
+			regions.draw_string(get_theme_default_font(), rect.position + Vector2(0, side * 0.8),
+					"!", HORIZONTAL_ALIGNMENT_CENTER, side, int(side * 0.9), Color("191630"))
 
 
 # ---------------------------------------------------------------------------

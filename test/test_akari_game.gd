@@ -94,6 +94,31 @@ func test_size_selection_launch_and_mouse_touch_input() -> void:
 	assert_eq(logic.cells[index], AkariLogic.MARK)
 
 
+func test_replay_light_crosses_marks_but_stops_at_walls_and_clears_on_seek() -> void:
+	var tiles := PackedInt32Array()
+	tiles.resize(25)
+	tiles.fill(AkariPuzzle.OPEN)
+	tiles[13] = AkariPuzzle.WALL
+	var logic := AkariLogic.new(AkariPuzzle.new(5, tiles))
+	logic.toggle(2)
+	logic.toggle(12, true)
+	var initial := logic.board_state()
+	var player := AkariReplayAdapter.new()
+	var board := player.setup_playback(initial) as AkariBoard
+	add_child_autofree(board)
+	player.reset_to_state(initial, board)
+	var frame := {"input_event": {"type": "cell_changed", "payload": {"index": 10, "value": AkariLogic.BULB}}}
+	player.apply_frame(frame, board)
+	board._tween.custom_step(0.1)
+	var rays: PackedVector2Array = board._surface.get_shader_parameter("rays")
+	assert_eq(rays[12], Vector2(2, 2), "Two beams meet on the marked square")
+	assert_eq(rays[14].x, AkariBoard.UNLIT, "No horizontal beam beyond the wall")
+	player.reset_to_state(initial, board)
+	rays = board._surface.get_shader_parameter("rays")
+	assert_eq(rays[12], Vector2(AkariBoard.UNLIT, 2))
+	assert_eq(board._surface.get_shader_parameter("pulse"), 0.0)
+
+
 func test_save_rejects_invalid_tiles_history_and_finished_games() -> void:
 	var logic := AkariLogic.new(AkariGenerator.generate(7, 42))
 	var solution := logic.puzzle.solve()
