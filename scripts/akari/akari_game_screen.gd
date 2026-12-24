@@ -37,10 +37,6 @@ func _should_tick_timer() -> bool:
 
 func _apply_game_theme() -> void:
 	%Layout.apply_theme()
-	%Clues.add_theme_color_override("font_color", Color.WHITE)
-	%Clues.add_theme_font_override("font", MenuStyle.bold())
-	%LightMeter.add_theme_stylebox_override("background", MenuStyle.panel(Color("ffffff38"), 3))
-	%LightMeter.add_theme_stylebox_override("fill", MenuStyle.panel(Color("ffdf93"), 3))
 
 
 func _on_game_screen_ready() -> void:
@@ -190,10 +186,8 @@ func _refresh_controls() -> void:
 	mark_button.disabled = not active
 	if logic == null:
 		return
-	%Progress.text = "Lit  %d / %d" % [logic.lit_count, logic.open_count]
-	%LightMeter.max_value = logic.open_count
-	%LightMeter.value = logic.lit_count
-	%Clues.text = "Clues  %d / %d" % [logic.matched_count, logic.clue_count]
+	%Layout.set_progress("Lit  %d / %d" % [logic.lit_count, logic.open_count],
+			logic.lit_count, logic.open_count, "Clues  %d / %d" % [logic.matched_count, logic.clue_count])
 	if is_paused:
 		status.text = "Tap Resume to continue."
 	elif logic.is_completed:

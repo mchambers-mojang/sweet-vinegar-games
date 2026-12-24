@@ -1,5 +1,5 @@
 class_name ShikakuBoard
-extends Control
+extends GlassBoard
 
 ## The Shikaku grid UI — draws grid lines, anchors (area/shape clues), and placed rectangles.
 ## Accepts generalized anchor dictionaries { Vector2i -> {area: int, shape: int} }
@@ -7,6 +7,7 @@ extends Control
 
 signal rectangle_placed(rect: Rect2i)
 signal rectangle_tapped(index: int)
+signal preview_changed(span: Vector2i)
 
 var grid_width: int = 10
 var grid_height: int = 10
@@ -34,23 +35,10 @@ var _drag_start: Vector2i = Vector2i(-1, -1)
 var _drag_end: Vector2i = Vector2i(-1, -1)
 var _drag_preview: Rect2i = Rect2i()
 
-# Drawing constants
-const LINE_WIDTH := 1.0
-const BORDER_WIDTH := 2.0
-const RECT_BORDER := 2.0
-## Highlight color for wrong (contradiction) placements.
-const ERROR_COLOR := Color(1.0, 0.35, 0.35, 0.45)
-
-# Color palette for auto-coloring rectangles
+const ERROR_COLOR := Color("ff8c87")
 const PALETTE: Array[Color] = [
-	Color(0.6, 0.8, 1.0, 0.35),    # Light blue
-	Color(1.0, 0.85, 0.6, 0.35),   # Light orange
-	Color(0.7, 1.0, 0.7, 0.35),    # Light green
-	Color(1.0, 0.7, 0.7, 0.35),    # Light red
-	Color(0.85, 0.7, 1.0, 0.35),   # Light purple
-	Color(1.0, 1.0, 0.65, 0.35),   # Light yellow
-	Color(0.65, 1.0, 0.9, 0.35),   # Light teal
-	Color(1.0, 0.75, 0.85, 0.35),  # Light pink
+	Color("6ae6c5"), Color("ffcf62"), Color("75c7ff"), Color("c1e760"),
+	Color("c1a9ff"), Color("ffad68"), Color("86efff"), Color("ffa8cf"),
 ]
 
 var _color_index: int = 0
@@ -59,8 +47,8 @@ var _full_anchor_description: String = ""
 
 
 func _ready() -> void:
+	super()
 	add_to_group("debug_grid_source")
-	mouse_filter = Control.MOUSE_FILTER_STOP
 
 
 ## Set up the board with generalized anchors or a legacy numbers dict.
@@ -68,6 +56,7 @@ func _ready() -> void:
 func setup(w: int, h: int, a: Dictionary) -> void:
 	grid_width = w
 	grid_height = h
+	_setup_tiles(w, h, Color("104651"))
 	anchors = _normalize_anchors(a)
 	placed_rects.clear()
 	rect_colors.clear()
@@ -196,16 +185,11 @@ func refresh_error_state(wrong_rects: Array[Rect2i]) -> void:
 
 
 func _get_cell_size() -> float:
-	var available_w := size.x - BORDER_WIDTH * 2
-	var available_h := size.y - BORDER_WIDTH * 2
-	return minf(available_w / grid_width, available_h / grid_height)
+	return grid_rect().size.x / grid_width
 
 
 func _get_grid_origin() -> Vector2:
-	var cell_size := _get_cell_size()
-	var grid_w := cell_size * grid_width
-	var grid_h := cell_size * grid_height
-	return Vector2((size.x - grid_w) / 2.0, (size.y - grid_h) / 2.0)
+	return grid_rect().position
 
 
 func get_cell_screen_rect(col: int, row: int) -> Rect2:
@@ -284,6 +268,8 @@ func _gui_input(event: InputEvent) -> void:
 		return
 
 	if pressed:
+		if not grid_rect().has_point(pos):
+			return
 		var cell := _pos_to_cell(pos)
 		var tapped_idx := _find_rect_at(cell)
 		if tapped_idx >= 0:
@@ -306,6 +292,7 @@ func _gui_input(event: InputEvent) -> void:
 			if _drag_preview.size.x > 1 or _drag_preview.size.y > 1 or not is_touch:
 				rectangle_placed.emit(_drag_preview)
 		_drag_preview = Rect2i()
+		preview_changed.emit(Vector2i.ZERO)
 		queue_redraw()
 		accept_event()
 
@@ -344,7 +331,10 @@ func _update_drag_preview() -> void:
 	var max_c := maxi(_drag_start.x, _drag_end.x)
 	var min_r := mini(_drag_start.y, _drag_end.y)
 	var max_r := maxi(_drag_start.y, _drag_end.y)
-	_drag_preview = Rect2i(min_c, min_r, max_c - min_c + 1, max_r - min_r + 1)
+	var preview := Rect2i(min_c, min_r, max_c - min_c + 1, max_r - min_r + 1)
+	if preview != _drag_preview:
+		_drag_preview = preview
+		preview_changed.emit(preview.size)
 
 
 func add_rect(rect: Rect2i) -> void:
@@ -379,121 +369,79 @@ func is_fully_covered() -> bool:
 
 
 func _draw() -> void:
-	var cell_size := _get_cell_size()
+	var side := _get_cell_size()
+	if side < 1.0:
+		return
 	var origin := _get_grid_origin()
-	var tm := AppTheme
-	var bg_color := tm.get_color("cell_background")
-	var line_color := tm.get_color("text_given")
-	var grid_rect := Rect2(origin, Vector2(cell_size * grid_width, cell_size * grid_height))
-
-	# Background
-	draw_rect(grid_rect, bg_color)
-
-	# Placed rectangles (fill)
-	for i in range(placed_rects.size()):
+	for i in placed_rects.size():
 		var rect := placed_rects[i]
-		var color: Color
-		if i < rect_is_wrong.size() and rect_is_wrong[i]:
-			color = ERROR_COLOR
-		else:
-			color = rect_colors[i]
-		var draw_rect_pos := origin + Vector2(rect.position.x * cell_size, rect.position.y * cell_size)
-		var draw_rect_size := Vector2(rect.size.x * cell_size, rect.size.y * cell_size)
-		draw_rect(Rect2(draw_rect_pos, draw_rect_size), color)
-
-	# Placed rectangles (border)
-	var neon_mode := tm.is_neon
-	for i in range(placed_rects.size()):
-		var border_rect := placed_rects[i]
-		var border_color := rect_colors[i]
-		border_color.a = 0.9
-		if neon_mode:
-			border_color = Color(border_color.r * 3.0, border_color.g * 3.0, border_color.b * 3.0, 0.9)
-		var border_rect_pos := origin + Vector2(border_rect.position.x * cell_size, border_rect.position.y * cell_size)
-		var border_rect_size := Vector2(border_rect.size.x * cell_size, border_rect.size.y * cell_size)
-		var bw := RECT_BORDER if not neon_mode else 1.5
-		draw_rect(Rect2(border_rect_pos, Vector2(border_rect_size.x, bw)), border_color)
-		draw_rect(Rect2(border_rect_pos + Vector2(0, border_rect_size.y - bw), Vector2(border_rect_size.x, bw)), border_color)
-		draw_rect(Rect2(border_rect_pos, Vector2(bw, border_rect_size.y)), border_color)
-		draw_rect(Rect2(border_rect_pos + Vector2(border_rect_size.x - bw, 0), Vector2(bw, border_rect_size.y)), border_color)
-		if neon_mode:
-			var border_glow := Color(border_color.r * 0.3, border_color.g * 0.3, border_color.b * 0.3, 0.25)
-			draw_rect(Rect2(border_rect_pos - Vector2(2, 2), border_rect_size + Vector2(4, 4)), border_glow, false, 3.0)
-
-	# Drag preview
-	if _dragging and _drag_preview.size.x > 0:
-		var preview_pos := origin + Vector2(_drag_preview.position.x * cell_size, _drag_preview.position.y * cell_size)
-		var preview_size := Vector2(_drag_preview.size.x * cell_size, _drag_preview.size.y * cell_size)
-		var preview_color := Color(0.5, 0.8, 1.0, 0.25)
-		draw_rect(Rect2(preview_pos, preview_size), preview_color)
-		var pb := Color(0.5, 0.8, 1.0, 0.7)
-		draw_rect(Rect2(preview_pos, Vector2(preview_size.x, 2)), pb)
-		draw_rect(Rect2(preview_pos + Vector2(0, preview_size.y - 2), Vector2(preview_size.x, 2)), pb)
-		draw_rect(Rect2(preview_pos, Vector2(2, preview_size.y)), pb)
-		draw_rect(Rect2(preview_pos + Vector2(preview_size.x - 2, 0), Vector2(2, preview_size.y)), pb)
-
-	# Grid lines
-	var grid_line_color := line_color.darkened(0.5)
-	if neon_mode:
-		grid_line_color = Color(0.15, 0.1, 0.35)
-	for c in range(grid_width + 1):
-		var x := origin.x + c * cell_size
-		draw_line(Vector2(x, origin.y), Vector2(x, origin.y + grid_height * cell_size), grid_line_color, LINE_WIDTH)
-	for r in range(grid_height + 1):
-		var y := origin.y + r * cell_size
-		draw_line(Vector2(origin.x, y), Vector2(origin.x + grid_width * cell_size, y), grid_line_color, LINE_WIDTH)
-
-	# Border
-	var border_col := line_color
-	if neon_mode:
-		border_col = Color(0.0, 1.5, 1.5)
-	draw_rect(grid_rect, border_col, false, BORDER_WIDTH)
-	if neon_mode:
-		var outline_glow := Color(0.0, 0.6, 0.6, 0.25)
-		draw_rect(Rect2(origin - Vector2(3, 3), Vector2(cell_size * grid_width + 6, cell_size * grid_height + 6)), outline_glow, false, 5.0)
-
-	# Anchor clues (area numbers and/or shape icons)
-	var font := ThemeDB.fallback_font
-	var text_color := tm.get_color("text_given")
-	for pos in anchors.keys():
+		var bounds := Rect2(origin + Vector2(rect.position) * side, Vector2(rect.size) * side)
+		_draw_block(bounds, side, rect_colors[i], rect_is_wrong[i])
+	if _dragging:
+		var preview := Rect2(origin + Vector2(_drag_preview.position) * side, Vector2(_drag_preview.size) * side)
+		var outline := MenuStyle.panel(Color("6bfceb50"), roundi(side * 0.12), Color("98fff1"))
+		outline.set_border_width_all(2)
+		draw_style_box(outline, preview.grow(-1))
+	for pos: Vector2i in anchors:
 		var anchor: Dictionary = anchors[pos]
-		var anchor_area: int = int(anchor.get("area", 0))
-		var anchor_shape: int = int(anchor.get("shape", ShikakuLogic.SHAPE_ABSENT))
-		var has_area := anchor_area > 0
-		var has_shape := anchor_shape != ShikakuLogic.SHAPE_ABSENT
-		var cell_origin := origin + Vector2(pos.x * cell_size, pos.y * cell_size)
+		var area := int(anchor.get("area", 0))
+		var shape := int(anchor.get("shape", ShikakuLogic.SHAPE_ABSENT))
+		var ink := Color("08223c") if _find_rect_at(pos) >= 0 else Color.WHITE
+		var center := origin + (Vector2(pos) + Vector2.ONE * 0.5) * side
+		var both := area > 0 and shape != ShikakuLogic.SHAPE_ABSENT
+		if area > 0:
+			_draw_label(str(area), center - Vector2.DOWN * side * (0.15 if both else 0.0),
+					side * (0.4 if both else 0.54), ink)
+		if shape != ShikakuLogic.SHAPE_ABSENT:
+			_draw_shape(shape, center + Vector2.DOWN * side * (0.2 if both else 0.0),
+					side * (0.6 if both else 1.0), ink)
 
-		if has_area and not has_shape:
-			# Area only: full-size number centered in cell.
-			var font_size := int(cell_size * 0.55)
-			var text := str(anchor_area)
-			var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
-			var text_pos := cell_origin + (Vector2(cell_size, cell_size) - text_size) / 2.0
-			text_pos.y += text_size.y * 0.85
-			draw_string(font, text_pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
-		elif has_shape and not has_area:
-			# Shape only: large shape icon centered in cell.
-			var font_size := int(cell_size * 0.55)
-			var icon := str(ShikakuLogic.SHAPE_ICONS.get(anchor_shape, "?"))
-			var text_size := font.get_string_size(icon, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
-			var text_pos := cell_origin + (Vector2(cell_size, cell_size) - text_size) / 2.0
-			text_pos.y += text_size.y * 0.85
-			draw_string(font, text_pos, icon, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
-		elif has_area and has_shape:
-			# Both: area number in top half, shape icon in bottom half (smaller font).
-			var font_size := int(cell_size * 0.38)
-			var area_text := str(anchor_area)
-			var shape_icon := str(ShikakuLogic.SHAPE_ICONS.get(anchor_shape, "?"))
-			# Area number (upper portion of cell)
-			var area_size := font.get_string_size(area_text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
-			var area_pos := cell_origin + Vector2((cell_size - area_size.x) / 2.0, cell_size * 0.05)
-			area_pos.y += area_size.y
-			draw_string(font, area_pos, area_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
-			# Shape icon (lower portion of cell)
-			var icon_size := font.get_string_size(shape_icon, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
-			var icon_pos := cell_origin + Vector2((cell_size - icon_size.x) / 2.0, cell_size * 0.52)
-			icon_pos.y += icon_size.y
-			draw_string(font, icon_pos, shape_icon, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
+
+func _draw_block(bounds: Rect2, side: float, color: Color, wrong: bool) -> void:
+	var block := bounds.grow(-maxf(1.3, side * 0.035))
+	var fill := ERROR_COLOR if wrong else color
+	var box := MenuStyle.panel(fill, roundi(side * 0.12), fill.lightened(0.65))
+	box.border_width_bottom = maxi(2, roundi(side * 0.095))
+	draw_style_box(box, block)
+	var face := block.grow(-side * 0.055)
+	var right := Vector2.RIGHT * face.size.x
+	var down := Vector2.DOWN * face.size.y
+	draw_polygon([face.position, face.position + right, face.end, face.position + down],
+			[Color("ffffff40"), Color.TRANSPARENT, Color("09264636"), Color.TRANSPARENT])
+	for i in range(1, roundi(bounds.size.x / side)):
+		var x := bounds.position.x + i * side
+		draw_line(Vector2(x, block.position.y), Vector2(x, block.end.y), Color("0f304633"))
+	for i in range(1, roundi(bounds.size.y / side)):
+		var y := bounds.position.y + i * side
+		draw_line(Vector2(block.position.x, y), Vector2(block.end.x, y), Color("0f304633"))
+	if wrong:
+		var x := block.position.x + side * 0.08
+		while x < block.end.x - side * 0.15:
+			var start := Vector2(x, block.position.y + side * 0.15)
+			draw_line(start, start + Vector2(0.11, -0.11) * side, Color("991337"), side * 0.07, true)
+			x += side * 0.24
+
+
+func _draw_label(text: String, center: Vector2, height: float, ink: Color) -> void:
+	var font := get_theme_default_font()
+	var px := maxi(1, roundi(height))
+	var offset := Vector2(-height, (font.get_ascent(px) - font.get_descent(px)) * 0.5)
+	draw_string(font, center + offset, text, HORIZONTAL_ALIGNMENT_CENTER, 2.0 * height, px, ink)
+
+
+func _draw_shape(shape: int, center: Vector2, side: float, ink: Color) -> void:
+	var stroke := maxf(1.3, side * 0.062)
+	if shape == ShikakuLogic.SHAPE_ANY:
+		_draw_label("?", center, side * 0.56, ink)
+	elif shape == ShikakuLogic.SHAPE_SQUARE:
+		draw_rect(Rect2(center - Vector2.ONE * side * 0.18, Vector2.ONE * side * 0.36), ink, false, stroke, true)
+	else:
+		var arrow := (Vector2.DOWN if shape == ShikakuLogic.SHAPE_TALL else Vector2.RIGHT) * side * 0.24
+		draw_line(center - arrow, center + arrow, ink, stroke, true)
+		for tip: Vector2 in [arrow, -arrow]:
+			var wing := tip.orthogonal() * 0.52
+			var base := center + tip * 0.48
+			draw_polyline([base - wing, center + tip, base + wing], ink, stroke, true)
 
 
 ## Flash all cells for win celebration

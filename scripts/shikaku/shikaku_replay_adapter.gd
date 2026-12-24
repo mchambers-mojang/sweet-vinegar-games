@@ -5,9 +5,6 @@ class_name ShikakuReplayAdapter extends GameReplayAdapter
 ## Supports both Standard and Shapes modes; migrates legacy replays that only
 ## recorded 'numbers' to area-only anchors.
 
-const _BoardScript := preload("res://scripts/shikaku/shikaku_board.gd")
-
-
 func get_initial_state(replay: Dictionary) -> Dictionary:
 	var initial_state := super.get_initial_state(replay)
 
@@ -62,8 +59,8 @@ func get_initial_state(replay: Dictionary) -> Dictionary:
 
 
 func setup_playback(_initial_state: Dictionary) -> Control:
-	var board := Control.new()
-	board.set_script(_BoardScript)
+	var board := ShikakuBoard.new()
+	board.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return board
 
 

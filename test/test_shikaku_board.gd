@@ -40,6 +40,27 @@ func test_setup_empty_rects() -> void:
 	assert_eq(board.placed_rects.size(), 0)
 
 
+func test_reverse_drag_previews_dimensions_without_placing_until_release() -> void:
+	var spans: Array[Vector2i] = []
+	var placements: Array[Rect2i] = []
+	board.preview_changed.connect(func(span: Vector2i) -> void: spans.append(span))
+	board.rectangle_placed.connect(func(rect: Rect2i) -> void: placements.append(rect))
+	var tap := InputEventScreenTouch.new()
+	tap.position = board.get_cell_center(2, 1)
+	tap.pressed = true
+	board._gui_input(tap)
+	var drag := InputEventScreenDrag.new()
+	drag.position = board.get_cell_center(0, 0)
+	board._gui_input(drag)
+	assert_eq(spans.back(), Vector2i(3, 2))
+	assert_true(placements.is_empty())
+	tap.position = drag.position
+	tap.pressed = false
+	board._gui_input(tap)
+	assert_eq(placements, [Rect2i(0, 0, 3, 2)])
+	assert_eq(spans.back(), Vector2i.ZERO)
+
+
 # --- Legacy format auto-detection ---
 
 func test_setup_legacy_int_format() -> void:

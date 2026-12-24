@@ -2,12 +2,13 @@ class_name GlassBoard
 extends Control
 
 ## The glass sits behind the pieces. Drawing, hit testing and replay previews
-## all use the same square, even when the host control isn't square.
+## all use the same grid, even when the host control isn't square.
 var _surface := ShaderMaterial.new()
 var _tray := Panel.new()
+var _dimensions := Vector2.ONE
 
 
-func _init(shader: Shader) -> void:
+func _init(shader: Shader = preload("res://shaders/tile_grid.gdshader")) -> void:
 	_surface.shader = shader
 	_tray.show_behind_parent = true
 	_tray.mouse_filter = MOUSE_FILTER_IGNORE
@@ -38,8 +39,17 @@ func _apply_glass_theme() -> void:
 
 
 func grid_rect() -> Rect2:
-	var extent := Vector2.ONE * maxf(0.0, minf(size.x, size.y) - 6.0)
+	var available := (size - Vector2.ONE * 6.0) / _dimensions
+	var extent := _dimensions * maxf(0.0, minf(available.x, available.y))
 	return Rect2((size - extent) * 0.5, extent)
+
+
+func _setup_tiles(columns: int, rows: int, tint: Color) -> void:
+	_dimensions = Vector2(columns, rows)
+	_surface.set_shader_parameter("dimensions", _dimensions)
+	_surface.set_shader_parameter("tint", tint)
+	_layout_glass()
+	_tray.show()
 
 
 func _layout_glass() -> void:

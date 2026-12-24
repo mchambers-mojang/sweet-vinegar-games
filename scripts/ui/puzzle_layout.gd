@@ -3,6 +3,7 @@ extends Container
 ## Keep the board square and the controls within thumb reach in portrait.
 ## Wide screens put the same controls beside the board without reparenting it.
 @export var scenery: Texture2D
+@export var accent := Color("ffdf93")
 
 
 func _notification(what: int) -> void:
@@ -36,11 +37,11 @@ func _notification(what: int) -> void:
 
 
 func _draw() -> void:
+	if not scenery:
+		return
 	var page := Rect2(-global_position, owner.size)
 	var bg := Color("0e0b24") if MenuStyle.neon() else MenuStyle.background()
 	draw_rect(page, bg)
-	if not scenery:
-		return
 	var sky := Rect2(page.position, Vector2(page.size.x, page.size.y * 0.46))
 	var source := scenery.get_size()
 	var crop := sky.size / maxf(sky.size.x / source.x, sky.size.y / source.y)
@@ -54,12 +55,21 @@ func _draw() -> void:
 			[Color(bg, 0), Color(bg, 0), bg, bg])
 
 
+func set_progress(label: String, current: int, total: int, detail := "") -> void:
+	%Progress.text = label
+	%ProgressMeter.visible = true
+	%ProgressMeter.max_value = total
+	%ProgressMeter.value = current
+	%ProgressDetail.visible = not detail.is_empty()
+	%ProgressDetail.text = detail
+
+
 func apply_theme() -> void:
-	var key := Color("ffdf93") if MenuStyle.neon() else MenuStyle.accent()
+	var key := accent if MenuStyle.neon() else MenuStyle.accent()
 	var ink := MenuStyle.ink()
 	%Header.modulate = MenuStyle.content_tint()
 	%Deck.modulate = MenuStyle.content_tint()
-	for label: Label in [%Title, %TimerLabel, %Progress]:
+	for label: Label in [%Title, %TimerLabel, %Progress, %ProgressDetail]:
 		label.add_theme_color_override("font_color", Color.WHITE)
 	for label: Label in [%TimerLabel, %Title]:
 		label.add_theme_color_override("font_outline_color", Color("0d0a25aa"))
@@ -73,6 +83,8 @@ func apply_theme() -> void:
 	panel.content_margin_left = 14
 	panel.content_margin_right = 14
 	%ProgressPanel.add_theme_stylebox_override("panel", panel)
+	%ProgressMeter.add_theme_stylebox_override("background", MenuStyle.panel(Color("ffffff38"), 3))
+	%ProgressMeter.add_theme_stylebox_override("fill", MenuStyle.panel(accent, 3))
 	%Status.add_theme_color_override("font_color", MenuStyle.muted())
 	%Paused.add_theme_color_override("font_color", ink)
 	for btn: Button in %Tools.get_children():
@@ -89,6 +101,7 @@ func apply_theme() -> void:
 		var align := _center_tool.bind(btn)
 		if not btn.resized.is_connected(align):
 			btn.resized.connect(align)
+			btn.minimum_size_changed.connect(align)
 		_center_tool(btn)
 	for btn: Button in %Actions.get_children():
 		btn.expand_icon = true

@@ -25,7 +25,6 @@ var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 
 # Node references
 @onready var board: ShikakuBoard = %ShikakuBoard
-@onready var size_label: Label = %SizeLabel
 @onready var undo_button: Button = %UndoButton
 @onready var redo_button: Button = %RedoButton
 @onready var hint_button: Button = %HintButton
@@ -83,12 +82,13 @@ func _get_crash_state() -> Dictionary:
 
 
 func _apply_game_theme() -> void:
-	_apply_theme()
+	%Layout.apply_theme()
 
 
 func _on_game_screen_ready() -> void:
 	board.rectangle_placed.connect(_on_rectangle_placed)
 	board.rectangle_tapped.connect(_on_rectangle_tapped)
+	board.preview_changed.connect(_show_dimensions)
 	undo_button.pressed.connect(_on_undo)
 	redo_button.pressed.connect(_on_redo)
 	hint_button.pressed.connect(_on_hint)
@@ -194,7 +194,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 	for rect in logic.placed_rects:
 		board.add_rect(rect)
 	_refresh_error_display()
-	size_label.text = SIZE_NAMES.get(grid_width, "%dx%d" % [grid_width, grid_height])
+	%Title.text = "Shikaku  ·  %d×%d" % [grid_width, grid_height]
 	_update_button_states()
 
 
@@ -378,6 +378,8 @@ func _refresh_error_display() -> void:
 
 func _on_pause() -> void:
 	is_paused = toggle_pause_ui(is_paused, pause_button, board, "shikaku_pause_toggled")
+	%Paused.visible = is_paused
+	_update_button_states()
 
 
 func _on_back() -> void:
@@ -461,15 +463,31 @@ func _restart_same_game() -> void:
 
 
 func _update_button_states() -> void:
-	undo_button.disabled = not logic.can_undo()
-	redo_button.disabled = not logic.can_redo()
-	hint_button.disabled = not logic.can_hint()
+	var active := _is_initialized() and _should_tick_timer()
+	pause_button.disabled = not _is_initialized() or logic.is_completed
+	undo_button.disabled = not active or not logic.can_undo()
+	redo_button.disabled = not active or not logic.can_redo()
+	hint_button.disabled = not active or not logic.can_hint()
+	if not _is_initialized():
+		return
+	var covered := 0
+	for rect in logic.placed_rects:
+		covered += rect.get_area()
+	var total := grid_width * grid_height
+	var variant := "Shapes" if mode == ShikakuLogic.RULE_SET_SHAPES else "Classic"
+	%Layout.set_progress("%d / %d covered" % [covered, total], covered, total, variant)
+	_show_dimensions(Vector2i.ZERO)
 
 
-func _apply_theme() -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = AppTheme.get_color("background")
-	add_theme_stylebox_override("panel", style)
+func _show_dimensions(span: Vector2i) -> void:
+	if is_paused:
+		%Status.text = "Tap Resume to continue."
+	elif span != Vector2i.ZERO:
+		%Status.text = "%d × %d  =  %d" % [span.x, span.y, span.x * span.y]
+	elif board.rect_is_wrong.has(true):
+		%Status.text = "Tap a striped rectangle to remove it."
+	else:
+		%Status.text = "Drag around one clue. Tap a rectangle to remove it."
 
 
 func _cheat_place_one() -> void:
@@ -482,6 +500,7 @@ func _cheat_place_one() -> void:
 		if not result.valid:
 			continue
 		board.add_rect(rect)
+		_update_button_states()
 		_sound.play_place()
 		if result.game_won:
 			_handle_win()

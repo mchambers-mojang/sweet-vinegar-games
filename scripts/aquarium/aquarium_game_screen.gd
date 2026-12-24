@@ -35,43 +35,14 @@ func _can_play() -> bool:
 
 
 func _apply_game_theme() -> void:
+	%Layout.apply_theme()
 	var ocean := %Ocean.material as ShaderMaterial
 	ocean.set_shader_parameter("background", AppTheme.get_color("background"))
 	ocean.set_shader_parameter("light_mode", not AppTheme.is_dark)
-	var ink := Color("e5f7ff") if AppTheme.is_dark else Color("082e47")
-	var secondary := Color("99ccd9") if AppTheme.is_dark else Color("2d5365")
-	if AppTheme.is_neon:
-		ink = ink.darkened(0.12)
-	for label: Label in [%Title, timer_label]:
-		label.add_theme_color_override("font_color", ink)
-	for label: Label in [%Guide, %SizeLabel, %StatusLabel]:
-		label.add_theme_color_override("font_color", secondary)
-	AppTheme.apply_icon(undo_button, "undo", true)
-	AppTheme.apply_icon(redo_button, "redo", true)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("103e56") if AppTheme.is_dark else Color("eafaff")
-	style.set_corner_radius_all(16)
-	style.set_content_margin_all(10)
-	style.set_border_width_all(1)
-	style.border_color = Color(secondary, 0.27)
-	var hover := style.duplicate() as StyleBoxFlat
-	hover.bg_color = style.bg_color.lerp(secondary, 0.22)
-	var disabled := style.duplicate() as StyleBoxFlat
-	disabled.bg_color = Color(style.bg_color, 0.4)
-	disabled.border_color.a = 0.1
-	for button in %TopBar.get_children() + [undo_button, redo_button]:
-		if not button is Button:
-			continue
-		button.custom_minimum_size = button.custom_minimum_size.max(Vector2(44, 44))
-		button.add_theme_stylebox_override("normal", style)
-		button.add_theme_stylebox_override("hover", hover)
-		button.add_theme_stylebox_override("pressed", hover)
-		button.add_theme_stylebox_override("disabled", disabled)
-		for state in ["normal", "hover", "pressed", "disabled", "focus"]:
-			var color := Color(secondary, 0.55) if state == "disabled" else ink
-			var text_key := "font_color" if state == "normal" else "font_%s_color" % state
-			button.add_theme_color_override(text_key, color)
-			button.add_theme_color_override("icon_%s_color" % state, color)
+	if not AppTheme.is_dark:
+		for label: Label in [%Title, timer_label]:
+			label.add_theme_color_override("font_color", Color("082e47"))
+			label.add_theme_constant_override("outline_size", 0)
 
 
 func _on_game_screen_ready() -> void:
@@ -132,11 +103,11 @@ func _get_crash_state() -> Dictionary:
 func _setup_game(saved_data: Dictionary) -> void:
 	var puzzle := saved_data if not saved_data.is_empty() else AquariumGenerator.generate(_size, random_seed)
 	if puzzle.is_empty():
-		%StatusLabel.text = "Couldn't build a puzzle. Go back and try again."
+		%Status.text = "Couldn't build a puzzle. Go back and try again."
 		return
 	logic.setup(puzzle)
 	board.setup(logic)
-	%SizeLabel.text = "%d×%d" % [_size, _size]
+	%Title.text = "Aquarium  ·  %d×%d" % [_size, _size]
 	_refresh()
 
 
@@ -176,9 +147,7 @@ func _after_move(tank: int) -> void:
 
 func _on_pause() -> void:
 	is_paused = toggle_pause_ui(is_paused, pause_button, board, "aquarium_pause_toggled")
-	pause_button.tooltip_text = pause_button.text
-	pause_button.text = ""
-	pause_button.icon = AppTheme.get_icon("play" if is_paused else "pause")
+	%Paused.visible = is_paused
 	_refresh()
 
 
@@ -200,7 +169,8 @@ func _refresh() -> void:
 			matched += 1
 		if logic.column_counts[i] == logic.column_targets[i]:
 			matched += 1
-	%StatusLabel.text = "Paused" if is_paused else "%d of %d lines matched" % [matched, 2 * _size]
+	%Layout.set_progress("%d / %d lines matched" % [matched, 2 * _size], matched, 2 * _size)
+	%Status.text = "Tap Resume to continue." if is_paused else "Tap dry cells to fill. Tap water to drain."
 	board.queue_redraw()
 
 

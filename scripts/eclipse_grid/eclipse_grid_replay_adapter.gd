@@ -3,16 +3,13 @@ class_name EclipseGridReplayAdapter extends GameReplayAdapter
 ## Replay adapter for Eclipse Grid.
 ## Handles glyph_changed, hint_applied, and game_completed events.
 
-const _BoardScript := preload("res://scripts/eclipse_grid/eclipse_grid_board.gd")
-
-
 func get_initial_state(replay: Dictionary) -> Dictionary:
 	return super.get_initial_state(replay)
 
 
 func setup_playback(initial_state: Dictionary) -> Control:
-	var board := Control.new()
-	board.set_script(_BoardScript)
+	var board := EclipseGridBoard.new()
+	board.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return board
 
 
