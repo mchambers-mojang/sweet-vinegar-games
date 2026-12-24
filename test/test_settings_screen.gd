@@ -186,6 +186,81 @@ func test_game_picker_renders_no_game_specific_section() -> void:
 	assert_null(_find_row_control(screen, "Checkpoint Style"))
 
 
+func _open_order(screen: SettingsScreenScript) -> GameDialog:
+	(_find_row_control(screen, "Game order") as Button).pressed.emit()
+	return screen.find_children("*", "AcceptDialog", true, false).front() as GameDialog
+
+
+func _order_button(dialog: GameDialog, caption: String) -> Button:
+	for button: Button in dialog.find_children("*", "Button", true, false):
+		if button.accessibility_name == caption or button.text == caption:
+			return button
+	return null
+
+
+func test_game_order_moves_favorites_and_only_commits_on_save() -> void:
+	var screen := _open_phone(Scenes.GAME_PICKER)
+	(screen.get_viewport() as SubViewport).size = Vector2i(320, 568)
+	var dialog := _open_order(screen)
+	await wait_process_frames(4)
+	assert_null(_order_button(dialog, "Carom"))
+	var defaults := GameRegistry.default_hub_order()
+	var favorite := _order_button(dialog, "Blockudoku")
+	dialog._scroll.ensure_control_visible(favorite)
+	await wait_process_frames(2)
+	assert_gt(dialog._scroll.scroll_vertical, 0)
+	favorite.pressed.emit()
+	await wait_process_frames(2)
+	assert_eq(dialog._scroll.scroll_vertical, 0)
+	assert_true(_order_button(dialog, "Move Blockudoku up").disabled)
+	var down := _order_button(dialog, "Move Shikaku down")
+	var up := _order_button(dialog, "Move Sudoku up")
+	var shikaku_rank := down.get_parent().get_index()
+	var sudoku_rank := up.get_parent().get_index()
+	down.pressed.emit()
+	up.pressed.emit()
+	assert_eq(_read_persisted_value("hub", "game_order"), defaults)
+	dialog.confirmed.emit()
+	await wait_process_frames(2)
+	var saved: Array = _read_persisted_value("hub", "game_order")
+	assert_eq(saved.front(), "blockudoku")
+	assert_eq(saved.find("shikaku"), shikaku_rank + 1)
+	assert_eq(saved.find("sudoku"), sudoku_rank - 1)
+
+	dialog = _open_order(screen)
+	_order_button(dialog, "Reset").pressed.emit()
+	_order_button(dialog, "Cancel").pressed.emit()
+	await wait_process_frames(2)
+	assert_eq(_read_persisted_value("hub", "game_order"), saved)
+	dialog = _open_order(screen)
+	_order_button(dialog, "Reset").pressed.emit()
+	dialog.confirmed.emit()
+	assert_eq(_read_persisted_value("hub", "game_order"), defaults)
+
+
+func test_game_order_keeps_edits_for_retry_when_saving_fails() -> void:
+	var screen := _open_phone(Scenes.GAME_PICKER)
+	(screen.get_viewport() as SubViewport).size = Vector2i(320, 568)
+	var dialog := _open_order(screen)
+	await wait_process_frames(4)
+	_order_button(dialog, "Blockudoku").pressed.emit()
+	await wait_process_frames(2)
+	dialog._scroll.scroll_vertical = 200
+	# The existing settings file cannot also be a directory.
+	PlatformSettings.save_path = TEST_SETTINGS_PATH.path_join("unwritable.cfg")
+	dialog.confirmed.emit()
+	PlatformSettings.save_path = TEST_SETTINGS_PATH
+	assert_push_error("Cannot save settings")
+	await wait_process_frames(3)
+	assert_true(dialog.visible)
+	assert_true(dialog._scroll.get_global_rect().encloses(dialog._message.get_global_rect()))
+	assert_eq(_read_persisted_value("hub", "game_order"), GameRegistry.default_hub_order())
+	dialog.confirmed.emit()
+	await wait_process_frames(2)
+	assert_false(is_instance_valid(dialog))
+	assert_eq(_read_persisted_value("hub", "game_order").front(), "blockudoku")
+
+
 func test_shortcut_opens_the_game_section_after_layout() -> void:
 	var screen := _open_phone(Scenes.BLOCKUDOKU_MENU)
 	await screen.open_game_options("blockudoku")

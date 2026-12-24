@@ -7,8 +7,9 @@ extends CollectionPage
 ## game-specific settings sections to show); it is not used for navigation.
 
 const Swatch := preload("res://scripts/menu/settings_swatch.gd")
+const GameOrderDialog := preload("res://scripts/menu/game_order_dialog.gd")
 const ICONS := preload("res://assets/icons/settings_rows.svg")
-enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE, SEND, DELETE, RULE, RIPPLE }
+enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE, SEND, DELETE, RULE, RIPPLE, ORDER }
 
 static var return_scene: String = Scenes.SUDOKU_MENU
 
@@ -62,6 +63,10 @@ func _build_appearance(stack: VBoxContainer) -> void:
 	_add_action(card, button, "Customize palette", Icon.PALETTE)
 	button.pressed.connect(SceneTransition.push.bind(Scenes.THEME_EDITOR))
 	button.draw.connect(_draw_palette_preview.bind(button))
+
+	var order := Button.new()
+	_add_action(card, order, "Game order", Icon.ORDER)
+	order.pressed.connect(func() -> void: GameOrderDialog.new().open(self))
 
 
 func _draw_palette_preview(button: Button) -> void:
