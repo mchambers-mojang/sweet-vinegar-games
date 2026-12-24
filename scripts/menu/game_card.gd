@@ -124,6 +124,8 @@ static func save_details(data: Dictionary, config: MenuConfig = null) -> String:
 	var details := "%d×%d" % [w, int(data.get("height", w))] if w > 0 else ""
 	if w > 0 and config and not config.save_size_unit.is_empty():
 		details = "%d %s" % [w, config.save_size_unit]
+	if config and config.game_id == "crown_grid" and data.get("rule_set", 0) == CrownGridLogic.RULE_DOUBLE:
+		details = "Double " + details
 	if data.has("score"):
 		details = "Score: %d" % data.score
 	if PlatformSettings.show_timer and data.has("elapsed_time"):

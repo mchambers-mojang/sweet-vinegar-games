@@ -207,6 +207,8 @@ func _mount_screen(recorder: MockRecorder) -> CrownGridGameScreen:
 
 
 func test_double_menu_launch_and_win_use_separate_difficulty_and_stats() -> void:
+	var original := PlatformSettings.save_path
+	PlatformSettings.save_path = "user://test_crown_grid_launch.cfg"
 	var menu := preload("res://scenes/crown_grid_menu.tscn").instantiate() as CrownGridMenu
 	add_child_autofree(menu)
 	var modes := menu.get_node("%ModeButton") as MenuChoices
@@ -228,6 +230,8 @@ func test_double_menu_launch_and_win_use_separate_difficulty_and_stats() -> void
 	assert_eq(menu._get_current_option_value(), 3)
 	assert_true(classic.visible)
 	assert_false(doubles.visible)
+	DirAccess.remove_absolute(PlatformSettings.save_path)
+	PlatformSettings.save_path = original
 
 	var recorder := MockRecorder.new()
 	var screen := _mount_screen(recorder)

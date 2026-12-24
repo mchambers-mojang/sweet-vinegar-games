@@ -71,6 +71,7 @@ The active (in-progress) replay is snapshotted to `user://active_replay.json` fo
 | Akari        | `scripts/akari/akari_replay_adapter.gd`               |
 | Aquarium     | `scripts/aquarium/aquarium_replay_adapter.gd`         |
 | Blockudoku   | `scripts/blockudoku/blockudoku_replay_adapter.gd`     |
+| Charge Grid  | `scripts/charge_grid/charge_grid_replay_adapter.gd`   |
 | Crown Grid   | `scripts/crown_grid/crown_grid_replay_adapter.gd`     |
 | Domino Weave | `scripts/domino_weave/domino_weave_replay_adapter.gd` |
 | Eclipse Grid | `scripts/eclipse_grid/eclipse_grid_replay_adapter.gd` |
@@ -114,6 +115,15 @@ func get_visual_event_types() -> Array[String]
 
 - Starts from the tank layout, row and column targets, and water levels.
 - Taps, undo, and redo record `level_changed` with the tank and resulting water level. Playback recalculates the wet cells and line counts.
+
+### Charge Grid
+
+- Playback starts from the circuit dimensions and initial values (negative battery capacities, positive numbers and zero for gaps). A command list and cursor restore any progress, including undo and redo history, if recording starts partway through a game.
+- `charge_moved` and `hint_applied` specify the source and destination. `board_reset`, `undo_applied` and `redo_applied` rebuild both tiles and battery levels. Previewing a hint alone does not move a number.
+
+### Crown Grid
+
+- Both variants use `crown_grid`. The recorded `rule_set` distinguishes Double Crown from Classic, including boards of the same size. Recordings without `rule_set` use Classic.
 
 ### Domino Weave
 

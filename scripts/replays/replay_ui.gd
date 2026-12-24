@@ -36,6 +36,9 @@ static func details(replay: Dictionary) -> String:
 		"aquarium":
 			if AquariumLogic.SIZE_NAMES.has(width):
 				parts.append(AquariumLogic.SIZE_NAMES[width].get_slice(" ", 0))
+		"crown_grid":
+			if int(state.get("rule_set", final.get("rule_set", 0))) == CrownGridLogic.RULE_DOUBLE:
+				parts.append("Double Crown")
 		"domino_weave":
 			if DominoWeaveLogic.in_range(width, DominoWeaveLogic.MIN_SAVED_TILES, DominoWeaveLogic.MAX_TILES):
 				return "%d tiles" % width

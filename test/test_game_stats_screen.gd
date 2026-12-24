@@ -373,6 +373,8 @@ func test_crown_grid_stats_screen_renders_with_mock_stats() -> void:
 	mock.set_counter("crown_grid", "started_t0", 5)
 	mock.set_counter("crown_grid", "completed_t0", 4)
 	mock.record("crown_grid", {"tier": 0, "time": 42.5})
+	mock.set_counter("crown_grid", "best_double_t0", 96000)
+	mock.record("crown_grid", {"tier": 0, "rule_set": CrownGridLogic.RULE_DOUBLE, "time": 96.0})
 
 	var screen := _mount_stats_screen(CrownGridStatsScript, mock)
 	assert_eq(screen._get_game_id(), "crown_grid")
@@ -380,11 +382,16 @@ func test_crown_grid_stats_screen_renders_with_mock_stats() -> void:
 	assert_eq(screen._get_menu_scene_path(), Scenes.CROWN_GRID_MENU)
 
 	var headers := _collect_headers(screen.stats_list)
-	assert_eq(headers, ["Overall", "Easy (6×6)", "Medium (7×7)", "Hard (8×8)", "Expert (9×9)"])
+	assert_eq(headers, ["Overall", "Classic Easy (6×6)", "Classic Medium (7×7)",
+			"Classic Hard (8×8)", "Classic Expert (9×9)", "Double Crown Easy (8×8)",
+			"Double Crown Medium (9×9)", "Double Crown Hard (10×10)"])
 
 	var rows := _collect_stat_rows(screen.stats_list)
 	assert_eq(_find_row_value(rows, "Total Games"), "5")
 	assert_eq(_find_row_value(rows, "Best Time"), "00:42.50")
+	assert_eq(_find_row_value(rows, "Average Time"), "00:42.50")
+	assert_has(rows, ["Best Time", "01:36.00"])
+	assert_has(rows, ["Average Time", "01:36.00"])
 
 
 func test_domino_weave_stats_group_times_and_counts_by_tray_size() -> void:
@@ -514,6 +521,7 @@ func test_all_packed_stats_scenes_set_title_label_from_display_name() -> void:
 		Scenes.AKARI_STATS: "Akari Statistics",
 		Scenes.AQUARIUM_STATS: "Aquarium Statistics",
 		Scenes.DOMINO_WEAVE_STATS: "Domino Weave Statistics",
+		Scenes.CHARGE_GRID_STATS: "Charge Grid Statistics",
 	}
 	for scene_path in expected.keys():
 		var packed := load(scene_path) as PackedScene

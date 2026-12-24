@@ -158,6 +158,14 @@ func test_domino_weave_replay_describes_the_tray_not_a_square_grid() -> void:
 	assert_eq(ReplayUI.details(replay), "12 tiles")
 
 
+func test_crown_replay_distinguishes_double_from_legacy_classic() -> void:
+	var replay := _make_replay("crowns", "crown_grid")
+	replay.header.initial_state = {"tier": 2, "size": 8}
+	assert_eq(ReplayUI.details(replay), "Hard · 8×8")
+	replay.header.initial_state = {"tier": 0, "size": 8, "rule_set": CrownGridLogic.RULE_DOUBLE}
+	assert_eq(ReplayUI.details(replay), "Double Crown · Easy · 8×8")
+
+
 func test_replay_details_preserve_recorded_combined_sudoku_rules_and_score() -> void:
 	var sudoku := _make_replay("combo", "sudoku")
 	sudoku.header.initial_state = {"rule_set": SudokuVariants.THERMO | SudokuVariants.KROPKI, "difficulty": 1}

@@ -2,7 +2,7 @@ extends GutTest
 
 ## Shared integration tests for the generative logic-games collection release.
 ## Covers the shared registration surfaces wired for Crown Grid, Eclipse Grid,
-## Number Path, Akari, Aquarium and Domino Weave plus Sudoku and Shikaku Modes:
+## Number Path, Akari, Aquarium, Domino Weave and Charge Grid plus puzzle Modes:
 ## Hub registry entries, Scenes constants, replay allowlist/factory parity,
 ## help resources, save coexistence, achievement trigger keys, leaderboard mode
 ## labels/mapping, LaunchParams backward compatibility, and legacy behavior.
@@ -10,7 +10,7 @@ extends GutTest
 const ReplayPlayerScript := preload("res://scripts/replays/replay_player.gd")
 const SudokuStatsScreenScript := preload("res://scripts/sudoku/sudoku_stats_screen.gd")
 
-const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave"]
+const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid"]
 
 const MENU_CONFIGS := {
 	"crown_grid": "res://assets/menu/crown_grid_menu.tres",
@@ -19,6 +19,7 @@ const MENU_CONFIGS := {
 	"akari": "res://assets/menu/akari_menu.tres",
 	"aquarium": "res://assets/menu/aquarium_menu.tres",
 	"domino_weave": "res://assets/menu/domino_weave_menu.tres",
+	"charge_grid": "res://assets/menu/charge_grid_menu.tres",
 }
 
 const EXPECTED_LEADERBOARD_MODES := {
@@ -28,6 +29,7 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"akari": ["5", "7", "9"],
 	"aquarium": ["5", "7", "9", "11"],
 	"domino_weave": ["8", "9", "10", "11", "12"],
+	"charge_grid": ["easy", "medium", "hard"],
 }
 
 
@@ -249,7 +251,8 @@ func test_gallery_mouse_drag_reaches_carom_without_opening_a_game() -> void:
 	viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
 	assert_true(start.button_pressed)
 	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
-	for i in 10:
+	var remaining := card.get_global_rect().end.y - area.end.y
+	for i in ceili(remaining / 46.0):
 		motion = GutInputFactory.mouse_relative_motion(Vector2(3, -46), motion)
 		viewport.push_input(motion, true)
 		await wait_process_frames(1)
@@ -344,6 +347,7 @@ func test_registry_save_adapter_types_for_all_puzzle_games() -> void:
 	assert_true(GameRegistry.create_save_adapter("akari") is AkariSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("aquarium") is AquariumSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("domino_weave") is DominoWeaveSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("charge_grid") is ChargeGridSaveAdapter)
 	assert_null(GameRegistry.create_save_adapter("carom"))
 
 
@@ -358,6 +362,7 @@ func test_all_puzzle_game_screens_resolve_matching_save_adapter() -> void:
 		"akari": "res://scripts/akari/akari_game_screen.gd",
 		"aquarium": "res://scripts/aquarium/aquarium_game_screen.gd",
 		"domino_weave": "res://scripts/domino_weave/domino_weave_game_screen.gd",
+		"charge_grid": "res://scripts/charge_grid/charge_grid_game_screen.gd",
 	}
 	for expected_id: String in game_screens.keys():
 		var screen: GameScreen = load(game_screens[expected_id]).new()
@@ -383,6 +388,7 @@ func test_scene_constants_point_to_existing_scenes() -> void:
 		Scenes.AKARI_MENU, Scenes.AKARI_GAME, Scenes.AKARI_STATS,
 		Scenes.AQUARIUM_MENU, Scenes.AQUARIUM_GAME, Scenes.AQUARIUM_STATS,
 		Scenes.DOMINO_WEAVE_MENU, Scenes.DOMINO_WEAVE_GAME, Scenes.DOMINO_WEAVE_STATS,
+		Scenes.CHARGE_GRID_MENU, Scenes.CHARGE_GRID_GAME, Scenes.CHARGE_GRID_STATS,
 	]
 	for path: String in paths:
 		assert_true(ResourceLoader.exists(path), "Scene constant path must exist: %s" % path)
@@ -467,6 +473,7 @@ func test_replay_factory_returns_correct_adapter_types() -> void:
 	assert_true(player._create_adapter("akari") is AkariReplayAdapter)
 	assert_true(player._create_adapter("aquarium") is AquariumReplayAdapter)
 	assert_true(player._create_adapter("domino_weave") is DominoWeaveReplayAdapter)
+	assert_true(player._create_adapter("charge_grid") is ChargeGridReplayAdapter)
 	player.free()
 
 
@@ -484,7 +491,7 @@ func test_replay_factory_rejects_unknown_mode() -> void:
 
 func test_help_resources_load_for_all_hub_games() -> void:
 	var topics := ["sudoku", "shikaku", "blockudoku", "carom",
-		"crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave",
+		"crown_grid", "crown_grid_double", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid",
 		"sudoku_mini", "sudoku_variants", "shikaku_shapes"]
 	for topic: String in topics:
 		var path := "res://assets/help/%s_help.tres" % topic
@@ -509,6 +516,7 @@ func test_save_adapters_have_distinct_game_ids() -> void:
 		"akari": AkariSaveAdapter.new(),
 		"aquarium": AquariumSaveAdapter.new(),
 		"domino_weave": DominoWeaveSaveAdapter.new(),
+		"charge_grid": ChargeGridSaveAdapter.new(),
 	}
 	var seen: Dictionary = {}
 	for expected_id in adapters.keys():
@@ -534,6 +542,7 @@ func test_saves_coexist_in_distinct_sections() -> void:
 		"akari": AkariSaveAdapter.new(),
 		"aquarium": AquariumSaveAdapter.new(),
 		"domino_weave": DominoWeaveSaveAdapter.new(),
+		"charge_grid": ChargeGridSaveAdapter.new(),
 	}
 	var sentinel := 1
 	for game_id in adapters:
@@ -574,7 +583,7 @@ func test_achievement_ids_unique_and_match_dict_key() -> void:
 
 
 func test_new_game_achievement_categories_registered() -> void:
-	for category in ["Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave"]:
+	for category in ["Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave", "Charge Grid"]:
 		assert_true(AchievementCatalog.CATEGORY_ORDER.has(category),
 			"CATEGORY_ORDER must include %s" % category)
 
@@ -592,6 +601,7 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"crown_grid_first_win": "crown_grid.games_won",
 		"crown_grid_easy_win": "crown_grid.completed_t0",
 		"crown_grid_expert_win": "crown_grid.completed_t3",
+		"crown_grid_double_hard": "crown_grid.completed_double_t2",
 		"crown_grid_10_wins": "crown_grid.games_won",
 		"crown_grid_streak_5": "crown_grid.current_streak",
 		"eclipse_grid_first_win": "eclipse_grid.games_won",
@@ -614,6 +624,9 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"domino_weave_first_win": "domino_weave.games_won",
 		"domino_weave_large_win": "domino_weave.completed_s12",
 		"domino_weave_streak_5": "domino_weave.current_streak",
+		"charge_grid_first_win": "charge_grid.games_won",
+		"charge_grid_hard_win": "charge_grid.completed_t2",
+		"charge_grid_streak_5": "charge_grid.current_streak",
 		"sudoku_mini_win": "sudoku.completed_mini",
 		"shikaku_shapes_win": "shikaku.completed_shapes_s5",
 		"shikaku_shapes_15_win": "shikaku.completed_shapes_s15",
@@ -646,7 +659,7 @@ func test_launch_params_defaults_unchanged() -> void:
 
 
 func test_menu_config_builds_launch_params_without_rule_set() -> void:
-	# Legacy games build params via MenuConfig and never touch rule_set.
+	# MenuConfig defaults to Classic; the menu applies the selected rule set.
 	var config: MenuConfig = load("res://assets/menu/crown_grid_menu.tres")
 	var params: LaunchParams = config.build_launch_params(1)
 	assert_eq(params.rule_set, 0, "MenuConfig must not set a non-standard rule_set")

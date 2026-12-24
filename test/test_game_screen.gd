@@ -591,6 +591,7 @@ func test_all_game_screen_scripts_compile() -> void:
 		"res://scripts/akari/akari_game_screen.gd",
 		"res://scripts/aquarium/aquarium_game_screen.gd",
 		"res://scripts/domino_weave/domino_weave_game_screen.gd",
+		"res://scripts/charge_grid/charge_grid_game_screen.gd",
 		"res://scripts/shikaku/shikaku_game_screen.gd",
 		"res://scripts/sudoku/sudoku_game_screen.gd",
 		"res://carom/scripts/carom_arena.gd",
