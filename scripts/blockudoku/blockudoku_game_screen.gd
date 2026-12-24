@@ -92,18 +92,16 @@ func _get_crash_state() -> Dictionary:
 
 func _apply_game_theme() -> void:
 	%Layout.apply_theme()
+	# Match the board's glass even when the deck dims its text and buttons.
+	block_tray.modulate = Color.WHITE / MenuStyle.content_tint()
 	%Best.add_theme_color_override("font_color",
 			AppTheme.get_color("timer_text") if AppTheme.is_neon else Color(1, 0.87, 0.55))
-	block_tray.queue_redraw()
-	for panel in _tray_panels:
-		panel.queue_redraw()
 
 
 func _on_game_screen_ready() -> void:
 	back_button.pressed.connect(_on_back)
 	undo_button.pressed.connect(_on_undo_pressed)
 	redo_button.pressed.connect(_on_redo_pressed)
-	block_tray.draw.connect(_draw_tray)
 	for i in BLOCKS_PER_SET:
 		var panel := Control.new()
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -213,15 +211,6 @@ func _refresh_tray() -> void:
 		panel.queue_redraw()
 
 
-func _draw_tray() -> void:
-	var ink := AppTheme.get_color("button_text").clamp()
-	var rail := MenuStyle.panel(Color(ink, 0.045), 20)
-	block_tray.draw_style_box(rail, Rect2(Vector2.ZERO, block_tray.size))
-	for i in range(1, BLOCKS_PER_SET):
-		var x := block_tray.size.x * i / BLOCKS_PER_SET
-		block_tray.draw_line(Vector2(x, 24), Vector2(x, block_tray.size.y - 24), Color(ink, 0.24))
-
-
 func _draw_slot(panel: Control, index: int) -> void:
 	if not logic or index >= logic.available_blocks.size() or logic.available_blocks[index].is_empty():
 		return
@@ -229,7 +218,7 @@ func _draw_slot(panel: Control, index: int) -> void:
 	var bounds := Vector2(BlockudokuShapes.get_bounds(shape))
 	var color := BlockudokuBoard.tile_color(BlockudokuShapes.get_shape_color(shape))
 	var available := (panel.size - Vector2.ONE * 10.0) / bounds
-	var side := minf(34.0, minf(available.x, available.y))
+	var side := minf(32.0, minf(available.x, available.y))
 	var offset := (panel.size - bounds * side) * 0.5
 	var tiles := PackedColorArray()
 	tiles.resize(BlockudokuBoard.GRID_SIZE * BlockudokuBoard.GRID_SIZE)

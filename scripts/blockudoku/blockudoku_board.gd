@@ -67,6 +67,15 @@ func _ready() -> void:
 	_init_grid()
 
 
+func _apply_glass_theme() -> void:
+	super()
+	if AppTheme.is_neon:
+		var frame := _tray.get_theme_stylebox("panel") as StyleBoxFlat
+		var accent := frame.border_color.clamp()
+		frame.border_color = Color(accent.lerp(Color("6188be"), 0.45), 0.62)
+		frame.shadow_color = Color(accent, 0.1)
+
+
 func _init_grid() -> void:
 	grid.resize(GRID_SIZE * GRID_SIZE)
 	grid.fill(0)
@@ -443,7 +452,7 @@ static func tile_color(color: Color) -> Color:
 	# Older saves can contain occupied squares without a recorded color.
 	if color.a == 0.0:
 		color = PALETTE[0]
-	return Color.from_hsv(color.h, minf(color.s * 1.55, 1.0), 1.0)
+	return Color.from_hsv(color.h, minf(color.s * 1.75, 1.0), 1.0)
 
 
 func _draw() -> void:
@@ -454,6 +463,11 @@ func _draw() -> void:
 	tiles.resize(GRID_SIZE * GRID_SIZE)
 	for i in grid.size():
 		tiles[i] = tile_color(cell_colors[i]) if grid[i] != 0 else Color.TRANSPARENT
+	if preview_valid and not preview_cells.is_empty():
+		# A translucent piece gets its own outline, even beside a matching color.
+		var ghost := Color(tile_color(_preview_color), 0.55)
+		for pos in preview_cells:
+			tiles[pos.y * GRID_SIZE + pos.x] = ghost
 	_surface.set_shader_parameter("tiles", tiles)
 
 	for i in _clear_anim_cells.size():
@@ -468,16 +482,13 @@ func _draw() -> void:
 		for pos in _flash_cells:
 			draw_style_box(flash, get_cell_screen_rect(pos.x, pos.y))
 
-	if preview_cells.is_empty():
+	if preview_cells.is_empty() or preview_valid:
 		return
-	var fill := Color(tile_color(_preview_color), 0.55) if preview_valid else Color("9f1537bd")
-	var edge := Color("c2ffff") if preview_valid else Color("ff8796")
-	var outline := MenuStyle.panel(fill, roundi(side * 0.15), edge)
+	var outline := MenuStyle.panel(Color("9f1537bd"), roundi(side * 0.15), Color("ff8796"))
 	outline.set_border_width_all(maxi(2, roundi(side * 0.05)))
 	for pos in preview_cells:
 		if pos.x < 0 or pos.x >= GRID_SIZE or pos.y < 0 or pos.y >= GRID_SIZE:
 			continue
 		var rect := get_cell_screen_rect(pos.x, pos.y).grow(-side * 0.025)
 		draw_style_box(outline, rect)
-		if not preview_valid:
-			_draw_mark(rect.get_center(), side, Color.WHITE)
+		_draw_mark(rect.get_center(), side, Color.WHITE)

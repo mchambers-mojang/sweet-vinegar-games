@@ -77,6 +77,8 @@ Replays, Achievements and Settings use `CollectionPage` for safe margins, a fixe
 
 `glass_puzzle.tscn` and `scripts/ui/puzzle_layout.gd` share the header, progress strip, and action deck. In Neon and custom themes, gameplay uses the palette's primary color for controls and secondary color for hints. The illustrated menus keep their quieter styling. `GlassBoard` frames the game-specific surfaces and uses the same `grid_rect()` for drawing, touch input, and replay previews.
 
+Blockudoku uses `blockudoku_glass.gdshader` for the Pinpoints board, Tube pieces, and three independent tray controls. Adjacent occupied cells with the same saved color share an outline. A valid drop preview is translucent in the shader input only, so it stays separate from matching pieces and never enters saves or replays.
+
 ## Notable Game-Internal Seams
 
 | Seam | Location | Responsibility |

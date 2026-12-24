@@ -63,6 +63,25 @@ func test_can_place_occupied() -> void:
 	assert_false(board.can_place(shape, 3, 3))
 
 
+func test_preview_stays_separate_from_matching_piece_and_out_of_save() -> void:
+	var shape := [Vector2i.ZERO, Vector2i.RIGHT]
+	board.place_block(shape, 0, 0, BlockudokuShapes.get_shape_color(shape))
+	var saved: Dictionary = board.get_state()
+	board.show_preview(shape, 2, 0)
+	await wait_process_frames(2)
+	var tiles: PackedColorArray = board._surface.get_shader_parameter("tiles")
+	assert_gt(tiles[2].a, 0.0)
+	assert_lt(tiles[2].a, tiles[1].a)
+	assert_eq(tiles[2], tiles[3])
+	assert_eq(board.get_state(), saved)
+
+	board.show_preview(shape, 1, 0)
+	await wait_process_frames(2)
+	var blocked: PackedColorArray = board._surface.get_shader_parameter("tiles")
+	assert_eq(blocked[1], tiles[1])
+	assert_eq(blocked[2].a, 0.0)
+
+
 # --- Line clearing ---
 
 func test_clear_full_row() -> void:
