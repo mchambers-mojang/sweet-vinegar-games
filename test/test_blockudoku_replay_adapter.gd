@@ -98,6 +98,19 @@ func test_apply_frame_piece_placed_with_array_shape() -> void:
 	assert_eq(_board.grid[4 * 9 + 2], 1)
 	assert_eq(_board.grid[4 * 9 + 3], 0)
 	assert_eq(_board.get_filled_count(), 3)
+	var shape := [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN]
+	assert_eq(_board.cell_colors[3 * 9 + 2], BlockudokuShapes.get_shape_color(shape))
+
+
+func test_saved_preview_fits_its_container_and_preserves_edge_coordinates() -> void:
+	var state := _board.get_state()
+	state.grid[80] = 1
+	_board.size = Vector2(312, 204)
+	_adapter.show_saved_board({"board_state": state}, _board)
+	var last := _board.get_cell_screen_rect(8, 8)
+	assert_true(Rect2(Vector2.ZERO, _board.size).encloses(last))
+	assert_eq(_board.screen_to_grid(last.get_center()), Vector2i(8, 8))
+	assert_lt(_board.screen_to_grid(_board.get_cell_screen_rect(0, 0).position - Vector2.RIGHT).x, 0)
 
 
 func test_apply_frame_piece_placed_with_dict_shape() -> void:

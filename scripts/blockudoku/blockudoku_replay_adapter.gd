@@ -38,7 +38,7 @@ func apply_frame(frame: Dictionary, visual: Control, suppress_effects: bool = fa
 	if shape.is_empty():
 		return
 
-	board.place_block(shape, grid_x, grid_y)
+	board.place_block(shape, grid_x, grid_y, BlockudokuShapes.get_shape_color(shape))
 	board.check_and_clear(suppress_effects)
 	board.queue_redraw()
 

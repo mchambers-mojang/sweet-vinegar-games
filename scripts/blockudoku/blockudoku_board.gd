@@ -1,5 +1,5 @@
 class_name BlockudokuBoard
-extends Control
+extends GlassBoard
 
 ## 9x9 Blockudoku grid — draws cells, placed blocks, previews, and handles clears
 
@@ -9,9 +9,8 @@ signal clear_animation_finished
 
 const GRID_SIZE := 9
 const BOX_SIZE := 3
-const LINE_WIDTH := 1.0
-const BORDER_WIDTH := 2.0
-const BOX_LINE_WIDTH := 2.0
+const CUBE := preload("res://assets/icons/blockudoku_cube.svg")
+const GLAZE := preload("res://assets/icons/blockudoku_glaze.svg")
 
 ## Grid state: 0 = empty, 1 = filled
 var grid: Array[int] = []
@@ -22,6 +21,7 @@ var cell_colors: Array[Color] = []
 ## Preview state
 var preview_cells: Array[Vector2i] = []
 var preview_valid: bool = false
+var _preview_color: Color
 
 ## Flash animation
 var _flash_cells: Array[Vector2i] = []
@@ -53,11 +53,17 @@ const PALETTE: Array[Color] = [
 var _color_index: int = 0
 
 
+func _init() -> void:
+	super(preload("res://scripts/blockudoku/blockudoku_glass.gdshader"))
+
+
 func _get_sweep_duration() -> float:
 	return maxf(CLEAR_SWEEP_DURATION, MIN_SWEEP_DURATION)
 
 
 func _ready() -> void:
+	super._ready()
+	_tray.show()
 	add_to_group("debug_grid_source")
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_init_grid()
@@ -87,21 +93,11 @@ func reset() -> void:
 
 
 func _get_cell_size() -> float:
-	# Compute a stable cell size based on viewport, not the board's current size
-	# This prevents layout feedback loops where board size -> cell size -> draw -> layout
-	var viewport_w := get_viewport_rect().size.x
-	var viewport_h := get_viewport_rect().size.y
-	# Reserve space for top bar (~60px), tray (~130px), margins (~40px)
-	var max_grid_h := viewport_h - 230.0
-	var max_grid_w := viewport_w - 32.0  # side margins
-	var available := minf(max_grid_w, max_grid_h) - BORDER_WIDTH * 2
-	return maxf(available / GRID_SIZE, 8.0)
+	return grid_rect().size.x / GRID_SIZE
 
 
 func _get_grid_origin() -> Vector2:
-	var cell_size := _get_cell_size()
-	var grid_px := cell_size * GRID_SIZE
-	return Vector2((size.x - grid_px) / 2.0, (size.y - grid_px) / 2.0)
+	return grid_rect().position
 
 
 func get_cell_screen_rect(col: int, row: int) -> Rect2:
@@ -112,6 +108,11 @@ func get_cell_screen_rect(col: int, row: int) -> Rect2:
 
 func get_cell_center(col: int, row: int) -> Vector2:
 	return get_cell_screen_rect(col, row).get_center()
+
+
+func _cube_rect(cell: Vector2i) -> Rect2:
+	var rect := get_cell_screen_rect(cell.x, cell.y)
+	return rect.grow(-rect.size.x * 0.04)
 
 
 func can_place(shape: Array, grid_col: int, grid_row: int) -> bool:
@@ -335,6 +336,7 @@ func _compute_clear_cell_delay(p: Vector2i, rows_to_clear: Array[int], cols_to_c
 
 
 func show_preview(shape: Array, grid_col: int, grid_row: int) -> void:
+	_preview_color = BlockudokuShapes.get_shape_color(shape)
 	preview_cells.clear()
 	preview_valid = can_place(shape, grid_col, grid_row)
 	for cell in shape:
@@ -359,24 +361,17 @@ func has_valid_placement(shapes: Array) -> bool:
 
 
 func screen_to_grid(screen_pos: Vector2) -> Vector2i:
-	var origin := _get_grid_origin()
 	var cell_size := _get_cell_size()
-	var col := int((screen_pos.x - origin.x) / cell_size)
-	var row := int((screen_pos.y - origin.y) / cell_size)
-	return Vector2i(col, row)
+	if cell_size <= 0.0:
+		return Vector2i(-1, -1)
+	return Vector2i(((screen_pos - _get_grid_origin()) / cell_size).floor())
 
 
 func debug_screen_to_grid(screen_pos: Vector2) -> Vector2i:
-	var local_pos := screen_pos - global_position
-	var origin := _get_grid_origin()
-	var cell_size := _get_cell_size()
-	var grid_px := cell_size * GRID_SIZE
-	var bounds := Rect2(origin, Vector2(grid_px, grid_px))
-	if not bounds.has_point(local_pos):
+	var local_pos := get_global_transform().affine_inverse() * screen_pos
+	if not grid_rect().has_point(local_pos):
 		return Vector2i(-1, -1)
-	var col := int((local_pos.x - origin.x) / cell_size)
-	var row := int((local_pos.y - origin.y) / cell_size)
-	return Vector2i(col, row)
+	return screen_to_grid(local_pos)
 
 
 func get_filled_count() -> int:
@@ -451,102 +446,44 @@ func flash_placed_cells(shape: Array, grid_col: int, grid_row: int, color: Color
 	)
 
 
+static func draw_cube(target: CanvasItem, rect: Rect2, color: Color, alpha := 1.0) -> void:
+	# Older saves can contain occupied squares without a recorded color.
+	if color == Color.TRANSPARENT:
+		color = PALETTE[0]
+	var tint := Color.from_hsv(color.h, minf(color.s * 1.38, 1.0), 1.0, alpha)
+	target.draw_texture_rect(CUBE, rect, false, tint)
+	target.draw_texture_rect(GLAZE, rect, false, Color(Color.WHITE, alpha))
+
+
 func _draw() -> void:
-	var cell_size := _get_cell_size()
-	var origin := _get_grid_origin()
-	var tm := AppTheme
-	var bg_color := tm.get_color("cell_background")
-	var grid_px := cell_size * GRID_SIZE
-	var grid_rect := Rect2(origin, Vector2(grid_px, grid_px))
+	var side := _get_cell_size()
+	if side < 1.0:
+		return
+	for i in grid.size():
+		if grid[i] != 0:
+			draw_cube(self, _cube_rect(Vector2i(i % GRID_SIZE, i / GRID_SIZE)), cell_colors[i])
 
-	# Background
-	draw_rect(grid_rect, bg_color)
+	for i in _clear_anim_cells.size():
+		var pos := _clear_anim_cells[i]
+		var t := clampf((_clear_anim_elapsed - _clear_anim_delays[i]) / _get_sweep_duration(), 0.0, 1.0)
+		var rect := _cube_rect(pos).grow(-side * t * 0.2)
+		draw_cube(self, rect, _clear_anim_colors[i], 1.0 - t)
 
-	# 3x3 box shading (alternating subtle tint for visual grouping)
-	var box_tint := tm.get_color("cell_given")
-	for box_r in range(0, GRID_SIZE, BOX_SIZE):
-		for box_c in range(0, GRID_SIZE, BOX_SIZE):
-			var box_idx := (box_r / BOX_SIZE) * 3 + (box_c / BOX_SIZE)
-			if box_idx % 2 == 0:
-				var box_origin := origin + Vector2(box_c * cell_size, box_r * cell_size)
-				var box_size := Vector2(BOX_SIZE * cell_size, BOX_SIZE * cell_size)
-				draw_rect(Rect2(box_origin, box_size), box_tint)
+	for pos in _flash_cells:
+		draw_texture_rect(CUBE, _cube_rect(pos), false, Color(1, 1, 0.7, _flash_alpha * 0.6))
 
-	# Filled cells
-	for r in GRID_SIZE:
-		for c in GRID_SIZE:
-			if grid[r * GRID_SIZE + c] != 0:
-				var filled_origin := origin + Vector2(c * cell_size, r * cell_size)
-				var color := cell_colors[r * GRID_SIZE + c]
-				draw_rect(Rect2(filled_origin + Vector2(0.5, 0.5), Vector2(cell_size - 1, cell_size - 1)), color)
-				# Neon cell glow
-				if tm.is_neon:
-					var cell_glow := Color(color.r * 1.5, color.g * 1.5, color.b * 1.5, 0.3)
-					draw_rect(Rect2(filled_origin - Vector2(1, 1), Vector2(cell_size + 2, cell_size + 2)), cell_glow, false, 1.5)
-
-	# Flash animation
-	if not _flash_cells.is_empty():
-		var flash_color := Color(1.0, 1.0, 0.7, _flash_alpha * 0.6)
-		for pos in _flash_cells:
-			var p: Vector2i = pos
-			var flash_origin := origin + Vector2(p.x * cell_size, p.y * cell_size)
-			draw_rect(Rect2(flash_origin, Vector2(cell_size, cell_size)), flash_color)
-
-	# Clear dissolve animation
-	if not _clear_anim_cells.is_empty():
-		var sweep_duration := _get_sweep_duration()
-		for i in _clear_anim_cells.size():
-			var clear_anim_pos: Vector2i = _clear_anim_cells[i]
-			var delay: float = _clear_anim_delays[i] if i < _clear_anim_delays.size() else 0.0
-			var t := clampf((_clear_anim_elapsed - delay) / sweep_duration, 0.0, 1.0)
-			if t >= 1.0:
-				continue
-			var base_color: Color = _clear_anim_colors[i] if i < _clear_anim_colors.size() else tm.get_color("cell_given")
-			var alpha: float = 1.0 - t
-			var scale: float = lerpf(1.0, 0.6, t)
-			var draw_size := Vector2(cell_size, cell_size) * scale
-			var offset := (Vector2(cell_size, cell_size) - draw_size) * 0.5
-			var dissolve_origin := origin + Vector2(clear_anim_pos.x * cell_size, clear_anim_pos.y * cell_size)
-			var draw_color := Color(base_color.r, base_color.g, base_color.b, alpha)
-			draw_rect(Rect2(dissolve_origin + offset, draw_size), draw_color)
-
-	# Preview
-	if not preview_cells.is_empty():
-		var preview_color: Color
+	if preview_cells.is_empty():
+		return
+	var fill := Color.TRANSPARENT if preview_valid else Color("9f1537bd")
+	var edge := Color("c2ffff") if preview_valid else Color("ff8796")
+	var outline := MenuStyle.panel(fill, roundi(side * 0.15), edge)
+	outline.set_border_width_all(maxi(2, roundi(side * 0.05)))
+	for pos in preview_cells:
+		if pos.x < 0 or pos.x >= GRID_SIZE or pos.y < 0 or pos.y >= GRID_SIZE:
+			continue
+		var rect := _cube_rect(pos)
 		if preview_valid:
-			preview_color = Color(0.5, 0.8, 1.0, 0.35)
-		else:
-			preview_color = Color(1.0, 0.3, 0.3, 0.25)
-		for pos in preview_cells:
-			if pos.x >= 0 and pos.x < GRID_SIZE and pos.y >= 0 and pos.y < GRID_SIZE:
-				var preview_origin := origin + Vector2(pos.x * cell_size, pos.y * cell_size)
-				draw_rect(Rect2(preview_origin + Vector2(0.5, 0.5), Vector2(cell_size - 1, cell_size - 1)), preview_color)
-
-	# Grid lines (thin)
-	var thin_color := tm.get_color("grid_line_thin")
-	var neon_mode := tm.is_neon
-	for i in range(GRID_SIZE + 1):
-		var lx := origin.x + i * cell_size
-		draw_line(Vector2(lx, origin.y), Vector2(lx, origin.y + grid_px), thin_color, LINE_WIDTH)
-		var ly := origin.y + i * cell_size
-		draw_line(Vector2(origin.x, ly), Vector2(origin.x + grid_px, ly), thin_color, LINE_WIDTH)
-
-	# Box lines (thick) — in neon mode these are HDR and will bloom
-	var thick_color := tm.get_color("grid_line_thick")
-	var box_line_w := BOX_LINE_WIDTH if not neon_mode else 1.5
-	for i in range(0, GRID_SIZE + 1, BOX_SIZE):
-		var bx := origin.x + i * cell_size
-		draw_line(Vector2(bx, origin.y), Vector2(bx, origin.y + grid_px), thick_color, box_line_w)
-		var by := origin.y + i * cell_size
-		draw_line(Vector2(origin.x, by), Vector2(origin.x + grid_px, by), thick_color, box_line_w)
-		# Extra glow pass for neon
-		if neon_mode:
-			var line_glow := Color(thick_color.r * 0.5, thick_color.g * 0.5, thick_color.b * 0.5, 0.3)
-			draw_line(Vector2(bx, origin.y), Vector2(bx, origin.y + grid_px), line_glow, 4.0)
-			draw_line(Vector2(origin.x, by), Vector2(origin.x + grid_px, by), line_glow, 4.0)
-
-	# Outer border
-	draw_rect(grid_rect, thick_color, false, BORDER_WIDTH)
-	if neon_mode:
-		var border_glow := Color(thick_color.r * 0.4, thick_color.g * 0.4, thick_color.b * 0.4, 0.25)
-		draw_rect(Rect2(origin - Vector2(3, 3), Vector2(grid_px + 6, grid_px + 6)), border_glow, false, 6.0)
+			draw_cube(self, rect, _preview_color, 0.6)
+		draw_style_box(outline, rect)
+		if not preview_valid:
+			_draw_mark(rect.get_center(), side, Color.WHITE)
