@@ -39,28 +39,140 @@ func after_each() -> void:
 
 
 func _screen():
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	viewport.notify_mouse_entered()
 	var screen := GAME.instantiate()
 	screen._recorder = _replay
 	screen._storage = _replay
-	add_child_autofree(screen)
+	viewport.add_child(screen)
 	return screen
 
 
-func _click(board: DominoWeaveBoard, pos: Vector2) -> void:
-	var event := InputEventMouseButton.new()
-	event.button_index = MOUSE_BUTTON_LEFT
-	event.position = pos
-	event.pressed = true
-	board._gui_input(event)
-	event.pressed = false
-	board._gui_input(event)
+func _click(control: Control, pos: Vector2) -> void:
+	var target := control.get_global_transform() * pos
+	control.get_viewport().push_input(GutInputFactory.mouse_left_button_down(target), true)
+	control.get_viewport().push_input(GutInputFactory.mouse_left_button_up(target), true)
+
+
+func _drag(board: DominoWeaveBoard, start: Vector2, path: Array[Vector2]) -> void:
+	var viewport := board.get_viewport()
+	viewport.push_input(GutInputFactory.mouse_left_button_down(board.global_position + start), true)
+	for point in path:
+		var motion := GutInputFactory.mouse_motion(board.global_position + point)
+		motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+		viewport.push_input(motion, true)
+	viewport.push_input(GutInputFactory.mouse_left_button_up(board.global_position + path.back()), true)
+
+
+func _open():
+	var screen = _screen()
+	# Gesture targets must not change if the async time budget retries a different seed.
+	screen._on_generated({"model": DominoWeaveGenerator.new().generate(7, 42), "seed": 42})
+	await wait_process_frames(2)
+	return screen
+
+
+func test_tray_drop_places_a_whole_tile_without_tracing_a_path() -> void:
+	var screen = await _open()
+	var board: DominoWeaveBoard = screen.board
+	var target := board.cell_rect(1).merge(board.cell_rect(2)).get_center()
+	_drag(board, board.tray_rect(2).get_center(), [target])
+	assert_eq(board.logic.placements[2], Vector2i(1, 2))
+	assert_eq(board.logic.history.undo_size(), 1)
+	screen._on_undo()
+	_drag(board, board.tray_rect(2).get_center(), [board.cell_rect(3).get_center(), target])
+	assert_eq(board.logic.placements[2], Vector2i(1, 2))
+	assert_true(screen.rotate_button.disabled, "Neither end has a free vertical neighbor")
+	_drag(board, board.cell_rect(1).get_center(), [board.cell_rect(9).get_center()])
+	assert_eq(board.logic.placements[2], Vector2i(1, 2), "Invalid drops leave the tile in place")
+	assert_eq(board.logic.history.undo_size(), 1)
+
+
+func test_tray_tile_can_turn_vertical_before_touching_the_board() -> void:
+	var screen = await _open()
+	var board: DominoWeaveBoard = screen.board
+	var tray := board.tray_rect(2).get_center()
+	_click(board, tray)
+	_click(board, tray)
+	_click(board, board.cell_rect(4).get_center())
+	assert_eq(board.logic.placements[2], Vector2i(4, 9))
+	assert_eq(board.logic.history.undo_size(), 1)
+	_click(board, board.cell_rect(4).get_center())
+	assert_eq(board.logic.placements[2], Vector2i(4, 3))
+	screen._on_undo()
+	assert_eq(board.logic.placements[2], Vector2i(4, 9))
+
+
+func _press_r(viewport: Viewport) -> void:
+	var key := InputEventKey.new()
+	key.keycode = KEY_R
+	key.pressed = true
+	viewport.push_input(key, true)
+	key.pressed = false
+	viewport.push_input(key, true)
+	await wait_process_frames(1)
+
+
+func test_keyboard_rotation_updates_the_drop_while_dragging() -> void:
+	var screen = await _open()
+	var board: DominoWeaveBoard = screen.board
+	var viewport := board.get_viewport()
+	var tray := board.global_position + board.tray_rect(2).get_center()
+	viewport.push_input(GutInputFactory.mouse_left_button_down(tray), true)
+	var motion := GutInputFactory.mouse_motion(board.global_position + board.cell_rect(9).get_center())
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	viewport.push_input(motion, true)
+	assert_eq(board.preview_pair, DominoWeaveLogic.IN_TRAY, "No horizontal space")
+	await _press_r(viewport)
+	assert_eq(board.preview_pair, Vector2i(9, 14))
+	assert_eq(board.logic.placed_count, 0)
+	viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
+	assert_eq(board.logic.placements[2], Vector2i(9, 14))
+	assert_eq(board.logic.history.undo_size(), 1)
+	viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
+	motion.position = board.global_position + board.cell_rect(3).get_center()
+	viewport.push_input(motion, true)
+	await _press_r(viewport)
+	assert_eq(board.logic.placements[2], Vector2i(9, 14), "Turning a held tile is only a preview")
+	assert_eq(board.preview_pair, Vector2i(3, 2))
+	viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
+	assert_eq(board.logic.placements[2], Vector2i(3, 2))
+	screen._on_undo()
+	assert_eq(board.logic.placements[2], Vector2i(9, 14))
+
+
+func test_rotate_tool_turns_a_double_then_touch_drops_and_moves_it() -> void:
+	var screen = await _open()
+	var board: DominoWeaveBoard = screen.board
+	var tray := board.tray_rect(4).get_center()
+	_click(board, tray)
+	var rotate: Button = screen.get_node("%RotateButton")
+	_click(rotate, rotate.size * 0.5)
+	assert_true(screen.flip_button.disabled)
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.position = board.global_position + tray
+	board.get_viewport().push_input(touch, true)
+	var motion := InputEventScreenDrag.new()
+	motion.position = board.global_position + board.cell_rect(4).merge(board.cell_rect(9)).get_center()
+	board.get_viewport().push_input(motion, true)
+	assert_eq(board.logic.placed_count, 0)
+	touch.position = motion.position
+	touch.pressed = false
+	board.get_viewport().push_input(touch, true)
+	assert_eq(board.logic.placements[4], Vector2i(4, 9))
+	_drag(board, board.cell_rect(9).get_center(), [board.cell_rect(14).get_center()])
+	assert_eq(board.logic.placements[4], Vector2i(9, 14))
+	_click(rotate, rotate.size * 0.5)
+	assert_eq(board.logic.placements[4], Vector2i(13, 14))
+	screen._on_undo()
+	assert_eq(board.logic.placements[4], Vector2i(9, 14))
 
 
 func test_tap_flip_return_swipe_and_pause() -> void:
-	var screen = _screen()
-	screen.start_new_game(7, 42)
-	await wait_until(func() -> bool: return screen._is_initialized(), 3.0)
-	await wait_process_frames(2)
+	var screen = await _open()
 	var board: DominoWeaveBoard = screen.board
 	var logic: DominoWeaveLogic = screen.logic
 	var step := logic.steps[0]
@@ -69,9 +181,12 @@ func test_tap_flip_return_swipe_and_pause() -> void:
 	var first := board.cell_rect(pair.x).get_center()
 	var second := board.cell_rect(pair.y).get_center()
 	_click(board, board.tray_rect(slot).get_center())
-	_click(board, first)
+	screen.flip_button.pressed.emit()
+	var target := board.global_position + (first + second) * 0.5
+	board.get_viewport().push_input(GutInputFactory.mouse_motion(target), true)
 	assert_eq(logic.placed_count, 0, "A preview is not an edit")
-	_click(board, second)
+	assert_eq(board.preview_pair, pair)
+	_click(board, (first + second) * 0.5)
 	assert_eq(logic.placements[slot], pair)
 	screen.flip_button.pressed.emit()
 	assert_eq(logic.placements[slot], Vector2i(pair.y, pair.x))
@@ -79,16 +194,17 @@ func test_tap_flip_return_swipe_and_pause() -> void:
 	assert_eq(logic.placed_count, 0)
 	_click(board, board.tray_rect(slot).get_center())
 	var touch := InputEventScreenTouch.new()
-	touch.position = first
+	touch.position = board.global_position + first
 	touch.pressed = true
-	board._gui_input(touch)
+	board.get_viewport().push_input(touch, true)
 	var drag := InputEventScreenDrag.new()
-	drag.position = second
-	board._gui_input(drag)
+	drag.position = board.global_position + second
+	board.get_viewport().push_input(drag, true)
 	assert_eq(logic.placed_count, 0)
-	touch.position = second
+	assert_eq(board.preview_pair, pair)
+	touch.position = drag.position
 	touch.pressed = false
-	board._gui_input(touch)
+	board.get_viewport().push_input(touch, true)
 	assert_eq(logic.placements[slot], pair)
 	assert_eq(logic.history.undo_size(), 4)
 	screen.get_node("%PauseButton").pressed.emit()
@@ -103,10 +219,7 @@ func test_tap_flip_return_swipe_and_pause() -> void:
 
 
 func test_drag_preview_can_be_cancelled_and_tiles_can_move_onto_their_own_square() -> void:
-	var screen = _screen()
-	screen.start_new_game(7, 42)
-	await wait_until(func() -> bool: return screen._is_initialized(), 3.0)
-	await wait_process_frames(2)
+	var screen = await _open()
 	var board: DominoWeaveBoard = screen.board
 	var logic: DominoWeaveLogic = screen.logic
 	var step := logic.steps[0]
@@ -114,27 +227,25 @@ func test_drag_preview_can_be_cancelled_and_tiles_can_move_onto_their_own_square
 	var pair: Vector2i = step.cells
 	var touch := InputEventScreenTouch.new()
 	touch.pressed = true
-	touch.position = board.tray_rect(slot).get_center()
-	board._gui_input(touch)
+	touch.position = board.global_position + board.tray_rect(slot).get_center()
+	board.get_viewport().push_input(touch, true)
 	var drag := InputEventScreenDrag.new()
-	drag.position = board.cell_rect(pair.x).get_center()
-	board._gui_input(drag)
-	drag.position = board.cell_rect(pair.y).get_center()
-	board._gui_input(drag)
+	drag.position = board.global_position + board.cell_rect(pair.x).get_center()
+	board.get_viewport().push_input(drag, true)
+	drag.position = board.global_position + board.cell_rect(pair.y).get_center()
+	board.get_viewport().push_input(drag, true)
 	assert_eq(logic.placed_count, 0)
 	touch.pressed = false
 	touch.canceled = true
-	board._gui_input(touch)
+	board.get_viewport().push_input(touch, true)
 	assert_eq(board.selected, -1)
 	assert_false(logic.history.can_undo())
 	_click(board, board.tray_rect(slot).get_center())
 	screen.flip_button.pressed.emit()
 	_click(board, board.cell_rect(pair.y).get_center())
-	_click(board, board.cell_rect(pair.x).get_center())
 	assert_eq(logic.placements[slot], pair)
 	# Seed 42 starts with the 3-4 at squares 2 and 1. Move across 3 and 2.
-	_click(board, board.cell_rect(3).get_center())
-	_click(board, board.cell_rect(2).get_center())
+	_drag(board, board.cell_rect(2).get_center(), [board.cell_rect(3).get_center()])
 	assert_eq(logic.placements[slot], Vector2i(3, 2))
 	screen._on_undo()
 	assert_eq(logic.placements[slot], pair)
@@ -144,7 +255,7 @@ func test_resume_win_and_replay_with_undo_redo_and_hints() -> void:
 	var screen = _screen()
 	screen.start_new_game(8, 0)
 	await wait_until(func() -> bool: return screen._is_initialized(), 3.0)
-	assert_eq(screen.random_seed, 0)
+	assert_eq(screen.logic.board_state(), DominoWeaveGenerator.new().generate(8, screen.random_seed).board_state())
 	screen.elapsed_time = 65.5
 	screen._on_hint()
 	screen._on_hint()
@@ -156,6 +267,7 @@ func test_resume_win_and_replay_with_undo_redo_and_hints() -> void:
 	await wait_process_frames(1)
 	screen = _screen()
 	screen.resume_game(saved)
+	screen.set_process(false)
 	assert_eq(screen.elapsed_time, 65.5)
 	assert_eq(screen.logic.hints_used, 2)
 	assert_eq(screen.logic.placed_count, 1)
@@ -163,11 +275,10 @@ func test_resume_win_and_replay_with_undo_redo_and_hints() -> void:
 	assert_eq(screen.logic.placed_count, 2)
 	watch_signals(GameEvents)
 	var board: DominoWeaveBoard = screen.board
-	board.size = Vector2(358, 412)
+	await wait_process_frames(2)
 	for step in screen.logic.steps.slice(2):
 		_click(board, board.tray_rect(step.slot).get_center())
-		_click(board, board.cell_rect(step.cells.x).get_center())
-		_click(board, board.cell_rect(step.cells.y).get_center())
+		_drag(board, board.cell_rect(step.cells.x).get_center(), [board.cell_rect(step.cells.y).get_center()])
 	assert_true(screen.logic.is_completed)
 	assert_false(adapter.has_save())
 	assert_eq(GameSaveManager.get_last_played(), "")

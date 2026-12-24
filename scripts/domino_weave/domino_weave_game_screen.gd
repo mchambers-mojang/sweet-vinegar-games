@@ -10,6 +10,7 @@ var _generation_seed := 0
 
 @onready var board: DominoWeaveBoard = %DominoWeaveBoard
 @onready var status: Label = %Status
+@onready var rotate_button: Button = %RotateButton
 @onready var flip_button: Button = %FirstTool
 @onready var return_button: Button = %SecondTool
 
@@ -43,6 +44,7 @@ func _on_game_screen_ready() -> void:
 	board.selection_changed.connect(_refresh)
 	%BackButton.pressed.connect(_on_back)
 	%PauseButton.pressed.connect(_on_pause)
+	rotate_button.pressed.connect(board.turn)
 	flip_button.pressed.connect(board.flip)
 	return_button.pressed.connect(func() -> void: _on_placement(board.selected, Logic.IN_TRAY))
 	%UndoButton.pressed.connect(_on_undo)
@@ -192,8 +194,10 @@ func _refresh() -> void:
 	%HintButton.disabled = not active
 	%UndoButton.disabled = not active or not logic.history.can_undo()
 	%RedoButton.disabled = not active or not logic.history.can_redo()
+	var placed := active and slot >= 0 and logic.placements[slot] != Logic.IN_TRAY
+	rotate_button.disabled = not active or not board.can_turn()
 	flip_button.disabled = not active or slot < 0 or logic.pieces[slot].x == logic.pieces[slot].y
-	return_button.disabled = not active or slot < 0 or logic.placements[slot] == Logic.IN_TRAY
+	return_button.disabled = not placed
 	if not logic:
 		return
 	%Layout.set_progress("Tiles  %d / %d" % [logic.placed_count, logic.pieces.size()],
@@ -202,21 +206,21 @@ func _refresh() -> void:
 		status.text = "Tap Resume to continue."
 	elif logic.is_completed:
 		status.text = "Every clue matched!"
-	elif board.anchor >= 0:
-		if logic.can_start(slot, board.anchor):
-			status.text = "Tap a highlighted neighbor for the other half."
-		else:
-			status.text = "No room beside this square. Choose another."
-	elif slot >= 0 and logic.placements[slot] == Logic.IN_TRAY:
-		var tile := logic.pieces[slot]
-		var order := [tile.y, tile.x] if board.reversed else [tile.x, tile.y]
-		status.text = "Tap or swipe two neighbors: %d then %d." % order
+	elif board.is_dragging_tile():
+		status.text = "Drag over two open squares." if board.preview_pair == Logic.IN_TRAY else "Release to place."
+		if not DisplayServer.is_touchscreen_available():
+			status.text += " R to rotate."
+	elif board.blocked_cell >= 0:
+		status.text = "No room here. Rotate or try another spot."
+	elif slot >= 0 and not placed:
+		var axis := "Vertical" if board.vertical else "Horizontal"
+		status.text = "%s. Tap to place. Tap the tile to rotate." % axis
 	elif logic.has_conflict:
 		status.text = "Check the clues marked !  Flip or move a tile."
 	elif slot >= 0:
-		status.text = "Choose another tile or trace two squares to move this one."
+		status.text = "Drag to move. Flip swaps the ends."
 	else:
-		status.text = "Pick a tile, then tap or swipe two neighboring squares."
+		status.text = "Drag a tile onto the board, or tap to select it."
 
 
 func _on_pause() -> void:

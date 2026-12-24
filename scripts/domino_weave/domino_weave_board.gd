@@ -17,16 +17,31 @@ const COLORS := [Color("79dfff"), Color("ffaf81"), Color("b9a1ff"), Color("72e5b
 
 var logic: DominoWeaveLogic
 var selected := -1
+var vertical := false
 var reversed := false
-var anchor := -1
+var preview_pair := Logic.IN_TRAY
+var blocked_cell := -1
 var hint_cell := -1
-var _end := -1
 var _press := Vector2.ZERO
+var _pointer := Vector2(-1, -1)
+var _swipe_start := -1
 var _tracking := false
 var _dragged := false
 var _repeat := false
 var _bold := MenuStyle.bold()
 var _colors: Array[Color] = []
+
+
+func _ready() -> void:
+	super._ready()
+	mouse_exited.connect(_clear_hover)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and _tracking:
+		select_tile()
+	elif what == NOTIFICATION_EXIT_TREE:
+		_stop_tracking()
 
 
 func setup(model: DominoWeaveLogic) -> void:
@@ -46,14 +61,20 @@ func setup(model: DominoWeaveLogic) -> void:
 
 
 func select_tile(slot := -1, marked_cell := -1) -> void:
-	_tracking = false
+	_stop_tracking()
 	selected = slot
 	hint_cell = marked_cell
-	anchor = -1
-	_end = -1
-	reversed = false
+	_set_orientation(logic.placements[slot] if slot >= 0 else Logic.IN_TRAY)
+	preview_pair = Logic.IN_TRAY
+	blocked_cell = -1
+	_pointer = Vector2(-1, -1)
 	queue_redraw()
 	selection_changed.emit()
+
+
+func _set_orientation(pair: Vector2i) -> void:
+	vertical = absi(pair.x - pair.y) == WIDTH
+	reversed = pair.x > pair.y
 
 
 func grid_rect() -> Rect2:
@@ -103,14 +124,59 @@ func _ordered(pair: Vector2i) -> Vector2i:
 	return Vector2i(pair.y, pair.x) if reversed else pair
 
 
+func _fit_at(cell: int, upright: bool, prefer_before := false) -> Vector2i:
+	var step := WIDTH if upright else 1
+	var before := Vector2i(cell - step, cell)
+	var after := Vector2i(cell, cell + step)
+	var preferred := before if prefer_before else after
+	if logic.fits(selected, preferred):
+		return preferred
+	var other := after if prefer_before else before
+	return other if logic.fits(selected, other) else Logic.IN_TRAY
+
+
+func is_dragging_tile() -> bool:
+	return _tracking and _dragged and _swipe_start < 0
+
+
+func can_turn() -> bool:
+	if selected < 0 or logic.is_completed or (_tracking and _swipe_start >= 0):
+		return false
+	return is_dragging_tile() or logic.placements[selected] == Logic.IN_TRAY or _rotated_pair() != Logic.IN_TRAY
+
+
+func _rotated_pair() -> Vector2i:
+	var pair := logic.placements[selected]
+	# Pivot on the top/left square, or the other end if that one is boxed in.
+	var turned := _fit_at(mini(pair.x, pair.y), not vertical)
+	if turned == Logic.IN_TRAY:
+		turned = _fit_at(maxi(pair.x, pair.y), not vertical)
+	return Vector2i(turned.y, turned.x) if reversed != vertical else turned
+
+
+func turn() -> void:
+	if not can_turn():
+		return
+	if not is_dragging_tile() and logic.placements[selected] != Logic.IN_TRAY:
+		placement_requested.emit(selected, _rotated_pair())
+		return
+	if vertical:
+		reversed = not reversed
+	vertical = not vertical
+	_preview_at(_pointer)
+	selection_changed.emit()
+	queue_redraw()
+
+
 func flip() -> void:
 	if selected < 0 or logic.is_completed:
 		return
 	var pair := logic.placements[selected]
-	if pair != Logic.IN_TRAY and anchor == -1:
+	if pair != Logic.IN_TRAY:
 		placement_requested.emit(selected, Vector2i(pair.y, pair.x))
 	else:
 		reversed = not reversed
+		_preview_at(_pointer)
 		queue_redraw()
 		selection_changed.emit()
 
@@ -141,37 +207,35 @@ func _gui_input(event: InputEvent) -> void:
 			_finish(event.position)
 	elif _tracking:
 		_track(event.position)
+	elif event is InputEventMouseMotion and selected >= 0 and logic.placements[selected] == Logic.IN_TRAY:
+		_preview_at(event.position)
 	else:
 		return
 	accept_event()
 
 
+func _clear_hover() -> void:
+	if not _tracking and selected >= 0:
+		_preview_at(Vector2(-1, -1))
+
+
 func _begin(pos: Vector2) -> void:
 	hint_cell = -1
-	_press = pos
-	_dragged = false
 	var slot := _tile_at(pos)
 	var cell := _cell_at(pos)
-	# A moved tile may reuse one of its own squares as its second half.
-	var pressed_tile := slot >= 0 and not (slot == selected and logic.fits(slot, Vector2i(anchor, cell)))
-	_repeat = pressed_tile and slot == selected
-	_tracking = pressed_tile or selected >= 0
-	if pressed_tile:
-		if not _repeat:
-			reversed = false
-		selected = slot
-		anchor = -1
-		_end = -1
-	elif selected >= 0:
-		if cell < 0:
-			select_tile()
-			return
-		if logic.fits(selected, Vector2i(anchor, cell)):
-			_end = cell
-		else:
-			anchor = cell
+	_repeat = slot >= 0 and slot == selected
+	if slot >= 0 and not _repeat:
+		select_tile(slot)
+	elif slot < 0 and (selected < 0 or cell < 0):
+		select_tile()
+		return
+	_press = pos
+	_dragged = false
+	_tracking = true
+	DragEffect.suppress()
+	_swipe_start = cell if slot < 0 else -1
+	_preview_at(pos)
 	selection_changed.emit()
-	queue_redraw()
 
 
 func _track(pos: Vector2) -> void:
@@ -179,39 +243,69 @@ func _track(pos: Vector2) -> void:
 		if pos.distance_to(_press) < 8.0:
 			return
 		_dragged = true
-		if anchor < 0:
-			anchor = _cell_at(_press)
+		selection_changed.emit()
+	_preview_at(pos)
+
+
+func _target_pair(pos: Vector2, cell: int) -> Vector2i:
+	if cell < 0:
+		return Logic.IN_TRAY
+	# Only a stroke starting on an empty square specifies both ends.
+	if _tracking and _swipe_start >= 0 and _dragged and cell != _swipe_start:
+		var stroke := Vector2i(_swipe_start, cell)
+		return _ordered(stroke) if logic.fits(selected, stroke) else Logic.IN_TRAY
+	var placed := logic.placements[selected]
+	if placed != Logic.IN_TRAY and _swipe_start < 0:
+		if not _tracking or not _dragged:
+			return Logic.IN_TRAY
+		# Keep the grabbed face under the pointer even after a quarter turn.
+		var grabbed_second := _cell_at(_press) == placed.y
+		return _ordered(_fit_at(cell, vertical, grabbed_second != reversed))
+	# Center the tile on the nearest divider. A tap near the center of a
+	# square favors extending right/down, falling back at a wall or edge.
+	var rect := cell_rect(cell)
+	var local := (pos - rect.position) / rect.size
+	return _ordered(_fit_at(cell, vertical, (local.y if vertical else local.x) < 0.4))
+
+
+func _preview_at(pos: Vector2) -> void:
+	_pointer = pos
 	var cell := _cell_at(pos)
-	if cell == _end and cell >= 0:
-		return
-	if not logic.available(cell, selected):
-		anchor = -1
-		_end = -1
-	else:
-		# A long drag traces the last two adjacent squares, in pip order.
-		var previous := _end if _end >= 0 else anchor
-		if logic.fits(selected, Vector2i(previous, cell)):
-			anchor = previous
-			_end = cell
-		else:
-			anchor = cell
-			_end = -1
-	queue_redraw()
+	var pair := _target_pair(pos, cell)
+	var blocked := -1
+	if pair == Logic.IN_TRAY and cell >= 0 and (is_dragging_tile() or logic.owner[cell] != selected):
+		blocked = cell
+	var changed := (preview_pair == Logic.IN_TRAY) != (pair == Logic.IN_TRAY)
+	if preview_pair != pair or blocked_cell != blocked or (is_dragging_tile() and pair == Logic.IN_TRAY):
+		queue_redraw()
+	preview_pair = pair
+	var was_blocked := blocked_cell >= 0
+	blocked_cell = blocked
+	if was_blocked != (blocked >= 0) or (changed and is_dragging_tile()):
+		selection_changed.emit()
+
+
+func _stop_tracking() -> void:
+	if _tracking:
+		_tracking = false
+		DragEffect.unsuppress()
 
 
 func _finish(pos: Vector2) -> void:
 	_track(pos)
-	_tracking = false
-	if _dragged and pos.y >= tray_rect(0).position.y and Rect2(Vector2.ZERO, size).has_point(pos) \
-			and logic.placements[selected] != Logic.IN_TRAY:
+	_stop_tracking()
+	var pair := preview_pair
+	preview_pair = Logic.IN_TRAY
+	var placed := logic.placements[selected]
+	if placed != Logic.IN_TRAY:
+		_set_orientation(placed)
+	if _dragged and placed != Logic.IN_TRAY and pos.y >= tray_rect(0).position.y \
+			and Rect2(Vector2.ZERO, size).has_point(pos):
 		placement_requested.emit(selected, Logic.IN_TRAY)
-	elif _end >= 0:
-		var pair := _ordered(Vector2i(anchor, _end))
-		anchor = -1
-		_end = -1
+	elif pair != Logic.IN_TRAY:
 		placement_requested.emit(selected, pair)
 	elif not _dragged and _repeat:
-		flip()
+		turn()
 	selection_changed.emit()
 	queue_redraw()
 
@@ -232,26 +326,28 @@ func _draw() -> void:
 		var dock := tray_rect(slot)
 		dock = dock.grow(-dock.size.y * 0.09)
 		if pair == Logic.IN_TRAY:
-			_draw_tile(dock, _ordered(tile) if active else tile, false, active)
+			if active and vertical:
+				draw_style_box(MenuStyle.panel(Color(GOLD, 0.12), int(dock.size.y * 0.2), GOLD), dock)
+				var extent := Vector2(0.52, 1.08) * dock.size.y
+				dock = Rect2(dock.get_center() - extent * 0.5, extent)
+			_draw_tile(dock, _ordered(tile) if active else tile, active and vertical, GOLD if active else IVORY)
 		else:
 			draw_style_box(MenuStyle.panel(Color(MenuStyle.ink(), 0.04), int(dock.size.y * 0.2),
 					Color(MenuStyle.ink(), 0.17)), dock)
-			if not active or anchor == -1 or not logic.can_start(selected, anchor):
+			if not active or preview_pair == Logic.IN_TRAY:
 				_draw_placed(pair, tile, active)
-	if anchor >= 0:
-		var tile := _ordered(logic.pieces[selected])
-		if _end >= 0:
-			_draw_placed(Vector2i(anchor, _end), tile, true)
-		elif logic.can_start(selected, anchor):
-			var face := _face_rect(anchor)
-			draw_style_box(MenuStyle.panel(GOLD, int(face.size.y * 0.2)), face)
-			_draw_pips(face.get_center(), face.size.y, tile.x)
-			for cell in logic.region.size():
-				if logic.fits(selected, Vector2i(anchor, cell)):
-					var target := _face_rect(cell)
-					draw_style_box(MenuStyle.panel(Color(GOLD, 0.25), int(target.size.y * 0.2), GOLD), target)
-		else:
-			draw_rect(_face_rect(anchor), ERROR, false, cell_rect(anchor).size.x * 0.04)
+	if preview_pair != Logic.IN_TRAY:
+		var target := cell_rect(preview_pair.x).merge(cell_rect(preview_pair.y))
+		var side := cell_rect(0).size.x
+		draw_style_box(MenuStyle.panel(Color(GOLD, 0.16), int(side * 0.12), GOLD), target.grow(-1))
+		_draw_placed(preview_pair, logic.pieces[selected], true)
+	elif blocked_cell >= 0:
+		draw_rect(cell_rect(blocked_cell).grow(-2), ERROR, false, cell_rect(0).size.x * 0.05)
+	if is_dragging_tile() and preview_pair == Logic.IN_TRAY and Rect2(Vector2.ZERO, size).has_point(_pointer):
+		var extent := (Vector2(1, 2) if vertical else Vector2(2, 1)) * cell_rect(0).size.x * 0.61
+		var ghost := Rect2(_pointer - extent * 0.5, extent)
+		var color := ERROR if grid_rect().has_point(_pointer) else GOLD
+		_draw_tile(ghost, _ordered(logic.pieces[selected]), vertical, Color(color, 0.72))
 	for i in logic.clues.size():
 		if logic.clues[i].kind != "free":
 			_draw_badge(i)
@@ -324,12 +420,14 @@ func _draw_placed(pair: Vector2i, tile: Vector2i, active: bool) -> void:
 	var b := _face_rect(pair.y)
 	if pair.x > pair.y:
 		tile = Vector2i(tile.y, tile.x)
-	_draw_tile(a.merge(b), tile, pair.x % WIDTH == pair.y % WIDTH, active, a.size.y)
+	_draw_tile(a.merge(b), tile, pair.x % WIDTH == pair.y % WIDTH, GOLD if active else IVORY, a.size.y)
 
 
-func _draw_tile(rect: Rect2, tile: Vector2i, vertical: bool, active: bool, face_size := 0.0) -> void:
-	var side := face_size if face_size > 0 else minf(rect.size.x * 0.5, rect.size.y)
-	var fill := GOLD if active else IVORY
+func _draw_tile(rect: Rect2, tile: Vector2i, upright: bool, fill: Color, face_size := 0.0) -> void:
+	var length := rect.size.y if upright else rect.size.x
+	var width := rect.size.x if upright else rect.size.y
+	var side := face_size if face_size > 0 else minf(length * 0.5, width)
+	var active := fill == GOLD
 	var box := MenuStyle.panel(fill, roundi(side * 0.21), Color.WHITE)
 	box.border_color = fill.lerp(Color("ab5a0a") if active else Color("278f85"), 0.55)
 	box.border_width_bottom = maxi(1, roundi(side * 0.07))
@@ -340,8 +438,7 @@ func _draw_tile(rect: Rect2, tile: Vector2i, vertical: bool, active: bool, face_
 	draw_line(rect.position + Vector2(side * 0.2, side * 0.055),
 			rect.position + Vector2(rect.size.x - side * 0.2, side * 0.055), Color.WHITE, side * 0.045, true)
 	var center := rect.get_center()
-	var axis := Vector2.DOWN if vertical else Vector2.RIGHT
-	var length := rect.size.y if vertical else rect.size.x
+	var axis := Vector2.DOWN if upright else Vector2.RIGHT
 	var distance := length * 0.25 if face_size == 0 else cell_rect(0).size.x * 0.5
 	var bar := axis.orthogonal() * side * 0.31
 	draw_line(center - bar, center + bar, Color(INK, 0.42), maxf(1, side * 0.037), true)

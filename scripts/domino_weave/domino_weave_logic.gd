@@ -80,15 +80,6 @@ func fits(slot: int, pair: Vector2i) -> bool:
 			and (Solver.neighbors(1 << pair.x) & (1 << pair.y)) != 0
 
 
-func can_start(slot: int, cell: int) -> bool:
-	if not available(cell, slot):
-		return false
-	for neighbor in Solver.AREA:
-		if fits(slot, Vector2i(cell, neighbor)):
-			return true
-	return false
-
-
 func _canonical(slot: int, pair: Vector2i) -> Vector2i:
 	if pieces[slot].x == pieces[slot].y and pair.x > pair.y:
 		return Vector2i(pair.y, pair.x)

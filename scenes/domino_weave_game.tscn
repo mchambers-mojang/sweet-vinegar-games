@@ -6,6 +6,16 @@
 [ext_resource type="Texture2D" path="res://assets/menu/gallery/domino_weave_banner.svg" id="4"]
 [ext_resource type="Texture2D" path="res://assets/icons/domino_flip.svg" id="5"]
 [ext_resource type="Texture2D" path="res://assets/icons/sudoku_erase.svg" id="6"]
+[ext_resource type="Texture2D" path="res://assets/icons/domino_rotate.svg" id="7"]
+
+[sub_resource type="InputEventKey" id="TurnKey"]
+keycode = 82
+
+[sub_resource type="Shortcut" id="TurnShortcut"]
+events = [SubResource("TurnKey")]
+
+[sub_resource type="FontVariation" id="Bold"]
+variation_embolden = 0.7
 
 [node name="DominoWeaveGame" instance=ExtResource("1")]
 script = ExtResource("2")
@@ -26,15 +36,28 @@ unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("3")
 
-[node name="FirstTool" parent="MarginContainer/Layout/Deck/Tools" index=0]
+[node name="RotateButton" type="Button" parent="MarginContainer/Layout/Deck/Tools" index=0]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 54)
+size_flags_horizontal = 3
+theme_override_fonts/font = SubResource("Bold")
+tooltip_text = "Turn the tile 90 degrees clockwise"
+shortcut = SubResource("TurnShortcut")
+text = "Rotate"
+icon = ExtResource("7")
+
+[node name="FirstTool" parent="MarginContainer/Layout/Deck/Tools" index=1]
 toggle_mode = false
 button_group = null
 button_pressed = false
+tooltip_text = "Swap the two ends"
 text = "Flip"
 icon = ExtResource("5")
 
-[node name="SecondTool" parent="MarginContainer/Layout/Deck/Tools" index=1]
+[node name="SecondTool" parent="MarginContainer/Layout/Deck/Tools" index=2]
 toggle_mode = false
 button_group = null
+tooltip_text = "Put the tile back in the tray"
 text = "Return"
 icon = ExtResource("6")
