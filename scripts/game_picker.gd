@@ -7,16 +7,15 @@ extends Control
 const GameCard := preload("res://scripts/menu/game_card.gd")
 const THREE_COLUMN_WIDTH := 520
 const FOUR_COLUMN_WIDTH := 840
-const MOUSE_DRAG_THRESHOLD := 8.0
 
 @onready var title_label: Label = %TitleLabel
 @onready var subtitle_label: Label = %SubtitleLabel
 @onready var game_buttons_container: GridContainer = %GameButtonsContainer
 @onready var game_scroll: ScrollContainer = %GameScroll
-@onready var games_button: Button = %GamesButton
+@onready var games_button: Button = %Footer/GamesButton
 @onready var settings_button: Button = %SettingsButton
-@onready var replays_button: Button = %ReplaysButton
-@onready var achievements_button: Button = %AchievementsButton
+@onready var replays_button: Button = %Footer/ReplaysButton
+@onready var achievements_button: Button = %Footer/AchievementsButton
 var resume_button: GameCard
 
 ## Buttons created for each game entry, keyed by entry id.
@@ -25,9 +24,6 @@ var _game_buttons: Dictionary = {}
 ## Per-entry tap timestamps for "secret_tap" unlock, keyed by entry id.
 var _mouse_taps: Dictionary = {}
 var _touch_taps: Dictionary = {}
-
-var _mouse_down_y := -1.0
-var _mouse_scrolling := false
 
 
 func _ready() -> void:
@@ -51,25 +47,16 @@ func _ready() -> void:
 	_build_resume()
 	%Content.resized.connect(_layout_gallery)
 	game_scroll.resized.connect(_size_cards)
-	# ScrollContainer handles left-button drags natively only on touch displays.
-	if not DisplayServer.is_touchscreen_available():
-		game_scroll.gui_input.connect(_on_gallery_mouse_input)
+	%Footer.setup(Scenes.GAME_PICKER, game_scroll)
 	game_scroll.get_v_scroll_bar().changed.connect(_update_scroll_cue)
 	game_scroll.get_v_scroll_bar().value_changed.connect(func(_value: float) -> void: _update_scroll_cue())
 	_layout_gallery()
 	_size_cards()
 
-	games_button.pressed.connect(func() -> void: game_scroll.scroll_vertical = 0)
 	settings_button.pressed.connect(func() -> void:
 		var SettingsScreen := load("res://scripts/settings_screen.gd")
 		SettingsScreen.return_scene = Scenes.GAME_PICKER
 		SceneTransition.push(Scenes.SETTINGS)
-	)
-	achievements_button.pressed.connect(func() -> void:
-		SceneTransition.navigate(Scenes.ACHIEVEMENTS)
-	)
-	replays_button.pressed.connect(func() -> void:
-		SceneTransition.navigate(Scenes.REPLAYS)
 	)
 	# Hidden debug trigger: taps on the title area reveal secret entries.
 	title_label.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -126,9 +113,6 @@ func _layout_gallery() -> void:
 	game_buttons_container.add_theme_constant_override("h_separation", gap)
 	game_buttons_container.add_theme_constant_override("v_separation", gap)
 	%Cards.add_theme_constant_override("separation", gap)
-	for button: Button in [games_button, replays_button, achievements_button]:
-		button.add_theme_font_size_override("font_size", 14 if columns > 2 else 12)
-		button.add_theme_constant_override("icon_max_width", 25 if columns > 2 else 22)
 	# Keep short phones from stretching two covers across a tablet-sized row.
 	var padding := maxi(0, floori((width - 400) * 0.5)) if columns == 2 else 0
 	%Content.add_theme_constant_override("margin_left", padding)
@@ -165,28 +149,8 @@ func _update_scroll_cue() -> void:
 	%ScrollCue.visible = bar.value + bar.page < bar.max_value - 1
 
 
-func _on_gallery_mouse_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		_mouse_down_y = event.position.y if event.pressed else -1.0
-		if _mouse_scrolling:
-			_mouse_scrolling = false
-			game_scroll.propagate_notification(NOTIFICATION_SCROLL_END)
-	elif event is InputEventMouseMotion and _mouse_down_y >= 0 and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
-		var bar := game_scroll.get_v_scroll_bar()
-		if not _mouse_scrolling:
-			if bar.max_value <= bar.page or absf(event.position.y - _mouse_down_y) < MOUSE_DRAG_THRESHOLD:
-				return
-			_mouse_scrolling = true
-			# Cancel the card's pending click, just like a native swipe.
-			game_scroll.propagate_notification(NOTIFICATION_SCROLL_BEGIN)
-		bar.value -= event.relative.y
-
-
 func _apply_theme() -> void:
-	var neon := AppTheme.palette.get_mode() == "neon"
-	var ink := Color("f6f9ff") if neon else AppTheme.get_color("label_text")
-	var accent := Color("83e9ee") if neon else AppTheme.get_color("text_secondary")
-	var muted := Color("a7b6d1") if neon else ink
+	var neon := MenuStyle.neon()
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color("080d1d") if neon else AppTheme.get_color("background")
 	add_theme_stylebox_override("panel", style)
@@ -194,33 +158,9 @@ func _apply_theme() -> void:
 	# Keep illustrated highlights below the neon environment's bloom threshold.
 	%Content.modulate = Color(0.81, 0.81, 0.81) if AppTheme.is_neon else Color.WHITE
 	%ScrollCue.modulate = style.bg_color
-	title_label.add_theme_color_override("font_color", ink)
-	subtitle_label.add_theme_color_override("font_color", accent)
-	%Indicator.color = accent
-	for button: Button in [settings_button, games_button, replays_button, achievements_button]:
-		var normal := accent if button == games_button else muted
-		if button == settings_button:
-			normal = ink
-		for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-			var box := StyleBoxFlat.new()
-			box.bg_color = Color(ink, 0.1 if state != "normal" else 0.0)
-			if button == settings_button:
-				box.set_corner_radius_all(22)
-				box.set_border_width_all(1)
-			else:
-				box.border_width_top = 1
-				box.set_content_margin_all(0)
-				box.content_margin_top = 15
-				box.content_margin_bottom = 10
-			box.border_color = Color(ink, 0.16)
-			if state == "focus":
-				box.draw_center = false
-				box.set_border_width_all(2)
-				box.border_color = accent
-			button.add_theme_stylebox_override(state, box)
-			var color := normal if state == "normal" else ink
-			button.add_theme_color_override("icon_%s_color" % state, color)
-			button.add_theme_color_override("font_color" if state == "normal" else "font_%s_color" % state, color)
+	title_label.add_theme_color_override("font_color", MenuStyle.ink())
+	subtitle_label.add_theme_color_override("font_color", MenuStyle.accent())
+	MenuStyle.circle(settings_button)
 
 
 func _on_title_gui_input(event: InputEvent) -> void:

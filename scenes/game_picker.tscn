@@ -1,11 +1,10 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=14 format=3]
 
 [ext_resource type="Script" path="res://scripts/game_picker.gd" id="1"]
 [ext_resource type="Texture2D" path="res://assets/icons/red_cap.png" id="2"]
 [ext_resource type="Texture2D" path="res://assets/icons/gear.svg" id="3"]
-[ext_resource type="Texture2D" path="res://assets/icons/games.svg" id="4"]
-[ext_resource type="Texture2D" path="res://assets/icons/replay_history.svg" id="5"]
-[ext_resource type="Texture2D" path="res://assets/icons/trophy.svg" id="6"]
+[ext_resource type="PackedScene" path="res://scenes/components/hub_tabs.tscn" id="4"]
+[ext_resource type="Script" path="res://scripts/menu/menu_scroll.gd" id="5"]
 [ext_resource type="Script" path="res://scripts/menu/menu_frame.gd" id="7"]
 
 [sub_resource type="FontVariation" id="Wordmark"]
@@ -133,6 +132,7 @@ anchor_bottom = 1.0
 follow_focus = true
 horizontal_scroll_mode = 0
 vertical_scroll_mode = 3
+script = ExtResource("5")
 
 [node name="Cards" type="VBoxContainer" parent="MarginContainer/Content/Stack/Gallery/GameScroll"]
 unique_name_in_owner = true
@@ -161,54 +161,7 @@ mouse_filter = 2
 texture = SubResource("ScrollCue")
 expand_mode = 1
 
-[node name="Footer" type="HBoxContainer" parent="MarginContainer/Content/Stack"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 76)
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="GamesButton" type="Button" parent="MarginContainer/Content/Stack/Footer"]
+[node name="Footer" parent="MarginContainer/Content/Stack" instance=ExtResource("4")]
 unique_name_in_owner = true
 layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/icon_max_width = 22
-theme_override_font_sizes/font_size = 12
-text = "Games"
-icon = ExtResource("4")
-icon_alignment = 1
-vertical_icon_alignment = 0
-expand_icon = true
-
-[node name="Indicator" type="ColorRect" parent="MarginContainer/Content/Stack/Footer/GamesButton"]
-unique_name_in_owner = true
-layout_mode = 1
-anchor_left = 0.32
-anchor_right = 0.68
-offset_bottom = 2.0
-mouse_filter = 2
-
-[node name="ReplaysButton" type="Button" parent="MarginContainer/Content/Stack/Footer"]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/icon_max_width = 22
-theme_override_font_sizes/font_size = 12
-text = "Replays"
-icon = ExtResource("5")
-icon_alignment = 1
-vertical_icon_alignment = 0
-expand_icon = true
-
-[node name="AchievementsButton" type="Button" parent="MarginContainer/Content/Stack/Footer"]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/icon_max_width = 22
-theme_override_font_sizes/font_size = 12
-text = "Achievements"
-icon = ExtResource("6")
-icon_alignment = 1
-vertical_icon_alignment = 0
-expand_icon = true
-
 

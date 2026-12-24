@@ -1,0 +1,67 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/menu/menu_frame.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/menu/menu_scroll.gd" id="2"]
+[ext_resource type="Texture2D" path="res://assets/icons/back.svg" id="3"]
+[ext_resource type="PackedScene" path="res://scenes/components/hub_tabs.tscn" id="4"]
+
+[node name="CollectionPage" type="PanelContainer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="MarginContainer" type="MarginContainer" parent="."]
+layout_mode = 2
+script = ExtResource("1")
+max_width = 1100
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_left = 18
+theme_override_constants/margin_right = 18
+theme_override_constants/margin_bottom = 0
+
+[node name="Stack" type="VBoxContainer" parent="MarginContainer"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="TopBar" type="HBoxContainer" parent="MarginContainer/Stack"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 60)
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="BackButton" type="Button" parent="MarginContainer/Stack/TopBar"]
+unique_name_in_owner = true
+layout_mode = 2
+accessibility_name = "Back"
+icon = ExtResource("3")
+
+[node name="PageTitle" type="Label" parent="MarginContainer/Stack/TopBar"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 29
+
+[node name="Scroll" type="ScrollContainer" parent="MarginContainer/Stack"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+script = ExtResource("2")
+
+[node name="Body" type="MarginContainer" parent="MarginContainer/Stack/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_right = 6
+theme_override_constants/margin_bottom = 20
+
+[node name="Columns" type="GridContainer" parent="MarginContainer/Stack/Scroll/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 36
+theme_override_constants/v_separation = 20
+
+[node name="Footer" parent="MarginContainer/Stack" instance=ExtResource("4")]
+unique_name_in_owner = true
+layout_mode = 2
