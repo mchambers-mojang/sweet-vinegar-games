@@ -1,210 +1,389 @@
-extends Control
+extends CollectionPage
 
-@onready var back_button: Button = %BackButton
-@onready var achievements_list: VBoxContainer = %AchievementsList
+const TrophyBanner := preload("res://scripts/achievements/trophy_banner.gd")
+const Medal := preload("res://scripts/achievements/achievement_medal.gd")
+const TROPHY_ICON := preload("res://assets/icons/trophy.svg")
+const CHECK_ICON := preload("res://assets/icons/rule_check.svg")
 
-var _category_expanded: Dictionary = {}
+var _category := ""
+var _overview_scroll := 0
+var _detail_id := ""
+var _return_focus: Control
+var _refresh_pending := false
 
 
 func _ready() -> void:
-	back_button.pressed.connect(func() -> void:
-		SceneTransition.navigate(Scenes.GAME_PICKER)
-	)
-	_build_ui()
-	_apply_theme()
-	AppTheme.bind_theme_changed(self, _refresh_theme, false)
-	AchievementEngine.achievement_unlocked.connect(_on_achievement_unlocked)
+	setup_page("Achievements", Scenes.ACHIEVEMENTS)
+	back_button.pressed.connect(_back)
+	%Detail.add_theme_stylebox_override("panel", MenuStyle.panel(Color("010711a8"), 0))
+	%Detail.resized.connect(_fit_detail)
+	%Detail.gui_input.connect(_on_backdrop_input)
+	AppTheme.bind_theme_changed(self, _build_ui)
+	AchievementEngine.achievement_unlocked.connect(_request_refresh.unbind(2))
+	GameStatsManager.stats_recorded.connect(_request_refresh.unbind(1))
 
 
-func _exit_tree() -> void:
-	if AchievementEngine.achievement_unlocked.is_connected(_on_achievement_unlocked):
-		AchievementEngine.achievement_unlocked.disconnect(_on_achievement_unlocked)
-
-
-func _refresh_theme() -> void:
-	_build_ui()
-	_apply_theme()
-
-
-func _on_achievement_unlocked(_achievement_id: String, _definition: Dictionary) -> void:
-	_build_ui()
+func _request_refresh() -> void:
+	# One stats check can unlock a prerequisite and then advance its successor.
+	if not _refresh_pending:
+		_refresh_pending = true
+		_build_ui.call_deferred()
 
 
 func _build_ui() -> void:
-	for child in achievements_list.get_children():
-		achievements_list.remove_child(child)
-		child.queue_free()
-
-	var all_achievements: Array[Dictionary] = AchievementEngine.get_achievement_snapshot()
-	for category in _get_ordered_categories(all_achievements):
-		var category_achievements: Array[Dictionary] = _get_category_achievements(all_achievements, category)
-		if category_achievements.is_empty():
-			continue
-		_sort_achievements(category_achievements)
-		_add_category_section(category, category_achievements)
-
-
-func _get_ordered_categories(all_achievements: Array[Dictionary]) -> Array[String]:
-	var categories: Array[String] = []
-	for category in AchievementCatalog.CATEGORY_ORDER.keys():
-		categories.append(str(category))
-	categories.sort_custom(func(a: String, b: String) -> bool:
-		return int(AchievementCatalog.CATEGORY_ORDER[a]) < int(AchievementCatalog.CATEGORY_ORDER[b])
-	)
-	var extra_categories: Array[String] = []
-	for achievement in all_achievements:
-		var category: String = str(achievement.get("category", "General"))
-		if not AchievementCatalog.CATEGORY_ORDER.has(category) and not extra_categories.has(category):
-			extra_categories.append(category)
-	extra_categories.sort()
-	categories.append_array(extra_categories)
-	return categories
-
-
-func _get_category_achievements(all_achievements: Array[Dictionary], category: String) -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	for achievement in all_achievements:
-		if str(achievement.get("category", "General")) == category:
-			result.append(achievement)
-	return result
-
-
-func _sort_achievements(achievements: Array[Dictionary]) -> void:
-	achievements.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var tier_a: int = int(AchievementCatalog.TIER_ORDER.get(str(a.get("tier", "Bronze")), 0))
-		var tier_b: int = int(AchievementCatalog.TIER_ORDER.get(str(b.get("tier", "Bronze")), 0))
-		if tier_a != tier_b:
-			return tier_a < tier_b
-		return str(a.get("id", "")) < str(b.get("id", ""))
-	)
-
-
-func _add_category_section(category: String, category_achievements: Array[Dictionary]) -> void:
-	var unlocked_count: int = 0
-	for achievement in category_achievements:
-		if bool(achievement.get("unlocked", false)):
-			unlocked_count += 1
-
-	var expanded: bool = bool(_category_expanded.get(category, true))
-	var header: Button = Button.new()
-	header.text = "%s %s (%d/%d)" % ["▼" if expanded else "▶", category, unlocked_count, category_achievements.size()]
-	header.flat = true
-	header.custom_minimum_size = Vector2(0, 40)
-	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_theme_font_size_override("font_size", 20)
-	header.add_theme_color_override("font_color", AppTheme.get_color("text_given"))
-	header.pressed.connect(func() -> void:
-		_toggle_category(category)
-	)
-	achievements_list.add_child(header)
-
-	var section_margin: MarginContainer = MarginContainer.new()
-	section_margin.add_theme_constant_override("margin_left", 10)
-	section_margin.add_theme_constant_override("margin_bottom", 12)
-	section_margin.mouse_filter = Control.MOUSE_FILTER_PASS
-	section_margin.visible = expanded
-	achievements_list.add_child(section_margin)
-
-	var section: VBoxContainer = VBoxContainer.new()
-	section.add_theme_constant_override("separation", 8)
-	section.mouse_filter = Control.MOUSE_FILTER_PASS
-	section_margin.add_child(section)
-
-	for achievement in category_achievements:
-		_add_achievement_row(section, achievement)
-
-
-func _toggle_category(category: String) -> void:
-	_category_expanded[category] = not bool(_category_expanded.get(category, true))
-	_build_ui()
-
-
-func _add_achievement_row(parent: VBoxContainer, achievement: Dictionary) -> void:
-	var is_visible: bool = bool(achievement.get("is_visible", false))
-	var unlocked: bool = bool(achievement.get("unlocked", false))
-	var title_text: String = str(achievement.get("title", "")) if is_visible else "Hidden Achievement"
-	var desc_text: String = str(achievement.get("description", "")) if is_visible else "Keep playing to reveal this achievement."
-	var current: int = int(achievement.get("current_value", 0))
-	var target: int = int(achievement.get("target_value", 1))
-
-	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size = Vector2(0, 94)
-	panel.mouse_filter = Control.MOUSE_FILTER_PASS
-	parent.add_child(panel)
-
-	var margin: MarginContainer = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 12)
-	margin.add_theme_constant_override("margin_top", 10)
-	margin.add_theme_constant_override("margin_right", 12)
-	margin.add_theme_constant_override("margin_bottom", 10)
-	margin.mouse_filter = Control.MOUSE_FILTER_PASS
-	panel.add_child(margin)
-
-	var content: VBoxContainer = VBoxContainer.new()
-	content.add_theme_constant_override("separation", 6)
-	content.mouse_filter = Control.MOUSE_FILTER_PASS
-	margin.add_child(content)
-
-	var header_row: HBoxContainer = HBoxContainer.new()
-	header_row.mouse_filter = Control.MOUSE_FILTER_PASS
-	content.add_child(header_row)
-
-	var title: Label = Label.new()
-	title.text = title_text
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 18)
-	title.mouse_filter = Control.MOUSE_FILTER_PASS
-	header_row.add_child(title)
-
-	var badge: Label = Label.new()
-	badge.text = "✓" if unlocked else str(achievement.get("tier", "Bronze"))
-	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	badge.add_theme_font_size_override("font_size", 14)
-	badge.mouse_filter = Control.MOUSE_FILTER_PASS
-	if unlocked:
-		badge.add_theme_color_override("font_color", Color(0.3, 0.9, 0.45))
-	header_row.add_child(badge)
-
-	var desc: Label = Label.new()
-	desc.text = desc_text
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 14)
-	desc.mouse_filter = Control.MOUSE_FILTER_PASS
-	content.add_child(desc)
-
-	if unlocked:
-		var unlocked_at: int = int(achievement.get("unlocked_at", 0))
-		if unlocked_at > 0:
-			var dt: Dictionary = Time.get_datetime_dict_from_unix_time(unlocked_at)
-			var date_label: Label = Label.new()
-			date_label.text = "%02d/%02d/%02d" % [
-				int(dt.get("month", 1)),
-				int(dt.get("day", 1)),
-				int(dt.get("year", 2026)) % 100,
-			]
-			date_label.add_theme_font_size_override("font_size", 12)
-			date_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5))
-			date_label.mouse_filter = Control.MOUSE_FILTER_PASS
-			content.add_child(date_label)
+	_refresh_pending = false
+	if not is_inside_tree():
+		return
+	var awards := AchievementEngine.get_achievement_snapshot()
+	_clear(columns)
+	if _category.is_empty():
+		back_button.accessibility_name = "Back to games"
+		_build_overview(awards)
 	else:
-		var progress: Label = Label.new()
-		progress.text = "%d / %d" % [current, target]
-		progress.add_theme_font_size_override("font_size", 12)
-		progress.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5))
-		progress.mouse_filter = Control.MOUSE_FILTER_PASS
-		content.add_child(progress)
+		back_button.accessibility_name = "Back to categories"
+		_build_category(_in_category(awards, _category))
+	if not _detail_id.is_empty():
+		for award in awards:
+			if award.id == _detail_id:
+				_show_detail(award)
+				break
 
-	var reward_type: String = str(achievement.get("reward_type", ""))
-	var reward_id: String = str(achievement.get("reward_id", ""))
-	if reward_type != "" and reward_id != "":
-		var reward: Label = Label.new()
-		reward.text = "Reward: %s (%s)" % [reward_type, reward_id]
-		reward.add_theme_color_override("font_color", AppTheme.get_color("timer_text"))
-		reward.mouse_filter = Control.MOUSE_FILTER_PASS
+
+func _build_overview(awards: Array[Dictionary]) -> void:
+	var summary := _stack(10)
+	summary.size_flags_vertical = SIZE_SHRINK_BEGIN
+	columns.add_child(summary)
+	summary.add_child(TrophyBanner.new(awards))
+	var candidates := awards.filter(func(a: Dictionary) -> bool: return a.is_visible and not a.unlocked)
+	var near := candidates.filter(func(a: Dictionary) -> bool: return a.current_value > 0)
+	if not candidates.is_empty():
+		var heading := MenuStyle.section("Start here" if near.is_empty() else "Almost there")
+		heading.custom_minimum_size.y = 33
+		heading.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		summary.add_child(heading)
+		if not near.is_empty():
+			near.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return a.current_value * b.target_value > b.current_value * a.target_value
+			)
+			candidates = near
+		for award in candidates.slice(0, 2):
+			_add_award(summary, award)
+
+	var categories := _stack(10)
+	categories.size_flags_vertical = SIZE_SHRINK_BEGIN
+	columns.add_child(categories)
+	var heading := MenuStyle.section("By category")
+	heading.custom_minimum_size.y = 20
+	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	categories.add_child(heading)
+	var panel := PanelContainer.new()
+	panel.mouse_filter = MOUSE_FILTER_PASS
+	panel.add_theme_stylebox_override("panel", MenuStyle.card())
+	categories.add_child(panel)
+	var list := _stack(0)
+	list.name = "Categories"
+	panel.add_child(list)
+	for category in _get_ordered_categories(awards):
+		var items := _in_category(awards, category)
+		_add_category_row(list, category, _unlocked_count(items), items.size())
+
+
+func _get_ordered_categories(awards: Array[Dictionary]) -> Array[String]:
+	var remaining: Array[String] = []
+	for award in awards:
+		if not remaining.has(award.category):
+			remaining.append(award.category)
+	var ordered: Array[String] = []
+	if remaining.has("General"):
+		ordered.append("General")
+		remaining.erase("General")
+	for entry in GameRegistry.ENTRIES:
+		if remaining.has(entry.title):
+			ordered.append(entry.title)
+			remaining.erase(entry.title)
+	remaining.sort()
+	ordered.append_array(remaining)
+	return ordered
+
+
+func _in_category(awards: Array[Dictionary], category: String) -> Array[Dictionary]:
+	return awards.filter(func(a: Dictionary) -> bool: return a.category == category)
+
+
+func _unlocked_count(awards: Array[Dictionary]) -> int:
+	return awards.filter(func(a: Dictionary) -> bool: return a.unlocked).size()
+
+
+func _add_category_row(list: VBoxContainer, category: String, unlocked: int, total: int) -> void:
+	if list.get_child_count() > 0:
+		var divider := ColorRect.new()
+		divider.color = Color(MenuStyle.ink(), 0.14)
+		divider.custom_minimum_size.y = 1
+		divider.mouse_filter = MOUSE_FILTER_IGNORE
+		list.add_child(divider)
+	var row := _row()
+	row.add_child(_thumbnail(category))
+	var copy := _stack(7)
+	copy.add_child(_label(category, 16, MenuStyle.ink(), true))
+	copy.add_child(_meter(unlocked, total, 4))
+	row.add_child(copy)
+	row.add_child(_label("%d / %d" % [unlocked, total], 13, MenuStyle.muted()))
+	row.add_child(_label("›", 21, MenuStyle.muted()))
+	var button := _add_action(list, row, "%s, %d of %d unlocked" % [category, unlocked, total], false)
+	button.pressed.connect(_open_category.bind(category))
+
+
+func _open_category(category: String) -> void:
+	_overview_scroll = scroll.scroll_vertical
+	_category = category
+	_build_ui()
+	scroll.scroll_vertical = 0
+
+
+func _build_category(awards: Array[Dictionary]) -> void:
+	var content := _stack(18)
+	content.size_flags_vertical = SIZE_SHRINK_BEGIN
+	columns.add_child(content)
+	var header := _row()
+	header.mouse_behavior_recursive = MOUSE_BEHAVIOR_DISABLED
+	header.add_child(_thumbnail(_category, 66))
+	var copy := _stack(3)
+	copy.add_child(_label(_category, 23, MenuStyle.ink(), true))
+	copy.add_child(_label("%d of %d unlocked" % [_unlocked_count(awards), awards.size()], 15, MenuStyle.muted()))
+	header.add_child(copy)
+	content.add_child(header)
+	var list := GridContainer.new()
+	list.name = "AwardList"
+	list.add_theme_constant_override("h_separation", 12)
+	list.add_theme_constant_override("v_separation", 10)
+	list.resized.connect(func() -> void: list.columns = 2 if list.size.x >= 720 else 1)
+	content.add_child(list)
+	for award in awards:
+		_add_award(list, award)
+
+
+func _add_award(parent: Container, award: Dictionary) -> void:
+	var row := _row()
+	row.add_child(Medal.new(award))
+	var copy := _stack(3)
+	row.add_child(copy)
+	var title := _title(award)
+	copy.add_child(_label(title, 16, MenuStyle.ink(), true))
+	var note := _description(award)
+	if award.unlocked:
+		note = _unlock_date(award)
+		row.add_child(_icon(CHECK_ICON, 16, MenuStyle.accent()))
+	var description := _label(note, 13, MenuStyle.muted())
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	copy.add_child(description)
+	var caption := "%s, %s, %s" % [title, award.tier, note]
+	if award.is_visible and not award.unlocked:
+		copy.add_child(_progress(award))
+		caption += ", %d of %d" % [award.current_value, award.target_value]
+	var button := _add_action(parent, row, caption, true)
+	button.pressed.connect(_show_detail.bind(award))
+
+
+func _title(award: Dictionary) -> String:
+	return award.title if award.is_visible else "Hidden achievement"
+
+
+func _description(award: Dictionary) -> String:
+	return award.description if award.is_visible else "Keep playing to reveal this achievement."
+
+
+func _unlock_date(award: Dictionary) -> String:
+	if award.unlocked_at <= 0:
+		return "Unlocked"
+	return "Unlocked · " + Time.get_date_string_from_unix_time(award.unlocked_at)
+
+
+func _progress(award: Dictionary) -> HBoxContainer:
+	var line := _row()
+	line.add_child(_meter(award.current_value, award.target_value, 6))
+	line.add_child(_label("%d / %d" % [award.current_value, award.target_value], 12, MenuStyle.accent(), true))
+	return line
+
+
+func _show_detail(award: Dictionary) -> void:
+	if _detail_id.is_empty():
+		_return_focus = get_viewport().gui_get_focus_owner()
+	_detail_id = award.id
+	$MarginContainer.focus_behavior_recursive = FOCUS_BEHAVIOR_DISABLED
+	$MarginContainer.mouse_behavior_recursive = MOUSE_BEHAVIOR_DISABLED
+	%Detail.show()
+	_fit_detail()
+	var card := MenuStyle.panel(MenuStyle.background().lerp(MenuStyle.ink(), 0.06), 24, Color(MenuStyle.ink(), 0.16))
+	card.set_content_margin_all(20)
+	%DetailCard.add_theme_stylebox_override("panel", card)
+	%DetailCard.modulate = Color(0.81, 0.81, 0.81) if AppTheme.is_neon else Color.WHITE
+	var content: VBoxContainer = %DetailContent
+	_clear(content)
+	var header := _row()
+	var title := _label(_title(award), 21, MenuStyle.ink(), true)
+	title.size_flags_horizontal = SIZE_EXPAND_FILL
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	header.add_child(title)
+	var close := Button.new()
+	close.text = "×"
+	close.accessibility_name = "Close"
+	close.add_theme_font_size_override("font_size", 22)
+	MenuStyle.circle(close)
+	close.pressed.connect(_back)
+	header.add_child(close)
+	content.add_child(header)
+	content.add_child(Medal.new(award, true))
+	var meta := _label("%s · %s" % [award.category, award.tier], 16, MenuStyle.ink(), true)
+	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(meta)
+	var description := _label(_description(award), 15, MenuStyle.muted())
+	description.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(description)
+	if award.unlocked:
+		var date := _label(_unlock_date(award), 16, MenuStyle.accent(), true)
+		date.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		content.add_child(date)
+	elif award.is_visible:
+		content.add_child(_progress(award))
+	if award.is_visible and not award.reward_type.is_empty() and not award.reward_id.is_empty():
+		var reward := _label("Reward: %s · %s" % [award.reward_type, award.reward_id], 15, MenuStyle.ink())
+		reward.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		content.add_child(reward)
+	var done := Button.new()
+	done.text = "Done"
+	done.custom_minimum_size.y = 48
+	done.add_theme_font_override("font", MenuStyle.bold())
+	MenuStyle.button(done, MenuStyle.background(), MenuStyle.accent())
+	done.pressed.connect(_back)
+	content.add_child(done)
+	done.grab_focus()
 
 
-func _apply_theme() -> void:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = AppTheme.get_color("background")
-	add_theme_stylebox_override("panel", style)
+func _fit_detail() -> void:
+	SafeAreaManager.apply(%DetailMargins)
+	var insets := SafeAreaManager.get_insets()
+	%DetailCard.custom_minimum_size.x = minf(382, size.x - insets.left - insets.right)
+
+
+func _on_backdrop_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		_back()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_back()
+
+
+func _back() -> void:
+	if not _detail_id.is_empty():
+		_detail_id = ""
+		%Detail.hide()
+		$MarginContainer.focus_behavior_recursive = FOCUS_BEHAVIOR_INHERITED
+		$MarginContainer.mouse_behavior_recursive = MOUSE_BEHAVIOR_INHERITED
+		if is_instance_valid(_return_focus) and _return_focus.is_inside_tree():
+			_return_focus.grab_focus()
+	elif not _category.is_empty():
+		_category = ""
+		_build_ui()
+		# The overview's scroll range is only available after the new stacks lay out.
+		await scroll.sort_children
+		if _category.is_empty():
+			scroll.scroll_vertical = _overview_scroll
+	else:
+		SceneTransition.navigate(Scenes.GAME_PICKER)
+
+
+func _thumbnail(category: String, side := 41) -> Control:
+	for entry in GameRegistry.ENTRIES:
+		if entry.title == category and entry.cover:
+			return _icon(entry.cover, side, Color.WHITE)
+	if side > 41:
+		return _icon(TrophyBanner.TROPHY, side, Color.WHITE)
+	var tile := PanelContainer.new()
+	tile.size_flags_vertical = SIZE_SHRINK_CENTER
+	tile.custom_minimum_size = Vector2.ONE * side
+	tile.add_theme_stylebox_override("panel", MenuStyle.panel(Color(MenuStyle.ink(), 0.05), 11))
+	tile.add_child(_icon(TROPHY_ICON, 21, MenuStyle.accent()))
+	return tile
+
+
+func _icon(texture: Texture2D, side: int, tint: Color) -> TextureRect:
+	var image := TextureRect.new()
+	image.texture = texture
+	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	image.custom_minimum_size = Vector2.ONE * side
+	image.size_flags_horizontal = SIZE_SHRINK_CENTER
+	image.size_flags_vertical = SIZE_SHRINK_CENTER
+	image.modulate = tint
+	return image
+
+
+func _meter(value: int, target: int, height: int) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.size_flags_horizontal = SIZE_EXPAND_FILL
+	bar.size_flags_vertical = SIZE_SHRINK_CENTER
+	bar.custom_minimum_size.y = height
+	bar.max_value = target
+	bar.value = value
+	bar.add_theme_stylebox_override("background", MenuStyle.panel(Color(MenuStyle.muted(), 0.18), 3))
+	bar.add_theme_stylebox_override("fill", MenuStyle.panel(MenuStyle.accent(), 3))
+	return bar
+
+
+func _add_action(parent: Container, content: Control, caption: String, card: bool) -> Button:
+	# Size to the wrapped copy, with a single focus and tap target over the entire row.
+	var panel := PanelContainer.new()
+	panel.mouse_filter = MOUSE_FILTER_PASS
+	panel.size_flags_horizontal = SIZE_EXPAND_FILL
+	panel.custom_minimum_size.y = 90 if card else 70
+	panel.add_theme_stylebox_override("panel", MenuStyle.card() if card else StyleBoxEmpty.new())
+	parent.add_child(panel)
+	var padding := MarginContainer.new()
+	padding.mouse_behavior_recursive = MOUSE_BEHAVIOR_DISABLED
+	padding.add_theme_constant_override("margin_left", 13)
+	padding.add_theme_constant_override("margin_right", 15)
+	padding.add_theme_constant_override("margin_top", 12)
+	padding.add_theme_constant_override("margin_bottom", 12)
+	panel.add_child(padding)
+	padding.add_child(content)
+	var button := Button.new()
+	button.accessibility_name = caption
+	MenuStyle.button(button, MenuStyle.accent(), Color.TRANSPARENT, Color.TRANSPARENT, 18)
+	panel.add_child(button)
+	return button
+
+
+func _stack(gap: int) -> VBoxContainer:
+	var stack := VBoxContainer.new()
+	stack.size_flags_horizontal = SIZE_EXPAND_FILL
+	stack.size_flags_vertical = SIZE_SHRINK_CENTER
+	stack.add_theme_constant_override("separation", gap)
+	return stack
+
+
+func _row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.size_flags_vertical = SIZE_SHRINK_CENTER
+	return row
+
+
+func _label(text: String, font_size: int, color: Color, bold := false) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	if bold:
+		label.add_theme_font_override("font", MenuStyle.bold())
+	return label
+
+
+func _clear(parent: Node) -> void:
+	for child in parent.get_children():
+		parent.remove_child(child)
+		child.queue_free()
