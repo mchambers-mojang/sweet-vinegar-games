@@ -13,16 +13,6 @@ const HUB_SETTINGS := "user://test_hub_settings.cfg"
 
 const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid"]
 
-const MENU_CONFIGS := {
-	"crown_grid": "res://assets/menu/crown_grid_menu.tres",
-	"eclipse_grid": "res://assets/menu/eclipse_grid_menu.tres",
-	"number_path": "res://assets/menu/number_path_menu.tres",
-	"akari": "res://assets/menu/akari_menu.tres",
-	"aquarium": "res://assets/menu/aquarium_menu.tres",
-	"domino_weave": "res://assets/menu/domino_weave_menu.tres",
-	"charge_grid": "res://assets/menu/charge_grid_menu.tres",
-}
-
 const EXPECTED_LEADERBOARD_MODES := {
 	"crown_grid": ["easy", "medium", "hard", "expert"],
 	"eclipse_grid": ["4", "6", "8", "10"],
@@ -61,19 +51,48 @@ func test_registry_contains_new_distinct_games() -> void:
 		assert_true(gid in ids, "GameRegistry must contain '%s'" % gid)
 
 
+func test_every_hub_entry_resource_is_registered() -> void:
+	for file in ResourceLoader.list_directory("res://assets/menu/"):
+		if file.ends_with("_entry.tres"):
+			assert_has(GameRegistry.ENTRIES, load("res://assets/menu/" + file),
+				"Add %s to GameRegistry.ENTRIES" % file)
+
+
 func test_registry_entries_have_loadable_menu_scenes() -> void:
 	for entry: GameEntry in GameRegistry.ENTRIES:
+		assert_not_null(entry.cover, "%s needs Hub artwork" % entry.id)
 		assert_false(entry.menu_scene_path.is_empty(),
 			"Entry '%s' must define a menu_scene_path" % entry.id)
 		assert_true(ResourceLoader.exists(entry.menu_scene_path),
 			"Entry '%s' menu scene must exist: %s" % [entry.id, entry.menu_scene_path])
 		var packed := ResourceLoader.load(entry.menu_scene_path) as PackedScene
 		assert_not_null(packed, "Entry '%s' menu scene must load as a PackedScene" % entry.id)
+		var config := entry.menu_config
+		if not packed or not config:
+			continue
+		var menu := autofree(packed.instantiate()) as GameMenu
+		assert_not_null(menu, "%s must load a GameMenu" % entry.id)
+		if not menu:
+			continue
+		assert_same(menu.config, config, "%s menu and Hub must share a MenuConfig" % entry.id)
+		if config.option_button_unique_name.is_empty():
+			continue
+		var choices := menu.get_node_or_null("%" + config.option_button_unique_name) as MenuChoices
+		assert_not_null(choices, "%s needs the configured MenuChoices" % entry.id)
+		if not choices:
+			continue
+		var count := choices.labels.size()
+		assert_between(config.option_default_index, 0, count - 1, "%s default option" % entry.id)
+		if not config.option_values.is_empty():
+			assert_eq(config.option_values.size(), count, "%s launch values must match tiles" % entry.id)
+		if not config.leaderboard_modes.is_empty():
+			assert_eq(config.leaderboard_modes.size(), count, "%s leaderboard slots must match tiles" % entry.id)
 
 
 func test_registry_game_ids_are_unique() -> void:
 	var seen: Dictionary = {}
 	for entry: GameEntry in GameRegistry.ENTRIES:
+		assert_false(entry.id.is_empty(), "Missing Game ID in %s" % entry.resource_path)
 		assert_false(seen.has(entry.id), "Duplicate game id in GameRegistry: %s" % entry.id)
 		seen[entry.id] = true
 
@@ -498,23 +517,76 @@ func test_sudoku_scenes_load_and_instantiate_cleanly() -> void:
 # ---------------------------------------------------------------------------
 
 func test_menu_configs_load_with_matching_ids() -> void:
-	for gid in MENU_CONFIGS.keys():
-		var config: MenuConfig = load(MENU_CONFIGS[gid])
-		assert_not_null(config, "MenuConfig must load for %s" % gid)
-		assert_eq(config.game_id, gid, "MenuConfig game_id must match %s" % gid)
-		assert_true(ResourceLoader.exists(config.game_scene_path),
-			"%s game scene must exist" % gid)
-		assert_true(ResourceLoader.exists(config.stats_scene_path),
-			"%s stats scene must exist" % gid)
+	for entry: GameEntry in GameRegistry.ENTRIES:
+		var config := entry.menu_config
+		if not config:
+			assert_false(entry.id in NEW_GAME_IDS, "%s needs a MenuConfig" % entry.id)
+			continue
+		assert_eq(config.game_id, entry.id, "MenuConfig game_id must match %s" % entry.id)
+		assert_true(ResourceLoader.exists(config.game_scene_path), "%s game scene must exist" % entry.id)
+		if entry.id in NEW_GAME_IDS or not config.stats_scene_path.is_empty():
+			assert_true(ResourceLoader.exists(config.stats_scene_path), "%s stats scene must exist" % entry.id)
+		if config.has_save_support:
+			assert_not_null(entry.save_adapter_script, "%s needs a save adapter for Resume" % entry.id)
+			assert_not_null(entry.banner, "%s needs Resume artwork" % entry.id)
+		if not config.help_topic.is_empty():
+			assert_not_null(HowToPlay._load_help(config.help_topic), "%s help topic must load" % entry.id)
+
+
+func test_puzzle_screens_apply_custom_palettes_on_return_from_settings() -> void:
+	var palette := AppTheme.palette
+	var original_mode := palette.get_mode()
+	var original_index := palette.active_custom_palette_index
+	AppTheme.set_theme_mode("light")
+	var screens: Array[GameScreen] = []
+	for entry: GameEntry in GameRegistry.ENTRIES:
+		if not entry.menu_config:
+			continue
+		var packed := load(entry.menu_config.game_scene_path) as PackedScene
+		assert_not_null(packed, "%s must have a playable scene" % entry.id)
+		if not packed:
+			continue
+		var screen := autofree(packed.instantiate()) as GameScreen
+		if not screen:
+			continue
+		assert_eq(screen._get_game_id(), entry.id, "%s must launch its own Game Screen" % entry.id)
+		screen._suppress_auto_resume = true
+		add_child(screen)
+		screen.get_node("%Layout").set_status("Conflict", "text_error")
+		remove_child(screen)
+		screens.append(screen)
+
+	# Settings changes the palette while the previous screen is outside the tree.
+	assert_gt(screens.size(), 0)
+	for bg in [Color.BLACK, Color.WHITE]:
+		var accent := Color.YELLOW if bg == Color.BLACK else Color.NAVY_BLUE
+		var secondary := Color.CYAN if bg == Color.BLACK else Color.PURPLE
+		var conflict := Color.PINK if bg == Color.BLACK else Color.MAROON
+		var index := palette.add_custom_palette("Integration", bg, accent, secondary, conflict)
+		palette.active_custom_palette_index = index
+		AppTheme.set_theme_mode("custom")
+		for screen in screens:
+			add_child(screen)
+			var id := screen._get_game_id()
+			assert_eq(screen.get_node("%Title").get_theme_color("font_color"), accent, "%s title" % id)
+			var hint := screen.get_node_or_null("%HintButton") as Button
+			if hint and hint.visible:
+				assert_eq(hint.get_theme_color("font_color"), secondary, "%s hint" % id)
+			assert_eq(screen.get_node("%Status").get_theme_color("font_color"), conflict, "%s error" % id)
+			remove_child(screen)
+		palette.remove_custom_palette(index)
+	palette.active_custom_palette_index = original_index
+	AppTheme.set_theme_mode(original_mode)
 
 
 func test_menu_configs_have_expected_leaderboard_modes() -> void:
 	for gid in EXPECTED_LEADERBOARD_MODES.keys():
-		var config: MenuConfig = load(MENU_CONFIGS[gid])
-		var modes: Array = []
-		for m in config.leaderboard_modes:
-			modes.append(m)
-		assert_eq(modes, EXPECTED_LEADERBOARD_MODES[gid],
+		var entry := GameRegistry.get_entry(gid)
+		if not entry or not entry.menu_config:
+			fail_test("%s needs a registered MenuConfig" % gid)
+			continue
+		var config := entry.menu_config
+		assert_eq(Array(config.leaderboard_modes), EXPECTED_LEADERBOARD_MODES[gid],
 			"%s leaderboard modes must match spec" % gid)
 		assert_true(config.leaderboard_is_time_based,
 			"%s leaderboards are time-based" % gid)
