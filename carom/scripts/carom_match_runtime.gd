@@ -38,8 +38,15 @@ func create_sim_bridge(arena: CaromArena, multiplayer_mode: bool = false) -> Car
 	bridge.setup_arena(arena)
 	bridge.puck_zone_entered.connect(_on_bridge_puck_zone_entered.bind(arena, bridge))
 	bridge.projectile_zone_entered.connect(_on_bridge_projectile_zone_entered.bind(bridge))
+	bridge.puck_contact.connect(_on_bridge_puck_contact.bind(bridge))
 	_bridge = bridge
 	return _bridge
+
+
+func _on_bridge_puck_contact(hit_puck: bool, bridge: CaromSimBridge) -> void:
+	if bridge != _bridge:
+		return
+	FeedbackManager.play_cue(&"impact" if hit_puck else &"wall")
 
 
 ## Lazily attach a single CaromEffectsController named "EffectsController" on

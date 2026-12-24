@@ -56,6 +56,7 @@ func _show_next_toast() -> void:
 	label.pivot_offset = Vector2(toast_width, 48) / 2.0
 	label.scale = Vector2(1.2, 1.2)
 	_toast_layer.add_child(label)
+	FeedbackManager.play_unit_complete()
 
 	var tween: Tween = create_tween()
 	tween.set_parallel(true)

@@ -141,6 +141,9 @@ class MockStats:
 class MockSound:
 	var calls: Array = []
 
+	func play_cue(cue: StringName) -> void:
+		calls.append("play_cue:%s" % cue)
+
 	func play_place() -> void:
 		calls.append("play_place")
 
@@ -600,6 +603,43 @@ func test_all_game_screen_scripts_compile() -> void:
 		var script := load(path) as GDScript
 		assert_not_null(script, "%s should load" % path)
 		assert_true(script.can_instantiate(), "%s should compile" % path)
+
+
+func test_eclipse_grid_rejection_placement_and_undo_have_distinct_feedback() -> void:
+	var eclipse = load(Scenes.ECLIPSE_GRID_GAME).instantiate()
+	eclipse._recorder = recorder
+	eclipse._storage = storage
+	eclipse._crash = crash
+	eclipse._analytics = analytics
+	eclipse._achievements = achievements
+	eclipse._saves = saves
+	eclipse._stats = stats
+	eclipse._sound = sound
+	eclipse._haptic = haptic
+	eclipse._suppress_auto_resume = true
+	add_child_autofree(eclipse)
+	eclipse._save_adapter = null
+	var model := EclipseGridLogic.new()
+	model.init_new_game(4, 42)
+	model.assistance_mode = EclipseGridLogic.ASSIST_STRICT
+	eclipse.resume_game(model.serialize())
+	var editable := -1
+	for i in model.givens.size():
+		if model.givens[i] == EclipseGridLogic.EMPTY and model.solution[i] == EclipseGridLogic.MINUS:
+			editable = i
+			break
+	assert_gte(editable, 0)
+	if editable < 0:
+		return
+	eclipse._on_cell_tapped(editable)
+	assert_eq(sound.calls, ["play_error"])
+	assert_eq(eclipse.logic.cells[editable], EclipseGridLogic.EMPTY)
+	eclipse._on_cell_tapped(editable)
+	assert_eq(sound.calls.back(), "play_place")
+	assert_eq(eclipse.logic.cells[editable], EclipseGridLogic.MINUS)
+	eclipse._on_undo()
+	assert_eq(sound.calls.back(), "play_erase")
+	assert_eq(eclipse.logic.cells[editable], EclipseGridLogic.EMPTY)
 
 
 func test_killer_resume_restores_progress_and_pencil_marks_to_board() -> void:

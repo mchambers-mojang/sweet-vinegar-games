@@ -313,6 +313,7 @@ func _on_cell_tapped(cell: Vector2i, direct_crown := false) -> void:
 	if not _should_tick_timer():
 		return
 	if inspect_button.button_pressed:
+		_sound.play_select()
 		board.inspected_region = logic.get_region(cell.x, cell.y)
 		_update_button_states()
 		return
@@ -346,6 +347,10 @@ func _on_cell_tapped(cell: Vector2i, direct_crown := false) -> void:
 			EffectFactory.neon_ring(board, board.get_cell_center(cell.x, cell.y),
 					Color(1.5, 1.2, 0.0), board._get_cell_size() * 2.0, 0.2, 0.3)
 	else:
+		if result.new_state == CrownGridLogic.CELL_EMPTY:
+			_sound.play_erase()
+		else:
+			_sound.play_pencil()
 		_haptic.vibrate_light()
 
 	_refresh_board()
@@ -362,6 +367,10 @@ func _on_cells_dragged(paint_cells: Array[Vector2i]) -> void:
 	var result := logic.paint_excluded(paint_cells)
 	if result.changed_cells.is_empty():
 		return
+	if result.new_state == CrownGridLogic.CELL_EMPTY:
+		_sound.play_erase()
+	else:
+		_sound.play_pencil()
 
 	var cols: Array = []
 	var rows: Array = []
@@ -380,6 +389,7 @@ func _on_undo() -> void:
 	if not _can_edit() or not logic.can_undo():
 		return
 	logic.undo()
+	_sound.play_erase()
 	_recorder.record_input(elapsed_time, "board_state_snapshot", {"cells": Array(logic.cells)})
 	_refresh_board()
 	_save_current_state()
@@ -389,6 +399,7 @@ func _on_redo() -> void:
 	if not _can_edit() or not logic.can_redo():
 		return
 	logic.redo()
+	_sound.play_place()
 	_recorder.record_input(elapsed_time, "board_state_snapshot", {"cells": Array(logic.cells)})
 	_refresh_board()
 	_save_current_state()
@@ -400,6 +411,7 @@ func _on_hint() -> void:
 	var result := logic.use_hint()
 	if not result.applied:
 		return
+	_sound.play_cue(&"hint")
 
 	if board:
 		_refresh_board()
@@ -422,10 +434,6 @@ func _on_hint() -> void:
 				auto_cols.append(ac.x)
 				auto_rows.append(ac.y)
 			_recorder.record_input(elapsed_time, "exclusions_painted", {"cols": auto_cols, "rows": auto_rows})
-		if result.new_state == CrownGridLogic.CELL_CROWN:
-			_sound.play_place()
-		else:
-			_sound.play_erase()
 		_haptic.vibrate_medium()
 	else:
 		var hint_cols: Array = []

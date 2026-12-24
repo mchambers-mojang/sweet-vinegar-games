@@ -172,6 +172,7 @@ func _on_goal_scored(scoring_side: StringName, goal_puck: CaromPuck) -> void:
 
 
 func _finish_match(winner: String) -> void:
+	FeedbackManager.play_cue(&"win" if winner == "player" else &"loss")
 	_reset_time_scale()
 	_match_round.end_round()
 	hud.update_status("")

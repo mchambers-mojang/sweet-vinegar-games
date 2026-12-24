@@ -268,7 +268,8 @@ func _get_difficulty() -> int:
 # --- Input handlers ---
 
 func _on_drag_started(_cell: Vector2i) -> void:
-	pass
+	if _should_tick_timer():
+		_sound.play_select()
 
 
 func _on_cell_entered(cell: Vector2i) -> void:
@@ -282,6 +283,7 @@ func _on_cell_entered(cell: Vector2i) -> void:
 	if path_idx >= 0 and cell != head:
 		var trunc := logic.try_truncate(cell)
 		if trunc.truncated:
+			_sound.play_erase()
 			board.set_path(logic.current_path)
 			_recorder.record_input(elapsed_time, "path_truncated", {"length": trunc.new_length})
 			_update_button_states()
@@ -291,6 +293,7 @@ func _on_cell_entered(cell: Vector2i) -> void:
 	# Forward extension
 	var extend := logic.try_extend(cell)
 	if extend.accepted:
+		_sound.play_pencil()
 		board.set_path(logic.current_path)
 		_recorder.record_input(elapsed_time, "path_extended", {"x": cell.x, "y": cell.y})
 		_haptic.vibrate_light()
@@ -300,6 +303,7 @@ func _on_cell_entered(cell: Vector2i) -> void:
 		else:
 			_save_current_state()
 	elif extend.contradiction:
+		_sound.play_error()
 		board.flash_contradiction([cell])
 
 
@@ -315,6 +319,7 @@ func _on_undo() -> void:
 	var result := logic.undo()
 	if not result.performed:
 		return
+	_sound.play_erase()
 	board.set_path(logic.current_path)
 	var path_arr: Array[Dictionary] = []
 	for cell in logic.current_path:
@@ -333,6 +338,7 @@ func _on_redo() -> void:
 	var result := logic.redo()
 	if not result.performed:
 		return
+	_sound.play_place()
 	board.set_path(logic.current_path)
 	var path_arr: Array[Dictionary] = []
 	for cell in logic.current_path:
@@ -350,11 +356,13 @@ func _on_hint() -> void:
 		return
 	var result := logic.use_hint()
 	if result.contradiction_highlighted:
+		_sound.play_error()
 		board.flash_contradiction(logic.current_path.duplicate())
 		_recorder.record_input(elapsed_time, "hint_applied", {"contradiction": true})
 		return
 	if not result.valid:
 		return
+	_sound.play_cue(&"hint")
 	board.set_path(logic.current_path)
 	board.flash_hint(result.cell)
 	_recorder.record_input(elapsed_time, "hint_applied", {

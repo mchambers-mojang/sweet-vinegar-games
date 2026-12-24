@@ -20,9 +20,21 @@ func register_turret(turret: CaromTurret) -> void:
 	if turret.projectile_fired.is_connected(on_projectile_fired):
 		return
 	turret.projectile_fired.connect(on_projectile_fired)
+	turret.reload_state_changed.connect(_on_reload_state_changed)
+	turret.reload_completed.connect(_on_reload_completed)
+
+
+func _on_reload_state_changed(reloading: bool) -> void:
+	if reloading:
+		FeedbackManager.play_cue(&"reload")
+
+
+func _on_reload_completed() -> void:
+	FeedbackManager.play_select()
 
 
 func _on_projectile_fired(projectile: CaromProjectile, color: Color) -> void:
+	FeedbackManager.play_cue(&"shot")
 	var parent_scene := projectile.get_tree().current_scene
 	if parent_scene == null:
 		parent_scene = _arena
@@ -44,6 +56,7 @@ func _on_projectile_fired(projectile: CaromProjectile, color: Color) -> void:
 
 
 func _on_projectile_impact(pos: Vector3, hit_puck: bool, projectile: CaromProjectile, color: Color) -> void:
+	FeedbackManager.play_cue(&"impact" if hit_puck else &"wall")
 	if not is_instance_valid(projectile) or _impact_spawner == null:
 		return
 

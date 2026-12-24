@@ -141,7 +141,7 @@ func _after_move(tank: int) -> void:
 		_handle_win()
 	else:
 		_haptic.vibrate_light()
-		_sound.play_place()
+		_sound.play_cue(&"water")
 		_save_current_state()
 
 
