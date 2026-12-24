@@ -32,9 +32,6 @@ const NEQ   := EclipseGridSolver.NEQ
 
 const SOLAR := preload("res://assets/icons/solar_disc.svg")
 const LUNAR := preload("res://assets/icons/lunar_disc.svg")
-const CELL_PAD_FRAC := 0.08   ## Fraction of cell size used as padding around glyph
-const GLYPH_ARM_FRAC := 0.20 ## Half-span of +/− arms relative to padded inner cell
-const GLYPH_THICK_FRAC := 0.10
 const REL_BADGE_RADIUS_FRAC := 0.24
 const REL_BADGE_MIN_RADIUS := 6.0
 const REL_BADGE_MAX_RADIUS := 18.0
@@ -127,8 +124,8 @@ func _cell_accessible_text(idx: int) -> String:
 
 	var glyph: String
 	match val:
-		PLUS:  glyph = "plus"
-		MINUS: glyph = "minus"
+		PLUS:  glyph = "sun"
+		MINUS: glyph = "moon"
 		_:     glyph = "empty"
 
 	var parts: Array[String] = [glyph]
@@ -219,22 +216,14 @@ func _draw() -> void:
 	if cs < 1.0:
 		return
 	var origin := _get_grid_origin()
-	var inner := cs * (1.0 - 2.0 * CELL_PAD_FRAC)
-	var arm := inner * GLYPH_ARM_FRAC
-	var stroke := inner * GLYPH_THICK_FRAC
+	var ring_width := clampf(cs * 0.016, 1.0, 2.0)
 	for i in cells.size():
 		if cells[i] == EMPTY:
 			continue
 		var rect := Rect2(origin + Vector2(i % grid_size, i / grid_size) * cs, Vector2.ONE * cs)
-		var center := rect.get_center()
-		var plus := cells[i] == PLUS
-		var ink := Color("421d39") if plus else Color("fff3c1")
-		draw_texture_rect(SOLAR if plus else LUNAR, rect, false)
+		draw_texture_rect(SOLAR if cells[i] == PLUS else LUNAR, rect, false)
 		if i < givens.size() and givens[i] != EMPTY:
-			draw_circle(center, cs * 0.41, Color("ffe1ab"), false, maxf(1.4, cs * 0.034), true)
-		draw_line(center - Vector2.RIGHT * arm, center + Vector2.RIGHT * arm, ink, stroke, true)
-		if plus:
-			draw_line(center - Vector2.DOWN * arm, center + Vector2.DOWN * arm, ink, stroke, true)
+			draw_circle(rect.get_center(), cs * 0.41, Color("ffe1ab59"), false, ring_width, true)
 		if error_cells.has(i):
 			var warning := MenuStyle.panel(Color.TRANSPARENT, roundi(cs * 0.14), Color("ff4966"))
 			warning.set_border_width_all(maxi(2, roundi(cs * 0.065)))

@@ -385,4 +385,4 @@ func _update_button_states() -> void:
 	elif not board.error_cells.is_empty():
 		status.text = "Check the outlined squares and their neighbors."
 	else:
-		status.text = "Tap to cycle +, −, and empty. Ringed clues are fixed."
+		status.text = "Tap for sun, moon, or blank. Rings mark fixed clues."

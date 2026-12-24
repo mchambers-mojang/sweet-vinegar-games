@@ -15,7 +15,7 @@ motif = ExtResource("4")
 night = Color(0.129, 0.055, 0.114, 1)
 
 [node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
-text = "Balance the pluses and minuses."
+text = "Balance the suns and moons."
 
 [node name="SizeButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true

@@ -8,11 +8,11 @@
 
 ## Outcome
 
-Add an unlimited generative binary-logic Game using large `+` and `−` glyphs. Sessions scale naturally from a compact introduction to a deeper 10×10 puzzle while retaining one clear rule set.
+Add an unlimited generative binary-logic Game using sun and moon pieces. Sessions scale naturally from a compact introduction to a deeper 10×10 puzzle while retaining one clear rule set.
 
 ## Rules
 
-- Every cell contains either `+` or `−`.
+- Every cell contains either a sun or a moon.
 - Every row and column contains equal counts of both glyphs.
 - No row or column contains three consecutive identical glyphs.
 - `=` between adjacent cells requires equal glyphs.
@@ -37,11 +37,11 @@ Size is the difficulty selection:
   - Rank 3: a relation chain or row/column interaction propagates through three or more cells.
   - Rank 4: a non-branching global quota/chain interaction spans multiple rows and columns.
 - Easy puzzles use Rank 1 only; Medium require at least one Rank 2 step; Hard require at least one Rank 3 step; Expert require at least one Rank 4 step. No rank may use speculative placement or guessing.
-- Tap cycles `Empty → + → − → Empty`.
-- Given cells are immutable.
+- Tap cycles `Empty → Sun → Moon → Empty`.
+- A thin, translucent ring marks each immutable starting piece.
 - Free assistance highlights broken balance, runs, and relation clues. Strict assistance rejects or penalizes incorrect entries consistently with other strict puzzle Games.
 - A hint immediately applies one solver-supported glyph and increments hint statistics.
-- `+` uses the theme primary color and `−` uses the theme secondary color, but glyph shape remains the authoritative distinction.
+- The sun is a gold disc and the moon is a crescent against a dark sky. They correspond to `PLUS` and `MINUS` in the solver and saved games.
 
 ## Generation and Difficulty
 
@@ -96,7 +96,7 @@ Support save/resume, undo/redo, deterministic seeds, immediate hints, timer, sta
 ## Accessibility and Layout
 
 - Portrait-first and fully visible without zoom at 10×10.
-- Use large `+`/`−` silhouettes; never depend on primary/secondary color alone.
+- Distinguish the full sun from the crescent moon by shape, not color alone.
 - Render `=` and `≠` with sufficient spacing and contrast at every size.
 - Provide accessible names for cell state and relation clues.
 - Respect effect and reduced-motion settings.
@@ -112,7 +112,6 @@ Cover each rule independently, explicit absence of line-uniqueness, all four siz
 ## Non-goals
 
 - A rule requiring unique completed rows or columns
-- Sun/moon branding
 - Independent size and difficulty controls
 - Daily puzzles
 - Shared Collection registration
@@ -124,6 +123,6 @@ Cover each rule independently, explicit absence of line-uniqueness, all four siz
 - [ ] Balance, no-three, `=`, and `≠` rules validate correctly without a line-uniqueness rule.
 - [ ] Tap input, hints, strict/free assistance, and undo/redo are complete.
 - [ ] Save/resume and replay preserve every clue and player action.
-- [ ] `+`/`−` states remain distinguishable in monochrome and at 10×10.
+- [ ] Suns and moons remain distinguishable in monochrome and at 10×10.
 - [ ] Performance and cancellation budgets are regression-tested.
 - [ ] Existing Games and shared registration files are unchanged.
