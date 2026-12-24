@@ -266,10 +266,24 @@ func delete_replay(replay_id: String) -> bool:
 	return false
 
 
-func bookmark_replay(replay_id: String) -> bool:
+## Give the player a chance to cancel before unpinning an older recording.
+func unbookmark_would_delete(replay_id: String) -> bool:
+	var newer := 0
+	for i in range(_replay_index.size() - 1, -1, -1):
+		var entry := _replay_index[i]
+		if entry.get("id") == replay_id:
+			return newer >= MAX_AUTO_REPLAYS
+		if not entry.get("bookmarked", false):
+			newer += 1
+	return false
+
+
+func bookmark_replay(replay_id: String, bookmarked: bool = true) -> bool:
 	for entry in _replay_index:
 		if str(entry.get("id", "")) == replay_id:
-			entry["bookmarked"] = true
+			entry["bookmarked"] = bookmarked
+			if not bookmarked:
+				_enforce_rolling_buffer()
 			_save_index()
 			return true
 	return false
