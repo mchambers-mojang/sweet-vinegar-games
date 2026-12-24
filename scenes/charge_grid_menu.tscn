@@ -1,0 +1,27 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/components/base_menu.tscn" id="1"]
+[ext_resource type="Script" path="res://scripts/charge_grid/charge_grid_menu.gd" id="2"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/charge_grid.svg" id="3"]
+[ext_resource type="Script" path="res://scripts/menu/menu_choices.gd" id="4"]
+
+[sub_resource type="AtlasTexture" id="Motif"]
+atlas = ExtResource("3")
+region = Rect2(0, 0, 768, 600)
+
+[node name="ChargeGridMenu" instance=ExtResource("1")]
+script = ExtResource("2")
+
+[node name="Illustration" parent="." index=0]
+motif = SubResource("Motif")
+night = Color(0.027, 0.075, 0.169, 1)
+
+[node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
+text = "Merge numbers along wires to fill both batteries exactly."
+
+[node name="TierButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("4")
+labels = PackedStringArray("4×3", "4×4", "5×4")
+captions = PackedStringArray("Easy", "Medium", "Hard")
