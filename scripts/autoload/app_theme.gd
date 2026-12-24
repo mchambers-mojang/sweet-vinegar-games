@@ -479,7 +479,7 @@ func _try_apply_icon(button: Button) -> void:
 	var text := button.text.strip_edges()
 	if text in TEXT_TO_ICON:
 		apply_icon(button, TEXT_TO_ICON[text])
-	elif text == "Replays":
+	elif text == "Replays" and button.icon == null:
 		# Create icon+text as a centered child layout instead of using Button.icon
 		button.text = ""
 		button.alignment = HORIZONTAL_ALIGNMENT_CENTER

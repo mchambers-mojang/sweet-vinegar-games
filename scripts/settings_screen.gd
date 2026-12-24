@@ -1,4 +1,4 @@
-extends Control
+extends CollectionPage
 
 ## Settings screen.
 ## Navigation back is handled by SceneTransition.pop() — the back button
@@ -6,137 +6,146 @@ extends Control
 ## return_scene is set by the caller purely for context detection (which
 ## game-specific settings sections to show); it is not used for navigation.
 
+const Swatch := preload("res://scripts/menu/settings_swatch.gd")
+const ICONS := preload("res://assets/icons/settings_rows.svg")
+enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE, SEND, DELETE, RULE }
+
 static var return_scene: String = Scenes.SUDOKU_MENU
 
-@onready var back_button: Button = %BackButton
-@onready var settings_list: VBoxContainer = %SettingsList
+var _submission: CheckButton
+var _game_section: VBoxContainer
+var _game_id: String
 
 
 func _ready() -> void:
-	back_button.pressed.connect(func() -> void:
-		SceneTransition.pop()
-	)
-	_build_settings_ui()
+	setup_page("Settings")
+	back_button.pressed.connect(SceneTransition.pop)
+	var first := _add_stack()
+	var second := _add_stack()
+	_build_appearance(first)
+	var game_id := GameRulesRegistry.resolve_game_id_for_scene(return_scene)
+	if not game_id.is_empty():
+		_build_game_rules_section(first, game_id)
+	_build_general(first)
+	_build_effects(second)
+	_build_leaderboards(second)
 	AppTheme.bind_theme_changed(self, _apply_theme)
 
 
-func _build_settings_ui() -> void:
-	for child in settings_list.get_children():
-		child.queue_free()
+## Menu shortcuts run immediately after ready, before the swatches and scroll
+## range have their final sizes. Align the heading even for very tall groups.
+func open_game_options(game_id: String) -> void:
+	if not _game_section or game_id != _game_id:
+		push_warning("SettingsScreen: no options for '%s' in this context" % game_id)
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	scroll.scroll_vertical += roundi(_game_section.global_position.y - scroll.global_position.y)
 
-	var game_id := GameRulesRegistry.resolve_game_id_for_scene(return_scene)
-	if not game_id.is_empty():
-		_build_game_rules_section(game_id)
 
-	# --- General settings ---
-	_add_header("General")
+func _build_appearance(stack: VBoxContainer) -> void:
+	var card := _add_section(stack, "Appearance")
+	var padding := MarginContainer.new()
+	padding.add_theme_constant_override("margin_left", 13)
+	padding.add_theme_constant_override("margin_right", 13)
+	padding.add_theme_constant_override("margin_top", 16)
+	padding.add_theme_constant_override("margin_bottom", 12)
+	card.add_child(padding)
+	var choices := HBoxContainer.new()
+	choices.add_theme_constant_override("separation", 8)
+	padding.add_child(choices)
+	var group := ButtonGroup.new()
+	for mode in Swatch.LANDSCAPES:
+		choices.add_child(Swatch.new(mode, group))
 
-	# Dark mode
-	var dark_idx := 0
-	match AppTheme.palette.get_mode():
-		"system": dark_idx = 0
-		"light": dark_idx = 1
-		"dark": dark_idx = 2
-		"neon": dark_idx = 3
-		"custom": dark_idx = 4
-	_add_option_button("Theme", ["System", "Light", "Dark", "Neon", "Custom"], dark_idx,
-		func(idx: int) -> void:
-			match idx:
-				0: AppTheme.set_theme_mode("system")
-				1: AppTheme.set_theme_mode("light")
-				2: AppTheme.set_theme_mode("dark")
-				3: AppTheme.set_theme_mode("neon")
-				4:
-					AppTheme.palette.ensure_default_palette()
-					AppTheme.set_theme_mode("custom")
-	)
+	var button := Button.new()
+	_add_action(card, button, "Customize palette", Icon.PALETTE)
+	button.pressed.connect(SceneTransition.push.bind(Scenes.THEME_EDITOR))
+	button.draw.connect(_draw_palette_preview.bind(button))
 
-	# Customize palette button
-	_add_button("Customize Palette...", func() -> void:
-		SceneTransition.push(Scenes.THEME_EDITOR)
-	)
 
-	# Timer
-	_add_toggle("Show Timer", PlatformSettings.show_timer,
+func _draw_palette_preview(button: Button) -> void:
+	var colors := AppTheme.palette.get_active_custom_palette()
+	var end := Vector2(button.size.x - 20, button.size.y * 0.5)
+	button.draw_circle(end - Vector2(52, 0), 7, colors.get("error", Color("ffa2be")), true, -1, true)
+	button.draw_circle(end - Vector2(41, 0), 7, colors.get("accent", Color("aebaff")), true, -1, true)
+	button.draw_circle(end - Vector2(30, 0), 7, colors.get("secondary", Color("6bebdf")), true, -1, true)
+	button.draw_polyline([end + Vector2(-5, -5), end, end + Vector2(-5, 5)], MenuStyle.muted(), 1.5, true)
+
+
+func _build_general(stack: VBoxContainer) -> void:
+	var card := _add_section(stack, "General")
+	_add_toggle(card, "Show timer", Icon.TIMER, PlatformSettings.show_timer,
 		func(value: bool) -> void:
 			PlatformSettings.show_timer = value
 			PlatformSettings.save_settings()
 	)
-
-	# Sound
-	_add_toggle("Sound Effects", PlatformSettings.sound_enabled,
+	_add_toggle(card, "Sound effects", Icon.SOUND, PlatformSettings.sound_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.sound_enabled = value
 			PlatformSettings.save_settings()
 	)
-
-	# Haptic
-	_add_toggle("Haptic Feedback", PlatformSettings.haptic_enabled,
+	_add_toggle(card, "Haptic feedback", Icon.HAPTIC, PlatformSettings.haptic_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.haptic_enabled = value
 			PlatformSettings.save_settings()
 	)
 
-	_add_separator()
-	_add_header("Effects")
 
-	# Screen shake
-	_add_toggle("Screen Shake", PlatformSettings.screen_shake_enabled,
+func _build_effects(stack: VBoxContainer) -> void:
+	var card := _add_section(stack, "Effects")
+	_add_toggle(card, "Screen shake", Icon.SHAKE, PlatformSettings.screen_shake_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.screen_shake_enabled = value
 			PlatformSettings.save_settings()
 	)
-
-	# Shockwave distortion
-	_add_toggle("Shockwave Distortion", PlatformSettings.shockwave_enabled,
+	_add_toggle(card, "Shockwave distortion", Icon.PULSE, PlatformSettings.shockwave_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.shockwave_enabled = value
 			PlatformSettings.save_settings()
 	)
-
-	# Particle effects
-	_add_toggle("Particle Effects", PlatformSettings.particle_effects_enabled,
+	_add_toggle(card, "Particle effects", Icon.PARTICLES, PlatformSettings.particle_effects_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.particle_effects_enabled = value
 			PlatformSettings.save_settings()
 	)
 
-	_add_separator()
-	_add_header("Leaderboards")
 
-	# Display name
-	_add_text_field("Display Name", PlayerIdentity.display_name, PlayerIdentity.MAX_DISPLAY_NAME_LENGTH,
-		func(value: String) -> void:
-			var trimmed := value.strip_edges().substr(0, PlayerIdentity.MAX_DISPLAY_NAME_LENGTH)
-			if trimmed.is_empty():
-				return
-			if trimmed == PlayerIdentity.display_name:
-				return
-			PlayerIdentity.display_name = trimmed
-			PlayerIdentity.sync_profile()
-	)
-
-	# Visibility toggle
-	_add_toggle("Show on Leaderboards", PlayerIdentity.leaderboard_visible,
+func _build_leaderboards(stack: VBoxContainer) -> void:
+	var card := _add_section(stack, "Leaderboards")
+	var field := LineEdit.new()
+	field.text = PlayerIdentity.display_name
+	field.max_length = PlayerIdentity.MAX_DISPLAY_NAME_LENGTH
+	field.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	field.text_submitted.connect(_save_display_name)
+	field.focus_exited.connect(func() -> void: _save_display_name(field.text))
+	_add_field(card, "Display name", field)
+	_add_toggle(card, "Show on leaderboards", Icon.EYE, PlayerIdentity.leaderboard_visible,
 		func(value: bool) -> void:
 			PlayerIdentity.leaderboard_visible = value
 			PlayerIdentity.sync_profile()
 	)
 
 	# Data transmission kill switch — local-only, never synced to server
-	_add_toggle("Submit Scores to Server", PlayerIdentity.leaderboard_data_enabled,
+	_submission = _add_toggle(card, "Submit scores to server", Icon.SEND, PlayerIdentity.leaderboard_data_enabled,
 		func(value: bool) -> void:
 			PlayerIdentity.leaderboard_data_enabled = value
 			PlayerIdentity.save_local()
 	)
-
-	# Destructive action: purge all server-side leaderboard data
-	_add_button("Delete All Leaderboard Data...", func() -> void:
-		_show_delete_confirm_dialog()
-	)
+	var delete := Button.new()
+	_add_action(card, delete, "Delete leaderboard data", Icon.DELETE)
+	delete.pressed.connect(_show_delete_confirm_dialog)
 
 
-func _build_game_rules_section(game_id: String) -> void:
+func _save_display_name(value: String) -> void:
+	var trimmed := value.strip_edges().substr(0, PlayerIdentity.MAX_DISPLAY_NAME_LENGTH)
+	if trimmed.is_empty() or trimmed == PlayerIdentity.display_name:
+		return
+	PlayerIdentity.display_name = trimmed
+	PlayerIdentity.sync_profile()
+
+
+func _build_game_rules_section(stack: VBoxContainer, game_id: String) -> void:
 	var schema: Dictionary = GameRulesRegistry.get_rule_schema(game_id)
 	if schema.is_empty():
 		return
@@ -145,10 +154,7 @@ func _build_game_rules_section(game_id: String) -> void:
 	if descriptors.is_empty():
 		return
 
-	var section_title: String = str(schema.get("section_title", ""))
-	if not section_title.is_empty():
-		_add_header(section_title)
-
+	var card := _add_section(stack, str(schema.get("section_title", "")), game_id)
 	for desc in descriptors:
 		if not (desc is Dictionary):
 			continue
@@ -162,7 +168,7 @@ func _build_game_rules_section(game_id: String) -> void:
 		match rule_type:
 			"bool":
 				var current_bool := bool(GameRulesRegistry.get_rule(game_id, key, default_value))
-				_add_toggle(label, current_bool,
+				_add_toggle(card, label, Icon.RULE, current_bool,
 					func(value: bool) -> void:
 						GameRulesRegistry.set_rule(game_id, key, value)
 						GameRulesRegistry.save()
@@ -175,16 +181,18 @@ func _build_game_rules_section(game_id: String) -> void:
 				var values: Array = _resolve_enum_values(desc, options)
 				var current_value: Variant = GameRulesRegistry.get_rule(game_id, key, default_value)
 				var selected_idx := _find_enum_index(values, current_value, options.size())
-				_add_option_button(label, options, selected_idx,
-					func(idx: int) -> void:
-						var clamped := clampi(idx, 0, values.size() - 1)
-						GameRulesRegistry.set_rule(game_id, key, values[clamped])
-						GameRulesRegistry.save()
+				var option := OptionButton.new()
+				for item in options:
+					option.add_item(item)
+				option.selected = selected_idx
+				option.item_selected.connect(func(idx: int) -> void:
+					var clamped := clampi(idx, 0, values.size() - 1)
+					GameRulesRegistry.set_rule(game_id, key, values[clamped])
+					GameRulesRegistry.save()
 				)
+				_add_field(card, label, option)
 			_:
 				push_warning("SettingsScreen: unsupported rule descriptor type '%s' for %s.%s" % [rule_type, game_id, key])
-
-	_add_separator()
 
 
 func _resolve_enum_values(desc: Dictionary, options: Array) -> Array:
@@ -204,90 +212,114 @@ func _find_enum_index(values: Array, current_value: Variant, option_count: int) 
 	return clampi(maxi(0, idx), 0, maxi(0, option_count - 1))
 
 
-func _add_toggle(label_text: String, initial: bool, callback: Callable) -> void:
-	var row := HBoxContainer.new()
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.mouse_filter = Control.MOUSE_FILTER_PASS
+func _add_stack() -> VBoxContainer:
+	var stack := VBoxContainer.new()
+	stack.size_flags_horizontal = SIZE_EXPAND_FILL
+	stack.size_flags_vertical = SIZE_SHRINK_BEGIN
+	stack.add_theme_constant_override("separation", 24)
+	columns.add_child(stack)
+	return stack
 
-	var label := Label.new()
-	label.text = label_text
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.mouse_filter = Control.MOUSE_FILTER_PASS
-	row.add_child(label)
 
+func _add_section(stack: VBoxContainer, title: String, game_id: String = "") -> VBoxContainer:
+	var section := VBoxContainer.new()
+	section.add_theme_constant_override("separation", 10)
+	stack.add_child(section)
+	if not game_id.is_empty():
+		_game_section = section
+		_game_id = game_id
+	if not title.is_empty():
+		var header := MenuStyle.section(title)
+		header.name = "Heading"
+		section.add_child(header)
+		AppTheme.bind_theme_changed(header, func() -> void:
+			header.add_theme_color_override("font_color", MenuStyle.muted())
+		)
+	var panel := PanelContainer.new()
+	panel.mouse_filter = MOUSE_FILTER_PASS
+	section.add_child(panel)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 0)
+	panel.add_child(rows)
+	return rows
+
+
+func _add_row(card: VBoxContainer, row: Control) -> void:
+	if card.get_child_count() > 0:
+		card.add_child(HSeparator.new())
+	row.custom_minimum_size.y = 54
+	card.add_child(row)
+
+
+func _icon(region: Rect2) -> AtlasTexture:
+	var texture := AtlasTexture.new()
+	texture.atlas = ICONS
+	texture.region = region
+	texture.filter_clip = true
+	return texture
+
+
+func _add_toggle(card: VBoxContainer, label: String, icon: Icon, initial: bool, callback: Callable) -> CheckButton:
 	var toggle := CheckButton.new()
 	toggle.button_pressed = initial
 	toggle.toggled.connect(callback)
-	row.add_child(toggle)
-
-	settings_list.add_child(row)
-
-
-func _add_header(text: String) -> void:
-	var label := Label.new()
-	label.text = text
-	label.add_theme_font_size_override("font_size", 20)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	label.mouse_filter = Control.MOUSE_FILTER_PASS
-	settings_list.add_child(label)
+	_add_action(card, toggle, label, icon)
+	return toggle
 
 
-func _add_separator() -> void:
-	var sep := HSeparator.new()
-	sep.custom_minimum_size = Vector2(0, 10)
-	sep.mouse_filter = Control.MOUSE_FILTER_PASS
-	settings_list.add_child(sep)
+func _add_action(card: VBoxContainer, button: Button, label: String, icon: Icon) -> void:
+	button.text = label
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	button.icon = _icon(Rect2(icon * 19, 0, 19, 19))
+	button.add_theme_constant_override("h_separation", 12)
+	_add_row(card, button)
+	AppTheme.bind_theme_changed(button, _style_action.bind(button, icon))
 
 
-func _add_option_button(label_text: String, options: Array, selected: int, callback: Callable) -> void:
+func _style_action(button: Button, icon: Icon) -> void:
+	var color := MenuStyle.ink()
+	if icon == Icon.DELETE:
+		color = Color("ffacac") if MenuStyle.neon() else AppTheme.get_color("text_error")
+	MenuStyle.button(button, color)
+	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		var box := button.get_theme_stylebox(state) as StyleBoxFlat
+		box.content_margin_left = 15
+		box.content_margin_right = 88 if icon == Icon.PALETTE else 15
+		box.content_margin_top = 6
+		box.content_margin_bottom = 6
+		button.add_theme_color_override("icon_%s_color" % state,
+				MenuStyle.muted() if icon == Icon.DELETE else MenuStyle.accent())
+	if button is CheckButton:
+		button.add_theme_stylebox_override("pressed", button.get_theme_stylebox("normal"))
+		button.add_theme_stylebox_override("hover_pressed", button.get_theme_stylebox("hover"))
+
+
+func _add_field(card: VBoxContainer, label_text: String, field: Control) -> void:
+	var padding := MarginContainer.new()
+	padding.add_theme_constant_override("margin_left", 15)
+	padding.add_theme_constant_override("margin_right", 15)
+	_add_row(card, padding)
 	var row := HBoxContainer.new()
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_theme_constant_override("separation", 12)
+	padding.add_child(row)
+	if field is LineEdit:
+		var icon := TextureRect.new()
+		icon.texture = _icon(Rect2(Icon.PERSON * 19, 0, 19, 19))
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.mouse_filter = MOUSE_FILTER_IGNORE
+		row.add_child(icon)
+		AppTheme.bind_theme_changed(icon, func() -> void: icon.modulate = MenuStyle.accent())
+		row.resized.connect(func() -> void: field.custom_minimum_size.x = minf(row.size.x * 0.48, 176))
 
 	var label := Label.new()
 	label.text = label_text
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	label.size_flags_horizontal = SIZE_EXPAND_FILL
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(label)
-
-	var option_btn := OptionButton.new()
-	for opt in options:
-		option_btn.add_item(opt)
-	option_btn.selected = selected
-	option_btn.item_selected.connect(callback)
-	row.add_child(option_btn)
-
-	settings_list.add_child(row)
-
-
-func _add_button(label_text: String, callback: Callable) -> void:
-	var btn := Button.new()
-	btn.text = label_text
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.pressed.connect(callback)
-	settings_list.add_child(btn)
-
-
-func _add_text_field(label_text: String, initial: String, max_length: int, callback: Callable) -> void:
-	var row := HBoxContainer.new()
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.mouse_filter = Control.MOUSE_FILTER_PASS
-
-	var label := Label.new()
-	label.text = label_text
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.mouse_filter = Control.MOUSE_FILTER_PASS
-	row.add_child(label)
-
-	var field := LineEdit.new()
-	field.text = initial
-	field.max_length = max_length
-	field.custom_minimum_size = Vector2(140, 0)
-	field.text_submitted.connect(callback)
-	field.focus_exited.connect(func() -> void: callback.call(field.text))
+	field.accessibility_name = label_text
+	field.size_flags_vertical = SIZE_SHRINK_CENTER
 	row.add_child(field)
-
-	settings_list.add_child(row)
 
 
 func _show_delete_confirm_dialog() -> void:
@@ -341,6 +373,7 @@ func _perform_delete(stop_tracking: bool) -> void:
 func _show_delete_result_dialog(success: bool, stop_tracking: bool) -> void:
 	var dialog := AcceptDialog.new()
 	if success:
+		_submission.set_pressed_no_signal(PlayerIdentity.leaderboard_data_enabled)
 		dialog.title = "Done"
 		if stop_tracking:
 			dialog.dialog_text = "Scores deleted.\nSubmission disabled."
@@ -353,15 +386,33 @@ func _show_delete_result_dialog(success: bool, stop_tracking: bool) -> void:
 	dialog.min_size = Vector2i(280, 0)
 	add_child(dialog)
 	dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dialog.confirmed.connect(func() -> void:
-		dialog.queue_free()
-		if success:
-			_build_settings_ui()
-	)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered()
 
 
 func _apply_theme() -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = AppTheme.get_color("background")
-	add_theme_stylebox_override("panel", style)
+	var styles := Theme.new()
+	styles.default_font_size = 15
+	styles.set_stylebox("panel", "PanelContainer", MenuStyle.card())
+	styles.set_color("font_color", "Label", MenuStyle.ink())
+	styles.set_color("button_checked_color", "CheckButton", MenuStyle.accent())
+	styles.set_icon("checked", "CheckButton", _icon(Rect2(0, 20, 43, 25)))
+	styles.set_icon("unchecked", "CheckButton", _icon(Rect2(44, 20, 43, 25)))
+	var line := Color(MenuStyle.ink(), 0.14)
+	var divider := MenuStyle.panel(line, 0)
+	divider.content_margin_top = 1
+	styles.set_constant("separation", "HSeparator", 1)
+	styles.set_stylebox("separator", "HSeparator", divider)
+	for control in ["LineEdit", "OptionButton"]:
+		styles.set_font_size("font_size", control, 14)
+		for state in ["normal", "focus", "hover", "pressed"]:
+			var box := MenuStyle.panel(Color(MenuStyle.ink(), 0.05), 9, MenuStyle.accent() if state == "focus" else line)
+			box.set_content_margin_all(6)
+			box.content_margin_left = 9
+			box.content_margin_right = 9
+			styles.set_stylebox(state, control, box)
+			styles.set_color("font_color" if state == "normal" else "font_%s_color" % state, control, MenuStyle.ink())
+	styles.set_color("caret_color", "LineEdit", MenuStyle.ink())
+	styles.set_constant("modulate_arrow", "OptionButton", 1)
+	columns.theme = styles

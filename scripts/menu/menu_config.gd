@@ -38,15 +38,15 @@ extends Resource
 
 ## Unique-name of the start button in the scene tree.
 ## Defaults to "NewGameButton" (the button in scenes/components/base_menu.tscn).
-## Set to "PlayButton" for menus that use a different label (e.g. Carom).
+## Set to "PlayButton" for menus that use a different button node.
 @export var start_button_unique_name: String = "NewGameButton"
 
 ## Optional text override for the start button. Empty keeps the scene default.
 @export var start_button_text: String = ""
 
-# --- Option dropdown (difficulty / grid-size / etc.) ---
+# --- Option tiles (difficulty / grid-size / etc.) ---
 
-## Unique-name of the optional OptionButton node. Empty = no option dropdown.
+## Unique-name of the optional MenuChoices grid. Empty = no option tiles.
 @export var option_button_unique_name: String = ""
 
 ## Default selected index for the option button.
@@ -66,6 +66,16 @@ func build_launch_params(option_val: int) -> LaunchParams:
 	var p := LaunchParams.new()
 	p.option_value = option_val
 	return p
+
+
+func resume_game(data: Dictionary) -> void:
+	# A cold launch from the Hub bypasses GameMenu._on_menu_ready().
+	if not game_rules.is_empty():
+		GameRulesRegistry.register_rules(game_id, game_rules)
+	SceneTransition.navigate(game_scene_path, func(game_scene: Node) -> void:
+		game_scene.resume_game(data)
+	)
+
 
 # --- Abandon stats ---
 
@@ -97,9 +107,9 @@ func build_launch_params(option_val: int) -> LaunchParams:
 
 # --- Leaderboard ---
 
-## Server mode strings, indexed to match the option dropdown.
+## Server mode strings, indexed to match the option tiles.
 ## Empty string at a given index means no leaderboard for that option.
-## For games with no option dropdown (e.g. Blockudoku), provide one entry.
+## For games with no option tiles (e.g. Blockudoku), provide one entry.
 ## e.g. for Sudoku: PackedStringArray("easy", "medium", "hard", "expert", "")
 @export var leaderboard_modes: PackedStringArray = PackedStringArray()
 

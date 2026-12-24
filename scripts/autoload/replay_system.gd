@@ -78,6 +78,17 @@ func has_active_session() -> bool:
 	return not _active_replay.is_empty()
 
 
+func is_recording(replay_id: String) -> bool:
+	return not replay_id.is_empty() and _active_replay.get("id") == replay_id
+
+
+## Some games keep recording across Back/Continue. Quitting another save
+## must not close that recording.
+func abandon_saved_session(data: Dictionary) -> void:
+	if is_recording(str(data.get("replay_id", ""))):
+		save_replay(finish_session("abandoned", int(data.get("score", 0)), float(data.get("elapsed_time", 0.0))))
+
+
 func flush_active_replay() -> void:
 	if not _active_replay.is_empty():
 		_dirty = false
@@ -255,10 +266,24 @@ func delete_replay(replay_id: String) -> bool:
 	return false
 
 
-func bookmark_replay(replay_id: String) -> bool:
+## Give the player a chance to cancel before unpinning an older recording.
+func unbookmark_would_delete(replay_id: String) -> bool:
+	var newer := 0
+	for i in range(_replay_index.size() - 1, -1, -1):
+		var entry := _replay_index[i]
+		if entry.get("id") == replay_id:
+			return newer >= MAX_AUTO_REPLAYS
+		if not entry.get("bookmarked", false):
+			newer += 1
+	return false
+
+
+func bookmark_replay(replay_id: String, bookmarked: bool = true) -> bool:
 	for entry in _replay_index:
 		if str(entry.get("id", "")) == replay_id:
-			entry["bookmarked"] = true
+			entry["bookmarked"] = bookmarked
+			if not bookmarked:
+				_enforce_rolling_buffer()
 			_save_index()
 			return true
 	return false

@@ -1100,7 +1100,7 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'eclipse_grid:4', 'eclipse_grid:6', 'eclipse_grid:8', 'eclipse_grid:10',
     'number_path:easy', 'number_path:medium', 'number_path:hard', 'number_path:expert',
     'akari:5', 'akari:7', 'akari:9',
-    'aquarium:5', 'aquarium:7',
+    'aquarium:5', 'aquarium:7', 'aquarium:9', 'aquarium:11',
     'sudoku:mini',
     'shikaku:shapes_5', 'shikaku:shapes_7', 'shikaku:shapes_8',
     'shikaku:shapes_10', 'shikaku:shapes_12', 'shikaku:shapes_15',
@@ -1157,6 +1157,8 @@ describe('Logic Games Integration — score submission', () => {
       { game: 'number_path', mode: 'easy', value: 30 },
       { game: 'akari', mode: '9', value: 120 },
       { game: 'aquarium', mode: '7', value: 65 },
+      { game: 'aquarium', mode: '9', value: 130 },
+      { game: 'aquarium', mode: '11', value: 240 },
     ];
     for (const c of cases) {
       const res = await httpRequest({ method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, ...c } });

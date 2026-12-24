@@ -1,10 +1,8 @@
 extends GutTest
 
-## Unit tests for replay playback logic — frame timing, speed cycling.
-## Since viewers need full scene trees, we test the core logic patterns:
-## speed cycling, frame advancement timing, frame indexing.
+## Transport controls, replay adapter behavior, frame timing and indexing.
 
-const ReplayPlayerScript := preload("res://scripts/replays/replay_player.gd")
+const REPLAY_VIEWER := preload("res://scenes/replay_viewer.tscn")
 const GameReplayAdapterScript := preload("res://scripts/replays/game_replay_adapter.gd")
 
 
@@ -23,46 +21,39 @@ class MockReplayAdapter extends GameReplayAdapterScript:
 
 
 func _make_replay_player_for_scrub_test(frames: Array[Dictionary]) -> Node:
-	var player: Node = ReplayPlayerScript.new()
-	player.back_button = Button.new()
-	player.play_button = Button.new()
-	player.speed_button = Button.new()
-	player.step_back_button = Button.new()
-	player.scrub_bar = HSlider.new()
-	player.progress_label = Label.new()
-	player.info_label = Label.new()
-	player.adapter_container = Control.new()
+	var player := REPLAY_VIEWER.instantiate()
+	add_child_autofree(player)
 	player._adapter = MockReplayAdapter.new()
 	player._visual = Control.new()
+	player.adapter_container.add_child(player._visual)
 	player._initial_state = {}
 	player._frames = frames
+	player._update_ui()
 	return player
 
 
-func _free_replay_player_test_objects(player: Node) -> void:
-	player.back_button.free()
-	player.play_button.free()
-	player.speed_button.free()
-	player.step_back_button.free()
-	player.scrub_bar.free()
-	player.progress_label.free()
-	player.info_label.free()
-	player.adapter_container.free()
-	player._visual.free()
-	player.free()
-
-
-# --- Speed cycling logic (shared across all viewers) ---
-
-func test_speed_cycle_wraps() -> void:
-	var speeds := [1, 2, 4]
-	var idx := 0
-	idx = (idx + 1) % speeds.size()
-	assert_eq(idx, 1)
-	idx = (idx + 1) % speeds.size()
-	assert_eq(idx, 2)
-	idx = (idx + 1) % speeds.size()
-	assert_eq(idx, 0)
+func test_transport_steps_seeks_and_restarts_the_same_board() -> void:
+	var player := _make_replay_player_for_scrub_test([{"tick": 57000}, {"tick": 120000}])
+	player._replay = {"footer": {"duration": 134.0}}
+	assert_true(player.step_back_button.disabled)
+	player.step_forward_button.pressed.emit()
+	assert_eq(player.info_label.text, "Move 1 of 2")
+	assert_eq(player.progress_label.text, "00:57 / 02:14")
+	assert_eq(player.scrub_bar.value, 1.0)
+	player.play_button.pressed.emit()
+	assert_true(player._playing)
+	for speed in [2, 4, 1]:
+		player.speed_button.pressed.emit()
+		assert_eq(player._playback_speed, float(speed))
+	player.scrub_bar.value = 2
+	assert_false(player._playing)
+	assert_true(player.step_forward_button.disabled)
+	player.step_back_button.pressed.emit()
+	assert_eq(player._current_frame, 1)
+	player.restart_button.pressed.emit()
+	assert_eq(player._current_frame, 0)
+	assert_true(player.restart_button.disabled)
+	assert_eq(player.progress_label.text, "00:00 / 02:14")
 
 
 # --- Frame timing logic ---
@@ -247,10 +238,15 @@ func test_shikaku_replay_recovers_missing_initial_state_from_seed() -> void:
 		},
 	}
 	ReplaySystem.set_pending_playback(replay)
-	var viewer := (load("res://scenes/replay_viewer.tscn") as PackedScene).instantiate()
+	var viewer := REPLAY_VIEWER.instantiate()
 	add_child_autofree(viewer)
+	viewer.setup_actions({}, "imported_code")
 	await get_tree().process_frame
 
+	assert_false(viewer.bookmark_button.visible, "An imported id is not a local bookmark target")
+	assert_true(viewer.get_node("%ShareButton").visible)
+	assert_eq(viewer.get_node("%GameTitle").text, "Shikaku")
+	assert_true(viewer.get_node("%GameDetails").text.contains("5×5"))
 	var board := viewer._visual as ShikakuBoard
 	assert_not_null(board)
 	assert_eq(board.grid_width, 5)
@@ -401,7 +397,6 @@ func test_scrub_to_replays_intermediate_frames_with_suppressed_effects() -> void
 	assert_true(adapter.applied_calls[1]["suppress_effects"])
 	assert_false(adapter.applied_calls[2]["suppress_effects"])
 	assert_eq(adapter.applied_calls[2]["seq"], 2)
-	_free_replay_player_test_objects(player)
 
 
 func test_scrub_to_zero_replays_no_frames() -> void:
@@ -412,4 +407,3 @@ func test_scrub_to_zero_replays_no_frames() -> void:
 
 	assert_eq(adapter.reset_count, 1)
 	assert_eq(adapter.applied_calls.size(), 0)
-	_free_replay_player_test_objects(player)

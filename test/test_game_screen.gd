@@ -39,7 +39,7 @@ class MockRecorder:
 		last_seed = seed
 		return "mock-replay-id"
 
-	func has_active_session() -> bool:
+	func is_recording(_replay_id: String) -> bool:
 		return started and not finished
 
 	func record_input(timestamp: float, event_type: String, payload: Dictionary = {}) -> void:
@@ -103,9 +103,12 @@ class MockAchievements:
 
 class MockSaves:
 	var data: Dictionary = {}
+	var last_played := ""
 
-	func save_game(game_id: String, state: Dictionary) -> void:
+	func save_game(game_id: String, state: Dictionary, mark_played := false) -> void:
 		data[game_id] = state
+		if mark_played:
+			last_played = game_id
 
 	func clear_save(game_id: String) -> void:
 		data.erase(game_id)
@@ -346,6 +349,7 @@ func test_begin_session_new_flushes_replay() -> void:
 func test_begin_session_new_saves_progress() -> void:
 	screen.begin_session()
 	assert_true(saves.data.has("test_game"))
+	assert_eq(saves.last_played, "test_game")
 
 
 func test_begin_session_new_uses_preset_seed() -> void:
@@ -372,6 +376,7 @@ func test_begin_session_stops_when_setup_does_not_initialize() -> void:
 	assert_push_error("setup failed to initialize game state")
 	assert_false(recorder.started)
 	assert_false(saves.data.has("test_game"))
+	assert_eq(saves.last_played, "")
 	assert_eq(stats.counters.get("general.games_played", 0), 0)
 
 
@@ -383,6 +388,7 @@ func test_begin_session_resume_restores_seed() -> void:
 	var saved_data := {"random_seed": 12345, "elapsed_time": 30.0, "replay_id": "old-id"}
 	screen.begin_session(saved_data)
 	assert_eq(screen.random_seed, 12345)
+	assert_eq(saves.last_played, "test_game")
 
 
 func test_begin_session_resume_restores_elapsed_time() -> void:
@@ -411,7 +417,6 @@ func test_begin_session_resume_starts_new_replay_when_none_active() -> void:
 
 
 func test_begin_session_resume_skips_replay_when_already_active() -> void:
-	# Pre-start a replay so has_active_session() returns true
 	recorder.started = true
 	var saved_data := {"random_seed": 1, "elapsed_time": 5.0, "replay_id": "existing"}
 	screen.begin_session(saved_data)

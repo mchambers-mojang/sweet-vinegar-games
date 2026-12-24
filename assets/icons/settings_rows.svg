@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="228" height="45" viewBox="0 0 228 45">
+  <!-- Row symbols: map each 24-unit cell to the 19 px native icon width. -->
+  <g transform="scale(.79166667)" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M12 2a10 10 0 1 0 0 20q3 0 2-3c-2-4 1-5 4-5q4 0 4-4C22 6 18 2 12 2ZM7 10h.5M11 6h.5M16 8h.5M6 15h.5"/>
+    <path transform="translate(24)" d="M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18Zm0 3v6l5 3"/>
+    <path transform="translate(48)" d="M3 9h4l5-4v14l-5-4H3Zm13 0q3 3 0 6m3-9q5 6 0 12"/>
+    <path transform="translate(72)" d="M8 5q0-2 2-2h4q2 0 2 2v14q0 2-2 2h-4q-2 0-2-2ZM4 7v10m16-10v10M1 10v4m22-4v4"/>
+    <path transform="translate(96)" d="M9 2h10v17H9zM5 5v17h11M2 8v10"/>
+    <path transform="translate(120)" d="M2 12h5l3-8 4 16 3-8h5"/>
+    <path transform="translate(144)" d="M10 4Q9 11 2 12q7 1 8 9 1-8 8-9-7-1-8-8ZM19 2v6m-3-3h6m-2 12v4m-2-2h4"/>
+    <path transform="translate(168)" d="M5 21v-2a7 6 0 0 1 14 0v2M8 8a4 4 0 1 1 8 0 4 4 0 1 1-8 0"/>
+    <path transform="translate(192)" d="M2 12q10-16 20 0-10 16-20 0ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z"/>
+    <path transform="translate(216)" d="M3 3l18 9-18 9 3-9-3-9Zm3 9h14"/>
+    <path transform="translate(240)" d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>
+    <path transform="translate(264)" d="M4 7h5m4 0h7M4 17h9m4 0h3M9 4h4v6H9zm4 10h4v6h-4Z"/>
+  </g>
+  <!-- The checked track takes the theme accent; the thumb reveals the card. -->
+  <g transform="translate(0 20)" fill="white">
+    <path fill-rule="evenodd" d="M12.5 0h18a12.5 12.5 0 0 1 0 25h-18a12.5 12.5 0 0 1 0-25Zm18 3a9.5 9.5 0 1 0 0 19 9.5 9.5 0 1 0 0-19Z"/>
+    <rect x="44" width="43" height="25" rx="12.5" fill="#61728c"/>
+    <circle cx="56.5" cy="12.5" r="9.5"/>
+  </g>
+</svg>

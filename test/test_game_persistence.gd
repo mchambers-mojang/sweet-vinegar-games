@@ -59,6 +59,30 @@ func test_clear_save_removes_only_target() -> void:
 	assert_true(save_mgr.has_saved_game("game_b"))
 
 
+func test_last_played_survives_reload_but_never_falls_back_to_an_older_save() -> void:
+	save_mgr.save_game("game_a", {"val": 1}, true)
+	save_mgr.save_game("game_b", {"val": 2}, true)
+	save_mgr.save_game("game_a", {"val": 3})
+	var reopened := preload("res://scripts/autoload/game_save_manager.gd").new()
+	autofree(reopened)
+	reopened.save_path = _TEST_SAVES_PATH
+	assert_eq(reopened.get_last_played(), "game_b")
+	reopened.clear_save("game_b")
+	assert_eq(reopened.get_last_played(), "")
+	assert_eq(reopened.load_game("game_a"), {"val": 3})
+
+
+func test_quitting_another_game_keeps_resume_and_starting_a_non_saving_game_hides_it() -> void:
+	save_mgr.save_game("game_a", {"val": 1})
+	assert_eq(save_mgr.get_last_played(), "", "Untracked saves do not imply play order")
+	save_mgr.save_game("game_b", {"val": 2}, true)
+	save_mgr.clear_save("game_a")
+	assert_eq(save_mgr.get_last_played(), "game_b")
+	save_mgr.clear_last_played()
+	assert_eq(save_mgr.get_last_played(), "")
+	assert_true(save_mgr.has_saved_game("game_b"))
+
+
 func test_load_nonexistent_returns_empty() -> void:
 	var loaded: Dictionary = save_mgr.load_game("nonexistent")
 	assert_eq(loaded, {})

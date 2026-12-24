@@ -4,19 +4,25 @@ extends PanelContainer
 ## Drives game-specific replay rendering through a GameReplayAdapter.
 ## Handles play/pause, speed cycling, and backward scrubbing for all games.
 
-const TimeFormat := preload("res://scripts/utils/time_format.gd")
-
 @onready var back_button: Button = %BackButton
 @onready var play_button: Button = %PlayButton
 @onready var speed_button: Button = %SpeedButton
 @onready var step_back_button: Button = %StepBackButton
+@onready var step_forward_button: Button = %StepForwardButton
+@onready var restart_button: Button = %RestartButton
+@onready var bookmark_button: Button = %BookmarkButton
 @onready var scrub_bar: HSlider = %ScrubBar
 @onready var progress_label: Label = %ProgressLabel
 @onready var info_label: Label = %InfoLabel
 @onready var adapter_container: Control = %AdapterContainer
+@onready var _stage: Control = %Stage
+@onready var _game_info: HBoxContainer = %GameInfo
+@onready var _transport: PanelContainer = %Transport
 
 var _adapter: GameReplayAdapter = null
 var _replay: Dictionary = {}
+var _metadata: Dictionary = {}
+var _imported_code := ""
 var _frames: Array[Dictionary] = []
 var _current_frame: int = 0
 var _playing: bool = false
@@ -24,7 +30,6 @@ var _playback_timer: float = 0.0
 var _playback_speed: float = 1.0
 var _visual: Control = null
 var _initial_state: Dictionary = {}
-var _scrub_updating: bool = false
 
 const SPEED_OPTIONS := [1, 2, 4]
 var _speed_index: int = 0
@@ -37,14 +42,113 @@ func _ready() -> void:
 	)
 	play_button.pressed.connect(_toggle_play)
 	speed_button.pressed.connect(_cycle_speed)
-	speed_button.text = "1x"
 	step_back_button.pressed.connect(_step_back)
+	step_forward_button.pressed.connect(func() -> void: scrub_to(_current_frame + 1))
+	restart_button.pressed.connect(scrub_to.bind(0))
+	bookmark_button.pressed.connect(_toggle_bookmark)
+	%ShareButton.pressed.connect(_share)
 	scrub_bar.value_changed.connect(_on_scrub_bar_value_changed)
+	_stage.resized.connect(_layout)
+	_game_info.minimum_size_changed.connect(_layout)
+	_transport.minimum_size_changed.connect(_layout)
+	AppTheme.bind_theme_changed(self, _apply_theme)
 	set_process(false)
 
 	var replay := ReplaySystem.get_pending_playback()
 	if not replay.is_empty():
 		_load_replay(replay)
+	_layout()
+
+
+## Only the library's index provides a local id. An imported replay can have
+## the same id as a local one and must never read or change that recording.
+func setup_actions(metadata: Dictionary, imported_code: String) -> void:
+	_metadata = metadata
+	_imported_code = imported_code
+	bookmark_button.visible = not _metadata.is_empty()
+	%ShareButton.visible = bookmark_button.visible or not _imported_code.is_empty()
+	_style_bookmark()
+
+
+func _share() -> void:
+	var code := _imported_code if _metadata.is_empty() else ReplaySystem.export_replay_code(_metadata.id)
+	ReplayUI.share(self, code)
+
+
+func _toggle_bookmark() -> void:
+	ReplayUI.toggle_bookmark(self, _metadata, func(deleted: bool) -> void:
+		if deleted:
+			SceneTransition.navigate(Scenes.REPLAYS)
+		else:
+			_style_bookmark()
+	)
+
+
+func _style_bookmark() -> void:
+	var saved := bool(_metadata.get("bookmarked", false))
+	bookmark_button.icon = ReplayUI.BOOKMARKED if saved else ReplayUI.BOOKMARK
+	bookmark_button.accessibility_name = "Remove bookmark" if saved else "Bookmark"
+	var tint := MenuStyle.ink()
+	if saved:
+		tint = Color("ffcf6c") if MenuStyle.neon() else MenuStyle.accent()
+	MenuStyle.button(bookmark_button, tint, Color(MenuStyle.ink(), 0.05), Color(MenuStyle.ink(), 0.16), 21)
+
+
+func _apply_theme() -> void:
+	var background := Color("05182c") if MenuStyle.neon() else MenuStyle.background()
+	add_theme_stylebox_override("panel", MenuStyle.panel(background, 0))
+	$Sky.visible = MenuStyle.neon()
+	# Keep the board's own game-specific glow while toning down the chrome.
+	for part in [%TopBar, _game_info, _transport]:
+		part.modulate = MenuStyle.content_tint()
+	for label in [%TopBar/Title, %GameTitle, info_label]:
+		label.add_theme_color_override("font_color", MenuStyle.ink())
+	for label in [%GameDetails, progress_label]:
+		label.add_theme_color_override("font_color", MenuStyle.muted())
+	for button in [back_button, bookmark_button, %ShareButton]:
+		MenuStyle.circle(button)
+	_style_bookmark()
+	var panel := MenuStyle.card()
+	panel.set_content_margin_all(18)
+	_transport.add_theme_stylebox_override("panel", panel)
+	for button in [restart_button, step_back_button, step_forward_button, speed_button]:
+		MenuStyle.circle(button)
+		MenuStyle.button(button, MenuStyle.ink(), Color.TRANSPARENT, Color.TRANSPARENT, 22)
+	var accent := MenuStyle.accent()
+	MenuStyle.primary(play_button, accent, 27)
+	var face := play_button.get_theme_stylebox("normal") as StyleBoxFlat
+	face.shadow_color = Color(accent, 0.18)
+	face.shadow_size = 14
+	scrub_bar.self_modulate = accent
+	for state in ["slider", "grabber_area", "grabber_area_highlight"]:
+		var track := MenuStyle.panel(Color.WHITE if state != "slider" else Color(1, 1, 1, 0.22), 3)
+		track.content_margin_top = 5
+		scrub_bar.add_theme_stylebox_override(state, track)
+
+
+## Rearrange the same three controls so resizing never resets playback.
+func _layout() -> void:
+	var bounds := _stage.size
+	if bounds.x <= 0 or bounds.y <= 0:
+		return
+	var wide := bounds.x >= 740
+	var gap := 58.0 if wide else 30.0
+	var side := minf(floorf(bounds.x * 0.52), bounds.y - 24) if wide else minf(bounds.x, 540)
+	var width := bounds.x - side - gap if wide else side
+	_game_info.size = Vector2(width, 0)
+	_transport.size = Vector2(width, 0)
+	var text_height := _game_info.size.y + _transport.size.y
+	if wide:
+		adapter_container.position = Vector2(0, (bounds.y - side) * 0.5).floor()
+		_game_info.position = Vector2(side + gap, (bounds.y - text_height) * 0.5).floor()
+		_transport.position = _game_info.position + Vector2(0, _game_info.size.y + 26)
+	else:
+		side = minf(side, bounds.y - text_height - 2 * gap - 24)
+		var space := bounds.y - text_height - side - 2 * gap
+		_game_info.position = Vector2((bounds.x - width) * 0.5, space * 0.31).floor()
+		adapter_container.position = Vector2((bounds.x - side) * 0.5, _game_info.position.y + _game_info.size.y + gap).floor()
+		_transport.position = Vector2(_game_info.position.x, adapter_container.position.y + side + gap)
+	adapter_container.size = Vector2.ONE * side
 
 
 func _load_replay(replay: Dictionary) -> void:
@@ -56,6 +160,10 @@ func _load_replay(replay: Dictionary) -> void:
 	if _adapter == null:
 		push_error("ReplayPlayer: Unknown game mode '%s'" % game_mode)
 		return
+	var entry := ReplayUI.game(replay)
+	%GameTitle.text = ReplayUI.title(replay)
+	%GameDetails.text = ReplayUI.details(replay)
+	%Cover.texture = entry.cover if entry else null
 	_initial_state = _adapter.get_initial_state(_replay)
 
 	# Build the board visual and add it to the container.
@@ -90,7 +198,7 @@ func _load_replay(replay: Dictionary) -> void:
 
 
 func _toggle_play() -> void:
-	if _adapter == null or _visual == null:
+	if _adapter == null or _visual == null or _frames.is_empty():
 		return
 	if _current_frame >= _frames.size():
 		# Reset to beginning for replay
@@ -106,7 +214,7 @@ func _toggle_play() -> void:
 func _cycle_speed() -> void:
 	_speed_index = (_speed_index + 1) % SPEED_OPTIONS.size()
 	_playback_speed = SPEED_OPTIONS[_speed_index]
-	speed_button.text = str(int(_playback_speed)) + "x"
+	speed_button.text = str(int(_playback_speed)) + "×"
 
 
 func _step_back() -> void:
@@ -130,8 +238,6 @@ func scrub_to(target_frame: int) -> void:
 
 
 func _on_scrub_bar_value_changed(value: float) -> void:
-	if _scrub_updating:
-		return
 	scrub_to(int(value))
 
 
@@ -154,17 +260,20 @@ func _process(delta: float) -> void:
 func _update_ui() -> void:
 	var total := _frames.size()
 	progress_label.text = "%s / %s" % [
-		TimeFormat.format_time(_get_current_time_seconds(), true),
-		TimeFormat.format_time(_get_total_time_seconds(), true),
+		TimeFormat.format_time(_get_current_time_seconds()),
+		TimeFormat.format_time(_get_total_time_seconds()),
 	]
-	play_button.text = ""
-	AppTheme.apply_icon(play_button, "pause" if _playing else "play")
-	info_label.text = "Move %d" % _current_frame
+	play_button.icon = AppTheme.get_icon("pause" if _playing else "play")
+	play_button.accessibility_name = "Pause" if _playing else "Play"
+	info_label.text = "Move %d of %d" % [_current_frame, total] if total else "No recorded moves"
+	play_button.disabled = total == 0
+	speed_button.disabled = total == 0
+	restart_button.disabled = _current_frame == 0 and not _playing
 	step_back_button.disabled = _current_frame <= 0
-	_scrub_updating = true
-	scrub_bar.max_value = max(total, 1)
-	scrub_bar.value = _current_frame
-	_scrub_updating = false
+	step_forward_button.disabled = _current_frame >= total
+	scrub_bar.editable = total > 0
+	scrub_bar.max_value = maxi(total, 1)
+	scrub_bar.set_value_no_signal(_current_frame)
 
 
 func _get_current_time_seconds() -> float:

@@ -66,6 +66,9 @@ func test_generated_boards_are_connected_unique_and_playable() -> void:
 			var logic := AquariumLogic.new()
 			logic.setup(puzzle)
 			assert_eq(logic.recount(), 0)
+			if n >= 9:
+				for target in logic.row_targets + logic.column_targets:
+					assert_between(target, 1, n - 1, "Large puzzles must not give away a whole line")
 			var solutions := AquariumSolver.solve(logic)
 			assert_eq(solutions.size(), 1)
 			for tank in logic.levels.size():

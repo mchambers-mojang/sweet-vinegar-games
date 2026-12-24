@@ -16,6 +16,12 @@ func setup_playback(_initial_state: Dictionary) -> Control:
 	return board
 
 
+func show_saved_board(data: Dictionary, visual: Control) -> void:
+	var state := data.duplicate()
+	state["initial_path"] = data.current_path
+	reset_to_state(state, visual)
+
+
 func reset_to_state(initial_state: Dictionary, visual: Control) -> void:
 	var board := visual as NumberPathBoard
 	if board == null:

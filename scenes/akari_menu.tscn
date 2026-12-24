@@ -1,26 +1,25 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/components/base_menu.tscn" id="1"]
 [ext_resource type="Script" path="res://scripts/akari/akari_menu.gd" id="2"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/akari_bg.webp" id="3"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/akari_art.webp" id="4"]
+[ext_resource type="Script" path="res://scripts/menu/menu_choices.gd" id="5"]
 
 [node name="AkariMenu" instance=ExtResource("1")]
 script = ExtResource("2")
 
-[node name="SizeRow" type="HBoxContainer" parent="MarginContainer/VBoxContainer" index=6]
-layout_mode = 2
-alignment = 1
+[node name="Illustration" parent="." index=0]
+scenery = ExtResource("3")
+motif = ExtResource("4")
+night = Color(0.075, 0.059, 0.149, 1)
 
-[node name="SizeLabel" type="Label" parent="MarginContainer/VBoxContainer/SizeRow"]
-layout_mode = 2
-text = "Size: "
+[node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
+text = "Light every square without a clash."
 
-[node name="SizeButton" type="OptionButton" parent="MarginContainer/VBoxContainer/SizeRow"]
+[node name="SizeButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true
 layout_mode = 2
-item_count = 3
-popup/item_0/text = "5×5"
-popup/item_1/text = "7×7"
-popup/item_1/id = 1
-popup/item_2/text = "9×9"
-popup/item_2/id = 2
-selected = 0
+script = ExtResource("5")
+labels = PackedStringArray("5×5", "7×7", "9×9")
+captions = PackedStringArray("Quick", "Classic", "Hard")

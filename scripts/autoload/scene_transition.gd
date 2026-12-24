@@ -60,8 +60,8 @@ func navigate(target_path: String, setup: Callable = Callable()) -> void:
 
 ## Push the current scene onto the navigation stack and navigate to target_path.
 ## The displaced scene is kept alive off the scene tree and restored by pop().
-func push(target_path: String) -> void:
-	_do_navigate(func() -> Node: return load(target_path).instantiate(), Callable(), false)
+func push(target_path: String, setup: Callable = Callable()) -> void:
+	_do_navigate(func() -> Node: return load(target_path).instantiate(), setup, false)
 
 
 ## Return to the previous scene on the navigation stack.
@@ -158,8 +158,7 @@ func _update_overlay_color() -> void:
 
 
 ## Internal: fade out, swap scenes, fade in.
-## factory creates the new scene Node; setup (optional) is called with the new
-## Node before add_child so that metadata is visible to _ready(); free_old
+## factory creates the new scene Node; setup (optional) runs after _ready(); free_old
 ## controls whether the old scene is freed (navigate) or pushed onto the
 ## navigation stack (push).
 func _do_navigate(factory: Callable, setup: Callable, free_old: bool) -> void:

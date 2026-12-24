@@ -87,6 +87,77 @@ func test_recent_replays_ordered() -> void:
 	assert_eq(recent[2]["id"], "r3")
 
 
+func test_library_features_latest_bookmark_once_and_keeps_other_rows_newest_first() -> void:
+	var library := (load(Scenes.REPLAYS) as PackedScene).instantiate()
+	add_child_autofree(library)
+	library._build_ui(storage.get_recent_replays())
+	assert_true(library.get_node("%Empty").visible)
+	assert_true(library.get_node("%ImportButton").is_visible_in_tree())
+	for game in ["sudoku", "aquarium", "shikaku", "akari"]:
+		var replay := _make_replay(game, game)
+		replay.header.initial_state = {"size": 7} if game == "aquarium" else {}
+		if game != "akari":
+			replay.frames = [{"tick": 1000}]
+		storage.save_replay(replay)
+	library._build_ui(storage.get_recent_replays())
+	assert_false(library.get_node("%Empty").visible)
+	assert_eq(library.get_node("%FeatureTitle").text, "Akari")
+	assert_true(library.get_node("%WatchButton").disabled)
+	storage.bookmark_replay("sudoku")
+	storage.bookmark_replay("aquarium")
+	library._build_ui(storage.get_recent_replays())
+	assert_eq(library.get_node("%FeatureTitle").text, "Aquarium")
+	assert_eq(library.get_node("%FeatureDetails").text, "Classic · 7×7")
+	assert_false(library.get_node("%WatchButton").disabled)
+	var bookmarks := library.get_node("%Bookmarks").find_children("*", "Button", true, false)
+	var recent: Array[Node] = library._recent.find_children("*", "Button", true, false)
+	assert_eq(bookmarks.size(), 2, "One other bookmark with play and options")
+	assert_true(bookmarks[0].accessibility_name.begins_with("Play Sudoku"))
+	assert_eq(recent.size(), 4, "Two recent replays, not the featured bookmark")
+	assert_true(recent[0].accessibility_name.begins_with("Play Akari"))
+	assert_true(recent[0].disabled)
+	assert_false(recent[1].disabled)
+	assert_true(recent[2].accessibility_name.begins_with("Play Shikaku"))
+
+
+func test_library_drag_over_cover_and_play_row_scrolls_without_opening_a_recording() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	var library := (load(Scenes.REPLAYS) as PackedScene).instantiate()
+	viewport.add_child(library)
+	for i in 10:
+		var replay := _make_replay(str(i), "aquarium")
+		replay.frames = [{"tick": 1000}]
+		storage.save_replay(replay)
+	library._build_ui(storage.get_recent_replays())
+	await wait_process_frames(4)
+	var scroll := library.get_node("%Scroll") as ScrollContainer
+	var row := library._recent.find_children("*", "Button", true, false)[0] as Button
+	watch_signals(row)
+	for target: Control in [library.get_node("%Artwork"), row]:
+		var before := scroll.scroll_vertical
+		var motion := GutInputFactory.mouse_motion(target.get_global_rect().get_center())
+		viewport.push_input(motion, true)
+		viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
+		motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+		motion = GutInputFactory.mouse_relative_motion(Vector2(0, -32), motion)
+		viewport.push_input(motion, true)
+		await wait_process_frames(2)
+		viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
+		assert_gt(scroll.scroll_vertical, before)
+		assert_signal_not_emitted(row, "pressed")
+
+
+func test_replay_details_preserve_recorded_combined_sudoku_rules_and_score() -> void:
+	var sudoku := _make_replay("combo", "sudoku")
+	sudoku.header.initial_state = {"rule_set": SudokuVariants.THERMO | SudokuVariants.KROPKI, "difficulty": 1}
+	assert_eq(ReplayUI.details(sudoku), "Thermo + Kropki · Medium")
+	var block := _make_replay("score", "blockudoku")
+	block.footer = {"final_score": 1240, "duration": 517.2, "outcome": "game_over"}
+	assert_true(ReplayUI.summary(block).ends_with("1,240 pts · 08:37"))
+
+
 func test_delete_removes_replay() -> void:
 	storage.save_replay(_make_replay("del1", "sudoku"))
 	assert_false(storage.get_replay_by_id("del1").is_empty())
@@ -158,6 +229,24 @@ func test_bookmarked_replay_survives_rolling_eviction() -> void:
 	for i in range(limit + 3):
 		storage.save_replay(_make_replay("auto_%d" % i, "shikaku"))
 	assert_false(storage.get_replay_by_id("keep_me").is_empty())
+
+
+func test_removing_bookmark_restores_rolling_retention_in_recording_order() -> void:
+	storage.save_replay(_make_replay("older", "sudoku"))
+	storage.bookmark_replay("older")
+	for i in storage.MAX_AUTO_REPLAYS:
+		storage.save_replay(_make_replay("r%d" % i, "shikaku"))
+	storage.bookmark_replay("r1")
+	assert_false(storage.unbookmark_would_delete("r1"))
+	assert_true(storage.bookmark_replay("r1", false))
+	storage._load_index()
+	assert_false(storage.get_recent_replays()[1]["bookmarked"])
+	assert_true(storage.unbookmark_would_delete("older"))
+	assert_true(storage.bookmark_replay("older", false))
+	storage._load_index()
+	assert_eq(storage.get_recent_replays(100).size(), storage.MAX_AUTO_REPLAYS)
+	assert_false(FileAccess.file_exists(storage.replays_dir.path_join("older.json")))
+	assert_false(storage.bookmark_replay("older", true))
 
 
 func test_finish_and_save_end_to_end_without_tree() -> void:

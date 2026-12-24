@@ -1,7 +1,31 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/components/base_menu.tscn" id="1"]
 [ext_resource type="Script" path="res://scripts/blockudoku/blockudoku_menu.gd" id="2"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/blockudoku_bg.webp" id="3"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/blockudoku_art.webp" id="4"]
+[ext_resource type="Texture2D" path="res://assets/icons/gear.svg" id="5"]
 
 [node name="BlockudokuMenu" instance=ExtResource("1")]
 script = ExtResource("2")
+
+[node name="Illustration" parent="." index=0]
+scenery = ExtResource("3")
+motif = ExtResource("4")
+night = Color(0.039, 0.078, 0.184, 1)
+
+[node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
+text = "Clear lines and boxes to keep playing."
+
+[node name="Divider" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options" index=0]
+visible = false
+
+[node name="ShapesButton" type="Button" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+theme_override_constants/icon_max_width = 20
+theme_override_constants/h_separation = 10
+text = "Shapes & rotation"
+icon = ExtResource("5")
+expand_icon = true

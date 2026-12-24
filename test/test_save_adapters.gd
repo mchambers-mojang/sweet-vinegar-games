@@ -631,7 +631,7 @@ class FakeSaveStore extends RefCounted:
 	func has_saved_game(game_id: String) -> bool:
 		return sections.has(game_id)
 
-	func write_raw_section(game_id: String, data: Dictionary, version: int = 1) -> void:
+	func write_raw_section(game_id: String, data: Dictionary, version: int = 1, _mark_played := false) -> void:
 		var stored: Dictionary = data.duplicate(true)
 		stored[GameSaveAdapter.VERSION_KEY] = version
 		sections[game_id] = stored

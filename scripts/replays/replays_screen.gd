@@ -1,218 +1,294 @@
-extends Control
+extends CollectionPage
 
-const TimeFormat := preload("res://scripts/utils/time_format.gd")
+const MORE := preload("res://assets/icons/replays/more.svg")
+const PLAY := preload("res://assets/icons/play.svg")
+const HISTORY := preload("res://assets/icons/replay_history.svg")
 
-## Replay collection viewer — browse, bookmark, delete, and (future) play back replays.
-
-@onready var back_button: Button = %BackButton
-@onready var replay_list: VBoxContainer = %ReplayList
+@onready var _feature: TextureRect = %Feature
+@onready var _options: PopupPanel = %Options
+var _featured: Dictionary
+var _selected: Dictionary
+var _recent: VBoxContainer
 
 
 func _ready() -> void:
-	back_button.pressed.connect(func() -> void:
-		SceneTransition.navigate(Scenes.GAME_PICKER)
+	setup_page("Replays", Scenes.REPLAYS)
+	back_button.pressed.connect(_go_home)
+	%ChooseButton.pressed.connect(_go_home)
+	%ImportButton.pressed.connect(_import_from_clipboard)
+	%WatchButton.pressed.connect(func() -> void: _play_replay(_featured))
+	%FeatureMore.pressed.connect(func() -> void: _show_options(_featured))
+	%Actions/Watch.pressed.connect(func() -> void:
+		_options.hide()
+		_play_replay(_selected)
 	)
-	_build_ui()
+	%Actions/Bookmark.pressed.connect(func() -> void:
+		_options.hide()
+		ReplayUI.toggle_bookmark(self, _selected, func(_deleted: bool) -> void: _build_ui())
+	)
+	%Actions/Share.pressed.connect(func() -> void:
+		_options.hide()
+		ReplayUI.share(self, ReplaySystem.export_replay_code(_selected.id))
+	)
+	%Actions/Delete.pressed.connect(_confirm_delete)
+	%Actions/Cancel.pressed.connect(_options.hide)
+	_feature.resized.connect(_size_feature)
+	_feature.draw.connect(_draw_film_strip)
 	AppTheme.bind_theme_changed(self, _apply_theme)
 
 
-func _build_ui() -> void:
-	for child in replay_list.get_children():
+func _go_home() -> void:
+	SceneTransition.navigate(Scenes.GAME_PICKER)
+
+
+func _apply_theme() -> void:
+	MenuStyle.button(%ImportButton, MenuStyle.accent(), Color(MenuStyle.ink(), 0.05), Color(MenuStyle.ink(), 0.15))
+	MenuStyle.circle(%FeatureMore, true)
+	MenuStyle.pad_button(%ImportButton, 12)
+	%Empty/Title.add_theme_color_override("font_color", MenuStyle.ink())
+	%Empty/Message.add_theme_color_override("font_color", MenuStyle.muted())
+	MenuStyle.primary(%ChooseButton, MenuStyle.accent())
+	var panel := MenuStyle.panel(MenuStyle.background().lerp(MenuStyle.ink(), 0.06), 0, Color(MenuStyle.ink(), 0.2))
+	panel.set_content_margin_all(18)
+	_options.add_theme_stylebox_override("panel", panel)
+	%Actions/Title.add_theme_color_override("font_color", MenuStyle.ink())
+	%Actions/Details.add_theme_color_override("font_color", MenuStyle.muted())
+	MenuStyle.primary(%Actions/Watch, MenuStyle.accent())
+	for button in [%Actions/Bookmark, %Actions/Share]:
+		MenuStyle.button(button, MenuStyle.ink(), Color(MenuStyle.ink(), 0.07))
+	MenuStyle.button(%Actions/Delete, Color("ff848d") if MenuStyle.neon() else AppTheme.get_color("text_error"))
+	MenuStyle.button(%Actions/Cancel, MenuStyle.muted())
+	_build_ui()
+
+
+func _build_ui(replays := ReplaySystem.get_recent_replays(50)) -> void:
+	for child in %Bookmarks.get_children():
+		%Bookmarks.remove_child(child)
 		child.queue_free()
-
-	# Import button at top
-	var import_btn := Button.new()
-	import_btn.text = "📋 Import Replay Code"
-	import_btn.custom_minimum_size = Vector2(0, 44)
-	import_btn.pressed.connect(_import_from_clipboard)
-	replay_list.add_child(import_btn)
-
-	var replays := ReplaySystem.get_recent_replays(50)
-	if replays.is_empty():
-		var empty_label := Label.new()
-		empty_label.mouse_filter = Control.MOUSE_FILTER_PASS
-		empty_label.text = "No replays yet.\nFinish a game to record one!"
-		empty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		empty_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		replay_list.add_child(empty_label)
-		return
-
-	# Show bookmarked first, then recent (newest first)
+	if _recent:
+		columns.remove_child(_recent)
+		_recent.queue_free()
+		_recent = null
 	var bookmarked: Array[Dictionary] = []
 	var recent: Array[Dictionary] = []
-	for replay in replays:
+	for i in range(replays.size() - 1, -1, -1):
+		var replay: Dictionary = replays[i]
 		if replay.get("bookmarked", false):
 			bookmarked.append(replay)
 		else:
 			recent.append(replay)
 
+	%Empty.visible = replays.is_empty()
+	_feature.visible = not replays.is_empty()
+	%Bookmarks.visible = bookmarked.size() > 1
+	if replays.is_empty():
+		_featured = {}
+		return
+
+	_featured = recent.pop_front() if bookmarked.is_empty() else bookmarked.pop_front()
+	_show_feature()
 	if not bookmarked.is_empty():
-		_add_section_header("Bookmarked")
-		bookmarked.reverse()
-		for replay in bookmarked:
-			_add_replay_row(replay)
-
-	if not recent.is_empty():
-		_add_section_header("Recent")
-		recent.reverse()
-		for replay in recent:
-			_add_replay_row(replay)
+		_fill_section(%Bookmarks, "Also bookmarked", bookmarked)
+	_recent = VBoxContainer.new()
+	_recent.name = "Recent"
+	_recent.size_flags_horizontal = SIZE_EXPAND_FILL
+	_recent.size_flags_vertical = SIZE_SHRINK_BEGIN
+	_recent.add_theme_constant_override("separation", 0)
+	columns.add_child(_recent)
+	_fill_section(_recent, "Recent", recent)
 
 
-func _add_section_header(title: String) -> void:
-	var header := Label.new()
-	header.mouse_filter = Control.MOUSE_FILTER_PASS
-	header.text = title
-	header.add_theme_font_size_override("font_size", 20)
-	header.add_theme_color_override("font_color", AppTheme.get_color("text_given"))
-	replay_list.add_child(header)
+func _show_feature() -> void:
+	var entry := ReplayUI.game(_featured)
+	var bookmarked := bool(_featured.get("bookmarked", false))
+	var accent := entry.accent if entry else Color("8dfff7")
+	_feature.texture = (entry.banner if entry.banner else entry.cover) if entry else null
+	%Artwork.texture = entry.cover if entry and entry.banner else null
+	%Tag/Icon.texture = ReplayUI.BOOKMARKED if bookmarked else HISTORY
+	%Tag/Text.text = "BOOKMARKED" if bookmarked else "MOST RECENT"
+	%Tag.modulate = accent
+	%FeatureTitle.text = ReplayUI.title(_featured)
+	%FeatureDetails.text = ReplayUI.details(_featured)
+	var duration := float(_featured.get("footer", {}).get("duration", 0.0))
+	_configure_play(%WatchButton, _featured)
+	%WatchButton.text = "Unavailable" if %WatchButton.disabled else "Watch · " + TimeFormat.format_time(duration)
+	MenuStyle.primary(%WatchButton, accent)
+	MenuStyle.pad_button(%WatchButton, 12)
+	_size_feature()
+	_feature.queue_redraw()
 
 
-func _add_replay_row(replay: Dictionary) -> void:
-	var header: Dictionary = replay.get("header", {})
-	var footer: Dictionary = replay.get("footer", {})
-	var replay_id := str(replay.get("id", ""))
+func _size_feature() -> void:
+	var wide := _feature.size.x >= 440
+	_feature.custom_minimum_size.y = 208 if wide else 220
+	var title: Label = %FeatureTitle
+	var font := title.get_theme_font("font")
+	var font_size := 32 if wide else 26
+	var width: float = _feature.size.x * (%Copy.anchor_right - %Copy.anchor_left)
+	while font_size > 18 and font.get_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width:
+		font_size -= 1
+	title.add_theme_font_size_override("font_size", font_size)
 
-	var game_mode := str(header.get("game_mode", "unknown"))
-	var timestamp := int(header.get("timestamp", 0))
-	var score := int(footer.get("final_score", 0))
-	var duration := float(footer.get("duration", 0.0))
-	var outcome := str(footer.get("outcome", ""))
-	var is_bookmarked := bool(replay.get("bookmarked", false))
 
-	var panel := PanelContainer.new()
-	panel.mouse_filter = Control.MOUSE_FILTER_PASS
-	replay_list.add_child(panel)
+func _draw_film_strip() -> void:
+	if not _feature.texture:
+		_feature.draw_style_box(MenuStyle.panel(Color("112542"), 20), Rect2(Vector2.ZERO, _feature.size))
+	for x in range(16, int(_feature.size.x) - 20, 16):
+		_feature.draw_rect(Rect2(x, 7, 8, 5), Color(0.79, 0.91, 1, 0.27))
 
-	var margin := MarginContainer.new()
-	margin.mouse_filter = Control.MOUSE_FILTER_PASS
-	margin.add_theme_constant_override("margin_left", 12)
-	margin.add_theme_constant_override("margin_top", 8)
-	margin.add_theme_constant_override("margin_right", 12)
-	margin.add_theme_constant_override("margin_bottom", 8)
-	panel.add_child(margin)
 
-	var vbox := VBoxContainer.new()
-	vbox.mouse_filter = Control.MOUSE_FILTER_PASS
-	vbox.add_theme_constant_override("separation", 6)
-	margin.add_child(vbox)
+func _fill_section(stack: VBoxContainer, title: String, items: Array[Dictionary]) -> void:
+	var heading := HBoxContainer.new()
+	heading.custom_minimum_size.y = 31
+	var label := MenuStyle.section(title)
+	label.size_flags_horizontal = SIZE_EXPAND_FILL
+	heading.add_child(label)
+	heading.add_child(MenuStyle.section(str(items.size())))
+	stack.add_child(heading)
+	if items.is_empty():
+		stack.add_child(_row_label("No other replays.", 14, MenuStyle.muted()))
+	for i in items.size():
+		if i > 0:
+			var line := ColorRect.new()
+			line.custom_minimum_size.y = 1
+			line.color = Color(MenuStyle.ink(), 0.14)
+			line.mouse_filter = MOUSE_FILTER_IGNORE
+			stack.add_child(line)
+		stack.add_child(_replay_row(items[i]))
 
-	# Top line: game info
-	var title := Label.new()
-	title.mouse_filter = Control.MOUSE_FILTER_PASS
-	var bookmark_prefix := "[Saved] " if is_bookmarked else ""
-	title.text = "%s%s — %s" % [bookmark_prefix, game_mode.capitalize(), outcome]
-	title.add_theme_font_size_override("font_size", 16)
-	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	vbox.add_child(title)
 
-	var details := Label.new()
-	details.mouse_filter = Control.MOUSE_FILTER_PASS
-	var time_str := TimeFormat.format_time(duration, true)
-	var date_str := _format_date(timestamp)
-	details.text = "Score: %d  |  %s  |  %s" % [score, time_str, date_str]
-	details.add_theme_font_size_override("font_size", 13)
-	details.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	vbox.add_child(details)
+func _row_label(text: String, font_size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	return label
 
-	# Bottom line: action buttons
-	var btn_row := HBoxContainer.new()
-	btn_row.mouse_filter = Control.MOUSE_FILTER_PASS
-	btn_row.add_theme_constant_override("separation", 8)
-	vbox.add_child(btn_row)
 
-	# Play button — all supported games use the generic replay viewer
-	var supports_playback := GameRegistry.supports_replay(game_mode)
-	if supports_playback:
-		var play_btn := Button.new()
-		play_btn.text = "▶ Play"
-		play_btn.custom_minimum_size = Vector2(0, 36)
-		play_btn.disabled = int(replay.get("frame_count", -1)) == 0
-		if play_btn.disabled:
-			play_btn.tooltip_text = "This replay has no recorded moves"
-		play_btn.pressed.connect(_play_replay.bind(replay_id))
-		btn_row.add_child(play_btn)
+func _replay_row(replay: Dictionary) -> Control:
+	var entry := ReplayUI.game(replay)
+	var title := ReplayUI.title(replay)
+	var details := ReplayUI.details(replay)
+	var summary := ReplayUI.summary(replay)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 0)
+	var open := Button.new()
+	open.custom_minimum_size.y = 82
+	open.size_flags_horizontal = SIZE_EXPAND_FILL
+	open.accessibility_name = "Play %s, %s, %s" % [title, details, summary]
+	_configure_play(open, replay)
+	open.pressed.connect(_play_replay.bind(replay))
+	MenuStyle.button(open, MenuStyle.accent())
+	row.add_child(open)
 
-	# Share button
-	var share_btn := Button.new()
-	share_btn.text = "📤 Share"
-	share_btn.custom_minimum_size = Vector2(0, 36)
-	share_btn.pressed.connect(func() -> void:
-		var code := ReplaySystem.export_replay_code(replay_id)
-		if code.is_empty():
-			return
-		DisplayServer.clipboard_set(code)
-		_show_toast("Replay code copied!")
+	# The thumbnail, copy and play affordance form a single tap/focus target.
+	var content := HBoxContainer.new()
+	content.mouse_behavior_recursive = MOUSE_BEHAVIOR_DISABLED
+	content.add_theme_constant_override("separation", 12)
+	open.add_child(content)
+	content.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var cover := TextureRect.new()
+	cover.custom_minimum_size = Vector2(58, 58)
+	cover.size_flags_vertical = SIZE_SHRINK_CENTER
+	cover.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	cover.texture = entry.cover if entry and entry.cover else HISTORY
+	content.add_child(cover)
+	var copy := VBoxContainer.new()
+	copy.add_theme_constant_override("separation", 1)
+	copy.size_flags_vertical = SIZE_SHRINK_CENTER
+	copy.size_flags_horizontal = SIZE_EXPAND_FILL
+	content.add_child(copy)
+	var name_label := _row_label(title, 17, MenuStyle.ink())
+	name_label.add_theme_font_override("font", MenuStyle.bold())
+	copy.add_child(name_label)
+	if not details.is_empty():
+		copy.add_child(_row_label(details, 12, MenuStyle.muted()))
+	copy.add_child(_row_label(summary, 12, MenuStyle.muted()))
+	var play := PanelContainer.new()
+	play.custom_minimum_size = Vector2(40, 40)
+	play.size_flags_vertical = SIZE_SHRINK_CENTER
+	play.add_theme_stylebox_override("panel", MenuStyle.panel(Color(MenuStyle.ink(), 0.05), 19, Color(MenuStyle.ink(), 0.16)))
+	var icon := TextureRect.new()
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.custom_minimum_size = Vector2(21, 21)
+	icon.size_flags_horizontal = SIZE_SHRINK_CENTER
+	icon.size_flags_vertical = SIZE_SHRINK_CENTER
+	icon.texture = PLAY
+	icon.modulate = MenuStyle.accent()
+	play.add_child(icon)
+	play.modulate.a = 0.38 if open.disabled else 1.0
+	content.add_child(play)
+
+	var more := Button.new()
+	more.icon = MORE
+	more.accessibility_name = "%s replay options" % title
+	more.pressed.connect(_show_options.bind(replay))
+	MenuStyle.circle(more)
+	MenuStyle.button(more, MenuStyle.muted(), Color.TRANSPARENT, Color.TRANSPARENT, 22)
+	row.add_child(more)
+	return row
+
+
+func _configure_play(button: Button, replay: Dictionary) -> void:
+	var supported := GameRegistry.supports_replay(str(replay.get("header", {}).get("game_mode", "")))
+	button.disabled = not supported or int(replay.get("frame_count", -1)) == 0
+	button.tooltip_text = ""
+	if button.disabled:
+		button.tooltip_text = "This replay has no recorded moves" if supported else "Playback not supported"
+
+
+func _show_options(replay: Dictionary) -> void:
+	_selected = replay
+	%Actions/Title.text = ReplayUI.title(replay)
+	%Actions/Details.text = "\n".join([ReplayUI.details(replay), ReplayUI.summary(replay)]).strip_edges()
+	%Actions/Bookmark.text = "Remove bookmark" if replay.get("bookmarked", false) else "Bookmark"
+	_configure_play(%Actions/Watch, replay)
+	%Actions/Watch.text = %Actions/Watch.tooltip_text if %Actions/Watch.disabled else "Watch replay"
+	_options.reset_size()
+	_options.popup_centered()
+
+
+func _confirm_delete() -> void:
+	_options.hide()
+	var id := str(_selected.id)
+	ReplayUI.confirm_delete(self, "Delete this %s replay?\nThis can't be undone." % ReplayUI.title(_selected), func() -> void:
+		if ReplaySystem.delete_replay(id):
+			_build_ui()
+		else:
+			ReplayUI.toast(self, "Replay could not be deleted")
 	)
-	btn_row.add_child(share_btn)
-
-	# Delete button
-	var delete_btn := Button.new()
-	delete_btn.text = "✕"
-	delete_btn.custom_minimum_size = Vector2(36, 36)
-	delete_btn.pressed.connect(func() -> void:
-		ReplaySystem.delete_replay(replay_id)
-		_build_ui()
-	)
-	btn_row.add_child(delete_btn)
 
 
-func _play_replay(replay_id: String) -> void:
-	var replay := ReplaySystem.get_replay_by_id(replay_id)
+func _play_replay(metadata: Dictionary) -> void:
+	var replay := ReplaySystem.get_replay_by_id(metadata.id)
 	if replay.is_empty():
-		_show_toast("Replay data could not be loaded")
-		push_error("ReplaysScreen: Failed to load replay '%s'" % replay_id)
+		ReplayUI.toast(self, "Replay data could not be loaded")
 		return
-	if replay.get("frames", []).is_empty():
-		_show_toast("This replay has no recorded moves")
-		return
-	ReplaySystem.set_pending_playback(replay)
-	SceneTransition.navigate(Scenes.REPLAY_VIEWER)
-
-
-func _format_date(unix_time: int) -> String:
-	if unix_time == 0:
-		return "Unknown"
-	var dt := Time.get_datetime_dict_from_unix_time(unix_time)
-	return "%d/%d/%d" % [dt.get("month", 0), dt.get("day", 0), dt.get("year", 0) % 100]
-
-
-func _apply_theme() -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = AppTheme.get_color("background")
-	add_theme_stylebox_override("panel", style)
+	_open_viewer(replay, metadata)
 
 
 func _import_from_clipboard() -> void:
 	var code := DisplayServer.clipboard_get().strip_edges()
 	if code.is_empty():
-		_show_toast("Clipboard is empty")
+		ReplayUI.toast(self, "Clipboard is empty")
 		return
 	var replay := ReplaySystem.import_replay_code(code)
-	if replay.is_empty():
-		_show_toast("Invalid replay code")
+	if not replay.get("header") is Dictionary or not replay.get("frames") is Array:
+		ReplayUI.toast(self, "Invalid replay code")
 		return
-	# Determine game mode and play it
-	var header: Dictionary = replay.get("header", {})
-	var game_mode := str(header.get("game_mode", ""))
+	_open_viewer(replay, {}, code)
+
+
+func _open_viewer(replay: Dictionary, metadata: Dictionary, code := "") -> void:
+	var game_mode := str(replay.get("header", {}).get("game_mode", ""))
 	if not GameRegistry.supports_replay(game_mode):
-		_show_toast("Unknown game mode: %s" % game_mode)
+		ReplayUI.toast(self, "Unknown game mode: %s" % game_mode)
+		return
+	if replay.get("frames", []).is_empty():
+		ReplayUI.toast(self, "This replay has no recorded moves")
 		return
 	ReplaySystem.set_pending_playback(replay)
-	SceneTransition.navigate(Scenes.REPLAY_VIEWER)
-
-
-func _show_toast(message: String) -> void:
-	var toast := Label.new()
-	toast.text = message
-	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	toast.add_theme_font_size_override("font_size", 14)
-	toast.add_theme_color_override("font_color", AppTheme.get_color("text_given"))
-	toast.modulate.a = 1.0
-	add_child(toast)
-	toast.anchors_preset = Control.PRESET_CENTER_BOTTOM
-	toast.position.y -= 60
-	var tween := create_tween()
-	tween.tween_interval(2.0)
-	tween.tween_property(toast, "modulate:a", 0.0, 0.5)
-	tween.tween_callback(toast.queue_free)
+	SceneTransition.navigate(Scenes.REPLAY_VIEWER, func(viewer: Node) -> void:
+		viewer.setup_actions(metadata, code)
+	)

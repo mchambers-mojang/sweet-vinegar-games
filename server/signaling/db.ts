@@ -89,6 +89,8 @@ export const BOARD_CONFIG: Record<string, BoardConfigEntry> = {
   'akari:9':              { sort: 'asc',  min: 8,   max: 3600   },
   'aquarium:5':           { sort: 'asc',  min: 2,   max: 3600   },
   'aquarium:7':           { sort: 'asc',  min: 4,   max: 3600   },
+  'aquarium:9':           { sort: 'asc',  min: 8,   max: 3600   },
+  'aquarium:11':          { sort: 'asc',  min: 12,  max: 3600   },
   'blockudoku:standard':  { sort: 'desc', min: 0,   max: 999999 },
 };
 

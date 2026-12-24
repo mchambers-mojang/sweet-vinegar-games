@@ -7,6 +7,12 @@ const _TEST_GAME_STATS_PATH := "user://test_achievements_screen_stats.cfg"
 var _original_achievements_path: String
 var _original_achievements_store: Object
 var _original_stats_path: String
+var _original_presenter: UnlockPresenter
+
+
+class SilentPresenter extends UnlockPresenter:
+	func present_unlock(_definition: Dictionary) -> void:
+		pass
 
 
 func before_all() -> void:
@@ -16,9 +22,19 @@ func before_all() -> void:
 	AchievementEngine.save_path = _TEST_ACHIEVEMENTS_PATH
 	AchievementEngine._store = null
 	GameStatsManager.save_path = _TEST_GAME_STATS_PATH
+	# Keep real unlock signals without starting toast tweens that outlive the test.
+	_original_presenter = AchievementEngine.get_node("UnlockPresenter")
+	AchievementEngine.remove_child(_original_presenter)
+	var presenter := SilentPresenter.new()
+	presenter.name = "UnlockPresenter"
+	AchievementEngine.add_child(presenter)
+	AchievementEngine._ensure_presenter()
 
 
 func after_all() -> void:
+	AchievementEngine.get_node("UnlockPresenter").free()
+	AchievementEngine.add_child(_original_presenter)
+	AchievementEngine._ensure_presenter()
 	AchievementEngine.save_path = _original_achievements_path
 	AchievementEngine._store = _original_achievements_store
 	AchievementEngine._init_progress_defaults()
@@ -39,120 +55,154 @@ func before_each() -> void:
 func after_each() -> void:
 	AchievementEngine.reset_all_progress()
 	GameStatsManager.clear_all()
-	var toast_layer: Node = get_tree().root.get_node_or_null("AchievementToastLayer")
-	if toast_layer:
-		toast_layer.queue_free()
 
 
-func _instantiate_screen() -> Control:
-	var screen := ACHIEVEMENTS_SCENE.instantiate() as Control
-	add_child_autofree(screen)
+func _instantiate_screen() -> CollectionPage:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	var screen := ACHIEVEMENTS_SCENE.instantiate() as CollectionPage
+	viewport.add_child(screen)
 	return screen
 
 
-func _extract_sections(screen: Control) -> Array[Dictionary]:
-	var list := screen.achievements_list as VBoxContainer
-	var children: Array[Node] = list.get_children()
-	var sections: Array[Dictionary] = []
-	var i := 0
-	while i + 1 < children.size():
-		var header := children[i] as Button
-		var section_margin := children[i + 1] as MarginContainer
-		if header != null and section_margin != null:
-			sections.append({
-				"header": header,
-				"margin": section_margin,
-				"category": _category_from_header(header.text),
-			})
-			i += 2
-		else:
-			i += 1
-	return sections
+func _button(parent: Node, caption: String) -> Button:
+	for button: Button in parent.find_children("*", "Button", true, false):
+		if button.accessibility_name.begins_with(caption) or button.text == caption:
+			return button
+	fail_test("Button not found: %s" % caption)
+	return null
 
 
-func _category_from_header(header_text: String) -> String:
-	var trimmed := header_text.trim_prefix("▼ ").trim_prefix("▶ ")
-	var paren_idx := trimmed.rfind(" (")
-	if paren_idx >= 0:
-		return trimmed.substr(0, paren_idx)
-	return trimmed
+func _labels(parent: Node) -> Array[String]:
+	var texts: Array[String] = []
+	for label: Label in parent.find_children("*", "Label", true, false):
+		texts.append(label.text)
+	return texts
 
 
-func test_renders_all_categories_in_catalog_order() -> void:
+func test_fresh_overview_offers_visible_starters_and_categories_in_hub_order() -> void:
 	var screen := _instantiate_screen()
-	var sections := _extract_sections(screen)
-
-	var expected_categories: Array[String] = [
-		"General",
-		"Sudoku",
-		"Blockudoku",
-		"Shikaku",
-		"Crown Grid",
-		"Eclipse Grid",
-		"Number Path",
-		"Akari",
-		"Aquarium",
-	]
-	var rendered_categories: Array[String] = []
-	var total_rows := 0
-	for section in sections:
-		rendered_categories.append(str(section["category"]))
-		var header := section["header"] as Button
-		var margin := section["margin"] as MarginContainer
-		assert_true(header.text.begins_with("▼ "),
-				"%s should default to expanded indicator" % section["category"])
-		assert_true(margin.visible,
-				"%s section container should default to visible" % section["category"])
-		var section_box := margin.get_child(0) as VBoxContainer
-		assert_not_null(section_box)
-		total_rows += section_box.get_child_count()
-
-	assert_eq(rendered_categories, expected_categories,
-			"AchievementsScreen must render all categories in AchievementCatalog.CATEGORY_ORDER")
-	assert_eq(total_rows, AchievementCatalog.DEFINITIONS.size(),
-			"Every catalog achievement must be rendered across the category sections")
+	var summary := screen.columns.get_child(0)
+	var labels := _labels(summary)
+	assert_has(labels, "START HERE")
+	assert_has(labels, "Getting Started")
+	assert_has(labels, "Dedicated Player")
+	assert_eq(summary.find_children("*", "Button", true, false).size(), 2)
+	var list := screen.find_child("Categories", true, false)
+	var categories: Array[String] = []
+	for button: Button in list.find_children("*", "Button", true, false):
+		categories.append(button.accessibility_name.get_slice(",", 0))
+	assert_eq(categories, ["General", "Aquarium", "Akari", "Sudoku", "Shikaku", "Crown Grid",
+			"Eclipse Grid", "Number Path", "Blockudoku"])
+	var aquarium := _button(list, "Aquarium").get_parent()
+	var thumb := aquarium.find_children("*", "TextureRect", true, false).front() as TextureRect
+	assert_eq(thumb.texture, GameRegistry.get_entry("aquarium").cover)
+	var total := 0
+	for category in categories:
+		_button(screen.columns, category + ",").pressed.emit()
+		var awards := screen.find_child("AwardList", true, false)
+		total += awards.find_children("*", "Button", true, false).size()
+		assert_has(_labels(screen.columns), category)
+		screen.back_button.pressed.emit()
+		await wait_process_frames(1)
+	assert_eq(total, AchievementCatalog.DEFINITIONS.size())
 
 
-func test_collapse_and_expand_category_sections() -> void:
+func test_almost_there_ranks_fractional_progress_and_opens_details() -> void:
+	GameStatsManager.set_counter("general", "games_played", 11)
+	GameStatsManager.set_counter("general", "games_won", 6)
+	GameStatsManager.set_counter("general", "current_win_streak", 4)
+	GameStatsManager.set_counter("sudoku", "games_won", 7)
+	AchievementEngine.check_stats()
 	var screen := _instantiate_screen()
+	var summary := screen.columns.get_child(0)
+	var labels := _labels(summary)
+	assert_has(labels, "ALMOST THERE")
+	assert_has(labels, "On a Roll")
+	assert_gt(labels.find("Sudoku Regular"), labels.find("On a Roll"))
+	assert_does_not_have(labels, "Dedicated Player")
+	assert_does_not_have(labels, "Getting Started")
+	_button(summary, "Sudoku Regular").pressed.emit()
+	var detail := screen.get_node("%Detail")
+	assert_true(detail.visible)
+	assert_has(_labels(detail), "Sudoku · Silver")
+	assert_has(_labels(detail), "7 / 10")
+	_button(detail, "Done").pressed.emit()
+	assert_false(detail.visible)
+	assert_eq(screen.columns.get_child_count(), 2)
 
-	var crown_header: Button = null
-	for section in _extract_sections(screen):
-		if section["category"] == "Crown Grid":
-			crown_header = section["header"] as Button
-			break
-	assert_not_null(crown_header, "Crown Grid header button must exist")
 
-	# Collapse Crown Grid via its header button
-	crown_header.pressed.emit()
-	var after_collapse := _extract_sections(screen)
-	var crown_collapsed_header: Button = null
-	for section in after_collapse:
-		var header := section["header"] as Button
-		var margin := section["margin"] as MarginContainer
-		if section["category"] == "Crown Grid":
-			crown_collapsed_header = header
-			assert_true(header.text.begins_with("▶ Crown Grid ("),
-					"Collapsed header must show ▶ indicator")
-			assert_false(margin.visible,
-					"Collapsed section container must be hidden")
-		else:
-			assert_true(margin.visible,
-					"Collapsing Crown Grid must not affect %s" % section["category"])
+func test_portrait_drag_scrolls_through_cards_without_activating_them() -> void:
+	var screen := _instantiate_screen()
+	var viewport := screen.get_viewport()
+	await wait_process_frames(3)
+	assert_eq(screen.columns.columns, 1)
+	for caption in ["Getting Started,", "General,"]:
+		var start := _button(screen.columns, caption)
+		var motion := GutInputFactory.mouse_motion(start.get_global_rect().get_center())
+		var before := screen.scroll.scroll_vertical
+		viewport.push_input(motion, true)
+		viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
+		motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+		motion = GutInputFactory.mouse_relative_motion(Vector2(0, -25), motion)
+		viewport.push_input(motion, true)
+		viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
+		await wait_process_frames(2)
+		assert_gt(screen.scroll.scroll_vertical, before)
+		assert_false(screen.get_node("%Detail").visible)
+		assert_not_null(screen.find_child("Categories", true, false))
+	viewport.size = Vector2i(1280, 800)
+	await wait_process_frames(3)
+	assert_eq(screen.columns.columns, 2)
+	assert_eq(screen.columns.get_child(0).position.y, screen.columns.get_child(1).position.y)
 
-	assert_not_null(crown_collapsed_header)
-	# Expand Crown Grid again via its new header button
-	crown_collapsed_header.pressed.emit()
-	for section in _extract_sections(screen):
-		if section["category"] == "Crown Grid":
-			var header := section["header"] as Button
-			var margin := section["margin"] as MarginContainer
-			assert_true(header.text.begins_with("▼ Crown Grid ("),
-					"Re-expanded header must show ▼ indicator")
-			assert_true(margin.visible,
-					"Re-expanded section container must be visible")
 
-	await wait_process_frames(1)
+func test_hidden_detail_reveals_after_prerequisite_and_tracks_live_unlocks() -> void:
+	var screen := _instantiate_screen()
+	await wait_process_frames(3)
+	screen.scroll.scroll_vertical = 250
+	var previous_position := screen.scroll.scroll_vertical
+	_button(screen.columns, "Aquarium,").pressed.emit()
+	await wait_process_frames(2)
+	assert_eq(screen.scroll.scroll_vertical, 0)
+	var labels := _labels(screen.columns)
+	assert_gt(labels.find("Deep Water"), labels.find("First Splash"))
+	assert_gt(labels.find("Hidden achievement"), labels.find("Deep Water"))
+	assert_does_not_have(labels, "In the Flow")
+	_button(screen.columns, "Hidden achievement").pressed.emit()
+	var detail := screen.get_node("%Detail")
+	assert_has(_labels(detail), "Keep playing to reveal this achievement.")
+	assert_does_not_have(_labels(detail), "Solve five Aquarium puzzles in a row.")
+	assert_eq(detail.find_children("*", "ProgressBar", true, false).size(), 0)
+
+	GameStatsManager.set_counter("aquarium", "games_won", 1)
+	GameStatsManager.set_counter("aquarium", "current_streak", 3)
+	AchievementEngine.check_stats()
+	await wait_process_frames(2)
+	assert_has(_labels(screen.columns), "1 of 3 unlocked")
+	assert_has(_labels(detail), "In the Flow")
+	assert_has(_labels(detail), "3 / 5")
+	GameStatsManager.set_counter("aquarium", "current_streak", 4)
+	GameStatsManager.record("aquarium", {"completed": true})
+	AchievementEngine.check_stats()
+	await wait_process_frames(2)
+	assert_has(_labels(detail), "4 / 5")
+	GameStatsManager.set_counter("aquarium", "current_streak", 5)
+	GameStatsManager.set_counter("aquarium", "completed_s7", 1)
+	AchievementEngine.check_stats()
+	await wait_process_frames(2)
+	assert_has(_labels(screen.columns), "3 of 3 unlocked")
+	assert_true(_labels(detail).any(func(text: String) -> bool: return text.begins_with("Unlocked · ")))
+	assert_has(_labels(detail), "Solve five Aquarium puzzles in a row.")
+	_button(detail, "Close").pressed.emit()
+	assert_false(detail.visible)
+	screen.back_button.pressed.emit()
+	await wait_process_frames(3)
+	assert_eq(screen.scroll.scroll_vertical, previous_position)
+	var banner := screen.find_child("TrophyBanner", true, false) as Control
+	assert_eq(banner.accessibility_name, "3 of %d unlocked, 1 Gold, 1 Silver, 1 Bronze" % AchievementCatalog.DEFINITIONS.size())
+	assert_eq(_button(screen.columns, "Aquarium,").accessibility_name, "Aquarium, 3 of 3 unlocked")
 
 
 func test_ordered_categories_includes_unlisted_fallback_category() -> void:
@@ -164,33 +214,5 @@ func test_ordered_categories_includes_unlisted_fallback_category() -> void:
 	]
 	var ordered: Array[String] = screen._get_ordered_categories(sample)
 
-	var expected: Array[String] = [
-		"General",
-		"Sudoku",
-		"Blockudoku",
-		"Shikaku",
-		"Crown Grid",
-		"Eclipse Grid",
-		"Number Path",
-		"Akari",
-		"Aquarium",
-		"Alpha Extra",
-		"Bonus Pack",
-	]
-	assert_eq(ordered, expected,
-			"Catalog categories stay in CATEGORY_ORDER with extra categories appended deterministically")
-
-
-func test_sort_achievements_uses_catalog_tier_order() -> void:
-	var screen := _instantiate_screen()
-	var items: Array[Dictionary] = [
-		{"id": "g_1", "tier": "Gold"},
-		{"id": "b_2", "tier": "Bronze"},
-		{"id": "s_1", "tier": "Silver"},
-		{"id": "b_1", "tier": "Bronze"},
-	]
-	screen._sort_achievements(items)
-
-	var ids := items.map(func(item: Dictionary) -> String: return str(item["id"]))
-	assert_eq(ids, ["b_1", "b_2", "s_1", "g_1"],
-			"Achievements must sort by AchievementCatalog.TIER_ORDER then id")
+	assert_eq(ordered, ["Number Path", "Alpha Extra", "Bonus Pack"],
+			"Unregistered categories follow available games deterministically")

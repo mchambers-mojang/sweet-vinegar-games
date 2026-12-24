@@ -11,6 +11,8 @@ const PlatformSettingsScript := preload("res://scripts/autoload/platform_setting
 const TEST_SETTINGS_PATH := "user://test_settings_screen.cfg"
 
 var _orig_save_path: String = ""
+var _orig_identity_path: String
+var _orig_submission: bool
 var _orig_return_scene: String = ""
 var _orig_rules: Dictionary = {}
 var _orig_registered: Dictionary = {}
@@ -21,6 +23,8 @@ var _orig_builtins_registered: bool = false
 
 func before_each() -> void:
 	_orig_save_path = PlatformSettings.save_path
+	_orig_identity_path = PlayerIdentity.save_path
+	_orig_submission = PlayerIdentity.leaderboard_data_enabled
 	_orig_return_scene = SettingsScreenScript.return_scene
 	_orig_rules = GameRulesRegistry._rules.duplicate(true)
 	_orig_registered = GameRulesRegistry._registered.duplicate(true)
@@ -30,6 +34,7 @@ func before_each() -> void:
 
 	_cleanup_test_file()
 	PlatformSettings.save_path = TEST_SETTINGS_PATH
+	PlayerIdentity.save_path = TEST_SETTINGS_PATH
 
 	# Reset registry cleanly against the empty isolated test settings path
 	GameRulesRegistry._rules.clear()
@@ -48,6 +53,8 @@ func after_each() -> void:
 	SettingsScreenScript.return_scene = _orig_return_scene
 	_cleanup_test_file()
 	PlatformSettings.save_path = _orig_save_path
+	PlayerIdentity.save_path = _orig_identity_path
+	PlayerIdentity.leaderboard_data_enabled = _orig_submission
 
 
 func _cleanup_test_file() -> void:
@@ -55,27 +62,34 @@ func _cleanup_test_file() -> void:
 		DirAccess.remove_absolute(TEST_SETTINGS_PATH)
 
 
-func _open_settings(scene_path: String) -> Control:
+func _open_settings(scene_path: String) -> SettingsScreenScript:
 	SettingsScreenScript.return_scene = scene_path
-	var screen: Control = SettingsScene.instantiate()
+	var screen := SettingsScene.instantiate() as SettingsScreenScript
 	add_child_autofree(screen)
 	return screen
 
 
-func _get_headers(screen: Control) -> Array[String]:
+func _open_phone(scene_path: String) -> SettingsScreenScript:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	SettingsScreenScript.return_scene = scene_path
+	var screen := SettingsScene.instantiate() as SettingsScreenScript
+	viewport.add_child(screen)
+	return screen
+
+
+func _get_headers(screen: SettingsScreenScript) -> Array[String]:
 	var headers: Array[String] = []
-	for child in screen.settings_list.get_children():
-		if child is Label:
-			headers.append((child as Label).text)
+	for heading: Label in screen.columns.find_children("Heading", "Label", true, false):
+		headers.append(heading.text)
 	return headers
 
 
-func _find_row_control(screen: Control, label_text: String) -> Control:
-	for child in screen.settings_list.get_children():
-		if child is HBoxContainer and child.get_child_count() >= 2:
-			var label := child.get_child(0) as Label
-			if label != null and label.text == label_text:
-				return child.get_child(1) as Control
+func _find_row_control(screen: SettingsScreenScript, label_text: String) -> Control:
+	for control: Control in screen.columns.find_children("*", "Control", true, false):
+		if control.accessibility_name == label_text or (control is Button and control.text == label_text):
+			return control
 	return null
 
 
@@ -98,7 +112,7 @@ func _read_persisted_value(section: String, key: String, default: Variant = null
 func test_sudoku_scenes_render_expected_header_and_controls() -> void:
 	for scene_path in [Scenes.SUDOKU_MENU, Scenes.SUDOKU_GAME]:
 		var screen := _open_settings(scene_path)
-		assert_eq(_get_headers(screen), ["Sudoku", "General", "Effects", "Leaderboards"])
+		assert_eq(_get_headers(screen), ["APPEARANCE", "SUDOKU", "GENERAL", "EFFECTS", "LEADERBOARDS"])
 
 		var input_mode := _find_row_control(screen, "Input Mode") as OptionButton
 		assert_not_null(input_mode)
@@ -122,7 +136,7 @@ func test_sudoku_scenes_render_expected_header_and_controls() -> void:
 func test_blockudoku_scenes_render_expected_header_and_controls() -> void:
 	for scene_path in [Scenes.BLOCKUDOKU_MENU, Scenes.BLOCKUDOKU_GAME]:
 		var screen := _open_settings(scene_path)
-		assert_eq(_get_headers(screen), ["Blockudoku Shapes", "General", "Effects", "Leaderboards"])
+		assert_eq(_get_headers(screen), ["APPEARANCE", "BLOCKUDOKU SHAPES", "GENERAL", "EFFECTS", "LEADERBOARDS"])
 
 		var expected_toggles := {
 			"Pentominoes (5-cell standard)": true,
@@ -150,7 +164,7 @@ func test_blockudoku_scenes_render_expected_header_and_controls() -> void:
 func test_number_path_scenes_render_expected_header_and_controls() -> void:
 	for scene_path in [Scenes.NUMBER_PATH_MENU, Scenes.NUMBER_PATH_GAME]:
 		var screen := _open_settings(scene_path)
-		assert_eq(_get_headers(screen), ["Number Path", "General", "Effects", "Leaderboards"])
+		assert_eq(_get_headers(screen), ["APPEARANCE", "NUMBER PATH", "GENERAL", "EFFECTS", "LEADERBOARDS"])
 
 		var style_btn := _find_row_control(screen, "Checkpoint Style") as OptionButton
 		assert_not_null(style_btn)
@@ -165,10 +179,100 @@ func test_number_path_scenes_render_expected_header_and_controls() -> void:
 
 func test_game_picker_renders_no_game_specific_section() -> void:
 	var screen := _open_settings(Scenes.GAME_PICKER)
-	assert_eq(_get_headers(screen), ["General", "Effects", "Leaderboards"])
+	assert_eq(_get_headers(screen), ["APPEARANCE", "GENERAL", "EFFECTS", "LEADERBOARDS"])
+	assert_false(screen.get_node("%Footer").visible)
 	assert_null(_find_row_control(screen, "Input Mode"))
 	assert_null(_find_row_control(screen, "Drag Offset"))
 	assert_null(_find_row_control(screen, "Checkpoint Style"))
+
+
+func test_shortcut_opens_the_game_section_after_layout() -> void:
+	var screen := _open_phone(Scenes.BLOCKUDOKU_MENU)
+	await screen.open_game_options("blockudoku")
+	await wait_process_frames(2)
+	var heading := screen.columns.find_children("Heading", "Label", true, false)[1] as Label
+	assert_eq(heading.global_position.y, screen.scroll.global_position.y)
+	var rotation := _find_row_control(screen, "Rotation Mode (tap to rotate)")
+	assert_true(screen.scroll.get_global_rect().encloses(rotation.get_global_rect()))
+
+
+func test_drag_over_switch_reaches_last_row_without_toggling_then_reflows_on_desktop() -> void:
+	var screen := _open_phone(Scenes.GAME_PICKER)
+	await wait_process_frames(4)
+	var viewport := screen.get_viewport() as SubViewport
+	var toggle := _find_row_control(screen, "Screen shake") as CheckButton
+	var delete := _find_row_control(screen, "Delete leaderboard data")
+	var area: Rect2 = screen.scroll.get_global_rect()
+	assert_false(area.intersects(delete.get_global_rect()))
+	watch_signals(toggle)
+	var motion := GutInputFactory.mouse_motion(toggle.get_global_rect().get_center())
+	viewport.push_input(motion, true)
+	viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	motion = GutInputFactory.mouse_relative_motion(Vector2(0, -180), motion)
+	viewport.push_input(motion, true)
+	await wait_process_frames(2)
+	viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
+	assert_signal_not_emitted(toggle, "toggled")
+	assert_true(area.encloses(delete.get_global_rect()))
+
+	viewport.size = Vector2i(1280, 800)
+	await wait_process_frames(4)
+	var headings := screen.columns.find_children("Heading", "Label", true, false)
+	assert_eq(headings[0].global_position.y, headings[2].global_position.y)
+	assert_gt(headings[2].global_position.x, headings[0].global_position.x)
+	assert_true(screen.scroll.get_global_rect().encloses(delete.get_global_rect()))
+
+
+func test_swatch_selection_persists_and_follows_theme_editor_on_return() -> void:
+	var original_mode := AppTheme.palette.get_mode()
+	var original_palettes := AppTheme.palette.custom_palettes
+	var original_index := AppTheme.palette.active_custom_palette_index
+	AppTheme.palette.custom_palettes = []
+	AppTheme.palette.active_custom_palette_index = -1
+	AppTheme.set_theme_mode("light")
+	var screen := _open_settings(Scenes.GAME_PICKER)
+	var light := _find_row_control(screen, "Light") as Button
+	var custom := _find_row_control(screen, "Custom") as Button
+	assert_true(light.button_pressed)
+	custom.pressed.emit()
+	assert_true(custom.button_pressed)
+	assert_false(light.button_pressed)
+	assert_false(AppTheme.palette.get_active_custom_palette().is_empty())
+	assert_eq(_read_persisted_value("display", "dark_mode"), "custom")
+
+	remove_child(screen)
+	AppTheme.set_theme_mode("dark")
+	add_child(screen)
+	assert_false(custom.button_pressed)
+	assert_true((_find_row_control(screen, "Dark") as Button).button_pressed)
+	AppTheme.palette.custom_palettes = original_palettes
+	AppTheme.palette.active_custom_palette_index = original_index
+	AppTheme.set_theme_mode(original_mode)
+
+
+func test_platform_and_local_only_submission_switches_persist() -> void:
+	var original_timer := PlatformSettings.show_timer
+	var screen := _open_settings(Scenes.GAME_PICKER)
+	var timer := _find_row_control(screen, "Show timer") as CheckButton
+	var submission := _find_row_control(screen, "Submit scores to server") as CheckButton
+	timer.button_pressed = not timer.button_pressed
+	submission.button_pressed = not submission.button_pressed
+	assert_eq(_read_persisted_value("display", "show_timer"), not original_timer)
+	assert_eq(_read_persisted_value("profile", "data_enabled"), not _orig_submission)
+	PlatformSettings.show_timer = original_timer
+
+
+func test_stop_tracking_result_refreshes_the_switch_without_another_write() -> void:
+	PlayerIdentity.leaderboard_data_enabled = true
+	var screen := _open_settings(Scenes.GAME_PICKER)
+	var submission := _find_row_control(screen, "Submit scores to server") as CheckButton
+	watch_signals(submission)
+	# PlayerIdentity has already saved the opt-out before the success callback.
+	PlayerIdentity.leaderboard_data_enabled = false
+	screen._show_delete_result_dialog(true, true)
+	assert_false(submission.button_pressed)
+	assert_signal_not_emitted(submission, "toggled")
 
 
 # --- Control interaction updates GameRulesRegistry and persists ---
@@ -267,7 +371,7 @@ func test_custom_registered_schema_renders_and_persists_without_code_changes() -
 	GameRulesRegistry.register_rule_schema("custom_puzzle", "Custom Puzzle", descriptors, scenes)
 
 	var screen := _open_settings("res://scenes/custom_puzzle_menu.tscn")
-	assert_eq(_get_headers(screen), ["Custom Puzzle", "General", "Effects", "Leaderboards"])
+	assert_eq(_get_headers(screen), ["APPEARANCE", "CUSTOM PUZZLE", "GENERAL", "EFFECTS", "LEADERBOARDS"])
 
 	var turbo := _find_row_control(screen, "Turbo Mode") as CheckButton
 	assert_not_null(turbo)

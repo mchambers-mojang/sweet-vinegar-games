@@ -31,7 +31,7 @@ Add a Shikaku-family Mode that partitions the board into clue-constrained rectan
 ## Player Experience
 
 - Reuse Shikaku's raw size selector: `5`, `7`, `8`, `10`, `12`, `15`.
-- The feature owns a Standard/Shapes `OptionButton`, injected by `ShikakuMenu` using the existing Sudoku rule-set-row pattern; do not add an independent difficulty control.
+- The Shikaku Game Menu owns a Standard/Shapes `MenuChoices` row above the shared size selector; do not add an independent difficulty control.
 - Carry Mode through `LaunchParams.rule_set` (`0 = Standard`, `1 = Shapes`) while preserving `launch(params: LaunchParams)` and existing callers. Do not change shared `LaunchParams` or `MenuConfig`.
 - Larger boards may use more single-component clues and more ambiguous candidate rectangles.
 - Reuse drag-to-place, tap-to-remove, undo/redo, completion, and board coloring.

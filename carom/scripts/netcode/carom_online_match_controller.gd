@@ -392,6 +392,7 @@ func _finish_matchmake_setup() -> void:
 
 
 func _on_match_started() -> void:
+	GameSaveManager.clear_last_played()
 	phase = Phase.PLAYING
 	connection_status_changed.emit("playing", "")
 	_begin_play()

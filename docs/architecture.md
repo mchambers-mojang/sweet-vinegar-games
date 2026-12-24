@@ -11,7 +11,7 @@ sweet-vinegar-games/
 │   └── components/       # Shared inherited base scenes (e.g., base_stats.tscn)
 ├── scripts/
 │   ├── autoload/         # Platform singletons registered in project.godot
-│   ├── menu/             # GameRegistry, GameEntry, MenuConfig, LaunchParams
+│   ├── menu/             # GameRegistry, GameEntry, GameCard, MenuConfig, LaunchParams
 │   ├── replays/          # ReplayPlayer, ReplaysScreen, GameReplayAdapter base class
 │   ├── save/             # GameSaveAdapter base class
 │   ├── theme/            # ThemePalette & theme helpers
@@ -43,14 +43,14 @@ Each puzzle Game (`sudoku`, `shikaku`, `blockudoku`, `crown_grid`, `eclipse_grid
 
 | Seam | Location | Responsibility |
 |---|---|---|
-| **GameRegistry & GameEntry** | `scripts/menu/game_registry.gd`, `scripts/menu/game_entry.gd`, `assets/menu/*_entry.tres` | Single source of truth for Games in the Hub and their capabilities (`save_adapter_script`, `replay_adapter_script`, unlock rule). Hub, `GameMenu`, `GameScreen`, `ReplaysScreen`, and `ReplayPlayer` all query `GameRegistry` dynamically. |
+| **GameRegistry & GameEntry** | `scripts/menu/game_registry.gd`, `scripts/menu/game_entry.gd`, `assets/menu/*_entry.tres` | Defines the Hub's gallery order, artwork, menu routes, adapters, and unlock rules. Hub, `GameMenu`, `GameScreen`, `ReplaysScreen`, and `ReplayPlayer` all query `GameRegistry` dynamically. |
 | **Scenes** | `scripts/scenes.gd` | Centralized `Scenes.*` constants for every `.tscn` path (including uniform `scenes/<game>_{menu,game,stats}.tscn` across puzzle games). Always reference `Scenes.*` instead of raw `"res://scenes/..."` literals. |
 | **AppTheme & ThemePalette** | `scripts/autoload/app_theme.gd`, `scripts/theme/theme_palette.gd` | Unified theme resource, reactive icon tinting, and palette persistence. Non-autoload nodes subscribe via `AppTheme.bind_theme_changed(self, callback)` so signals disconnect automatically on `tree_exiting` and reconnect + re-apply on `tree_entered` (safe across `SceneTransition.push()`/`pop()`). |
-| **GameMenu & MenuConfig** | `scripts/game_menu.gd`, `scripts/menu/menu_config.gd`, `assets/menu/*_menu.tres` | Declarative per-Game setup menu (mode/difficulty buttons, Resume/Abandon flow via `GameSaveAdapter`, Stats navigation, last-selection persistence via `PlatformSettings`). |
+| **GameMenu & MenuConfig** | `scripts/game_menu.gd`, `scripts/menu/menu_config.gd`, `assets/menu/*_menu.tres` | Declarative per-Game setup, Continue/Quit, Stats navigation, and last-selection persistence via `PlatformSettings`. `MenuConfig.resume_game()` registers the Game's rules and launches the saved board from either the menu or Hub. |
 | **GameScreen** | `scripts/game_screen.gd` | Base class for active play screens with DI constructor (`_init(...)` for unit tests). Owns timer, theme, help button, settings push, auto-resume, `begin_session(saved_data, preset_seed)`, `complete_session(...)`, `show_completion_dialog(...)`, timed-puzzle helpers (`record_timed_win(...)`, `play_board_win_celebration(...)`, `toggle_pause_ui(...)`), and save/replay flushing. |
 | **AsyncPuzzleGenerator** | `scripts/utils/async_puzzle_generator.gd` | Cooperative background-thread puzzle generation helper with cancellation, timeout budgets, fallback seeds, and deferred completion callbacks used by async puzzle screens. |
 | **GameStatsScreen** | `scripts/game_stats_screen.gd`, `scenes/components/base_stats.tscn` | Base class for Game statistics screens with injectable `_stats`. Sets `%Title` from `_get_display_name()`, wires Back/Reset, and provides `_add_overall_section()`, `_add_timed_bucket_section()`, and time-history graphs. |
-| **AchievementCatalog & AchievementsScreen** | `scripts/achievements/achievement_catalog.gd`, `scripts/achievements/achievements_screen.gd`, `scripts/autoload/achievement_engine.gd` | Declarative achievement catalog (`CATEGORY_ORDER`, `TIER_ORDER`). `AchievementsScreen` dynamically renders sections from `AchievementCatalog` (with alphabetical fallback for extra categories) so new Games never drift out of the achievements UI. |
+| **AchievementCatalog & AchievementsScreen** | `scripts/achievements/achievement_catalog.gd`, `scripts/achievements/achievements_screen.gd`, `scripts/autoload/achievement_engine.gd` | The collection uses `AchievementEngine.get_achievement_snapshot()` for medals, visible progress and category details. General appears first, followed by Games in Hub order and then other categories alphabetically. |
 | **GameRulesRegistry & SettingsScreen** | `scripts/autoload/game_rules_registry.gd`, `scripts/settings_screen.gd` | Games register declarative rule schemas (`register_rule_schema(...)` with `bool`/`enum` descriptors + scene paths). `SettingsScreen` renders per-Game rule sections automatically from the registry — no per-Game branches in `settings_screen.gd`. |
 | **GameSaveManager & GameSaveAdapter** | `scripts/autoload/game_save_manager.gd`, `scripts/save/game_save_adapter.gd` | `GameSaveManager` owns the single `user://game_saves.cfg` store (with overridable `save_path` for tests). Each Game's colocated `<game>_save_adapter.gd` validates, migrates, and guards resume state via an injectable `_store`. |
 | **ReplaySystem & GameReplayAdapter** | `scripts/autoload/replay_system.gd`, `scripts/replays/game_replay_adapter.gd`, `scripts/replays/replay_player.gd` | Unified autoload owning both recording lifecycle and `user://replays/` file I/O (see `docs/replay-system.md`). Each Game's colocated `<game>_replay_adapter.gd` renders frames inside `ReplayPlayer`. |
@@ -58,6 +58,20 @@ Each puzzle Game (`sudoku`, `shikaku`, `blockudoku`, `crown_grid`, `eclipse_grid
 | **AnalyticsManager & FeedbackManager** | `scripts/autoload/analytics_manager.gd`, `scripts/autoload/feedback_manager.gd` | Local-first event logging with overridable `AnalyticsManager.save_path` and pluggable sinks; unified audio + haptic feedback with injectable `vibrate_handler` and `clock_msec_provider` seams for deterministic tests. |
 | **PlayerIdentity & LeaderboardManager** | `scripts/autoload/player_identity.gd`, `scripts/autoload/leaderboard_manager.gd` | `PlayerIdentity` owns device UUID, display name, privacy toggles, `REST_BASE_URL`, and offline-safe profile sync (with injectable paths & `sync_requester`). `LeaderboardManager` listens to `GameEvents.leaderboard_score_ready` and submits scores asynchronously. |
 | **GameEvents** | `scripts/autoload/game_events.gd` | Typed domain event bus (`game_started`, `move_made`, `game_ended`, `leaderboard_score_ready`, `score_changed`) decoupling Game screens from Platform listeners (`CrashCollector`, `GameStatsManager`, `LeaderboardManager`, etc.). |
+
+### Hub gallery and Resume
+
+The Hub keeps its header and navigation fixed. Only the gallery scrolls, vertically. Its usable width after safe-area padding selects two, three (520+ logical units), or four (840+) columns, including on live window resizes. `menu_frame.gd` centers and bounds the Hub and shared Game Menus on wide displays. Selecting a cover opens the Game Menu; the optional full-row Resume card opens the saved Game Screen directly.
+
+Carom uses the shared Game Menu without saves or statistics. Rapid taps on the Hub title unlock its cover for that Hub visit and scroll it into view. The gallery supports vertical mouse drags as well as wheel, trackpad, and touch scrolling. Play solo uses the selected difficulty; Online (Beta) opens the multiplayer flow.
+
+`GameScreen.begin_session()` writes `_hub.last_played` in `game_saves.cfg` alongside the first save after successful setup. Ordinary saves, migrations, and menu visits do not change play order. The Hub asks only that Game's `GameSaveAdapter.restore_if_resumable()` for a board. Back preserves progress. Completion or confirmed Quit clears the matching marker with the save; starting a non-saving Game clears just the marker. Older saves remain available through their own Game Menus and never replace the card automatically.
+
+### Illustrated menus
+
+`base_menu.tscn` stacks the illustration and controls on phones and places them side by side at 740 logical units of usable width. Each Game Menu uses the same saved-board preview as the Hub. Selecting a `MenuChoices` tile updates the launch option, leaderboard selection and last-used index together. `SceneTransition.push()` accepts an optional setup callback after `_ready()`, so a Game can jump to its own Settings section without losing the menu state.
+
+Replays, Achievements and Settings use `CollectionPage` for safe margins, a fixed header, optional `HubTabs` and one or two columns. `menu_scroll.gd` keeps scrolling vertical. Inside the scroller, set interactive buttons and wrapping panels to `MOUSE_FILTER_PASS` so drags reach it, and disable mouse input on decoration.
 
 ## Notable Game-Internal Seams
 
@@ -75,13 +89,13 @@ Follow this checklist when adding a new Game `<game>` to the Collection:
 1. **Create the package directory**: Put pure logic, puzzle generator, board control, menu script, game screen, and stats screen under `scripts/<game>/`. Keep logic and generation decoupled from scene-tree nodes so they unit-test cleanly.
 2. **Add scene constants**: Register `<GAME>_MENU`, `<GAME>_GAME`, and `<GAME>_STATS` in `scripts/scenes.gd`.
 3. **Create scenes**:
-   - Menu scene (`scenes/<game>_menu.tscn`) extending `GameMenu` with a `MenuConfig` resource (`assets/menu/<game>_menu.tres`).
+   - Menu scene (`scenes/<game>_menu.tscn`) inheriting `scenes/components/base_menu.tscn` with a script extending `GameMenu` and a `MenuConfig` resource (`assets/menu/<game>_menu.tres`). Set `Illustration`'s `motif`, optional `scenery` and `night` color, and the `Description` label. Keep `MenuChoices.labels` in the same order as `option_values` and `leaderboard_modes`.
    - Game screen (`scenes/<game>_game.tscn`) extending `GameScreen`, using `AsyncPuzzleGenerator` if generation runs on a worker thread, and calling `begin_session()`, `complete_session()`, `show_completion_dialog()`, plus `record_timed_win()` / `play_board_win_celebration()` / `toggle_pause_ui()` for timed puzzles.
    - Stats scene (`scenes/<game>_stats.tscn`) inheriting `scenes/components/base_stats.tscn` with a script extending `GameStatsScreen` (no `TopBar/Title` node override needed; `_get_display_name()` sets `%Title` automatically).
 4. **Add colocated adapters** (when supported):
    - `scripts/<game>/<game>_save_adapter.gd` extending `GameSaveAdapter` (schema validation + migration).
-   - `scripts/<game>/<game>_replay_adapter.gd` extending `GameReplayAdapter` (`setup_playback`, `apply_frame`, `reset_to_state`).
-5. **Register in `GameRegistry`**: Create `assets/menu/<game>_entry.tres` (`GameEntry`) pointing to the menu scene and adapter scripts, and add it to `GameRegistry.ENTRIES` in `scripts/menu/game_registry.gd`. Hub, Replays, and Save/Resume auto-discover it.
+   - `scripts/<game>/<game>_replay_adapter.gd` extending `GameReplayAdapter` (`setup_playback`, `apply_frame`, `reset_to_state`). Override `show_saved_board()` if the Hub preview needs moves not represented by the replay's initial state.
+5. **Register in `GameRegistry`**: Create `assets/menu/<game>_entry.tres` (`GameEntry`) referencing the shared `menu_config`, adapter scripts, and text-free `cover` texture under `assets/menu/gallery/`. For resumable Games, supply a `banner` with a dark left gradient and the illustration on the right, and set `accent` for the Resume button. Games without a `MenuConfig` can specify `menu_scene_path` directly. Add the entry to `GameRegistry.ENTRIES` in `scripts/menu/game_registry.gd`.
 6. **Register per-Game rules (if any)**: Add a `register_rule_schema(...)` declaration in `scripts/autoload/game_rules_registry.gd` with the Game's rule descriptors and scene paths so `SettingsScreen` renders them automatically.
 7. **Add tests**: Add `test/test_<game>*.gd` covering logic, save adapter validation, replay adapter playback, and stats/menu wiring.
 

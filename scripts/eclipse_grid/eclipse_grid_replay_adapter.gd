@@ -29,6 +29,13 @@ func reset_to_state(initial_state: Dictionary, visual: Control) -> void:
 	board.queue_redraw()
 
 
+func show_saved_board(data: Dictionary, visual: Control) -> void:
+	reset_to_state(data, visual)
+	var cells: Array[int] = []
+	cells.assign(data.cells)
+	(visual as EclipseGridBoard).update_cells(cells)
+
+
 func apply_frame(frame: Dictionary, visual: Control, _suppress_effects: bool = false) -> void:
 	var board := visual as EclipseGridBoard
 	var input_event: Dictionary = frame.get("input_event", {})

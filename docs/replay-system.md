@@ -42,7 +42,7 @@ The active (in-progress) replay is snapshotted to `user://active_replay.json` fo
 
 - `save_replay(replay)` → `String` — persist a completed replay dict; returns replay_id
 - `delete_replay(replay_id)` — remove from index and disk
-- `bookmark_replay(replay_id)` / `bookmark_latest_replay()` — mark a replay as permanently retained
+- `bookmark_replay(replay_id, bookmarked = true)` / `bookmark_latest_replay()` — retain a recording. Passing `false` restores normal rolling retention; both screens confirm first if `unbookmark_would_delete(replay_id)` is true.
 - `get_recent_replays(limit)` — metadata list for the replays screen
 - `get_replay_by_id(replay_id)` — full replay with frames
 - `export_replay_code(replay_id)` / `import_replay_code(code)` — compact base64 payloads
@@ -58,7 +58,8 @@ The active (in-progress) replay is snapshotted to `user://active_replay.json` fo
 
 - Reads the pending replay from `ReplaySystem`
 - Selects a `GameReplayAdapter` based on `game_mode`
-- Drives play/pause, speed cycling (1×/2×/4×), and board reset via the adapter
+- Drives play/pause, speed cycling (1×/2×/4×), restart, previous/next move and scrubbing via the adapter
+- Shows the same cover, game and variant as the library. Local bookmarks come from the index, not the recorded file. Imported codes can be played and shared without changing the library.
 - All games use the single `replay_viewer.tscn` scene
 
 ### GameReplayAdapter (seam)

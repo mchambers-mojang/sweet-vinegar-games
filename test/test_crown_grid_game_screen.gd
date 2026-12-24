@@ -24,7 +24,7 @@ class MockRecorder:
 		last_seed = seed
 		return "mock-replay-id"
 
-	func has_active_session() -> bool:
+	func is_recording(_replay_id: String) -> bool:
 		return started and not finished
 
 	func record_input(timestamp: float, event_type: String, payload: Dictionary = {}) -> void:
@@ -73,7 +73,7 @@ class MockAchievements:
 class MockSaves:
 	var data: Dictionary = {}
 
-	func save_game(game_id: String, state: Dictionary) -> void:
+	func save_game(game_id: String, state: Dictionary, _mark_played := false) -> void:
 		data[game_id] = state
 
 	func clear_save(game_id: String) -> void:

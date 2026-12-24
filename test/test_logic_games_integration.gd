@@ -25,7 +25,7 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"eclipse_grid": ["4", "6", "8", "10"],
 	"number_path": ["easy", "medium", "hard", "expert"],
 	"akari": ["5", "7", "9"],
-	"aquarium": ["5", "7"],
+	"aquarium": ["5", "7", "9", "11"],
 }
 
 
@@ -65,23 +65,229 @@ func test_new_games_have_no_unlock_rule() -> void:
 				"Distinct game '%s' should always be visible in the Hub" % entry.id)
 
 
-func test_portrait_hub_fits_all_public_games_above_the_footer() -> void:
+func _portrait_hub(saved_game_id := "", data: Dictionary = {}) -> Control:
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(390, 844)
 	add_child_autofree(viewport)
 	var hub := load(Scenes.GAME_PICKER).instantiate() as Control
 	var was_setup := PlayerIdentity.is_setup_complete
+	var original := GameSaveManager.save_path
+	GameSaveManager.save_path = "user://test_hub_saves.cfg"
+	GameSaveManager.clear_all()
+	if not saved_game_id.is_empty():
+		GameSaveManager.save_game(saved_game_id, data, true)
 	PlayerIdentity.is_setup_complete = true
 	viewport.add_child(hub)
 	PlayerIdentity.is_setup_complete = was_setup
+	GameSaveManager.clear_all()
+	GameSaveManager.save_path = original
+	return hub
+
+
+func test_portrait_hub_shows_public_games_above_the_footer() -> void:
+	var hub := _portrait_hub()
 	await wait_process_frames(3)
-	var visible_area: Rect2 = hub.game_buttons_container.get_parent().get_global_rect()
-	for entry: GameEntry in GameRegistry.ENTRIES:
-		if entry.unlock_rule.is_empty():
-			var button := hub._game_buttons[entry.id] as Button
-			assert_true(button.is_visible_in_tree())
-			assert_true(visible_area.encloses(button.get_global_rect()), entry.title)
+	assert_null(hub.resume_button)
+	var visible_area: Rect2 = hub.game_scroll.get_global_rect()
+	var public_games := GameRegistry.ENTRIES.filter(func(entry: GameEntry) -> bool: return entry.unlock_rule.is_empty())
+	for entry: GameEntry in public_games:
+		var button := hub._game_buttons[entry.id] as Button
+		assert_true(button.is_visible_in_tree())
+		if public_games.size() > 8:
+			hub.game_scroll.ensure_control_visible(button)
+			await wait_process_frames(1)
+		assert_true(visible_area.encloses(button.get_global_rect()), entry.title)
+	assert_lte(visible_area.end.y, hub.games_button.global_position.y)
 	assert_lte(hub.achievements_button.get_global_rect().end.y, 844.0)
+
+
+func _unfinished_aquarium() -> Dictionary:
+	var logic := AquariumLogic.new()
+	logic.setup(AquariumGenerator.generate(5, 42))
+	logic.tap(0)
+	var save := logic.serialize()
+	save["random_seed"] = 42
+	return save
+
+
+func test_hub_resumes_only_a_valid_unfinished_board() -> void:
+	var save := _unfinished_aquarium()
+	var hub := _portrait_hub("aquarium", save)
+	assert_not_null(hub.resume_button)
+	assert_eq(hub.resume_button.entry.id, "aquarium")
+	var board := hub.resume_button._preview.get_child(0) as AquariumBoard
+	assert_eq(board.logic.levels, save["levels"])
+	save["levels"] = AquariumSolver.solve(board.logic)[0]
+	save["undo_stack"] = []
+	assert_null(_portrait_hub("aquarium", save).resume_button)
+	assert_null(_portrait_hub("aquarium", {"size": 5}).resume_button)
+
+
+func test_menu_preview_tracks_the_timer_and_dragging_it_reveals_the_last_action() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(320, 568)
+	add_child_autofree(viewport)
+	var menu := load(Scenes.AQUARIUM_MENU).instantiate() as GameMenu
+	var save := _unfinished_aquarium()
+	save.elapsed_time = 134.0
+	var original := GameSaveManager.save_path
+	var timer := PlatformSettings.show_timer
+	GameSaveManager.save_path = "user://test_menu_preview.cfg"
+	GameSaveManager.save_game("aquarium", save, true)
+	PlatformSettings.show_timer = true
+	viewport.add_child(menu)
+	GameSaveManager.clear_all()
+	GameSaveManager.save_path = original
+	var board := menu.get_node("%Preview").get_child(0).get_child(0) as AquariumBoard
+	assert_eq(board.logic.levels, save.levels)
+	var resume := menu.get_node("%ContinueButton") as Button
+	assert_true(resume.accessibility_name.contains("02:14"))
+	PlatformSettings.show_timer = false
+	PlatformSettings.settings_changed.emit()
+	assert_eq(menu.get_node("%Details").text, "5×5")
+	assert_false(resume.accessibility_name.contains("02:14"))
+	PlatformSettings.show_timer = timer
+	PlatformSettings.settings_changed.emit()
+
+	await wait_process_frames(4)
+	var scroll := menu.get_node("%MenuScroll") as ScrollContainer
+	var last := menu.get_node("%LeaderboardButton") as Button
+	assert_false(scroll.get_global_rect().encloses(last.get_global_rect()))
+	watch_signals(resume)
+	var motion := GutInputFactory.mouse_motion(board.get_global_rect().get_center())
+	viewport.push_input(motion, true)
+	viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	motion = GutInputFactory.mouse_relative_motion(Vector2(30, -250), motion)
+	viewport.push_input(motion, true)
+	await wait_process_frames(2)
+	viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
+	assert_signal_not_emitted(resume, "pressed")
+	assert_true(scroll.get_global_rect().encloses(last.get_global_rect()))
+	assert_eq(scroll.scroll_horizontal, 0)
+
+
+func test_hub_reflows_on_resize_without_losing_the_saved_board() -> void:
+	var hub := _portrait_hub("aquarium", _unfinished_aquarium())
+	var viewport := hub.get_viewport() as SubViewport
+	var preview: Control = hub.resume_button._preview
+	var layouts := {633: 3, 1500: 4, 390: 2}
+	for width: int in layouts:
+		viewport.size = Vector2i(width, 844)
+		await wait_process_frames(4)
+		var area: Rect2 = hub.game_scroll.get_global_rect()
+		assert_almost_eq(area.get_center().x, width * 0.5, 1.0)
+		assert_gt(area.size.x, width * 0.75)
+		assert_true(area.encloses(hub.resume_button.get_global_rect()))
+		assert_same(hub.resume_button._preview, preview)
+		assert_eq(hub.game_scroll.scroll_horizontal, 0)
+		var columns := {}
+		for card: Button in hub._game_buttons.values():
+			if card.visible:
+				columns[card.global_position.x] = true
+				assert_gte(card.global_position.x, area.position.x)
+				assert_lte(card.get_global_rect().end.x, area.end.x)
+		assert_eq(columns.size(), layouts[width])
+
+
+func test_secret_card_survives_reflow_and_routes_to_the_shared_carom_menu() -> void:
+	var hub := _portrait_hub()
+	var viewport := hub.get_viewport() as SubViewport
+	var card := hub._game_buttons.carom as Button
+	await wait_process_frames(4)
+	assert_false(card.visible)
+	for i in 5:
+		hub._handle_unlock_taps(i * 0.1, false)
+	await wait_process_frames(4)
+	assert_true(card.visible)
+	assert_not_null(card.entry.cover)
+	assert_true(hub.game_scroll.get_global_rect().encloses(card.get_global_rect()), "Reveal on unlock")
+	viewport.size = Vector2i(1500, 844)
+	await wait_process_frames(4)
+	var over_card: Vector2 = hub._game_buttons.crown_grid.get_global_rect().get_center()
+	var wheel := GutInputFactory.new_mouse_button_event(over_card, over_card, true, MOUSE_BUTTON_WHEEL_DOWN)
+	wheel.factor = 4.0
+	viewport.push_input(wheel, true)
+	await wait_process_frames(2)
+	assert_true(hub.game_scroll.get_global_rect().encloses(card.get_global_rect()), "Reachable by wheel after resize")
+	var menu := load(card.entry.menu_scene_path).instantiate() as CaromMenu
+	viewport.add_child(menu)
+	await wait_process_frames(3)
+	var start := menu.get_node("%NewGameButton") as Button
+	var online := menu.get_node("%OnlineButton") as Button
+	assert_same(menu.config, card.entry.menu_config)
+	assert_false(menu.get_node("%SavedGameRow").is_visible_in_tree())
+	assert_false(menu.get_node("%StatsButton").is_visible_in_tree())
+	assert_true(online.pressed.is_connected(menu._on_online_pressed))
+	assert_lt(start.size.x, viewport.size.x * 0.5)
+	assert_gt(start.global_position.x, 750.0, "Controls sit beside the illustration")
+	viewport.size = Vector2i(390, 844)
+	await wait_process_frames(4)
+	assert_true(viewport.get_visible_rect().encloses(online.get_global_rect()))
+	assert_almost_eq(start.get_global_rect().get_center().x, 195.0, 1.0)
+
+
+func test_gallery_mouse_drag_reaches_carom_without_opening_a_game() -> void:
+	var hub := _portrait_hub("aquarium", _unfinished_aquarium())
+	await wait_process_frames(4)
+	for i in 7:
+		hub._handle_unlock_taps(i * 0.08, true)
+	await wait_process_frames(4)
+	var card := hub._game_buttons.carom as Button
+	var area: Rect2 = hub.game_scroll.get_global_rect()
+	assert_true(area.encloses(card.get_global_rect()), "Reveal below Resume")
+	hub.games_button.pressed.emit()
+	await wait_process_frames(2)
+	assert_false(area.intersects(card.get_global_rect()))
+
+	var viewport := hub.get_viewport()
+	var start := hub._game_buttons.sudoku as Button
+	var motion := GutInputFactory.mouse_motion(start.get_global_rect().get_center())
+	viewport.push_input(motion, true)
+	viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
+	assert_true(start.button_pressed)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	for i in 10:
+		motion = GutInputFactory.mouse_relative_motion(Vector2(3, -46), motion)
+		viewport.push_input(motion, true)
+		await wait_process_frames(1)
+	assert_false(start.button_pressed, "Dragging cancels the pending click")
+	viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
+	await wait_process_frames(2)
+	assert_true(area.encloses(card.get_global_rect()))
+	assert_eq(hub.game_scroll.scroll_horizontal, 0)
+
+
+func test_larger_gallery_scrolls_only_vertically_and_keeps_navigation_fixed() -> void:
+	var original := GameRegistry.ENTRIES.duplicate()
+	for i in 4:
+		var extra := GameRegistry.ENTRIES[i].duplicate() as GameEntry
+		extra.id = "extra_%d" % i
+		GameRegistry.ENTRIES.append(extra)
+	var hub := _portrait_hub()
+	GameRegistry.ENTRIES.assign(original)
+	await wait_process_frames(4)
+	var area: Rect2 = hub.game_scroll.get_global_rect()
+	var last := hub._game_buttons["extra_3"] as Button
+	var header: Vector2 = hub.title_label.global_position
+	var footer: Vector2 = hub.games_button.global_position
+	var left := last.global_position.x
+	assert_false(area.intersects(last.get_global_rect()))
+	assert_eq(hub.game_scroll.horizontal_scroll_mode, ScrollContainer.SCROLL_MODE_DISABLED)
+	var pan := InputEventPanGesture.new()
+	pan.position = area.get_center()
+	pan.delta = Vector2(4, 2)
+	hub.get_viewport().push_input(pan, true)
+	await wait_process_frames(2)
+	assert_gt(hub.game_scroll.scroll_vertical, 0)
+	assert_eq(hub.game_scroll.scroll_horizontal, 0)
+	last.grab_focus()
+	await wait_process_frames(2)
+	assert_true(area.encloses(last.get_global_rect()))
+	assert_eq(last.global_position.x, left)
+	assert_eq(hub.title_label.global_position, header)
+	assert_eq(hub.games_button.global_position, footer)
+	assert_false(hub.get_node("%ScrollCue").visible)
 
 
 func test_registry_get_entry_resolves_registered_and_rejects_unknown() -> void:

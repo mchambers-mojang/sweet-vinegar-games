@@ -36,6 +36,18 @@ func reset_to_state(initial_state: Dictionary, visual: Control) -> void:
 			board.set_variant_clues(rules, initial_state.variant_clues)
 
 
+func show_saved_board(data: Dictionary, visual: Control) -> void:
+	reset_to_state(data, visual)
+	var board := visual as SudokuBoard
+	var current: Array[int] = []
+	var puzzle: Array[int] = []
+	current.assign(data.current_grid)
+	puzzle.assign(data.puzzle)
+	board.load_state(current, puzzle, data.get("pencil_marks", {}), data.get("cell_colors", {}))
+	if data.get("is_killer", false):
+		board.set_cages(data.killer_cages)
+
+
 func should_include_frame(frame: Dictionary) -> bool:
 	var input_event: Dictionary = frame.get("input_event", {})
 	var event_type := str(input_event.get("type", ""))

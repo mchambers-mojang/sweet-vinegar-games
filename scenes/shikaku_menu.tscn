@@ -1,32 +1,39 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/components/base_menu.tscn" id="1"]
 [ext_resource type="Script" path="res://scripts/shikaku/shikaku_menu.gd" id="2"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/shikaku_bg.webp" id="3"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/shikaku_art.webp" id="4"]
+[ext_resource type="Script" path="res://scripts/menu/menu_choices.gd" id="5"]
 
 [node name="ShikakuMenu" instance=ExtResource("1")]
 script = ExtResource("2")
 
-[node name="SizeRow" type="HBoxContainer" parent="MarginContainer/VBoxContainer" index=6]
-layout_mode = 2
-alignment = 1
+[node name="Illustration" parent="." index=0]
+scenery = ExtResource("3")
+motif = ExtResource("4")
+night = Color(0.024, 0.118, 0.149, 1)
 
-[node name="SizeLabel" type="Label" parent="MarginContainer/VBoxContainer/SizeRow"]
-layout_mode = 2
-text = "Grid size: "
+[node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
+text = "Divide the grid into rectangles."
 
-[node name="SizeButton" type="OptionButton" parent="MarginContainer/VBoxContainer/SizeRow"]
+[node name="ModeLabel" type="Label" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options" index=0]
 unique_name_in_owner = true
 layout_mode = 2
-item_count = 6
-popup/item_0/text = "5×5"
-popup/item_1/text = "7×7"
-popup/item_1/id = 1
-popup/item_2/text = "8×8"
-popup/item_2/id = 2
-popup/item_3/text = "10×10"
-popup/item_3/id = 3
-popup/item_4/text = "12×12"
-popup/item_4/id = 4
-popup/item_5/text = "15×15"
-popup/item_5/id = 5
-selected = 3
+theme_override_font_sizes/font_size = 12
+text = "MODE"
+
+[node name="ModeButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options" index=1]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("5")
+labels = PackedStringArray("Standard", "Shapes")
+
+[node name="Section" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options/Divider" index=1]
+text = "GRID SIZE"
+
+[node name="SizeButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("5")
+labels = PackedStringArray("5×5", "7×7", "8×8", "10×10", "12×12", "15×15")

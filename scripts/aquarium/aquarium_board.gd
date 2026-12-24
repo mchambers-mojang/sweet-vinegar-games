@@ -8,6 +8,10 @@ const TINTS: Array[Color] = [
 	Color("ffad76"), Color("73edb4"), Color("b29afe"),
 	Color("ffdf66"), Color("86c4ff"), Color("ff8fa6"),
 	Color("c7e96c"), Color("60e1e1"), Color("eb99ed"),
+	Color("ff846b"), Color("8fc9aa"), Color("aebcff"),
+	Color("e2ba77"), Color("59bef6"), Color("faafcc"),
+	Color("90db78"), Color("b0ebe2"), Color("ce96cc"),
+	Color("fff699"), Color("ef91ac"),
 ]
 const WALL := Color("08192d")
 
@@ -48,8 +52,8 @@ func setup(model: AquariumLogic) -> void:
 	_tweens.resize(logic.levels.size())
 	_levels = PackedFloat32Array(logic.levels)
 	var ids := PackedInt32Array(logic.tanks)
-	# Both board sizes share the same fixed shader uniform capacity.
-	ids.resize(49)
+	# Match the fixed uniform capacities in aquarium_tanks.gdshader.
+	ids.resize(121)
 	_levels.resize(TINTS.size())
 	_surface.set_shader_parameter("side", logic.size)
 	_surface.set_shader_parameter("tank_ids", ids)
@@ -149,10 +153,17 @@ func _draw_count(center: Vector2, cs: float, current: int, target: int) -> void:
 	var extent := Vector2(cs * 0.86, cs * 0.65)
 	draw_style_box(badge, Rect2(center - extent * 0.5, extent))
 	var font := ThemeDB.fallback_font
-	var font_size := mini(26, floori(cs * 0.37))
+	var font_size := mini(26, roundi(cs * 0.44) if logic.size >= 9 else floori(cs * 0.37))
 	var text := "%d/%d" % [current, target]
 	if current > target:
 		text += "!"
 	var baseline := (font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5
+	# Fit double-digit counts (including the overflow mark) without shrinking every clue.
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	if width > extent.x - 2.0:
+		draw_set_transform(center.round(), 0.0, Vector2((extent.x - 2.0) / width, 1.0))
+		draw_string(font, Vector2(-width * 0.5, roundf(baseline)), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
+		draw_set_transform(Vector2.ZERO)
+		return
 	draw_string(font, (center + Vector2(-cs * 0.5, baseline)).round(), text,
 			HORIZONTAL_ALIGNMENT_CENTER, cs, font_size, ink)
