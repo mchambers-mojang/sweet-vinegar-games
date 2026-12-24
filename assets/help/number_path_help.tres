@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Number Path"
-body = "Draw one path through every cell of the grid.\n\n• Start at checkpoint 1 and visit all numbered checkpoints in order.\n• Every cell must be visited exactly once.\n• You cannot cross a barrier (red line) between cells.\n• Drag forward to extend your path.\n• Drag backward over your path to erase it back to that cell.\n• Use Hint if you get stuck."
+body = "Start at 1 and connect the numbers in order. Visit every square exactly once and finish on the last number.\n\nDrag up, down, left or right without crossing barriers. Drag back along your path to erase."

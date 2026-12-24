@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "X"
-body = "Each of the two long diagonals must contain 1–9 exactly once. The center cell counts for both."
+body = "Use 1–9 once on each of the two long diagonals."

@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Combining rules"
-body = "On Standard, choose one chess rule or None, then add any extra rules. All selected rules apply together. Killer and Mini stand alone."
+body = "Standard allows one optional chess rule and any extra rules. Killer and Mini stand alone."

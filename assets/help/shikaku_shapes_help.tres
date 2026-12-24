@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Shikaku Shapes"
-body = "Divide the grid into rectangles so every rectangle contains exactly one clue and every cell is covered once.\n\n• A number gives the area.\n• A square requires equal sides.\n• A vertical arrow means taller than wide.\n• A horizontal arrow means wider than tall.\n• A question mark accepts any shape.\n\nDrag to see the dimensions and area. Tap a rectangle to remove it. Stripes mark a wrong placement."
+body = "Cover every cell once, with one clue per rectangle.\n\nNumbers tell you how many cells to cover. A square means equal sides. Arrows point along the longer side. A question mark allows any shape.\n\nDrag to draw a rectangle. Tap to remove it. Stripes mark mistakes."
