@@ -147,16 +147,44 @@ func test_quiet_inputs_cannot_steal_milestones_and_equal_priority_steals_oldest(
 	assert_eq(_fb._players[1].stream, FeedbackManagerScript.SOUNDS[&"win"][0])
 
 
+func test_feedback_manager_does_not_run_per_frame_process() -> void:
+	assert_false(_fb.is_processing(), "FeedbackManager should not poll settings in _process")
+
+
 func test_muting_stops_an_active_celebration_without_later_notes() -> void:
 	PlatformSettings.sound_enabled = true
 	_fb.play_win()
+	assert_true(_fb._players[0].playing, "Win cue should start playing before mute")
 	PlatformSettings.sound_enabled = false
-	_fb._process(0.0)
+	PlatformSettings.settings_changed.emit()
 	for player in _fb._players:
 		assert_false(player.playing)
 	await get_tree().create_timer(0.15).timeout
 	for player in _fb._players:
 		assert_false(player.playing)
+
+
+func test_play_cue_while_muted_stops_any_active_voice() -> void:
+	PlatformSettings.sound_enabled = true
+	_fb.play_win()
+	assert_true(_fb._players[0].playing)
+	PlatformSettings.sound_enabled = false
+	_fb.play_select()
+	for player in _fb._players:
+		assert_false(player.playing, "Guarded playback should stop any still-playing voices when muted")
+
+
+func test_re_enabling_sound_after_mute_allows_cues_again() -> void:
+	PlatformSettings.sound_enabled = true
+	_fb.play_win()
+	PlatformSettings.sound_enabled = false
+	PlatformSettings.settings_changed.emit()
+	assert_false(_fb._players[0].playing)
+	PlatformSettings.sound_enabled = true
+	PlatformSettings.settings_changed.emit()
+	_clock_msec += 1000
+	_fb.play_place()
+	assert_true(_fb._players[0].playing)
 
 
 func test_dynamic_button_gets_one_cue_and_programmatic_toggle_is_silent() -> void:

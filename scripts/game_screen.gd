@@ -71,6 +71,7 @@ var _save_adapter: GameSaveAdapter = null
 ## auto-resume from overwriting an explicit (failed) launch state.
 ## Typically set in _setup_game() when generation fails.
 var _suppress_auto_resume: bool = false
+var _last_displayed_second: int = -1
 
 @onready var timer_label: Label = get_node_or_null("%TimerLabel") as Label
 
@@ -201,6 +202,13 @@ func _get_difficulty() -> int:
 
 # --- Lifecycle ---
 
+func _enter_tree() -> void:
+	if is_instance_valid(PlatformSettings) and not PlatformSettings.settings_changed.is_connected(_sync_timer_visibility):
+		PlatformSettings.settings_changed.connect(_sync_timer_visibility)
+	if is_node_ready():
+		_sync_timer_visibility()
+
+
 func _ready() -> void:
 	# Cache the save adapter (null for games not yet using the adapter contract)
 	_save_adapter = _get_save_adapter()
@@ -220,6 +228,9 @@ func _ready() -> void:
 	# Theme
 	AppTheme.bind_theme_changed(self, _apply_game_theme)
 
+	# Timer visibility (updated reactively on settings_changed / tree re-entry)
+	_sync_timer_visibility()
+
 	# Let subclass do its own setup
 	_on_game_screen_ready()
 
@@ -229,17 +240,33 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_crash.unregister_state_provider(_get_crash_state)
+	if is_instance_valid(PlatformSettings) and PlatformSettings.settings_changed.is_connected(_sync_timer_visibility):
+		PlatformSettings.settings_changed.disconnect(_sync_timer_visibility)
 
 
 func _process(delta: float) -> void:
 	if _should_tick_timer():
 		elapsed_time += delta
-		if timer_label:
-			if PlatformSettings.show_timer:
-				timer_label.text = TimeFormat.format_time(elapsed_time)
-				timer_label.visible = true
-			else:
-				timer_label.visible = false
+		_update_timer_display()
+
+
+func _sync_timer_visibility() -> void:
+	if timer_label == null:
+		return
+	var show_timer := PlatformSettings.show_timer
+	timer_label.visible = show_timer
+	if show_timer:
+		_update_timer_display(true)
+
+
+func _update_timer_display(force: bool = false) -> void:
+	if timer_label == null or not PlatformSettings.show_timer:
+		return
+	var whole_second := int(maxf(0.0, elapsed_time))
+	if not force and whole_second == _last_displayed_second:
+		return
+	_last_displayed_second = whole_second
+	timer_label.text = TimeFormat.format_time(elapsed_time)
 
 
 # --- Session ceremony ---
@@ -276,6 +303,7 @@ func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
 	if not _is_initialized():
 		push_error("GameScreen: %s setup failed to initialize game state" % game_id)
 		return
+	_update_timer_display(true)
 
 	if not is_resuming or not _recorder.is_recording(replay_id):
 		replay_id = _recorder.start_session(

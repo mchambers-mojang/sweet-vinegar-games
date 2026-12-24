@@ -29,6 +29,8 @@ var _perspective_flipped: bool = false
 var _camera_mode_tween: Tween = null
 var _current_camera_mode: String = ""
 var _launched: bool = false
+var _prev_low_processor_mode: bool = false
+var _low_processor_mode_overridden: bool = false
 
 @onready var south_goal: Area3D = $SouthGoal
 @onready var north_goal: Area3D = $NorthGoal
@@ -37,6 +39,19 @@ var _launched: bool = false
 @onready var puck_spawn: Marker3D = $SpawnMarkers/PuckSpawn
 @onready var puck_spawn_2: Marker3D = $SpawnMarkers/PuckSpawn2
 @onready var _camera: Camera3D = $Camera3D
+
+
+func _enter_tree() -> void:
+	if not _low_processor_mode_overridden:
+		_prev_low_processor_mode = OS.low_processor_usage_mode
+		_low_processor_mode_overridden = true
+	OS.low_processor_usage_mode = false
+
+
+func _exit_tree() -> void:
+	if _low_processor_mode_overridden:
+		OS.low_processor_usage_mode = _prev_low_processor_mode
+		_low_processor_mode_overridden = false
 
 
 func _ready() -> void:

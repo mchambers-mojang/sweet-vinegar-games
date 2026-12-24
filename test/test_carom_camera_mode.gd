@@ -67,3 +67,33 @@ func test_scoreboard_clears_both_goal_lines_and_home_indicator() -> void:
 				var y := camera.unproject_position(goal + Vector3.BACK * dz).y
 				assert_lt(y, board.position.y)
 				assert_gt(y, 59.0)
+
+
+func test_project_enables_low_processor_mode() -> void:
+	assert_true(bool(ProjectSettings.get_setting("application/run/low_processor_mode", false)),
+			"project.godot should enable low_processor_mode for idle puzzle screens")
+
+
+func test_carom_arena_disables_and_restores_low_processor_mode() -> void:
+	var original := OS.low_processor_usage_mode
+
+	OS.low_processor_usage_mode = true
+	var arena := ArenaScene.instantiate() as CaromArena
+	add_child(arena)
+	assert_false(OS.low_processor_usage_mode,
+			"Active CaromArena must disable low_processor_usage_mode for smooth 3D gameplay")
+	remove_child(arena)
+	assert_true(OS.low_processor_usage_mode,
+			"Leaving CaromArena must restore prior low_processor_usage_mode=true")
+	arena.free()
+
+	OS.low_processor_usage_mode = false
+	var arena2 := ArenaScene.instantiate() as CaromArena
+	add_child(arena2)
+	assert_false(OS.low_processor_usage_mode)
+	remove_child(arena2)
+	assert_false(OS.low_processor_usage_mode,
+			"Leaving CaromArena must restore prior low_processor_usage_mode=false")
+	arena2.free()
+
+	OS.low_processor_usage_mode = original

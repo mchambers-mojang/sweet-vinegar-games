@@ -25,8 +25,8 @@ variation with no immediately repeated pitch. Musical wins/losses retain their
 tuning; smaller musical cues vary only slightly. A dedicated RNG never touches
 gameplay randomness. Per-cue minimum intervals coalesce rapid strokes/collisions
 without delaying input. Twelve pooled voices reuse cached streams, and quiet
-input cannot steal a goal or completion voice. Muting stops active sounds on
-the next process frame, including an in-flight celebration.
+input cannot steal a goal or completion voice. Muting stops active sounds
+immediately when settings change, including an in-flight celebration.
 All voices feed the SFX bus through a -1 dB hard safety limiter so overlapping
 events cannot overload the output.
 

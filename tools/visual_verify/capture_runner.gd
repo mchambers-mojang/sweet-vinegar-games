@@ -22,6 +22,7 @@ var _settings_backup: PackedByteArray = PackedByteArray()
 var _custom_palettes_backup: Array = []
 var _active_custom_backup: int = -1
 var _mode_backup: String = "neon"
+var _low_processor_mode_backup: bool = false
 
 
 func _ready() -> void:
@@ -30,6 +31,7 @@ func _ready() -> void:
 
 
 func _backup_user_state() -> void:
+	_low_processor_mode_backup = OS.low_processor_usage_mode
 	_mode_backup = AppTheme.palette.get_mode()
 	_custom_palettes_backup = AppTheme.palette.custom_palettes.duplicate(true)
 	_active_custom_backup = AppTheme.palette.active_custom_palette_index
@@ -39,6 +41,7 @@ func _backup_user_state() -> void:
 
 
 func _restore_user_state() -> void:
+	OS.low_processor_usage_mode = _low_processor_mode_backup
 	AppTheme.palette.custom_palettes = _custom_palettes_backup.duplicate(true)
 	AppTheme.palette.active_custom_palette_index = _active_custom_backup
 	AppTheme.palette.set_mode(_mode_backup)
@@ -109,6 +112,9 @@ func _run() -> void:
 		_restore_user_state()
 		get_tree().quit(2)
 		return
+
+	# Ensure every settle frame renders even when project low_processor_mode is enabled.
+	OS.low_processor_usage_mode = false
 
 	# Disable drag visual noise and timers during deterministic capture
 	PlatformSettings.show_timer = true

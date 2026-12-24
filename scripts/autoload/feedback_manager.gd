@@ -67,13 +67,24 @@ func _ready() -> void:
 		_started.append(0)
 	get_tree().node_added.connect(_on_node_added)
 	_bind_existing_controls(get_tree().root)
+	if is_instance_valid(PlatformSettings) and not PlatformSettings.settings_changed.is_connected(_on_settings_changed):
+		PlatformSettings.settings_changed.connect(_on_settings_changed)
 
 
-func _process(_delta: float) -> void:
+func _exit_tree() -> void:
+	if is_instance_valid(PlatformSettings) and PlatformSettings.settings_changed.is_connected(_on_settings_changed):
+		PlatformSettings.settings_changed.disconnect(_on_settings_changed)
+
+
+func _on_settings_changed() -> void:
 	if not PlatformSettings.sound_enabled:
-		for player in _players:
-			if player.playing:
-				player.stop()
+		stop_all_sounds()
+
+
+func stop_all_sounds() -> void:
+	for player in _players:
+		if player.playing:
+			player.stop()
 
 
 func _get_player(priority: int) -> AudioStreamPlayer:
@@ -93,7 +104,10 @@ func play_cue(cue: StringName) -> void:
 	if not SOUNDS.has(cue):
 		push_error("FeedbackManager: unknown sound cue '%s'" % cue)
 		return
-	if not PlatformSettings.sound_enabled or _players.is_empty():
+	if not PlatformSettings.sound_enabled:
+		stop_all_sounds()
+		return
+	if _players.is_empty():
 		return
 	var profile: Array = PROFILES[cue]
 	var now := _now_msec()

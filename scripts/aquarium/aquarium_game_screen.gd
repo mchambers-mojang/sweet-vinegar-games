@@ -1,8 +1,11 @@
 extends GameScreen
 
+const WATER_ANIMATION_INTERVAL := 1.0 / 30.0
+
 var logic := AquariumLogic.new()
 var is_paused := false
 var _size := 5
+var _water_redraw_accum: float = 0.0
 
 @onready var board: AquariumBoard = %AquariumBoard
 @onready var undo_button: Button = %UndoButton
@@ -145,8 +148,22 @@ func _after_move(tank: int) -> void:
 		_save_current_state()
 
 
+func _process(delta: float) -> void:
+	super._process(delta)
+	# Aquarium uses TIME-based water and ocean shaders that stall on idle frames under low-processor mode.
+	if OS.low_processor_usage_mode and not is_paused and is_visible_in_tree():
+		_water_redraw_accum += delta
+		if _water_redraw_accum >= WATER_ANIMATION_INTERVAL:
+			_water_redraw_accum = fmod(_water_redraw_accum, WATER_ANIMATION_INTERVAL)
+			var ocean := get_node_or_null("%Ocean") as CanvasItem
+			if ocean != null:
+				ocean.queue_redraw()
+
+
 func _on_pause() -> void:
 	is_paused = toggle_pause_ui(is_paused, pause_button, board, "aquarium_pause_toggled")
+	if is_paused:
+		_water_redraw_accum = 0.0
 	%Paused.visible = is_paused
 	_refresh()
 
