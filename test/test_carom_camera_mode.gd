@@ -41,3 +41,29 @@ func test_arena_applies_camera_modes_without_animation() -> void:
 	arena.set_camera_mode("top_down", false)
 	assert_eq(camera.position, CaromArena.TOP_DOWN_POSITION)
 	assert_eq(camera.rotation_degrees, CaromArena.TOP_DOWN_ROTATION)
+
+
+func test_scoreboard_clears_both_goal_lines_and_home_indicator() -> void:
+	var saved := SafeAreaManager._safe_insets
+	SafeAreaManager._safe_insets = Rect2i(16, 59, 16, 34)
+	var arena := ArenaScene.instantiate() as CaromArena
+	add_child_autofree(arena)
+	var camera := arena.get_node("Camera3D") as Camera3D
+	var hud := arena.get_node("%HUDController") as CaromHUD
+	hud.update_timer(0, true)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	SafeAreaManager._safe_insets = saved
+
+	var board := hud._scoreboard.get_global_rect()
+	var screen := arena.get_viewport().get_visible_rect()
+	assert_lte(board.end.y, screen.end.y - 34.0)
+	assert_true(screen.encloses(board))
+	var half_depth := (arena.get_node("SouthGoal/CollisionShape3D").shape as BoxShape3D).size.z * 0.5
+	for flipped in [false, true]:
+		arena.set_perspective_flipped(flipped)
+		for goal in arena.get_goal_targets():
+			for dz in [-half_depth, half_depth]:
+				var y := camera.unproject_position(goal + Vector3.BACK * dz).y
+				assert_lt(y, board.position.y)
+				assert_gt(y, 59.0)

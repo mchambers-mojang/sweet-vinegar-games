@@ -162,7 +162,15 @@ func _apply_camera_safe_area() -> void:
 	_camera.frustum_offset = Vector2(horiz_offset, vert_offset)
 	# Increase camera size to add breathing room for the larger inset side.
 	var inset_frac: float = maxf(top_frac + bottom_frac, left_frac + right_frac)
-	_camera.size = 26.0 * (1.0 + inset_frac)
+	var size := 26.0 * (1.0 + inset_frac)
+	# Keep the original framing unless a goal would fall under the HUD.
+	var height := get_viewport().get_visible_rect().size.y
+	var margin := maxf(insets["top"], CaromHUD.scoreboard_inset(insets["bottom"])) + 5.0
+	var goal_shape := $SouthGoal/CollisionShape3D.shape as BoxShape3D
+	var goal_span := south_goal.position.z - north_goal.position.z + goal_shape.size.z
+	if height > 2.0 * margin:
+		size = maxf(size, goal_span * height / (height - 2.0 * margin))
+	_camera.size = size
 
 
 func reset_goal_lock() -> void:

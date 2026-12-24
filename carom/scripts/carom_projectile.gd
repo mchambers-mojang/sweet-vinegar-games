@@ -30,12 +30,7 @@ func setup(new_direction: Vector3, new_speed: float, new_owner_side: StringName,
 	# Apply team color to mesh
 	var mesh_instance := get_node_or_null("MeshInstance3D") as MeshInstance3D
 	if mesh_instance:
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(color.r * 0.1, color.g * 0.1, color.b * 0.1)
-		mat.emission_enabled = true
-		mat.emission = color
-		mat.emission_energy_multiplier = 1.0
-		mesh_instance.material_override = mat
+		mesh_instance.set_instance_shader_parameter("team", color)
 
 
 ## Called by CaromSimBridge after the projectile's sim body is registered.

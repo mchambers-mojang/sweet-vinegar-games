@@ -131,14 +131,15 @@ func _draw() -> void:
 	draw_arc(center, BUTTON_RADIUS, 0.0, TAU, 64,
 		Color(0.2, 0.55 * border_bright, 1.0 * border_bright, 0.7), 1.5, true)
 
-	# "R" label.
+	# Keep the shortcut inside a clockwise reload arrow.
+	var ink := Color("e2f5ff")
+	draw_arc(center, 18.0, -PI * 0.32, PI * 1.42, 48, ink, 2.0, true)
+	draw_colored_polygon(PackedVector2Array([
+		center + Vector2(-6, -22), center + Vector2(2, -18), center + Vector2(-6, -13)
+	]), ink)
 	var font := ThemeDB.fallback_font
-	var font_size := 22
-	var text := "R"
-	var ts := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-	var label_pos := center - ts * 0.5 + Vector2(0.0, ts.y * 0.25)
-	draw_string(font, label_pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size,
-		Color(0.85, 0.92, 1.0, 0.92))
+	var baseline := (font.get_ascent(18) - font.get_descent(18)) * 0.5
+	draw_string(font, Vector2(0, center.y + baseline), "R", HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, ink)
 
 	# Radial ammo ring.
 	_draw_ammo_ring(center)
