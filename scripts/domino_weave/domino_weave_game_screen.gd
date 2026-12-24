@@ -1,7 +1,7 @@
 extends GameScreen
 
 const Logic := preload("res://scripts/domino_weave/domino_weave_logic.gd")
-const GENERATION_BUDGET_MS := 250
+const BASE_BUDGET_MS := 250
 
 var logic: DominoWeaveLogic
 var is_paused := false
@@ -59,20 +59,22 @@ func launch(params: LaunchParams) -> void:
 
 func start_new_game(count: int, preset_seed := -1) -> void:
 	_suppress_auto_resume = true
-	if not Logic.SIZE_NAMES.has(count):
-		if count != 0:
-			push_warning("Domino Weave: unknown tray size %d, using 6" % count)
-		count = 6
+	if count != 0 and not Logic.in_range(count, Logic.MIN_SAVED_TILES, Logic.MAX_TILES):
+		push_warning("Domino Weave: unknown tray size %d, using %d" % [count, Logic.MIN_TILES])
+	if not Logic.in_range(count, Logic.MIN_TILES, Logic.MAX_TILES):
+		count = Logic.MIN_TILES
 	var first_seed := preset_seed if preset_seed >= 0 else _create_session_seed()
 	_generator.animate_label(self, status, "Weaving tiles")
 	_generator.start(_build.bind(count, first_seed), _on_generated)
 
 
 static func _build(cancelled: Callable, count: int, first_seed: int) -> Dictionary:
+	# Candidate placements grow with both the tray and the number of board edges.
+	var budget := BASE_BUDGET_MS * count * count / (Logic.MIN_TILES * Logic.MIN_TILES)
 	for retry in 3:
 		if cancelled.call():
 			break
-		var deadline := Time.get_ticks_msec() + GENERATION_BUDGET_MS
+		var deadline := Time.get_ticks_msec() + budget
 		var stop := func() -> bool: return cancelled.call() or Time.get_ticks_msec() >= deadline
 		var result := DominoWeaveGenerator.new().generate(count, first_seed + retry, stop)
 		if result != null:

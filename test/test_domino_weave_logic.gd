@@ -15,7 +15,7 @@ func test_uniqueness_counts_physical_pairings_and_never_accepts_a_partial_search
 	assert_true(solver.deduce(clues).is_empty())
 	assert_eq(solver.count_solutions(clues, 3), Solver.UNVERIFIED)
 	assert_true(solver.solutions.is_empty())
-	assert_null(DominoWeaveGenerator.new().generate(6, 42, func() -> bool: return true))
+	assert_null(DominoWeaveGenerator.new().generate(12, 42, func() -> bool: return true))
 
 
 func test_blank_orientation_doubles_and_strict_clues() -> void:
@@ -39,14 +39,16 @@ func test_blank_orientation_doubles_and_strict_clues() -> void:
 
 func test_every_size_generates_repeatable_unique_boards_solved_by_hints() -> void:
 	var generator := DominoWeaveGenerator.new()
-	for count in [6, 7, 8]:
+	for count in [8, 9, 10, 11, 12]:
 		for sample in [0, 42, 97, 561]:
 			var logic := generator.generate(count, sample)
 			assert_not_null(logic)
 			if not logic:
 				continue
 			var state := logic.board_state()
+			assert_eq(logic.pieces.size(), count)
 			assert_eq(generator.generate(count, sample).board_state(), state)
+			assert_eq(DominoWeaveLogic.from_board_state(state).board_state(), state)
 			var solver := Solver.new(logic.board, logic.pieces)
 			assert_eq(solver.count_solutions(logic.clues), 1)
 			for i in count:
@@ -60,7 +62,7 @@ func test_every_size_generates_repeatable_unique_boards_solved_by_hints() -> voi
 
 
 func test_move_rejects_wrap_overlap_and_off_board_then_hint_fixes_orientation() -> void:
-	var logic := DominoWeaveGenerator.new().generate(7, 42)
+	var logic := DominoWeaveGenerator.new().generate(8, 42)
 	var step := logic.steps[0]
 	var pair: Vector2i = step.cells
 	var slot: int = step.slot
@@ -68,7 +70,7 @@ func test_move_rejects_wrap_overlap_and_off_board_then_hint_fixes_orientation() 
 	assert_eq(logic.move(slot, Vector2i(-1, 1)), -1)
 	assert_eq(logic.move(slot, Vector2i(pair.y, pair.x)), slot)
 	assert_true(logic.has_conflict)
-	assert_eq(logic.move((slot + 1) % 7, pair), -1)
+	assert_eq(logic.move((slot + 1) % logic.pieces.size(), pair), -1)
 	assert_eq(logic.history.undo_size(), 1)
 	assert_eq(logic.use_hint(), slot)
 	assert_eq(logic.placed_count, 0)
@@ -81,7 +83,7 @@ func test_move_rejects_wrap_overlap_and_off_board_then_hint_fixes_orientation() 
 
 
 func test_save_rejects_corrupt_regions_tray_placement_and_disconnected_history() -> void:
-	var logic := DominoWeaveGenerator.new().generate(6, 42)
+	var logic := DominoWeaveGenerator.new().generate(8, 42)
 	logic.use_hint()
 	logic.use_hint()
 	logic.undo()

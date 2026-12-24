@@ -37,7 +37,9 @@ static func details(replay: Dictionary) -> String:
 			if AquariumLogic.SIZE_NAMES.has(width):
 				parts.append(AquariumLogic.SIZE_NAMES[width].get_slice(" ", 0))
 		"domino_weave":
-			return DominoWeaveLogic.SIZE_NAMES.get(width, "")
+			if DominoWeaveLogic.in_range(width, DominoWeaveLogic.MIN_SAVED_TILES, DominoWeaveLogic.MAX_TILES):
+				return "%d tiles" % width
+			return ""
 		"akari":
 			var labels := {5: "Quick", 7: "Classic", 9: "Hard"}
 			if labels.has(width):

@@ -27,7 +27,7 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"number_path": ["easy", "medium", "hard", "expert"],
 	"akari": ["5", "7", "9"],
 	"aquarium": ["5", "7", "9", "11"],
-	"domino_weave": ["6", "7", "8"],
+	"domino_weave": ["8", "9", "10", "11", "12"],
 }
 
 
@@ -612,7 +612,7 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"aquarium_large_win": "aquarium.completed_s7",
 		"aquarium_streak_5": "aquarium.current_streak",
 		"domino_weave_first_win": "domino_weave.games_won",
-		"domino_weave_large_win": "domino_weave.completed_s8",
+		"domino_weave_large_win": "domino_weave.completed_s12",
 		"domino_weave_streak_5": "domino_weave.current_streak",
 		"sudoku_mini_win": "sudoku.completed_mini",
 		"shikaku_shapes_win": "shikaku.completed_shapes_s5",

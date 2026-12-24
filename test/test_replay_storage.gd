@@ -154,8 +154,8 @@ func test_domino_weave_replay_describes_the_tray_not_a_square_grid() -> void:
 	replay.header.initial_state = {"size": 7, "height": 3}
 	assert_eq(ReplayUI.details(replay), "7 tiles")
 	replay.header.initial_state = {}
-	replay.footer.final_state = {"size": 8}
-	assert_eq(ReplayUI.details(replay), "8 tiles")
+	replay.footer.final_state = {"size": 12}
+	assert_eq(ReplayUI.details(replay), "12 tiles")
 
 
 func test_replay_details_preserve_recorded_combined_sudoku_rules_and_score() -> void:

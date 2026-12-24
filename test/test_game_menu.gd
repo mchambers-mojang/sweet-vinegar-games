@@ -683,11 +683,12 @@ func test_domino_weave_tray_selection_matches_launch_and_leaderboard() -> void:
 	menu._update_details({"size": 7})
 	assert_eq(menu.get_node("%Details").text, "7 tiles")
 	var sizes := menu.get_node("%SizeButton") as MenuChoices
-	for i in 3:
+	assert_eq(sizes.labels.size(), 5)
+	for i in 5:
 		sizes.selected = i
 		var params := menu._build_launch_params(menu._get_current_option_value())
 		var entries := menu._get_leaderboard_entries()
-		assert_eq(params.option_value, 6 + i)
+		assert_eq(params.option_value, 8 + i)
 		assert_eq(entries.modes[entries.selected_index], str(params.option_value))
 		assert_eq(entries.labels[entries.selected_index], "%d tiles" % params.option_value)
 

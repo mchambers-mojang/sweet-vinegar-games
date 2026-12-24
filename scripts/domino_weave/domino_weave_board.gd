@@ -52,7 +52,7 @@ func _notification(what: int) -> void:
 
 func setup(model: DominoWeaveLogic) -> void:
 	logic = model
-	_setup_tiles(WIDTH, 4, Color("192346"))
+	_setup_tiles(WIDTH, DominoWeaveSolver.rows(logic.pieces.size()), Color("192346"))
 	# Adjacent regions always differ in color; borders also carry the shape.
 	_colors.clear()
 	for clue in logic.clues:
@@ -84,10 +84,14 @@ func _set_orientation(pair: Vector2i) -> void:
 
 
 func grid_rect() -> Rect2:
+	if not logic:
+		return Rect2()
 	var height := minf(size.y, size.x * BOARD_RATIO)
 	var margin := minf(5, height * 0.014)
-	var width := maxf(0, minf(size.x - margin * 2, height / BOARD_RATIO))
-	return Rect2((size.x - width) * 0.5, (size.y - height) * 0.5 + margin, width, width * 0.8)
+	var top := (size.y - height) * 0.5 + margin
+	var available := Vector2(size.x - margin * 2, tray_rect(0).position.y - top - margin * 4) / _dimensions
+	var extent := _dimensions * maxf(0, minf(available.x, available.y))
+	return Rect2(Vector2((size.x - extent.x) * 0.5, top), extent)
 
 
 func cell_rect(index: int) -> Rect2:
@@ -99,11 +103,11 @@ func cell_rect(index: int) -> Rect2:
 func tray_rect(slot: int) -> Rect2:
 	var columns := (logic.pieces.size() + 1) / 2
 	var total_height := minf(size.y, size.x * BOARD_RATIO)
-	var width := minf(size.x / columns, total_height * 0.215)
+	var width := floorf(minf(size.x / columns, total_height * 0.215))
 	var row := slot / columns
 	var count := mini(columns, logic.pieces.size() - row * columns)
 	var x := (size.x - width * count) * 0.5 + (slot % columns) * width
-	var height := total_height * 0.17
+	var height := minf(width, total_height * 0.17)
 	return Rect2(x, (size.y + total_height) * 0.5 - (2 - row) * height, width, height)
 
 

@@ -29,7 +29,7 @@ Place bulbs to light every open square without two bulbs seeing each other. Numb
 Fill the colored tanks to match the row and column counts. Water fills each outlined tank from the bottom up and stays level, even around corners. Choose Quick (5×5), Classic (7×7), Hard (9×9) or Expert (11×11). On Hard and Expert, every row and column has both wet and dry cells in the solution.
 
 ### Domino Weave
-Fit 6, 7 or 8 dominoes across colored regions. Match pip totals, strict inequalities, equal faces or all-different faces. Drag either end to its square, or select a tile and tap the board or swipe across two squares. Tap the selected tile again, use Rotate (R), or right-click while dragging to turn it 90 degrees. Flip swaps its ends; Return puts it back in the tray. Every generated board has one physical solution and a sequence of forced moves.
+Choose 8, 9, 10, 11 or 12 dominoes and fit them across colored regions. Match pip totals, strict inequalities, equal faces or all-different faces. Drag either end to its square, or select a tile and tap the board or swipe across two squares. Tap the selected tile again, use Rotate (R), or right-click while dragging to turn it 90 degrees. Flip swaps its ends; Return puts it back in the tray. Every generated board has one physical solution and a sequence of forced moves.
 
 ### Shikaku
 Rectangle-partitioning puzzle with multiple grid sizes and timed play.

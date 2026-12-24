@@ -68,10 +68,55 @@ func _drag(board: DominoWeaveBoard, start: Vector2, path: Array[Vector2]) -> voi
 
 func _open():
 	var screen = _screen()
-	# Gesture targets must not change if the async time budget retries a different seed.
-	screen._on_generated({"model": DominoWeaveGenerator.new().generate(7, 42), "seed": 42})
+	# A saved seven-tile board keeps gesture targets independent of the generator.
+	screen.resume_game({
+		"size": 7, "random_seed": 42, "hints_used": 0, "undo": [], "redo": [],
+		"pieces": [[0, 0], [4, 5], [3, 4], [3, 6], [1, 1], [2, 5], [5, 5]],
+		"placements": [[-1, -1], [-1, -1], [-1, -1], [-1, -1], [-1, -1], [-1, -1], [-1, -1]],
+		"clues": [
+			{"cells": [4, 9], "kind": "free", "target": 0},
+			{"cells": [10, 15], "kind": "distinct", "target": 0},
+			{"cells": [13], "kind": "more", "target": 4},
+			{"cells": [2, 3], "kind": "sum", "target": 4},
+			{"cells": [1], "kind": "sum", "target": 4},
+			{"cells": [14], "kind": "less", "target": 3},
+			{"cells": [16], "kind": "less", "target": 5},
+			{"cells": [11, 12], "kind": "sum", "target": 3},
+			{"cells": [17, 18], "kind": "sum", "target": 5},
+		],
+	})
 	await wait_process_frames(2)
 	return screen
+
+
+func test_default_launch_and_play_again_from_retired_sizes_start_at_eight() -> void:
+	for count in [0, 6, 7]:
+		var screen = _screen()
+		screen.start_new_game(count, 42)
+		await wait_until(func() -> bool: return screen._is_initialized(), 3.0)
+		assert_eq(screen.logic.pieces.size(), 8)
+		screen.queue_free()
+		await wait_process_frames(1)
+
+
+func test_larger_boards_keep_every_tile_and_square_reachable_on_a_phone() -> void:
+	var screen = _screen()
+	var board: DominoWeaveBoard = screen.board
+	await wait_process_frames(2)
+	for count in [8, 9, 10, 11, 12]:
+		board.setup(DominoWeaveGenerator.new().generate(count, 42))
+		var bounds := Rect2(Vector2.ZERO, board.size)
+		assert_true(bounds.encloses(board.grid_rect()))
+		assert_gt(board.cell_rect(0).size.x, 44.0)
+		for cell in board.logic.region.size():
+			if board.logic.region[cell] >= 0:
+				assert_eq(board._cell_at(board.cell_rect(cell).get_center()), cell)
+		for slot in count:
+			var dock := board.tray_rect(slot)
+			assert_true(bounds.encloses(dock))
+			assert_gt(dock.position.y, board.grid_rect().end.y)
+			assert_gte(dock.size.x, dock.size.y * board.TRAY_PITCH * 2)
+			assert_eq(board._tile_at(dock.get_center()), slot)
 
 
 func test_tray_drop_places_a_whole_tile_without_tracing_a_path() -> void:
@@ -305,9 +350,9 @@ func test_drag_preview_can_be_cancelled_and_tiles_can_move_onto_their_own_square
 
 func test_resume_win_and_replay_with_undo_redo_and_hints() -> void:
 	var screen = _screen()
-	screen.start_new_game(8, 0)
+	screen.start_new_game(12, 0)
 	await wait_until(func() -> bool: return screen._is_initialized(), 3.0)
-	assert_eq(screen.logic.board_state(), DominoWeaveGenerator.new().generate(8, screen.random_seed).board_state())
+	assert_eq(screen.logic.board_state(), DominoWeaveGenerator.new().generate(12, screen.random_seed).board_state())
 	screen.elapsed_time = 65.5
 	screen._on_hint()
 	screen._on_hint()
@@ -334,17 +379,17 @@ func test_resume_win_and_replay_with_undo_redo_and_hints() -> void:
 	assert_true(screen.logic.is_completed)
 	assert_false(adapter.has_save())
 	assert_eq(GameSaveManager.get_last_played(), "")
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["domino_weave", "8", 65.5])
-	assert_eq(GameStatsManager.get_counter("domino_weave", "started_s8"), 1)
-	assert_eq(GameStatsManager.get_counter("domino_weave", "completed_s8"), 1)
-	assert_eq(GameStatsManager.get_counter("domino_weave", "best_s8"), 65500)
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["domino_weave", "12", 65.5])
+	assert_eq(GameStatsManager.get_counter("domino_weave", "started_s12"), 1)
+	assert_eq(GameStatsManager.get_counter("domino_weave", "completed_s12"), 1)
+	assert_eq(GameStatsManager.get_counter("domino_weave", "best_s12"), 65500)
 	var replay: Dictionary = _replay.get_replay_by_id(screen.replay_id)
 	var player := DominoWeaveReplayAdapter.new()
 	var initial := player.get_initial_state(replay)
 	var visual := player.setup_playback(initial) as DominoWeaveBoard
 	add_child_autofree(visual)
 	player.reset_to_state(initial, visual)
-	assert_eq(replay.frames.size(), 10)
+	assert_eq(replay.frames.size(), 14)
 	for frame in replay.frames:
 		player.apply_frame(frame, visual, true)
 	assert_eq(visual.logic.placements, screen.logic.placements)

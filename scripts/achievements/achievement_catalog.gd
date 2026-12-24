@@ -877,15 +877,15 @@ const DEFINITIONS := {
 	"domino_weave_large_win": {
 		"id": "domino_weave_large_win",
 		"category": "Domino Weave",
-		"title": "Figure Eight",
-		"description": "Solve a Domino Weave puzzle with eight tiles.",
+		"title": "Full Dozen",
+		"description": "Solve a Domino Weave puzzle with twelve tiles.",
 		"tier": "Silver",
 		"hidden": false,
 		"prerequisite_id": "",
 		"reward_type": "",
 		"reward_id": "",
 		"target_value": 1,
-		"trigger": {"type": "stat", "key": "domino_weave.completed_s8", "threshold": 1},
+		"trigger": {"type": "stat", "key": "domino_weave.completed_s12", "threshold": 1},
 	},
 	"domino_weave_streak_5": {
 		"id": "domino_weave_streak_5",

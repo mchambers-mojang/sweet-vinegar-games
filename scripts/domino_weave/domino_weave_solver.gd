@@ -5,7 +5,8 @@ extends RefCounted
 ## in pip order, indexed by tray slot. Only doubles are orientation-independent.
 
 const WIDTH := 5
-const AREA := WIDTH * 4
+# Keep the five-column cell indices in saves; reserve all six rows before the tray bits.
+const AREA := WIDTH * 6
 const BOARD_BITS := (1 << AREA) - 1
 const LEFT_EDGE := BOARD_BITS / ((1 << WIDTH) - 1)
 const RIGHT_EDGE := LEFT_EDGE << (WIDTH - 1)
@@ -96,6 +97,10 @@ var _placed: Array[Vector2i] = []
 var _even_cache: Dictionary[int, bool] = {}
 var _cancel: Callable
 var _nodes_left: int
+
+
+static func rows(count: int) -> int:
+	return maxi(4, (count + 1) / 2)
 
 
 static func neighbors(mask: int) -> int:

@@ -1,8 +1,8 @@
 class_name DominoWeaveGenerator
 extends RefCounted
 
-## Plant interlocking pieces and regions, then use competing solutions to
-## decide where information is missing. No scene tree or global RNG.
+## Plant interlocking pieces, merging clues only while the puzzle still has
+## a complete forced-move trace. No scene tree or global RNG.
 const Solver := preload("res://scripts/domino_weave/domino_weave_solver.gd")
 const Clue := Solver.Clue
 const ATTEMPTS := 32
@@ -13,16 +13,15 @@ var _answer: Array[Vector2i] = []
 var _edges: Array[Vector2i] = []
 var _board: int
 var _pips := PackedInt32Array()
-var _owner := PackedInt32Array()
+var _partner := PackedInt32Array()
 var _solver: Solver
 var _cancel: Callable
 var _clues: Array[Clue] = []
 var _steps: Array[Dictionary] = []
-var _repairs: int
 
 
 func generate(count: int, puzzle_seed: int, cancel := Callable()) -> DominoWeaveLogic:
-	assert(DominoWeaveLogic.SIZE_NAMES.has(count))
+	assert(count >= DominoWeaveLogic.MIN_TILES and count <= DominoWeaveLogic.MAX_TILES)
 	_rng.seed = puzzle_seed
 	_cancel = cancel
 	for attempt in ATTEMPTS:
@@ -31,22 +30,27 @@ func generate(count: int, puzzle_seed: int, cancel := Callable()) -> DominoWeave
 		if not _plant(count):
 			continue
 		_solver = Solver.new(_board, _tray, _cancel)
-		# Reject alternative pairings even with every face revealed.
+		# Merging clues cannot rescue a board that stalls with every face revealed.
 		_clues = []
 		for cell in Solver.AREA:
 			if _pips[cell] >= 0:
 				_clues.append(Clue.new([cell], "sum", _pips[cell]))
-		if _solver.count_solutions(_clues) != 1:
+		if not _deducible():
 			continue
 		_partition()
-		if not _refine():
+		if _stopped() or _linked_squares() < count or not _relax():
 			continue
-		_relax()
-		if _too_many_givens() or _solver.count_solutions(_clues) != 1:
-			continue
-		if not _stopped() and _solver.solutions[0] == _answer:
+		if _solver.count_solutions(_clues) == 1 and _solver.solutions[0] == _answer and not _stopped():
 			return DominoWeaveLogic.new(_board, _tray, _clues, _steps)
 	return null
+
+
+func _deducible() -> bool:
+	var trace := _solver.deduce(_clues)
+	if trace.size() != _tray.size():
+		return false
+	_steps = trace
+	return true
 
 
 func _stopped() -> bool:
@@ -63,19 +67,26 @@ func _shuffle(items: Array) -> void:
 
 func _plant(count: int) -> bool:
 	_edges.clear()
-	for a in Solver.AREA:
+	var area := Solver.WIDTH * Solver.rows(count)
+	for a in area:
 		for b: int in [a + 1, a + Solver.WIDTH]:
-			if b < Solver.AREA and Solver.neighbors(1 << a) & (1 << b):
+			if b < area and Solver.neighbors(1 << a) & (1 << b):
 				_edges.append(Vector2i(a, b))
 	_board = 0
 	_answer = []
 	for i in count:
 		var choices: Array[Vector2i] = []
+		var tips: Array[Vector2i] = []
 		var adjacent := Solver.neighbors(_board)
 		for edge in _edges:
 			var mask := (1 << edge.x) | (1 << edge.y)
 			if not (mask & _board) and (not _board or mask & adjacent):
 				choices.append(edge)
+				# Favor extensions over loops with interchangeable pairings.
+				if (mask & adjacent) != mask:
+					tips.append(edge)
+		if not tips.is_empty():
+			choices = tips
 		if choices.is_empty():
 			return false
 		var chosen := choices[_rng.randi_range(0, choices.size() - 1)]
@@ -91,8 +102,7 @@ func _plant(count: int) -> bool:
 	_tray = stock.slice(0, count)
 	_pips.resize(Solver.AREA)
 	_pips.fill(-1)
-	_owner.resize(Solver.AREA)
-	_owner.fill(-1)
+	_partner.resize(Solver.AREA)
 	for slot in count:
 		var edge := _answer[slot]
 		if _tray[slot].x != _tray[slot].y and _rng.randi_range(0, 1):
@@ -100,101 +110,54 @@ func _plant(count: int) -> bool:
 			_answer[slot] = edge
 		_pips[edge.x] = _tray[slot].x
 		_pips[edge.y] = _tray[slot].y
-		_owner[edge.x] = slot
-		_owner[edge.y] = slot
+		_partner[edge.x] = edge.y
+		_partner[edge.y] = edge.x
 	return true
 
 
 ## A non-double enclosed by a single region can always be flipped. Weave
-## regions across tile seams instead, growing unmatched squares into pairs.
+## regions across tile seams instead, joining up to three different tiles.
 func _partition() -> void:
-	_clues = []
+	var regions: Array[Clue] = []
+	regions.resize(Solver.AREA)
+	for clue in _clues:
+		regions[clue.cells[0]] = clue
 	_shuffle(_edges)
-	var left := _board
 	for edge in _edges:
-		var mask := (1 << edge.x) | (1 << edge.y)
-		if (left & mask) == mask and _owner[edge.x] != _owner[edge.y]:
-			_clues.append(Clue.new([edge.x, edge.y], "sum", _pips[edge.x] + _pips[edge.y]))
-			left ^= mask
-	for cell in Solver.AREA:
-		if not (left & (1 << cell)):
+		if _stopped():
+			return
+		var a := regions[edge.x]
+		var b := regions[edge.y]
+		if not a or not b or a == b or a.cells.size() + b.cells.size() > 3:
 			continue
-		var adjacent := Solver.neighbors(1 << cell)
-		var joined := false
-		for clue in _clues:
-			if clue.cells.size() != 2:
-				continue
-			var a := clue.cells[0]
-			var b := clue.cells[1]
-			if _owner[cell] == _owner[a] or _owner[cell] == _owner[b]:
-				continue
-			if adjacent & ((1 << a) | (1 << b)):
-				clue.cells.append(cell)
-				clue.target += _pips[cell]
-				joined = true
-				break
-		if not joined:
-			_clues.append(Clue.new([cell], "sum", _pips[cell]))
-
-
-func _refine() -> bool:
-	_repairs = 0
-	while not _stopped():
-		# Splitting and relaxing clues can only reduce the number of linked squares.
-		if _linked_squares() < _tray.size():
-			return false
-		var count := _solver.count_solutions(_clues)
-		if count < 1:
-			return false
-		var candidates := 0
-		if count == 2:
-			var other: Array = _solver.solutions[1] if _solver.solutions[0] == _answer else _solver.solutions[0]
-			for slot in _tray.size():
-				var pair: Vector2i = other[slot]
-				if _pips[pair.x] != _tray[slot].x:
-					candidates |= 1 << pair.x
-				if _pips[pair.y] != _tray[slot].y:
-					candidates |= 1 << pair.y
+		if a.cells.size() > 1:
+			var tmp := a
+			a = b
+			b = tmp
+		var cell := a.cells[0]
+		if _partner[cell] in b.cells:
+			continue
+		_clues.erase(a)
+		b.cells.append(cell)
+		b.target += a.target
+		if _deducible():
+			regions[cell] = b
 		else:
-			_steps = _solver.deduce(_clues)
-			if _steps.size() == _tray.size():
-				return true
-			candidates = _board
-			for step in _steps:
-				candidates &= ~((1 << step.cells.x) | (1 << step.cells.y))
-		if _repairs >= _tray.size() / 2 or not _split(candidates):
-			return false
-		_repairs += 1
-	return false
+			b.cells.pop_back()
+			b.target -= a.target
+			_clues.append(a)
 
 
-## Split off a differing endpoint. Two exact subtotals imply the old sum,
-## so a repair cannot bring back an alternative previously ruled out.
-func _split(candidates: int) -> bool:
-	for size in [3, 2]:
-		for clue in _clues:
-			if clue.cells.size() != size:
-				continue
-			for cell in clue.cells:
-				if not (candidates & (1 << cell)):
-					continue
-				var rest := clue.cells.duplicate()
-				rest.erase(cell)
-				if size == 3 and not (Solver.neighbors(1 << rest[0]) & (1 << rest[1])):
-					continue
-				clue.cells = rest
-				clue.target -= _pips[cell]
-				_clues.append(Clue.new([cell], "sum", _pips[cell]))
-				return true
-	return false
-
-
-func _relax() -> void:
+func _relax() -> bool:
 	_shuffle(_clues)
+	# Loosen singletons first. Reject early if more than a quarter of
+	# the board would be revealed by single-square totals.
+	_clues.sort_custom(func(a: Clue, b: Clue) -> bool: return a.cells.size() < b.cells.size())
+	var givens := 0
 	var has_free := false
 	for i in _clues.size():
 		if _stopped():
-			return
+			return false
 		var sum_clue := _clues[i]
 		var cells := sum_clue.cells
 		var total := sum_clue.target
@@ -213,16 +176,21 @@ func _relax() -> void:
 				options.append(Clue.new(cells, "same"))
 			elif values.size() == cells.size():
 				options.append(Clue.new(cells, "distinct"))
-		if options.is_empty():
-			continue
 		_shuffle(options)
-		_clues[i] = options[0]
-		var trace := _solver.deduce(_clues)
-		if trace.size() == _tray.size():
-			_steps = trace
-			has_free = has_free or _clues[i].kind == "free"
-		else:
+		# Try both bounds on single squares to avoid too many given faces.
+		for option in options:
+			_clues[i] = option
+			if _deducible():
+				has_free = has_free or option.kind == "free"
+				break
 			_clues[i] = sum_clue
+			if cells.size() > 1 or _stopped():
+				break
+		if cells.size() == 1 and _clues[i] == sum_clue:
+			givens += 1
+			if givens > _tray.size() / 2:
+				return false
+	return true
 
 
 func _linked_squares() -> int:
@@ -231,12 +199,3 @@ func _linked_squares() -> int:
 		if clue.kind != "free" and clue.cells.size() > 1:
 			linked += clue.cells.size()
 	return linked
-
-
-## At most a quarter of the board can be revealed by single-square totals.
-func _too_many_givens() -> bool:
-	var givens := 0
-	for clue in _clues:
-		if clue.kind == "sum" and clue.cells.size() == 1:
-			givens += 1
-	return givens > _tray.size() / 2

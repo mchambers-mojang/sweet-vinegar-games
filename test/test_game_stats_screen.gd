@@ -399,7 +399,8 @@ func test_domino_weave_stats_group_times_and_counts_by_tray_size() -> void:
 
 	var screen := _mount_stats_screen(DominoWeaveStatsScript, mock)
 	assert_eq(screen._get_menu_scene_path(), Scenes.DOMINO_WEAVE_MENU)
-	assert_eq(_collect_headers(screen.stats_list), ["Overall", "6 tiles", "7 tiles", "8 tiles"])
+	assert_eq(_collect_headers(screen.stats_list),
+			["Overall", "6 tiles", "8 tiles", "9 tiles", "10 tiles", "11 tiles", "12 tiles"])
 	var rows := _collect_stat_rows(screen.stats_list)
 	assert_eq(_find_row_value(rows, "Best Time"), "00:26.50")
 	assert_eq(_find_row_value(rows, "Average Time"), "00:30.00")

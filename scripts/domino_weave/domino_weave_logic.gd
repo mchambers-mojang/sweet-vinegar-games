@@ -3,7 +3,9 @@ extends RefCounted
 
 const Solver := preload("res://scripts/domino_weave/domino_weave_solver.gd")
 const Clue := Solver.Clue
-const SIZE_NAMES := {6: "6 tiles", 7: "7 tiles", 8: "8 tiles"}
+const MIN_TILES := 8
+const MAX_TILES := 12
+const MIN_SAVED_TILES := 6
 const IN_TRAY := Vector2i(-1, -1)
 
 var board: int
@@ -33,9 +35,10 @@ func _init(mask: int, tray: Array[Vector2i], regions: Array[Clue], proof: Array[
 	steps = proof
 	placements.resize(pieces.size())
 	placements.fill(IN_TRAY)
-	owner.resize(Solver.AREA)
-	pips.resize(Solver.AREA)
-	region.resize(Solver.AREA)
+	var area := Solver.WIDTH * Solver.rows(pieces.size())
+	owner.resize(area)
+	pips.resize(area)
+	region.resize(area)
 	region.fill(-1)
 	states.resize(clues.size())
 	for i in clues.size():
@@ -71,7 +74,7 @@ func _refresh() -> void:
 
 
 func available(cell: int, slot: int) -> bool:
-	return cell >= 0 and cell < Solver.AREA and region[cell] >= 0 \
+	return cell >= 0 and cell < region.size() and region[cell] >= 0 \
 			and (owner[cell] == -1 or owner[cell] == slot)
 
 
@@ -179,9 +182,10 @@ static func _valid_pair(value: Variant, low: int, high: int) -> bool:
 
 
 static func from_board_state(data: Dictionary) -> DominoWeaveLogic:
-	if not in_range(data.get("size"), 6, 8):
+	if not in_range(data.get("size"), MIN_SAVED_TILES, MAX_TILES):
 		return null
 	var n := int(data["size"])
+	var area := Solver.WIDTH * Solver.rows(n)
 	for key in ["pieces", "placements"]:
 		if not data.get(key) is Array or data[key].size() != n:
 			return null
@@ -206,7 +210,7 @@ static func from_board_state(data: Dictionary) -> DominoWeaveLogic:
 		var cells: Array[int] = []
 		var group := 0
 		for cell in raw.cells:
-			if not in_range(cell, 0, Solver.AREA - 1) or mask & (1 << int(cell)):
+			if not in_range(cell, 0, area - 1) or mask & (1 << int(cell)):
 				return null
 			group |= 1 << int(cell)
 			mask |= 1 << int(cell)
@@ -224,7 +228,7 @@ static func from_board_state(data: Dictionary) -> DominoWeaveLogic:
 	var logic := DominoWeaveLogic.new(mask, tray, regions, proof)
 	for slot in n:
 		var pair: Variant = data.placements[slot]
-		if not _valid_pair(pair, -1, Solver.AREA - 1) \
+		if not _valid_pair(pair, -1, area - 1) \
 				or not logic.apply_placement(slot, Vector2i(pair[0], pair[1])):
 			return null
 	return logic

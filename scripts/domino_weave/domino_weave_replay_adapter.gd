@@ -25,7 +25,7 @@ func should_include_frame(frame: Dictionary) -> bool:
 	if not event is Dictionary or event.get("type") not in get_visual_event_types():
 		return false
 	var payload: Variant = event.get("payload")
-	return payload is Dictionary and DominoWeaveLogic.in_range(payload.get("slot"), 0, 7) \
+	return payload is Dictionary and DominoWeaveLogic.in_range(payload.get("slot"), 0, DominoWeaveLogic.MAX_TILES - 1) \
 			and DominoWeaveLogic.in_range(payload.get("first"), -1, DominoWeaveSolver.AREA - 1) \
 			and DominoWeaveLogic.in_range(payload.get("second"), -1, DominoWeaveSolver.AREA - 1)
 
