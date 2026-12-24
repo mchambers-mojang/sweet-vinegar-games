@@ -55,7 +55,8 @@ func _ready() -> void:
 func _place_preview() -> void:
 	var side := minf(size.y * 0.74, size.x * 0.36)
 	_preview.scale = Vector2.ONE * (side / PREVIEW_SIZE)
-	_preview.position = size * Vector2(0.73, 0.5) - _preview.pivot_offset
+	var x := maxf(size.x * 0.73, size.x - size.y * 0.96)
+	_preview.position = Vector2(x, size.y * 0.5) - _preview.pivot_offset
 
 
 func _draw() -> void:
@@ -63,7 +64,9 @@ func _draw() -> void:
 	var art := entry.cover if _save.is_empty() else entry.banner
 	var mode := get_draw_mode()
 	var shade := 0.82 if mode == DRAW_PRESSED else (1.12 if mode == DRAW_HOVER else 1.0)
-	if art:
+	if art and not _save.is_empty() and size.x > size.y * 2.5:
+		_draw_wide_banner(art, Color(shade, shade, shade))
+	elif art:
 		draw_texture_rect(art, rect, false, Color(shade, shade, shade))
 	else:
 		var fallback := StyleBoxFlat.new()
@@ -73,8 +76,9 @@ func _draw() -> void:
 	if _save.is_empty():
 		var margin := size.x * 0.08
 		var baseline := size.y - margin
-		_title(Vector2(margin, baseline), size.x - 2 * margin - 15, 18)
-		var tip := Vector2(size.x - margin, baseline - 6)
+		var font_size := clampi(roundi(size.x * 0.09), 18, 23)
+		_title(Vector2(margin, baseline), size.x - 2 * margin - 15, font_size)
+		var tip := Vector2(size.x - margin, baseline - font_size * 0.33)
 		draw_polyline([tip + Vector2(-5, -5), tip, tip + Vector2(-5, 5)], Color("ffffffcd"), 1.6, true)
 	else:
 		_draw_resume()
@@ -87,6 +91,19 @@ func _draw() -> void:
 		draw_style_box(ring, rect)
 
 
+func _draw_wide_banner(art: Texture2D, tint: Color) -> void:
+	# Extend the dark gradient behind the text, not the corners or illustration.
+	var source := art.get_size()
+	var left := size.y * 0.25
+	var right := size.y * 1.75
+	var cuts := [0.0, left, size.x - right, size.x]
+	var uv := [0.0, source.x * 0.1, source.x * 0.3, source.x]
+	for i in 3:
+		var dest := Rect2(cuts[i], 0, cuts[i + 1] - cuts[i], size.y)
+		var region := Rect2(uv[i], 0, uv[i + 1] - uv[i], source.y)
+		draw_texture_rect_region(art, dest, region, tint)
+
+
 func _title(at: Vector2, width: float, font_size: int) -> void:
 	var font := get_theme_font("font")
 	while font_size > 12 and font.get_string_size(entry.title, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width:
@@ -96,10 +113,11 @@ func _title(at: Vector2, width: float, font_size: int) -> void:
 
 func _draw_resume() -> void:
 	var font := get_theme_font("font")
-	var x := roundf(size.x * 0.056)
-	var y := roundf(size.y * 0.5)
-	draw_string(font, Vector2(x, y - 52), "IN PROGRESS", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, entry.accent)
-	_title(Vector2(x, y - 14), size.x * 0.445, 31)
+	var wide := size.x >= 840
+	var x := minf(roundf(size.x * 0.056), 42)
+	var y := roundf(size.y * 0.5) + (22 if wide else 0)
+	draw_string(font, Vector2(x, y - 52), "IN PROGRESS", HORIZONTAL_ALIGNMENT_LEFT, -1, 13 if wide else 11, entry.accent)
+	_title(Vector2(x, y - 14), size.x * (0.36 if wide else 0.445), 34 if wide else 31)
 	var w := int(_save.get("size", _save.get("width", 0)))
 	if _save.has("current_grid"):
 		w = roundi(sqrt(_save.current_grid.size()))
@@ -110,11 +128,14 @@ func _draw_resume() -> void:
 		if not details.is_empty():
 			details += "  ·  "
 		details += TimeFormat.format_time(_save.elapsed_time)
-	draw_string(font, Vector2(x, y + 9), details, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("d8f7ff"))
+	draw_string(font, Vector2(x, y + 9), details, HORIZONTAL_ALIGNMENT_LEFT, -1, 16 if wide else 13, Color("d8f7ff"))
+	var bounds := Rect2(size * 0.5 - Vector2(68, 25), Vector2(136, 50)) if wide else Rect2(x, y + 21, 108, 42)
 	var chip := StyleBoxFlat.new()
 	chip.bg_color = entry.accent
-	chip.set_corner_radius_all(21)
-	draw_style_box(chip, Rect2(x, y + 21, 108, 42))
+	chip.set_corner_radius_all(roundi(bounds.size.y * 0.5))
+	draw_style_box(chip, bounds)
 	var ink := Color("062138")
-	draw_texture_rect(PLAY_ICON, Rect2(x + 10, y + 32, 20, 20), false, ink)
-	draw_string(font, Vector2(x + 34, y + 47), "Resume", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, ink)
+	var icon_size := Vector2.ONE * (24 if wide else 20)
+	draw_texture_rect(PLAY_ICON, Rect2(bounds.position + Vector2(12, 1 + icon_size.y * 0.5), icon_size), false, ink)
+	var label := bounds.get_center() + (Vector2(-23, 6) if wide else Vector2(-20, 5))
+	draw_string(font, label, "Resume", HORIZONTAL_ALIGNMENT_LEFT, -1, 17 if wide else 14, ink)

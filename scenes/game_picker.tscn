@@ -1,4 +1,4 @@
-[gd_scene load_steps=14 format=3]
+[gd_scene load_steps=15 format=3]
 
 [ext_resource type="Script" path="res://scripts/game_picker.gd" id="1"]
 [ext_resource type="Texture2D" path="res://assets/icons/red_cap.png" id="2"]
@@ -6,6 +6,7 @@
 [ext_resource type="Texture2D" path="res://assets/icons/games.svg" id="4"]
 [ext_resource type="Texture2D" path="res://assets/icons/replay_history.svg" id="5"]
 [ext_resource type="Texture2D" path="res://assets/icons/trophy.svg" id="6"]
+[ext_resource type="Script" path="res://scripts/menu/menu_frame.gd" id="7"]
 
 [sub_resource type="FontVariation" id="Wordmark"]
 variation_embolden = 0.7
@@ -52,6 +53,8 @@ expand_mode = 1
 
 [node name="MarginContainer" type="MarginContainer" parent="."]
 layout_mode = 2
+script = ExtResource("7")
+max_width = 1216
 theme_override_constants/margin_left = 16
 theme_override_constants/margin_top = 16
 theme_override_constants/margin_right = 16
@@ -135,7 +138,9 @@ vertical_scroll_mode = 3
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_vertical = 3
 theme_override_constants/separation = 12
+alignment = 1
 
 [node name="GameButtonsContainer" type="GridContainer" parent="MarginContainer/Content/Stack/Gallery/GameScroll/Cards"]
 unique_name_in_owner = true

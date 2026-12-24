@@ -101,21 +101,80 @@ func test_portrait_hub_shows_public_games_above_the_footer() -> void:
 	assert_lte(hub.achievements_button.get_global_rect().end.y, 844.0)
 
 
-func test_hub_resumes_only_a_valid_unfinished_board() -> void:
+func _unfinished_aquarium() -> Dictionary:
 	var logic := AquariumLogic.new()
 	logic.setup(AquariumGenerator.generate(5, 42))
 	logic.tap(0)
 	var save := logic.serialize()
 	save["random_seed"] = 42
+	return save
+
+
+func test_hub_resumes_only_a_valid_unfinished_board() -> void:
+	var save := _unfinished_aquarium()
 	var hub := _portrait_hub("aquarium", save)
 	assert_not_null(hub.resume_button)
 	assert_eq(hub.resume_button.entry.id, "aquarium")
 	var board := hub.resume_button._preview.get_child(0) as AquariumBoard
-	assert_eq(board.logic.levels, logic.levels)
-	save["levels"] = AquariumSolver.solve(logic)[0]
+	assert_eq(board.logic.levels, save["levels"])
+	save["levels"] = AquariumSolver.solve(board.logic)[0]
 	save["undo_stack"] = []
 	assert_null(_portrait_hub("aquarium", save).resume_button)
 	assert_null(_portrait_hub("aquarium", {"size": 5}).resume_button)
+
+
+func test_hub_reflows_on_resize_without_losing_the_saved_board() -> void:
+	var hub := _portrait_hub("aquarium", _unfinished_aquarium())
+	var viewport := hub.get_viewport() as SubViewport
+	var preview: Control = hub.resume_button._preview
+	var layouts := {633: 3, 1500: 4, 390: 2}
+	for width: int in layouts:
+		viewport.size = Vector2i(width, 844)
+		await wait_process_frames(4)
+		var area: Rect2 = hub.game_scroll.get_global_rect()
+		assert_almost_eq(area.get_center().x, width * 0.5, 1.0)
+		assert_gt(area.size.x, width * 0.75)
+		assert_true(area.encloses(hub.resume_button.get_global_rect()))
+		assert_same(hub.resume_button._preview, preview)
+		assert_eq(hub.game_scroll.scroll_horizontal, 0)
+		var columns := {}
+		for card: Button in hub._game_buttons.values():
+			if card.visible:
+				columns[card.global_position.x] = true
+				assert_gte(card.global_position.x, area.position.x)
+				assert_lte(card.get_global_rect().end.x, area.end.x)
+		assert_eq(columns.size(), layouts[width])
+
+
+func test_secret_card_survives_reflow_and_routes_to_the_shared_carom_menu() -> void:
+	var hub := _portrait_hub()
+	var viewport := hub.get_viewport() as SubViewport
+	var card := hub._game_buttons.carom as Button
+	assert_false(card.visible)
+	for i in 5:
+		hub._handle_unlock_taps(i * 0.1, false)
+	viewport.size = Vector2i(1500, 844)
+	await wait_process_frames(4)
+	assert_true(card.visible)
+	assert_not_null(card.entry.cover)
+	hub.game_scroll.ensure_control_visible(card)
+	await wait_process_frames(2)
+	assert_true(hub.game_scroll.get_global_rect().encloses(card.get_global_rect()))
+	var menu := load(card.entry.menu_scene_path).instantiate() as CaromMenu
+	viewport.add_child(menu)
+	await wait_process_frames(3)
+	var start := menu.get_node("%NewGameButton") as Button
+	var online := menu.get_node("%OnlineButton") as Button
+	assert_same(menu.config, card.entry.menu_config)
+	assert_false(menu.get_node("%SavedGameRow").is_visible_in_tree())
+	assert_false(menu.get_node("%StatsButton").is_visible_in_tree())
+	assert_true(online.pressed.is_connected(menu._on_online_pressed))
+	assert_lt(start.size.x, viewport.size.x * 0.5)
+	assert_almost_eq(start.get_global_rect().get_center().x, 750.0, 1.0)
+	viewport.size = Vector2i(390, 844)
+	await wait_process_frames(4)
+	assert_true(viewport.get_visible_rect().encloses(online.get_global_rect()))
+	assert_almost_eq(start.get_global_rect().get_center().x, 195.0, 1.0)
 
 
 func test_larger_gallery_scrolls_only_vertically_and_keeps_navigation_fixed() -> void:

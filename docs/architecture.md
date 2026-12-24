@@ -61,7 +61,9 @@ Each puzzle Game (`sudoku`, `shikaku`, `blockudoku`, `crown_grid`, `eclipse_grid
 
 ### Hub gallery and Resume
 
-The Hub keeps its header and navigation fixed. Only the two-column gallery scrolls, vertically. Selecting a cover opens the Game Menu; the optional Resume card opens the saved Game Screen directly.
+The Hub keeps its header and navigation fixed. Only the gallery scrolls, vertically. Its usable width after safe-area padding selects two, three (520+ logical units), or four (840+) columns, including on live window resizes. `menu_frame.gd` centers and bounds the Hub and shared Game Menus on wide displays. Selecting a cover opens the Game Menu; the optional full-row Resume card opens the saved Game Screen directly.
+
+Carom uses the shared Game Menu without saves or statistics. Rapid taps on the Hub title reveal its cover for that Hub visit. New Game uses the selected solo difficulty; Online (Beta) opens the multiplayer flow.
 
 `GameScreen.begin_session()` writes `_hub.last_played` in `game_saves.cfg` alongside the first save after successful setup. Ordinary saves, migrations, and menu visits do not change play order. The Hub asks only that Game's `GameSaveAdapter.restore_if_resumable()` for a board. Back preserves progress. Completion or confirmed Quit clears the matching marker with the save; starting a non-saving Game clears just the marker. Older saves remain available through their own Game Menus and never replace the card automatically.
 
@@ -87,7 +89,7 @@ Follow this checklist when adding a new Game `<game>` to the Collection:
 4. **Add colocated adapters** (when supported):
    - `scripts/<game>/<game>_save_adapter.gd` extending `GameSaveAdapter` (schema validation + migration).
    - `scripts/<game>/<game>_replay_adapter.gd` extending `GameReplayAdapter` (`setup_playback`, `apply_frame`, `reset_to_state`). Override `show_saved_board()` if the Hub preview needs moves not represented by the replay's initial state.
-5. **Register in `GameRegistry`**: Create `assets/menu/<game>_entry.tres` (`GameEntry`) referencing the shared `menu_config`, adapter scripts, and text-free `cover` and `banner` textures under `assets/menu/gallery/`. Set `accent` for the Resume button. Games without a `MenuConfig` can specify `menu_scene_path` directly. Add the entry to `GameRegistry.ENTRIES` in `scripts/menu/game_registry.gd`.
+5. **Register in `GameRegistry`**: Create `assets/menu/<game>_entry.tres` (`GameEntry`) referencing the shared `menu_config`, adapter scripts, and text-free `cover` texture under `assets/menu/gallery/`. For resumable Games, supply a `banner` with a dark left gradient and the illustration on the right, and set `accent` for the Resume button. Games without a `MenuConfig` can specify `menu_scene_path` directly. Add the entry to `GameRegistry.ENTRIES` in `scripts/menu/game_registry.gd`.
 6. **Register per-Game rules (if any)**: Add a `register_rule_schema(...)` declaration in `scripts/autoload/game_rules_registry.gd` with the Game's rule descriptors and scene paths so `SettingsScreen` renders them automatically.
 7. **Add tests**: Add `test/test_<game>*.gd` covering logic, save adapter validation, replay adapter playback, and stats/menu wiring.
 

@@ -5,6 +5,8 @@ extends Control
 ## this script never needs editing.
 
 const GameCard := preload("res://scripts/menu/game_card.gd")
+const THREE_COLUMN_WIDTH := 520
+const FOUR_COLUMN_WIDTH := 840
 
 @onready var title_label: Label = %TitleLabel
 @onready var subtitle_label: Label = %SubtitleLabel
@@ -43,11 +45,11 @@ func _ready() -> void:
 
 	_build_game_buttons()
 	_build_resume()
-	%Content.resized.connect(_center_gallery)
+	%Content.resized.connect(_layout_gallery)
 	game_scroll.resized.connect(_size_cards)
 	game_scroll.get_v_scroll_bar().changed.connect(_update_scroll_cue)
 	game_scroll.get_v_scroll_bar().value_changed.connect(func(_value: float) -> void: _update_scroll_cue())
-	_center_gallery()
+	_layout_gallery()
 	_size_cards()
 
 	games_button.pressed.connect(func() -> void: game_scroll.scroll_vertical = 0)
@@ -105,28 +107,48 @@ func _build_resume() -> void:
 	%Cards.move_child(resume_button, 0)
 
 
-func _center_gallery() -> void:
-	var padding := maxi(0, floori((%Content.size.x - 416) * 0.5))
+func _layout_gallery() -> void:
+	var width: float = %Content.size.x
+	var columns := 2
+	if width >= FOUR_COLUMN_WIDTH:
+		columns = 4
+	elif width >= THREE_COLUMN_WIDTH:
+		columns = 3
+	game_buttons_container.columns = columns
+	var gap := 12 + (columns - 2) * 2
+	game_buttons_container.add_theme_constant_override("h_separation", gap)
+	game_buttons_container.add_theme_constant_override("v_separation", gap)
+	%Cards.add_theme_constant_override("separation", gap)
+	for button: Button in [games_button, replays_button, achievements_button]:
+		button.add_theme_font_size_override("font_size", 14 if columns > 2 else 12)
+		button.add_theme_constant_override("icon_max_width", 25 if columns > 2 else 22)
+	# Keep short phones from stretching two covers across a tablet-sized row.
+	var padding := maxi(0, floori((width - 400) * 0.5)) if columns == 2 else 0
 	%Content.add_theme_constant_override("margin_left", padding)
 	%Content.add_theme_constant_override("margin_right", padding)
 
 
 func _size_cards() -> void:
+	var columns := game_buttons_container.columns
 	var gap := game_buttons_container.get_theme_constant("v_separation")
-	var width := (game_scroll.size.x - game_buttons_container.get_theme_constant("h_separation")) / 2.0
-	var available := game_scroll.size.y - 3 * gap
-	# Show part of the next row as a scroll cue when the collection grows.
+	var width := (game_scroll.size.x - (columns - 1) * gap) / columns
+	var available := game_scroll.size.y
+	if resume_button:
+		var banner_height := clampf(game_scroll.size.x * 0.51, 144, 194) if columns == 2 else 166.0
+		resume_button.custom_minimum_size.y = banner_height
+		available -= banner_height + gap
 	var visible_count := 0
 	for button: Button in game_buttons_container.get_children():
 		if button.visible:
 			visible_count += 1
-	var rows := 3.6 if visible_count > 8 else 4.0
-	if resume_button:
-		var banner_height := clampf(game_scroll.size.x * 0.51, 144, 194)
-		resume_button.custom_minimum_size.y = banner_height
-		available -= banner_height
-		rows = 2.65
-	var height := floorf(clampf(available / rows, maxf(114, width * 0.8), maxf(114, width)))
+	var rows := maxi(1, ceili(float(visible_count) / columns))
+	# Fit complete rows when possible. Otherwise reveal part of the next row.
+	var min_height := maxf(114, floorf(width * 0.8))
+	var height := floorf((available + gap) / rows - gap)
+	if height < min_height:
+		var full_rows := floorf((available + gap) / (width + gap))
+		height = floorf((available + gap) / (full_rows + 0.6) - gap)
+	height = clampf(height, min_height, maxf(min_height, width))
 	for button: Button in game_buttons_container.get_children():
 		button.custom_minimum_size.y = height
 
