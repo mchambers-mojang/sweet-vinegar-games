@@ -15,13 +15,16 @@ class MockRecorder:
 	var started := false
 	var last_game_mode := ""
 	var last_seed := 0
+	var initial_state := {}
+	var final_state := {}
 	var inputs: Array = []
 	var finished := false
 
-	func start_session(game_mode: String, seed: int, _initial: Dictionary, _settings: Dictionary = {}) -> String:
+	func start_session(game_mode: String, seed: int, initial: Dictionary, _settings: Dictionary = {}) -> String:
 		started = true
 		last_game_mode = game_mode
 		last_seed = seed
+		initial_state = initial
 		return "mock-replay-id"
 
 	func is_recording(_replay_id: String) -> bool:
@@ -30,8 +33,9 @@ class MockRecorder:
 	func record_input(timestamp: float, event_type: String, payload: Dictionary = {}) -> void:
 		inputs.append({"t": timestamp, "type": event_type, "payload": payload})
 
-	func finish_session(outcome: String, _count: int, _elapsed: float, _extra: Dictionary = {}) -> Dictionary:
+	func finish_session(outcome: String, _count: int, _elapsed: float, extra: Dictionary = {}) -> Dictionary:
 		finished = true
+		final_state = extra
 		return {"outcome": outcome, "mock": true}
 
 	func flush_active_replay() -> void:
@@ -143,6 +147,9 @@ class TestCrownGridScreen extends CrownGridGameScreen:
 	func _apply_game_theme() -> void:
 		pass
 
+	func navigate_to_menu(_menu_scene: String) -> void:
+		pass
+
 	## Override to skip the win ceremony — it accesses board/@onready nodes
 	## and get_tree(), which are unavailable outside a live scene tree.
 	func _handle_win() -> void:
@@ -176,18 +183,153 @@ func _make_screen(rec: MockRecorder, sta: MockStats) -> TestCrownGridScreen:
 
 
 func _make_playable_screen(recorder: MockRecorder) -> CrownGridGameScreen:
-	var screen := preload("res://scenes/crown_grid_game.tscn").instantiate() as CrownGridGameScreen
-	screen._recorder = recorder
-	screen._saves = MockSaves.new()
-	screen._sound = MockSound.new()
-	screen._haptic = MockHaptic.new()
-	add_child_autofree(screen)
-	screen._save_adapter = null
+	var screen := _mount_screen(recorder)
 	var gen := _minimal_gen_result()
 	screen.logic.init_new_game(gen.size, gen.regions, gen.solution)
 	screen._apply_board_from_logic()
 	await wait_process_frames(2)
 	return screen
+
+
+func _mount_screen(recorder: MockRecorder) -> CrownGridGameScreen:
+	var screen := preload("res://scenes/crown_grid_game.tscn").instantiate() as CrownGridGameScreen
+	screen._recorder = recorder
+	screen._storage = MockStorage.new()
+	screen._stats = MockStats.new()
+	screen._achievements = MockAchievements.new()
+	screen._analytics = MockAnalytics.new()
+	screen._saves = MockSaves.new()
+	screen._sound = MockSound.new()
+	screen._haptic = MockHaptic.new()
+	add_child_autofree(screen)
+	screen._save_adapter = null
+	return screen
+
+
+func test_double_menu_launch_and_win_use_separate_difficulty_and_stats() -> void:
+	var menu := preload("res://scenes/crown_grid_menu.tscn").instantiate() as CrownGridMenu
+	add_child_autofree(menu)
+	var modes := menu.get_node("%ModeButton") as MenuChoices
+	var classic := menu.get_node("%TierButton") as MenuChoices
+	var doubles := menu.get_node("%DoubleTierButton") as MenuChoices
+	classic.selected = 3
+	assert_eq(menu._build_launch_params(3).rule_set, CrownGridLogic.RULE_CLASSIC)
+	modes.get_child(1).pressed.emit()
+	assert_false(classic.visible)
+	assert_true(doubles.visible)
+	assert_eq(menu._get_help_topic(), "crown_grid_double")
+	assert_not_null(HowToPlay._load_help(menu._get_help_topic()))
+	assert_lt(modes.get_index(), doubles.get_index())
+	doubles.get_child(2).pressed.emit()
+	var entries := menu._get_leaderboard_entries()
+	assert_eq(entries.modes[entries.selected_index], "double_hard")
+	var params := menu._build_launch_params(menu._get_current_option_value())
+	modes.get_child(0).pressed.emit()
+	assert_eq(menu._get_current_option_value(), 3)
+	assert_true(classic.visible)
+	assert_false(doubles.visible)
+
+	var recorder := MockRecorder.new()
+	var screen := _mount_screen(recorder)
+	screen.launch(params)
+	await wait_until(func() -> bool: return screen._is_initialized(), 5.0)
+	assert_eq(screen.logic.size, 10)
+	assert_eq(screen.get_node("%Progress").text, "0 / 20 crowns")
+	assert_eq(screen._get_help_topic(), "crown_grid_double")
+	assert_eq(screen._stats.get_counter("crown_grid", "started_double_t2"), 1)
+	assert_eq(screen._stats.get_counter("crown_grid", "started_t2"), 0)
+	assert_eq(recorder.initial_state.rule_set, CrownGridLogic.RULE_DOUBLE)
+	var solution := screen.logic.solution
+	for i in solution.size() - 1:
+		screen.logic.tap_cell(solution[i], i / 2, true)
+	assert_false(screen.logic.is_completed)
+	watch_signals(GameEvents)
+	var enabled := PlayerIdentity.leaderboard_data_enabled
+	PlayerIdentity.leaderboard_data_enabled = false
+	screen.elapsed_time = 42.5
+	screen._on_cell_tapped(Vector2i(solution.back(), 9), true)
+	PlayerIdentity.leaderboard_data_enabled = enabled
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["crown_grid", "double_hard", 42.5])
+	assert_true(screen.logic.is_completed)
+	assert_eq(screen._stats.get_counter("crown_grid", "completed_double_t2"), 1)
+	assert_eq(screen._stats.get_counter("crown_grid", "best_double_t2"), 42500)
+	assert_eq(screen._stats.get_counter("crown_grid", "completed_t2"), 0)
+	assert_eq(screen._stats.records[0].entry.rule_set, CrownGridLogic.RULE_DOUBLE)
+	assert_eq(recorder.final_state.rule_set, CrownGridLogic.RULE_DOUBLE)
+	assert_false(screen._saves.has_saved_game("crown_grid"))
+
+
+func test_double_auto_marks_follow_crowns_and_replay_with_manual_swipes_and_hints() -> void:
+	var recorder := MockRecorder.new()
+	var screen := _mount_screen(recorder)
+	var gen := DoubleCrownGenerator.generate(0, 42)
+	screen.logic.init_new_game(gen.size, gen.regions, gen.solution, true, CrownGridLogic.ASSISTANCE_FREE,
+			CrownGridLogic.RULE_DOUBLE)
+	screen.begin_session({}, 42)
+	await wait_process_frames(2)
+	var board := screen.board
+	var a: int = gen.solution[0]
+	var b: int = gen.solution[1]
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_RIGHT
+	click.pressed = true
+	click.position = board.get_cell_center(a, 0)
+	board._gui_input(click)
+	assert_eq(board.counts[0], 1)
+	assert_eq(board.blocked[a + 1], 1)
+	assert_eq(board.blocked[b], 0)
+	assert_eq(screen.logic.get_cell(a + 1, 0), CrownGridLogic.CELL_EMPTY)
+	click.position = board.get_cell_center(b, 0)
+	board._gui_input(click)
+	assert_eq(board.counts[0], 2)
+	assert_eq(board.blocked.slice(0, 8).count(1), 6)
+	screen._on_undo()
+	assert_eq(board.blocked[b], 0)
+	screen._on_redo()
+	board._gui_input(click)
+	assert_eq(board.counts[0], 1)
+	var path: Array[Vector2i] = [Vector2i(b, 0), Vector2i(a, 0), Vector2i(a + 1, 0)]
+	board.cells_dragged.emit(path)
+	screen._on_hint()
+	assert_eq(board.hint_cells, [Vector2i(b, 0)])
+	assert_eq(screen.logic.get_cell(b, 0), CrownGridLogic.CELL_EMPTY)
+	assert_eq(screen.logic.get_cell(a, 0), CrownGridLogic.CELL_CROWN)
+	screen._on_hint()
+	assert_false(board.hint_cells.is_empty())
+	var adapter := CrownGridReplayAdapter.new()
+	var playback: CrownGridBoard = autofree(CrownGridBoard.new())
+	adapter.reset_to_state(recorder.initial_state, playback)
+	for event in recorder.inputs:
+		adapter.apply_frame({"input_event": event}, playback)
+	assert_eq(playback.cell_states, screen.logic.cells)
+	assert_eq(playback.counts, board.counts)
+	assert_eq(playback.blocked, board.blocked)
+	assert_true(playback.auto_mark)
+
+
+func test_double_back_and_continue_keep_recording_and_replacement_replay_starts_from_save() -> void:
+	var stats := MockStats.new()
+	stats.set_counter("general", "current_win_streak", 3)
+	var recorder := MockRecorder.new()
+	var screen := _make_screen(recorder, stats)
+	screen.logic.rule_set = CrownGridLogic.RULE_DOUBLE
+	screen._on_generation_done(DoubleCrownGenerator.generate(0, 42), 42)
+	screen.logic.tap_cell(screen.logic.solution[0], 0, true)
+	screen._on_back()
+	assert_false(recorder.finished)
+	assert_eq(stats.get_counter("general", "current_win_streak"), 3)
+	var saved: Dictionary = screen._saves.load_game("crown_grid")
+	var continued := _make_screen(recorder, stats)
+	continued.resume_game(saved)
+	assert_eq(continued.logic.cells, screen.logic.cells)
+	assert_eq(stats.get_counter("crown_grid", "started_double_t0"), 1)
+	var replacement := MockRecorder.new()
+	var resumed := _make_screen(replacement, stats)
+	resumed.resume_game(saved)
+	var board: CrownGridBoard = autofree(CrownGridBoard.new())
+	CrownGridReplayAdapter.new().reset_to_state(replacement.initial_state, board)
+	assert_eq(board.rule_set, CrownGridLogic.RULE_DOUBLE)
+	assert_eq(board.cell_states, screen.logic.cells)
 
 
 func test_swipe_previews_then_commits_once_and_replays_in_both_directions() -> void:
