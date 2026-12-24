@@ -5,13 +5,10 @@ class_name SudokuReplayAdapter extends GameReplayAdapter
 ## Supports both standard 9×9 and mini 6×6 grid specs.
 ## Legacy replays without a grid_spec_id in initial_state default to standard_9×9.
 
-const _BoardScript := preload("res://scripts/sudoku/sudoku_board.gd")
-
-
 func setup_playback(_initial_state: Dictionary) -> Control:
 	var spec := _get_spec(_initial_state)
-	var board := Control.new()
-	board.set_script(_BoardScript)
+	var board := SudokuBoard.new()
+	board.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 	if spec != null and spec.id != "standard_9x9":
 		board.spec = spec
 	return board

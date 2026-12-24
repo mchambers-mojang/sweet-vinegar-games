@@ -514,12 +514,12 @@ func test_sudoku_game_screen_delegates_input_to_interaction() -> void:
 	sudoku._on_number_pressed(4)
 	assert_eq(sudoku.logic.current_grid[2], 4)
 	assert_eq(sudoku.board.cells[2].value, 4)
-	assert_eq(sudoku.get_node("%FillMeter").value, 31.0)
+	assert_eq(sudoku.get_node("%ProgressMeter").value, 31.0)
 
 	sudoku._on_erase_pressed()
 	assert_eq(sudoku.logic.current_grid[2], 0)
 	assert_eq(sudoku.board.cells[2].value, 0)
-	assert_eq(sudoku.get_node("%FillMeter").value, 30.0)
+	assert_eq(sudoku.get_node("%ProgressMeter").value, 30.0)
 
 	GameRulesRegistry.set_rule("sudoku", "input_mode", orig_input_mode)
 	GameRulesRegistry.set_rule("sudoku", "error_mode", orig_error_mode)

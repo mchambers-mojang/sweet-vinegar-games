@@ -3,12 +3,9 @@ class_name BlockudokuReplayAdapter extends GameReplayAdapter
 ## Replay adapter for Blockudoku.
 ## Handles piece placements on the 9x9 grid.
 
-const _BoardScript := preload("res://scripts/blockudoku/blockudoku_board.gd")
-
-
 func setup_playback(_initial_state: Dictionary) -> Control:
-	var board := Control.new()
-	board.set_script(_BoardScript)
+	var board := BlockudokuBoard.new()
+	board.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return board
 
 

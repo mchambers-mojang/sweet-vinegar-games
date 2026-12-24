@@ -132,13 +132,10 @@ func _get_crash_state() -> Dictionary:
 
 func _apply_game_theme() -> void:
 	%Layout.apply_theme()
-	for label: Label in [%VariantLabel, %Mistakes]:
-		label.add_theme_font_override("font", MenuStyle.bold())
-		label.add_theme_color_override("font_color", Color.WHITE)
+	%VariantLabel.add_theme_font_override("font", MenuStyle.bold())
+	%VariantLabel.add_theme_color_override("font_color", Color.WHITE)
 	%VariantLabel.add_theme_constant_override("outline_size", 3)
 	%VariantLabel.add_theme_color_override("font_outline_color", Color("160d34aa"))
-	%FillMeter.add_theme_stylebox_override("background", MenuStyle.panel(Color("ffffff38"), 3))
-	%FillMeter.add_theme_stylebox_override("fill", MenuStyle.panel(Color("ffdf93"), 3))
 	_style_toggle(notes_button)
 	for btn in _number_buttons:
 		_style_number(btn)
@@ -355,7 +352,6 @@ func _setup_game(saved_data: Dictionary) -> void:
 		board.set_variant_clues(rule_set, logic.variant_clues)
 	_setup_number_buttons(logic.spec.sym_max)
 	_sync_notes_button_ui()
-	_update_strikes_display()
 	_update_button_states()
 	_update_number_completion()
 
@@ -737,15 +733,13 @@ func _apply_interaction_result(res: SudokuInteraction.ActionResult) -> void:
 		_haptic.vibrate_light()
 	if res.play_error_feedback:
 		_play_error_feedback()
-	if res.update_strikes_display:
-		_update_strikes_display()
 	if res.sync_board_state:
 		_sync_board_interaction_state()
 	elif res.update_number_buttons:
 		_sync_keypad()
 	if res.refresh_constraint_errors:
 		_refresh_constraint_errors()
-	if res.update_number_completion:
+	if res.update_number_completion or res.update_strikes_display:
 		_update_number_completion()
 	if res.update_button_states:
 		_update_button_states()
@@ -881,22 +875,20 @@ func _update_number_completion() -> void:
 	if logic == null:
 		return
 	var filled := logic.count_filled_cells()
-	%Progress.text = "Filled  %d / %d" % [filled, logic.grid_cells]
-	%FillMeter.max_value = logic.grid_cells
-	%FillMeter.value = filled
+	%Layout.set_progress("Filled  %d / %d" % [filled, logic.grid_cells],
+			filled, logic.grid_cells, _strikes_text())
 	var sym_max := logic.spec.sym_max
 	var locked := _is_board_locked()
 	for i in _number_buttons.size():
 		_number_buttons[i].disabled = locked or logic.count_number_placements(i + 1) >= sym_max
 
 
-func _update_strikes_display() -> void:
+func _strikes_text() -> String:
 	if not logic.strict_mode:
-		%Mistakes.text = "Free play"
-	elif _can_continue_after_failure:
-		%Mistakes.text = "Mistakes  %d" % logic.strikes
-	else:
-		%Mistakes.text = "Mistakes  %d / %d" % [logic.strikes, SudokuLogic.FAIL_AT_STRIKES]
+		return "Free play"
+	if _can_continue_after_failure:
+		return "Mistakes  %d" % logic.strikes
+	return "Mistakes  %d / %d" % [logic.strikes, SudokuLogic.FAIL_AT_STRIKES]
 
 
 func _update_button_states() -> void:
@@ -946,7 +938,6 @@ func _show_fail_dialog() -> void:
 			_can_continue_after_failure = true
 			_update_button_states()
 			_update_number_completion()
-			_update_strikes_display()
 			_save_current_state()
 			dialog.queue_free()
 		elif action == "menu":

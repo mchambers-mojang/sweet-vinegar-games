@@ -24,19 +24,8 @@ theme_override_font_sizes/font_size = 15
 horizontal_alignment = 1
 autowrap_mode = 3
 
-[node name="FillMeter" type="ProgressBar" parent="MarginContainer/Layout/Header/ProgressPanel/Counts"]
-unique_name_in_owner = true
-layout_mode = 2
-custom_minimum_size = Vector2(0, 6)
-size_flags_horizontal = 3
-size_flags_vertical = 4
-show_percentage = false
+[node name="ProgressMeter" parent="MarginContainer/Layout/Header/ProgressPanel/Counts" index=1]
 accessibility_name = "Filled cells"
-
-[node name="Mistakes" type="Label" parent="MarginContainer/Layout/Header/ProgressPanel/Counts"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_font_sizes/font_size = 14
 
 [node name="Board" type="Control" parent="MarginContainer/Layout/BoardArea"]
 unique_name_in_owner = true

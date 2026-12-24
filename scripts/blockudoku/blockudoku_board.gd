@@ -65,7 +65,6 @@ func _ready() -> void:
 	super._ready()
 	_tray.show()
 	add_to_group("debug_grid_source")
-	mouse_filter = Control.MOUSE_FILTER_STOP
 	_init_grid()
 
 
