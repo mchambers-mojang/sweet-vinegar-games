@@ -37,6 +37,8 @@ func _apply_glass_theme() -> void:
 	frame.shadow_offset = Vector2.ZERO if neon else Vector2(0, 5)
 	_tray.add_theme_stylebox_override("panel", frame)
 	_surface.set_shader_parameter("neon", neon)
+	_surface.set_shader_parameter("custom_palette", AppTheme.palette.is_custom())
+	_surface.set_shader_parameter("paper", AppTheme.get_color("cell_background"))
 	_surface.set_shader_parameter("primary", rim.clamp())
 	_surface.set_shader_parameter("secondary", AppTheme.get_color("timer_text").clamp())
 	self_modulate = MenuStyle.content_tint()

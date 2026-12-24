@@ -133,15 +133,16 @@ func _get_crash_state() -> Dictionary:
 func _apply_game_theme() -> void:
 	%Layout.apply_theme()
 	%VariantLabel.add_theme_font_override("font", MenuStyle.bold())
-	%VariantLabel.add_theme_color_override("font_color", Color.WHITE)
+	%VariantLabel.add_theme_color_override("font_color", AppTheme.custom_color("text_primary", Color.WHITE))
 	%VariantLabel.add_theme_constant_override("outline_size", 3)
-	%VariantLabel.add_theme_color_override("font_outline_color", Color("160d34aa"))
+	%VariantLabel.add_theme_color_override("font_outline_color", AppTheme.custom_color("background", Color("160d34aa")))
 	_style_toggle(notes_button)
 	for btn in _number_buttons:
 		_style_number(btn)
 	_setup_color_buttons()
 	if logic != null:
 		_sync_keypad()
+		_style_mistakes()
 
 
 func _on_game_screen_ready() -> void:
@@ -891,10 +892,17 @@ func _update_number_completion() -> void:
 	var filled := logic.count_filled_cells()
 	%Layout.set_progress("Filled  %d / %d" % [filled, logic.grid_cells],
 			filled, logic.grid_cells, _strikes_text())
+	_style_mistakes()
 	var sym_max := logic.spec.sym_max
 	var locked := _is_board_locked()
 	for i in _number_buttons.size():
 		_number_buttons[i].disabled = locked or logic.count_number_placements(i + 1) >= sym_max
+
+
+func _style_mistakes() -> void:
+	if AppTheme.palette.is_custom():
+		var key := "strike_active" if logic.strict_mode and logic.strikes > 0 else "text_secondary"
+		%ProgressDetail.add_theme_color_override("font_color", AppTheme.get_color(key))
 
 
 func _strikes_text() -> String:

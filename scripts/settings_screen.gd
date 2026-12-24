@@ -1,4 +1,4 @@
-extends CollectionPage
+extends "res://scripts/menu/settings_page.gd"
 
 ## Settings screen.
 ## Navigation back is handled by SceneTransition.pop() — the back button
@@ -19,7 +19,7 @@ var _game_id: String
 
 
 func _ready() -> void:
-	setup_page("Settings")
+	setup_settings("Settings")
 	back_button.pressed.connect(SceneTransition.pop)
 	var first := _add_stack()
 	var second := _add_stack()
@@ -30,7 +30,6 @@ func _ready() -> void:
 	_build_general(first)
 	_build_effects(second)
 	_build_leaderboards(second)
-	AppTheme.bind_theme_changed(self, _apply_theme)
 
 
 ## Menu shortcuts run immediately after ready, before the swatches and scroll
@@ -164,7 +163,9 @@ func _build_game_rules_section(stack: VBoxContainer, game_id: String) -> void:
 	if descriptors.is_empty():
 		return
 
-	var card := _add_section(stack, str(schema.get("section_title", "")), game_id)
+	_game_id = game_id
+	_game_section = VBoxContainer.new()
+	var card := _add_section(stack, str(schema.get("section_title", "")), _game_section)
 	for desc in descriptors:
 		if not (desc is Dictionary):
 			continue
@@ -222,45 +223,6 @@ func _find_enum_index(values: Array, current_value: Variant, option_count: int) 
 	return clampi(maxi(0, idx), 0, maxi(0, option_count - 1))
 
 
-func _add_stack() -> VBoxContainer:
-	var stack := VBoxContainer.new()
-	stack.size_flags_horizontal = SIZE_EXPAND_FILL
-	stack.size_flags_vertical = SIZE_SHRINK_BEGIN
-	stack.add_theme_constant_override("separation", 24)
-	columns.add_child(stack)
-	return stack
-
-
-func _add_section(stack: VBoxContainer, title: String, game_id: String = "") -> VBoxContainer:
-	var section := VBoxContainer.new()
-	section.add_theme_constant_override("separation", 10)
-	stack.add_child(section)
-	if not game_id.is_empty():
-		_game_section = section
-		_game_id = game_id
-	if not title.is_empty():
-		var header := MenuStyle.section(title)
-		header.name = "Heading"
-		section.add_child(header)
-		AppTheme.bind_theme_changed(header, func() -> void:
-			header.add_theme_color_override("font_color", MenuStyle.muted())
-		)
-	var panel := PanelContainer.new()
-	panel.mouse_filter = MOUSE_FILTER_PASS
-	section.add_child(panel)
-	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation", 0)
-	panel.add_child(rows)
-	return rows
-
-
-func _add_row(card: VBoxContainer, row: Control) -> void:
-	if card.get_child_count() > 0:
-		card.add_child(HSeparator.new())
-	row.custom_minimum_size.y = 54
-	card.add_child(row)
-
-
 func _icon(region: Rect2) -> AtlasTexture:
 	var texture := AtlasTexture.new()
 	texture.atlas = ICONS
@@ -290,7 +252,7 @@ func _add_action(card: VBoxContainer, button: Button, label: String, icon: Icon)
 func _style_action(button: Button, icon: Icon) -> void:
 	var color := MenuStyle.ink()
 	if icon == Icon.DELETE:
-		color = Color("ffacac") if MenuStyle.neon() else AppTheme.get_color("text_error")
+		color = MenuStyle.warning(Color("ffacac"))
 	MenuStyle.button(button, color)
 	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		var box := button.get_theme_stylebox(state) as StyleBoxFlat
@@ -401,28 +363,9 @@ func _show_delete_result_dialog(success: bool, stop_tracking: bool) -> void:
 	dialog.popup_centered()
 
 
-func _apply_theme() -> void:
-	var styles := Theme.new()
-	styles.default_font_size = 15
-	styles.set_stylebox("panel", "PanelContainer", MenuStyle.card())
-	styles.set_color("font_color", "Label", MenuStyle.ink())
+func _style_settings() -> void:
+	super()
+	var styles := columns.theme
 	styles.set_color("button_checked_color", "CheckButton", MenuStyle.accent())
 	styles.set_icon("checked", "CheckButton", _icon(Rect2(0, 20, 43, 25)))
 	styles.set_icon("unchecked", "CheckButton", _icon(Rect2(44, 20, 43, 25)))
-	var line := Color(MenuStyle.ink(), 0.14)
-	var divider := MenuStyle.panel(line, 0)
-	divider.content_margin_top = 1
-	styles.set_constant("separation", "HSeparator", 1)
-	styles.set_stylebox("separator", "HSeparator", divider)
-	for control in ["LineEdit", "OptionButton"]:
-		styles.set_font_size("font_size", control, 14)
-		for state in ["normal", "focus", "hover", "pressed"]:
-			var box := MenuStyle.panel(Color(MenuStyle.ink(), 0.05), 9, MenuStyle.accent() if state == "focus" else line)
-			box.set_content_margin_all(6)
-			box.content_margin_left = 9
-			box.content_margin_right = 9
-			styles.set_stylebox(state, control, box)
-			styles.set_color("font_color" if state == "normal" else "font_%s_color" % state, control, MenuStyle.ink())
-	styles.set_color("caret_color", "LineEdit", MenuStyle.ink())
-	styles.set_constant("modulate_arrow", "OptionButton", 1)
-	columns.theme = styles

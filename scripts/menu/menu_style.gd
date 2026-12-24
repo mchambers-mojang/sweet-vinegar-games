@@ -12,7 +12,7 @@ static func background() -> Color:
 
 
 static func ink() -> Color:
-	return Color("f6f9ff") if neon() else AppTheme.get_color("label_text").clamp()
+	return Color("f6f9ff") if neon() else _readable(AppTheme.get_color("label_text").clamp())
 
 
 static func muted() -> Color:
@@ -20,15 +20,28 @@ static func muted() -> Color:
 
 
 static func accent() -> Color:
-	return Color("83e9ee") if neon() else AppTheme.get_color("text_secondary").clamp()
+	return Color("83e9ee") if neon() else _readable(AppTheme.get_color("text_secondary").clamp())
+
+
+static func warning(neon_color := Color("ff848d")) -> Color:
+	return neon_color if neon() else _readable(AppTheme.get_color("text_error").clamp())
+
+
+## Keep Settings navigable even after applying a low-contrast custom palette.
+static func _readable(color: Color) -> Color:
+	if AppTheme.palette.is_custom() and ThemePalette.contrast_ratio(color, background()) < 3.0:
+		return on_accent(background())
+	return color
 
 
 ## Keep text and solid buttons legible with the gameplay bloom still active.
 static func content_tint() -> Color:
-	return Color(0.7, 0.7, 0.7) if AppTheme.is_neon else Color.WHITE
+	return Color(0.7, 0.7, 0.7) if AppTheme.uses_glow() else Color.WHITE
 
 
 static func on_accent(fill: Color) -> Color:
+	if AppTheme.palette.is_custom():
+		return Color.WHITE if ThemePalette.is_dark_color(fill) else Color.BLACK
 	if fill.srgb_to_linear().get_luminance() <= 0.2:
 		return Color.WHITE
 	return Color.BLACK if AppTheme.is_neon else Color("05182c")
@@ -121,7 +134,7 @@ static func attach_modal(host: Node, dialog: AcceptDialog) -> void:
 
 static func destructive_confirmation(host: Node, dialog: ConfirmationDialog, confirmed: Callable) -> void:
 	dialog.borderless = true
-	dialog.transparent_bg = not AppTheme.is_neon
+	dialog.transparent_bg = not AppTheme.uses_glow()
 	dialog.min_size = Vector2i(320, 0)
 	dialog.dialog_autowrap = true
 	var box := panel(background(), 20, Color(accent(), 0.4))
@@ -134,9 +147,8 @@ static func destructive_confirmation(host: Node, dialog: ConfirmationDialog, con
 	dialog.get_label().add_theme_color_override("font_color", ink())
 	dialog.get_label().add_theme_font_size_override("font_size", 15)
 	dialog.get_label().modulate = content_tint()
-	var warning := Color("ff848d") if neon() else AppTheme.get_color("text_error").clamp()
 	for action: Button in [dialog.get_ok_button(), dialog.get_cancel_button()]:
-		var tint := warning if action == dialog.get_ok_button() else accent()
+		var tint := warning() if action == dialog.get_ok_button() else accent()
 		button(action, tint.lerp(ink(), 0.25), Color(tint, 0.14), Color(tint, 0.7))
 		action.add_theme_font_size_override("font_size", 15)
 		action.modulate = content_tint()

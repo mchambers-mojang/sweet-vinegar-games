@@ -285,16 +285,26 @@ func _draw() -> void:
 		"cell_background": AppTheme.get_color("cell_background"),
 		"text_primary": AppTheme.get_color("text_primary"),
 	}
+	if AppTheme.palette.is_custom():
+		palette["text_secondary"] = AppTheme.get_color("text_secondary")
+	var dot := AppTheme.custom_color("text_primary", Color("92e3ff8c"))
+	var trail := AppTheme.custom_color("text_secondary", Color("21e6d436"))
 	for y in grid_height:
 		for x in grid_width:
 			var center := origin + Vector2(x + 0.5, y + 0.5) * side
-			draw_circle(center, side * 0.042, Color("92e3ff8c"), true, -1, true)
+			draw_circle(center, side * 0.042, dot, true, -1, true)
 	for cell in _path:
-		draw_rect(Rect2(origin + Vector2(cell) * side, Vector2.ONE * side).grow(-1), Color("21e6d436"))
+		draw_rect(Rect2(origin + Vector2(cell) * side, Vector2.ONE * side).grow(-1), trail)
 	for cell in _contradiction_cells:
-		draw_rect(Rect2(origin + Vector2(cell) * side, Vector2.ONE * side), Color("ff334ba6"))
+		var rect := Rect2(origin + Vector2(cell) * side, Vector2.ONE * side)
+		var warning := AppTheme.custom_color("text_error", Color("ff334ba6"))
+		draw_rect(rect, warning)
+		_draw_mark(rect.get_center(), side, MenuStyle.on_accent(warning), true)
 	if _hint_cell != Vector2i(-1, -1):
-		draw_rect(Rect2(origin + Vector2(_hint_cell) * side, Vector2.ONE * side), Color("43ff7599"))
+		var rect := Rect2(origin + Vector2(_hint_cell) * side, Vector2.ONE * side)
+		var hint := AppTheme.custom_color("text_secondary", Color("43ff7599"))
+		draw_rect(rect, hint)
+		draw_rect(rect.grow(-side * 0.06), MenuStyle.on_accent(hint), false, side * 0.055)
 	_draw_barriers(origin, side)
 	_draw_path(origin, side)
 	_draw_checkpoints(origin, side, neon, dark, palette)
@@ -321,6 +331,13 @@ func _draw_path(origin: Vector2, side: float) -> void:
 			var t := j / 6.0
 			points.append(start.lerp(center, t).lerp(center.lerp(end, t), t))
 	var width := side * PATH_WIDTH_RATIO
+	if AppTheme.palette.is_custom():
+		var tint := AppTheme.get_color("text_secondary").clamp()
+		draw_polyline(points, Color(tint, 0.32), width * 1.7, true)
+		draw_polyline(points, tint.darkened(0.32), width, true)
+		draw_polyline(points, tint, width * 0.75, true)
+		draw_polyline(points, tint.lightened(0.46), width * 0.28, true)
+		return
 	draw_polyline(points, Color("0ad6cb50"), width * 1.7, true)
 	draw_polyline(points, Color("16babb"), width, true)
 	draw_polyline(points, Color("81ffed"), width * 0.75, true)
@@ -329,14 +346,16 @@ func _draw_path(origin: Vector2, side: float) -> void:
 
 func _draw_barriers(origin: Vector2, side: float) -> void:
 	var width := maxf(3.5, side * 0.09)
+	var bar := AppTheme.custom_color("text_error", Color("ff6360"))
+	var tip := bar.lightened(0.32) if AppTheme.palette.is_custom() else Color("ffb085")
 	for barrier in barriers:
 		var normal := Vector2.RIGHT if barrier.dir == NumberPathLogic.DIR_RIGHT else Vector2.DOWN
 		var center := origin + (Vector2(barrier.c, barrier.r) + (Vector2.ONE + normal) * 0.5) * side
 		var half := normal.orthogonal() * side * 0.41
 		draw_line(center - half, center + half, Color("250f26"), width * 1.65, true)
-		draw_line(center - half, center + half, Color("ff6360"), width, true)
+		draw_line(center - half, center + half, bar, width, true)
 		for cap: Vector2 in [center - half, center + half]:
-			draw_circle(cap, width * 0.61, Color("ffb085"), true, -1, true)
+			draw_circle(cap, width * 0.61, tip, true, -1, true)
 
 
 func _draw_path_head(origin: Vector2, cell_size: float, neon_mode: bool, is_dark: bool) -> void:
@@ -346,7 +365,7 @@ func _draw_path_head(origin: Vector2, cell_size: float, neon_mode: bool, is_dark
 	var center := origin + Vector2((head.x + 0.5) * cell_size, (head.y + 0.5) * cell_size)
 	var head_color := Color(1.0, 0.82, 0.12, 1.0)
 	if neon_mode:
-		head_color = Color(1.35, 1.05, 0.1, 1.0)
+		head_color = AppTheme.custom_color("text_primary", Color(1.35, 1.05, 0.1, 1.0))
 	var separator_col := Color(0.02, 0.03, 0.06, 0.9) if (neon_mode or is_dark) else Color(0.1, 0.1, 0.1, 0.85)
 
 	var on_checkpoint := false
@@ -480,6 +499,22 @@ static func resolve_checkpoint_colors(
 	var crisp_black := Color(0.02, 0.04, 0.05, 1.0)
 	var dark_outline := Color(0.01, 0.02, 0.04, 0.95)
 	var no_glow := Color(0.0, 0.0, 0.0, 0.0)
+
+	# A custom trail and its visited checkpoints share a hue. Keep the double
+	# ring and dark core even when both palette colors are identical.
+	if visited and is_neon and style != "high_contrast" and palette_colors.has("text_secondary"):
+		var trail := _sdr_hue(palette_colors.text_secondary, crisp_white)
+		return {
+			"fill": trail.darkened(0.85 if style == "solid_fill" else 0.92),
+			"ring": trail,
+			"ring_glow": Color(trail.darkened(0.55), 0.28) if style != "dark_core" else no_glow,
+			"inner_ring": Color(trail.lightened(0.18), 0.92),
+			"outer_separator": dark_outline,
+			"text": crisp_white,
+			"text_outline": dark_outline,
+			"double_ring": true,
+			"ring_width": 2.4,
+		}
 
 	match style:
 		"high_contrast":

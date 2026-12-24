@@ -194,6 +194,16 @@ func test_visited_and_unvisited_checkpoints_differ_without_relying_on_color_alon
 		assert_true(bool(vis["double_ring"]), "Visited checkpoint adds double ring for monochrome clarity (%s)" % style)
 
 
+func test_custom_visited_checkpoints_follow_moves_unless_high_contrast_is_selected() -> void:
+	var colors := ThemePalette.build_custom(Color.BLACK, Color.SKY_BLUE, Color.GOLD, Color.PINK)
+	for style in ["auto", "dark_core", "solid_fill"]:
+		var visited := NumberPathBoard.resolve_checkpoint_colors(true, true, true, style, colors)
+		assert_eq(visited.ring, Color.GOLD)
+		assert_true(visited.double_ring)
+	var high_contrast := NumberPathBoard.resolve_checkpoint_colors(true, true, true, "high_contrast", colors)
+	assert_eq(high_contrast, NumberPathBoard.resolve_checkpoint_colors(true, true, true, "high_contrast"))
+
+
 func test_multi_digit_checkpoint_font_scales_to_fit_inside_badge() -> void:
 	var font := ThemeDB.fallback_font
 	# 8x8 Expert board at 366px portrait width (~45px cells)

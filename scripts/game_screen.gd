@@ -408,8 +408,7 @@ func play_board_win_celebration(
 	_haptic.vibrate_success()
 	if is_new_best:
 		if board_control != null:
-			var label_color := Color(0.0, 2.0, 1.5) if AppTheme.is_neon else Color(0.2, 0.75, 1.0)
-			ComboLabel.create(board_control, center, "NEW BEST!", label_color)
+			ComboLabel.new_best(board_control, center)
 		if vibrate_new_best:
 			_haptic.vibrate_medium()
 	if board_control != null:

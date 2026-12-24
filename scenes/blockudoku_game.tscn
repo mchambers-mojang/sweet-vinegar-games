@@ -63,6 +63,7 @@ theme_override_font_sizes/font_size = 18
 text = "Score  0"
 
 [node name="Trophy" type="TextureRect" parent="MarginContainer/Layout/Header/ProgressPanel/Counts"]
+unique_name_in_owner = true
 layout_mode = 2
 custom_minimum_size = Vector2(20, 20)
 size_flags_vertical = 4

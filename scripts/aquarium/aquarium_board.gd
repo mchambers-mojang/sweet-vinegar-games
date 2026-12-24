@@ -144,7 +144,13 @@ func _draw_count(center: Vector2, cs: float, current: int, target: int) -> void:
 	var ink := Color("c6def0") if AppTheme.is_dark else Color("263e55")
 	var badge := StyleBoxFlat.new()
 	badge.bg_color = Color("102940") if AppTheme.is_dark else Color("d8e9f2")
-	if current >= target:
+	if AppTheme.palette.is_custom():
+		badge.bg_color = AppTheme.get_color("button_bg")
+		ink = AppTheme.get_color("text_primary").clamp()
+		if current >= target:
+			badge.bg_color = AppTheme.get_color("text_secondary" if current == target else "text_error").clamp()
+			ink = MenuStyle.on_accent(badge.bg_color)
+	elif current >= target:
 		badge.bg_color = Color("65e6bd") if current == target else Color("ff9b86")
 		if AppTheme.is_neon:
 			badge.bg_color = badge.bg_color.darkened(0.24)

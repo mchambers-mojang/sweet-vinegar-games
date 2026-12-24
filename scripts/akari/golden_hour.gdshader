@@ -8,6 +8,8 @@ uniform vec2 rays[81];
 uniform vec2 source;
 uniform float pulse;
 uniform bool neon;
+uniform bool custom_palette;
+uniform vec4 paper : source_color;
 
 float beam(float offset, float distance_to_bulb, float pixel) {
 	float core = 1.0 - smoothstep(0.006, 0.006 + pixel, offset);
@@ -30,6 +32,9 @@ void fragment() {
 	vec3 color;
 	if (nearest < 0.0 || nearest >= 10.0) {
 		vec3 stone = mix(vec3(0.16, 0.13, 0.22), vec3(0.05, 0.04, 0.13), slope);
+		if (custom_palette) {
+			stone = paper.rgb * (1.12 - 0.24 * slope);
+		}
 		vec3 dusk = mix(vec3(0.28, 0.32, 0.48), vec3(0.17, 0.2, 0.33), slope);
 		color = nearest < 0.0 ? stone : dusk;
 		float rim = 1.0 - smoothstep(0.002, pixel + 0.003, abs(edge - 0.06));
@@ -57,7 +62,7 @@ void fragment() {
 			color += vec3(0.32, 0.26, 0.19) * (1.0 - smoothstep(0.0, 0.7, wave));
 		}
 	}
-	if (neon) {
+	if (neon && !(custom_palette && nearest < 0.0)) {
 		color *= nearest > 0.0 && nearest < 10.0 ? vec3(0.73, 0.67, 0.54) : vec3(0.76);
 	}
 	COLOR = vec4(color, smoothstep(-pixel * 0.5, pixel * 0.5, edge));

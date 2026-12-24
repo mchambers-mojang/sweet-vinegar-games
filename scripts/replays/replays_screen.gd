@@ -56,7 +56,7 @@ func _apply_theme() -> void:
 	MenuStyle.primary(%Actions/Watch, MenuStyle.accent())
 	for button in [%Actions/Bookmark, %Actions/Share]:
 		MenuStyle.button(button, MenuStyle.ink(), Color(MenuStyle.ink(), 0.07))
-	MenuStyle.button(%Actions/Delete, Color("ff848d") if MenuStyle.neon() else AppTheme.get_color("text_error"))
+	MenuStyle.button(%Actions/Delete, MenuStyle.warning())
 	MenuStyle.button(%Actions/Cancel, MenuStyle.muted())
 	_build_ui()
 

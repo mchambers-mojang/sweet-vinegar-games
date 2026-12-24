@@ -6,6 +6,8 @@ extends GutTest
 
 const SettingsScene := preload("res://scenes/settings.tscn")
 const SettingsScreenScript := preload("res://scripts/settings_screen.gd")
+const EditorScene := preload("res://scenes/theme_editor.tscn")
+const PaletteEditor := preload("res://scripts/theme_editor_screen.gd")
 const PlatformSettingsScript := preload("res://scripts/autoload/platform_settings.gd")
 
 const TEST_SETTINGS_PATH := "user://test_settings_screen.cfg"
@@ -19,6 +21,9 @@ var _orig_registered: Dictionary = {}
 var _orig_schemas: Dictionary = {}
 var _orig_scene_to_game_id: Dictionary = {}
 var _orig_builtins_registered: bool = false
+var _orig_mode: String
+var _orig_palettes: Array
+var _orig_palette_index: int
 
 
 func before_each() -> void:
@@ -31,10 +36,15 @@ func before_each() -> void:
 	_orig_schemas = GameRulesRegistry._schemas.duplicate(true)
 	_orig_scene_to_game_id = GameRulesRegistry._scene_to_game_id.duplicate(true)
 	_orig_builtins_registered = GameRulesRegistry._builtins_registered
+	_orig_mode = AppTheme.palette.get_mode()
+	_orig_palettes = AppTheme.palette.custom_palettes
+	_orig_palette_index = AppTheme.palette.active_custom_palette_index
 
 	_cleanup_test_file()
 	PlatformSettings.save_path = TEST_SETTINGS_PATH
 	PlayerIdentity.save_path = TEST_SETTINGS_PATH
+	AppTheme.palette.custom_palettes = []
+	AppTheme.palette.active_custom_palette_index = -1
 
 	# Reset registry cleanly against the empty isolated test settings path
 	GameRulesRegistry._rules.clear()
@@ -51,6 +61,9 @@ func after_each() -> void:
 	GameRulesRegistry._scene_to_game_id = _orig_scene_to_game_id
 	GameRulesRegistry._builtins_registered = _orig_builtins_registered
 	SettingsScreenScript.return_scene = _orig_return_scene
+	AppTheme.palette.custom_palettes = _orig_palettes
+	AppTheme.palette.active_custom_palette_index = _orig_palette_index
+	AppTheme.set_theme_mode(_orig_mode)
 	_cleanup_test_file()
 	PlatformSettings.save_path = _orig_save_path
 	PlayerIdentity.save_path = _orig_identity_path
@@ -86,7 +99,7 @@ func _get_headers(screen: SettingsScreenScript) -> Array[String]:
 	return headers
 
 
-func _find_row_control(screen: SettingsScreenScript, label_text: String) -> Control:
+func _find_row_control(screen: CollectionPage, label_text: String) -> Control:
 	for control: Control in screen.columns.find_children("*", "Control", true, false):
 		if control.accessibility_name == label_text or (control is Button and control.text == label_text):
 			return control
@@ -303,11 +316,6 @@ func test_drag_over_switch_reaches_last_row_without_toggling_then_reflows_on_des
 
 
 func test_swatch_selection_persists_and_follows_theme_editor_on_return() -> void:
-	var original_mode := AppTheme.palette.get_mode()
-	var original_palettes := AppTheme.palette.custom_palettes
-	var original_index := AppTheme.palette.active_custom_palette_index
-	AppTheme.palette.custom_palettes = []
-	AppTheme.palette.active_custom_palette_index = -1
 	AppTheme.set_theme_mode("light")
 	var screen := _open_settings(Scenes.GAME_PICKER)
 	var light := _find_row_control(screen, "Light") as Button
@@ -324,9 +332,140 @@ func test_swatch_selection_persists_and_follows_theme_editor_on_return() -> void
 	add_child(screen)
 	assert_false(custom.button_pressed)
 	assert_true((_find_row_control(screen, "Dark") as Button).button_pressed)
-	AppTheme.palette.custom_palettes = original_palettes
-	AppTheme.palette.active_custom_palette_index = original_index
-	AppTheme.set_theme_mode(original_mode)
+
+
+func test_palette_editor_previews_before_applying_and_updates_settings_on_return() -> void:
+	AppTheme.set_theme_mode("dark")
+	var settings := _open_settings(Scenes.GAME_PICKER)
+	remove_child(settings)
+	var editor := EditorScene.instantiate() as PaletteEditor
+	add_child_autofree(editor)
+	var saved := AppTheme.palette.get_active_custom_palette()
+	var primary := _find_row_control(editor, "Primary") as ColorPickerButton
+	primary.color = saved.bg
+	primary.color_changed.emit(primary.color)
+	assert_true(editor._warning.visible)
+	assert_string_contains(editor._warning.text, "Primary")
+	(_find_row_control(editor, "Blue & gold") as Button).pressed.emit()
+	assert_false(editor._warning.visible)
+	assert_true(editor._unsaved)
+	assert_eq(AppTheme.palette.get_mode(), "dark")
+	assert_eq(AppTheme.palette.get_active_custom_palette(), saved)
+	var preview := editor._preview.colors
+	assert_ne(preview.text_given, saved.accent)
+	(_find_row_control(editor, "Apply & save") as Button).pressed.emit()
+	assert_false(editor._unsaved)
+	assert_eq(editor._status.text, "In use")
+	var loaded := ThemePalette.new()
+	loaded.load()
+	loaded.set_mode(loaded.get_mode())
+	assert_true(loaded.is_custom())
+	for key in ["background", "text_given", "text_placed", "text_error"]:
+		assert_true(loaded.get_color(key).is_equal_approx(preview[key]), key)
+	add_child(settings)
+	assert_true((_find_row_control(settings, "Custom") as Button).button_pressed)
+	assert_eq(settings.title_label.get_theme_color("font_color"), preview.text_given)
+	assert_eq(settings.columns.theme.get_color("button_checked_color", "CheckButton"), preview.text_placed)
+
+
+func test_light_custom_background_does_not_bloom_and_low_contrast_actions_remain_readable() -> void:
+	var editor := EditorScene.instantiate() as PaletteEditor
+	add_child_autofree(editor)
+	var apply := _find_row_control(editor, "Apply & save") as Button
+	editor._set_colors({"bg": Color.WHITE, "accent": Color.BLACK, "secondary": Color("122755"), "error": Color.WHITE})
+	assert_string_contains(editor._warning.text, "Error")
+	apply.pressed.emit()
+	assert_false(AppTheme._world_env.is_inside_tree())
+	assert_eq(editor.title_label.get_theme_color("font_color"), Color.BLACK)
+	var remove := _find_row_control(editor, "Delete") as Button
+	assert_eq(remove.get_theme_color("font_color"), Color.BLACK)
+	assert_eq(AppTheme.get_color("text_error"), Color.WHITE, "Contrast fallback must not rewrite the palette")
+	(_find_row_control(editor, "Blue & gold") as Button).pressed.emit()
+	assert_false(AppTheme._world_env.is_inside_tree(), "Only applying should change bloom")
+	apply.pressed.emit()
+	assert_true(AppTheme._world_env.is_inside_tree())
+	assert_eq(remove.get_theme_color("font_color"), AppTheme.get_color("text_error"))
+
+
+func test_deleting_the_active_palette_reverts_to_neon_and_leaves_a_saveable_draft() -> void:
+	var editor := EditorScene.instantiate() as PaletteEditor
+	add_child_autofree(editor)
+	var apply := _find_row_control(editor, "Apply & save") as Button
+	apply.pressed.emit()
+	var remove := _find_row_control(editor, "Delete") as Button
+	remove.pressed.emit()
+	var dialog := editor.find_children("*", "ConfirmationDialog", false, false)[0] as ConfirmationDialog
+	dialog.confirmed.emit()
+	await wait_process_frames(1)
+	assert_eq(_read_persisted_value("display", "dark_mode"), "neon")
+	assert_true(remove.disabled)
+	(_find_row_control(editor, "Blue & gold") as Button).pressed.emit()
+	apply.pressed.emit()
+	var save := editor.find_children("*", "ConfirmationDialog", false, false)[0] as ConfirmationDialog
+	save.confirmed.emit()
+	assert_true(AppTheme.palette.is_custom())
+	assert_eq(AppTheme.palette.custom_palettes.size(), 1)
+	assert_eq(AppTheme.get_color("text_primary"), editor._preview.colors.text_given)
+	assert_false(remove.disabled)
+
+
+func test_palette_switch_and_rename_keep_draft_until_discard_is_confirmed() -> void:
+	var editor := EditorScene.instantiate() as PaletteEditor
+	add_child_autofree(editor)
+	(_find_row_control(editor, "Duplicate") as Button).pressed.emit()
+	(_find_row_control(editor, "Blue & gold") as Button).pressed.emit()
+	var draft := editor._preview.colors
+	(_find_row_control(editor, "Rename") as Button).pressed.emit()
+	var rename := editor.find_children("*", "ConfirmationDialog", false, false)[0] as ConfirmationDialog
+	var field := rename.find_children("*", "LineEdit", true, false)[0] as LineEdit
+	field.text = "Ocean"
+	rename.confirmed.emit()
+	await wait_process_frames(1)
+	assert_true(editor._unsaved)
+	assert_eq(editor._preview.colors, draft)
+	assert_eq(editor._palette_option.text, "Ocean")
+	for discard in [false, true]:
+		editor._palette_option.select(0)
+		editor._palette_option.item_selected.emit(0)
+		var dialog := editor.find_children("*", "ConfirmationDialog", false, false)[0] as ConfirmationDialog
+		if discard:
+			dialog.confirmed.emit()
+		else:
+			dialog.canceled.emit()
+		await wait_process_frames(1)
+		assert_eq(editor._palette_option.selected, 0 if discard else 1)
+		assert_eq(editor._preview.colors == draft, not discard)
+		assert_eq(editor._unsaved, not discard)
+
+
+func test_palette_cards_scroll_on_short_phones_and_reflow_without_clipping_long_names() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(320, 560)
+	add_child_autofree(viewport)
+	AppTheme.palette.add_custom_palette("A long name that should not widen the palette editor", Color.BLACK,
+			Color.WHITE, Color.YELLOW, Color.ORANGE)
+	var editor := EditorScene.instantiate() as PaletteEditor
+	viewport.add_child(editor)
+	await wait_process_frames(4)
+	assert_eq(editor.columns.columns, 1)
+	assert_lte(editor.columns.size.x, editor.scroll.size.x)
+	var apply := _find_row_control(editor, "Apply & save")
+	var start := _find_row_control(editor, "Blue & gold") as Button
+	watch_signals(start)
+	var motion := GutInputFactory.mouse_motion(start.get_global_rect().get_center())
+	viewport.push_input(motion, true)
+	viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	motion = GutInputFactory.mouse_relative_motion(Vector2(0, -330), motion)
+	viewport.push_input(motion, true)
+	viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
+	await wait_process_frames(2)
+	assert_signal_not_emitted(start, "pressed")
+	assert_true(editor.scroll.get_global_rect().encloses(apply.get_global_rect()))
+	viewport.size = Vector2i(1280, 800)
+	await wait_process_frames(4)
+	assert_eq(editor.columns.columns, 2)
+	assert_gt(apply.global_position.x, start.global_position.x)
 
 
 func test_platform_and_local_only_submission_switches_persist() -> void:

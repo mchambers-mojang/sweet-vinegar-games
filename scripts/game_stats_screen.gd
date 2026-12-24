@@ -63,7 +63,7 @@ func _build_stats_ui() -> void:
 	reset_btn.custom_minimum_size.y = 48
 	reset_btn.size_flags_horizontal = SIZE_EXPAND_FILL
 	reset_btn.size_flags_vertical = SIZE_SHRINK_BEGIN
-	var warning := Color("ff969e") if MenuStyle.neon() else AppTheme.get_color("text_error")
+	var warning := MenuStyle.warning(Color("ff969e"))
 	MenuStyle.button(reset_btn, warning, Color(warning, 0.05), Color(warning, 0.3))
 	reset_btn.pressed.connect(_on_reset_pressed)
 	columns.add_child(reset_btn)

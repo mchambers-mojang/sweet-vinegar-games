@@ -190,7 +190,7 @@ func _on_generation_complete(result: Dictionary, gen_seed: int) -> void:
 		settings_button.disabled = false
 	if result.is_empty() or not result.has("givens"):
 		push_error("EclipseGridGameScreen: generation failed")
-		status.text = "Couldn't build a puzzle. Go back and try again."
+		%Layout.set_status("Couldn't build a puzzle. Go back and try again.", "text_error")
 		_suppress_auto_resume = true
 		return
 	_pending_data = result
@@ -388,8 +388,8 @@ func _update_button_states() -> void:
 	%Layout.set_progress("%d / %d filled" % [filled, total], filled, total,
 			SIZE_LABELS[grid_size].get_slice(" ", 0))
 	if is_paused:
-		status.text = "Tap Resume to continue."
+		%Layout.set_status("Tap Resume to continue.")
 	elif not board.error_cells.is_empty():
-		status.text = "Check the outlined squares and their neighbors."
+		%Layout.set_status("Check the outlined squares and their neighbors.", "text_error")
 	else:
-		status.text = "Tap for sun, moon, or blank. Rings mark fixed clues."
+		%Layout.set_status("Tap for sun, moon, or blank. Rings mark fixed clues.")

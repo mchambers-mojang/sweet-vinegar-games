@@ -1359,6 +1359,26 @@ func test_play_board_win_celebration_new_best_spawns_label_and_flashes() -> void
 	assert_eq((combo_labels[0] as Label).text, "NEW BEST!")
 
 
+func test_new_best_uses_custom_primary_with_contrasting_outline() -> void:
+	var palette := AppTheme.palette
+	var original_mode := palette.get_mode()
+	var original_index := palette.active_custom_palette_index
+	var ink := Color("122755")
+	var index := palette.add_custom_palette("Bright", Color.WHITE, ink, Color.BLACK, Color.MAROON)
+	palette.active_custom_palette_index = index
+	AppTheme.set_theme_mode("custom")
+	var board := MockCelebrationBoard.new()
+	add_child_autofree(board)
+	screen.play_board_win_celebration(board, Vector2(80, 80), true, Color.CYAN, 160.0)
+	AppTheme.clear_screen_shake()
+	var label := board.get_child(0) as ComboLabel
+	assert_eq(label.get_theme_color("font_color"), ink)
+	assert_gt(ThemePalette.contrast_ratio(ink, label.get_theme_color("font_outline_color")), 4.5)
+	palette.remove_custom_palette(index)
+	palette.active_custom_palette_index = original_index
+	AppTheme.set_theme_mode(original_mode)
+
+
 func test_play_board_win_celebration_respects_non_best_and_vibrate_flag() -> void:
 	var prev_neon := AppTheme.is_neon
 	AppTheme.is_neon = false
