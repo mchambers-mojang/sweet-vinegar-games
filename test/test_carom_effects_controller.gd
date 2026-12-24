@@ -116,3 +116,39 @@ func test_play_match_win_uses_camera_screen_shake() -> void:
 	effects.play_match_win(arena.south_goal.global_position)
 
 	assert_not_null(camera.get_node_or_null("ScreenShake"))
+
+
+func test_carom_fire_reload_impact_and_goal_play_semantic_cues() -> void:
+	var original_sound := PlatformSettings.sound_enabled
+	PlatformSettings.sound_enabled = true
+	FeedbackManager._last_played.clear()
+	var arena := ArenaScene.instantiate() as CaromArena
+	add_child_autofree(arena)
+	arena.reparent(get_tree().root)
+	var original_scene := get_tree().current_scene
+	get_tree().current_scene = arena
+	var effects := CaromEffectsController.new()
+	arena.add_child(effects)
+	var turret := TurretScene.instantiate() as CaromTurret
+	arena.get_node("Actors").add_child(turret)
+	await get_tree().process_frame
+	effects.register_turret(turret)
+	effects.register_turret(turret)
+	assert_true(turret.try_fire())
+	assert_has(FeedbackManager._last_played, &"shot")
+	var projectile := _find_projectile(arena)
+	assert_not_null(projectile)
+	if projectile != null:
+		projectile.impact_occurred.emit(Vector3.ZERO, true)
+		assert_has(FeedbackManager._last_played, &"impact")
+		projectile.impact_occurred.emit(Vector3.ZERO, false)
+		assert_has(FeedbackManager._last_played, &"wall")
+		projectile.queue_free()
+	turret.start_reload()
+	assert_has(FeedbackManager._last_played, &"reload")
+	turret.reload_completed.emit()
+	assert_has(FeedbackManager._last_played, &"select")
+	effects.play_goal_scored(Vector3.ZERO)
+	assert_has(FeedbackManager._last_played, &"goal")
+	PlatformSettings.sound_enabled = original_sound
+	get_tree().current_scene = original_scene

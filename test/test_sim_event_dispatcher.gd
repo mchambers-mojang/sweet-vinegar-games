@@ -112,6 +112,21 @@ func test_dispatch_empty_zone_events_is_safe() -> void:
 # 5. Collision events for unknown body are silently skipped
 # ---------------------------------------------------------------------------
 
+func test_puck_contacts_are_audible_once_without_duplicating_projectile_hits() -> void:
+	var dispatcher := DispatcherScript.new()
+	watch_signals(dispatcher)
+	var pucks: Array[int] = [1, 2]
+	dispatcher.dispatch_collision_events([
+		{body_id = 1, other_id = 2},
+		{body_id = 2, other_id = 1},
+		{body_id = 1, other_id = -1},
+		{body_id = 2, other_id = 99},
+	], pucks, {})
+	assert_signal_emit_count(dispatcher, "puck_contact", 2)
+	assert_eq(get_signal_parameters(dispatcher, "puck_contact", 0), [true])
+	assert_eq(get_signal_parameters(dispatcher, "puck_contact", 1), [false])
+
+
 func test_dispatch_collision_events_skips_unknown_body() -> void:
 	var dispatcher := DispatcherScript.new()
 	var puck_body_ids: Array[int] = [1]

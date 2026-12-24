@@ -267,6 +267,7 @@ func _start_drag(index: int, screen_pos: Vector2) -> void:
 	DragEffect.suppress()
 
 	# Visual + haptic feedback on grab
+	_sound.play_select()
 	_haptic.vibrate_light()
 	if index < _tray_panels.size():
 		var panel := _tray_panels[index]
@@ -308,6 +309,7 @@ func _update_board_preview(screen_pos: Vector2) -> void:
 		return
 	# Only haptic if we've moved before (skip initial grab) and piece is on the board
 	if _drag_last_grid_pos != Vector2i(-999, -999) and grid_pos.x >= 0 and grid_pos.x < 9 and grid_pos.y >= 0 and grid_pos.y < 9:
+		_sound.play_pencil()
 		_haptic.vibrate_light()
 	_drag_last_grid_pos = grid_pos
 	board.show_preview(_drag_shape, grid_pos.x, grid_pos.y)
@@ -340,6 +342,7 @@ func _end_drag(screen_pos: Vector2) -> void:
 		var shape: Array = logic.available_blocks[_drag_block_index]
 		if shape.size() > 0:
 			logic.apply_rotation(_drag_block_index)
+			_sound.play_select()
 			var rotated_shape: Array = logic.available_blocks[_drag_block_index]
 			_recorder.record_input(elapsed_time, "piece_rotated", {
 				"tray_index": _drag_block_index,
@@ -439,7 +442,7 @@ func _end_drag(screen_pos: Vector2) -> void:
 					"combo": place_result.combo,
 					"bonus": place_result.combo_bonus,
 				})
-			_sound.play_win()
+			_sound.play_unit_complete()
 			_haptic.vibrate_medium()
 
 			# Show combo/multi-clear celebration text
@@ -467,7 +470,7 @@ func _end_drag(screen_pos: Vector2) -> void:
 			_update_undo_redo_buttons()
 			_save_current_state()
 	else:
-		# Invalid placement — do nothing
+		_sound.play_error()
 		_recorder.record_input(elapsed_time, "placement_rejected", {
 			"tray_index": _drag_block_index,
 			"grid_x": grid_pos.x,
@@ -504,6 +507,7 @@ func _pulse_board_for_combo(combo: int) -> void:
 
 func _handle_game_over() -> void:
 	logic.is_game_over = true
+	_sound.play_cue(&"loss")
 	# Leaderboard: submit final score (blockudoku has one board: standard, higher = better).
 	complete_session("game_over", logic.score, {
 		"turns": logic.turns,
@@ -694,6 +698,7 @@ func _on_undo_pressed() -> void:
 	var result := logic.undo()
 	if not result.success:
 		return
+	_sound.play_erase()
 	if not result.board_visual.is_empty():
 		board.set_state(result.board_visual)
 	if result.orchestrator_state.has("rng_state"):
@@ -708,6 +713,7 @@ func _on_redo_pressed() -> void:
 	var result := logic.redo()
 	if not result.success:
 		return
+	_sound.play_place()
 	if not result.board_visual.is_empty():
 		board.set_state(result.board_visual)
 	if result.orchestrator_state.has("rng_state"):

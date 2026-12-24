@@ -450,6 +450,7 @@ func _on_notes_pressed() -> void:
 	if _is_board_locked():
 		return
 	interaction.toggle_notes_mode()
+	_sound.play_select()
 	_sync_notes_button_ui()
 	_update_button_states()
 
@@ -463,6 +464,7 @@ func _on_hint_pressed() -> void:
 	if not result.success:
 		return
 
+	_sound.play_cue(&"hint")
 	interaction.clear_multi_selection()
 	interaction.set_selected_index(result.cell_index)
 	_recorder.record_input(elapsed_time, "hint_pressed", {"index": result.cell_index, "value": result.number})
@@ -492,6 +494,7 @@ func _on_erase_pressed() -> void:
 
 
 func _on_pause_pressed() -> void:
+	_sound.play_select()
 	is_paused = not is_paused
 	pause_button.text = "Resume" if is_paused else "Pause"
 	board.visible = not is_paused
@@ -535,6 +538,7 @@ func _on_undo_pressed() -> void:
 	_crash.register_user_action("sudoku_undo")
 	var result := logic.undo()
 	if result.success:
+		_sound.play_erase()
 		_sync_move_display(result)
 	interaction.clear_multi_selection()
 	_update_button_states()
@@ -552,6 +556,7 @@ func _on_redo_pressed() -> void:
 	_crash.register_user_action("sudoku_redo")
 	var result := logic.redo()
 	if result.success:
+		_sound.play_place()
 		_sync_move_display(result)
 	interaction.clear_multi_selection()
 	_update_button_states()
@@ -731,6 +736,9 @@ func _apply_interaction_result(res: SudokuInteraction.ActionResult) -> void:
 		_sound.play_pencil()
 	if res.play_erase_sound:
 		_sound.play_erase()
+	if not res.play_place_sound and not res.play_pencil_sound \
+			and not res.play_erase_sound and not res.play_error_feedback:
+		_sound.play_select()
 	if res.vibrate_light:
 		_haptic.vibrate_light()
 	if res.play_error_feedback:
@@ -747,6 +755,7 @@ func _apply_interaction_result(res: SudokuInteraction.ActionResult) -> void:
 		_update_button_states()
 
 	if res.game_failed:
+		_sound.play_cue(&"loss")
 		_can_continue_after_failure = false
 		_update_button_states()
 		_stats.set_counter("general", "current_win_streak", 0)

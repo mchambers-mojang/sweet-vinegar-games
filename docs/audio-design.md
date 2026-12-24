@@ -1,0 +1,75 @@
+# Collection audio
+
+The Collection uses an original, reusable tactile palette rather than runtime
+beeps: felt/glass taps, brushed pencil/erase textures, liquid Aquarium drops,
+muted mechanical Carom transients, and layered musical milestone chimes.
+There are no third-party recordings or asset-pack license requirements.
+
+## Loudness and repetition
+
+All 23 source WAVs are mono, 44.1 kHz, 16-bit PCM, normalized to **-18 dBFS RMS**
+(within 0.01 dB), with at least 1 dB of peak headroom and smooth, zero-valued
+boundaries. Godot imports/compresses them using its standard WAV importer.
+Do not enable importer normalization: it would undo the shared source level.
+
+`FeedbackManager.PROFILES` supplies the intentional playback hierarchy, keeping
+the existing restrained overall level: selections, notes, wall ticks and
+rapid shots are very quiet; placements and errors are intermediate; goals,
+completion and wins are fuller. Errors are soft, low-register corrections,
+not harsh buzzers. Longer events feel bigger through layering and duration,
+not just gain. There is no new volume setting or change to the saved Sound
+effects toggle (including its default).
+
+Repeated textures alternate between two source takes and use bounded pitch
+variation with no immediately repeated pitch. Musical wins/losses retain their
+tuning; smaller musical cues vary only slightly. A dedicated RNG never touches
+gameplay randomness. Per-cue minimum intervals coalesce rapid strokes/collisions
+without delaying input. Twelve pooled voices reuse cached streams, and quiet
+input cannot steal a goal or completion voice. Muting stops active sounds on
+the next process frame, including an in-flight celebration.
+All voices feed the SFX bus through a -1 dB hard safety limiter so overlapping
+events cannot overload the output.
+
+## Coverage and reuse
+
+| Interaction | Feedback |
+|---|---|
+| Hub, menus, settings, dialogs, replay controls | Shared quiet button/select cue; user-operated sliders and option selections also tick |
+| Sudoku | Selection, number/color/note input, erase, undo/redo, hints, rejection, unit completion, win/failure |
+| Shikaku | Quiet changing drag dimensions, placement, rejection, rectangle removal, undo/redo, hints, completion |
+| Crown Grid | Inspect/select, crown placement, mark/erase strokes, rejection, undo/redo, hints, completion |
+| Eclipse Grid | Glyph placement/removal, strict rejection, undo/redo, hints, completion |
+| Number Path | Drag selection, accepted path steps, truncation, contradiction, undo/redo, hints, completion |
+| Akari | Bulbs, exclusion marks, erase, conflicts, undo/redo, hints, completion |
+| Aquarium | Reusable liquid placement/level-change cue, including undo/redo, plus completion |
+| Blockudoku | Grab, quiet grid preview, rotation, placement/rejection, undo/redo, smaller clear chime, game-over cadence |
+| Carom, offline and online | Shots, projectile and puck collisions, reload start/ready, goals, win/loss and opponent-forfeit win |
+| Achievements | Completion chime when the toast appears |
+
+Generic UI feedback is deferred until gameplay handlers run; if that input
+already produced a semantic cue, the extra button tick is suppressed. Setting
+a toggle programmatically does not click. Native button activation preserves
+scroll-drag cancellation. Replay adapters remain silent during playback/seek;
+the replay's actual UI controls still sound. Continuous aim, scrolling, timers,
+and animations are deliberately silent rather than adding an ambient drone.
+Carom sound observes presentation events, never changes the deterministic Sim,
+and deduplicates puck-puck collision pairs and projectile-puck mirror events.
+
+## Maintaining the palette
+
+Rebuild or verify from the repository root using only Python's standard library:
+
+```powershell
+python tools\audio\generate.py
+python tools\audio\generate.py --check
+```
+
+Commit regenerated WAVs with any generator changes. `--check` verifies exact PCM,
+format, matched RMS, peak headroom and click-free boundaries. Run Godot
+`--headless --import` before tests in a fresh checkout. Focused sound regression:
+
+```powershell
+C:\Godot\Godot_v4.6.3-stable_win64_console.exe --headless -s res://addons/gut/gut_cmdln.gd -gconfig= -gtest=res://test/test_feedback_manager.gd -gexit
+```
+
+Use an isolated `APPDATA` for Godot runs as described in `architecture.md`.

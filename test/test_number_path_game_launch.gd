@@ -54,6 +54,8 @@ func test_slow_expert_seed_falls_back_to_playable_board() -> void:
 
 func test_progress_tracks_drag_backtracking_and_undo() -> void:
 	var screen := GAME_SCENE.instantiate()
+	var sound := preload("res://test/test_game_screen.gd").MockSound.new()
+	screen._sound = sound
 	screen._suppress_auto_resume = true
 	add_child_autofree(screen)
 	var puzzle := NumberPathGenerator.generate(NumberPathLogic.TIER_EASY, FAST_LAUNCH_SEED)
@@ -64,7 +66,10 @@ func test_progress_tracks_drag_backtracking_and_undo() -> void:
 	screen.board.path_cell_entered.emit(model.solution_path[1])
 	screen.board.path_cell_entered.emit(model.solution_path[2])
 	assert_eq(meter.value, 3.0)
+	assert_eq(sound.calls, ["play_pencil", "play_pencil"])
 	screen.board.path_cell_entered.emit(model.solution_path[1])
 	assert_eq(meter.value, 2.0)
+	assert_eq(sound.calls.back(), "play_erase")
 	screen.undo_button.pressed.emit()
 	assert_eq(meter.value, 3.0)
+	assert_eq(sound.calls.back(), "play_erase")

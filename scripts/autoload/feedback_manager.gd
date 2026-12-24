@@ -1,106 +1,211 @@
 extends Node
 
-## Unified feedback autoload — merges SoundManager (procedural audio) and
-## HapticManager (touch vibration) into a single module.
-## Internal seams are preserved: sound logic is in the Sound section,
-## haptic logic is in the Haptic section, for independent unit testing.
+## Shared, cached sound palette and touch vibration. See docs/audio-design.md.
 
 
 # ============================================================
-# Sound (previously SoundManager)
+# Sound
 # ============================================================
 
 var _players: Array[AudioStreamPlayer] = []
-const POOL_SIZE := 4
-const SAMPLE_RATE := 22050
+const POOL_SIZE := 12
+const SAMPLE_RATE := 44100
+const SOUNDS := {
+	&"select": [preload("res://assets/audio/select_1.wav"), preload("res://assets/audio/select_2.wav")],
+	&"place": [preload("res://assets/audio/place_1.wav"), preload("res://assets/audio/place_2.wav")],
+	&"pencil": [preload("res://assets/audio/pencil_1.wav"), preload("res://assets/audio/pencil_2.wav")],
+	&"erase": [preload("res://assets/audio/erase_1.wav"), preload("res://assets/audio/erase_2.wav")],
+	&"error": [preload("res://assets/audio/error_1.wav")],
+	&"unit_complete": [preload("res://assets/audio/unit_complete_1.wav")],
+	&"hint": [preload("res://assets/audio/hint_1.wav")],
+	&"win": [preload("res://assets/audio/win_1.wav")],
+	&"shot": [preload("res://assets/audio/shot_1.wav"), preload("res://assets/audio/shot_2.wav")],
+	&"impact": [preload("res://assets/audio/impact_1.wav"), preload("res://assets/audio/impact_2.wav")],
+	&"wall": [preload("res://assets/audio/wall_1.wav"), preload("res://assets/audio/wall_2.wav")],
+	&"reload": [preload("res://assets/audio/reload_1.wav")],
+	&"goal": [preload("res://assets/audio/goal_1.wav")],
+	&"loss": [preload("res://assets/audio/loss_1.wav")],
+	&"water": [preload("res://assets/audio/water_1.wav"), preload("res://assets/audio/water_2.wav")],
+}
+# Gain, pitch spread, minimum interval (ms), priority. All sources are -18 dBFS RMS.
+const PROFILES := {
+	&"select": [-20.0, 0.055, 45, 0],
+	&"place": [-12.0, 0.045, 30, 1],
+	&"pencil": [-19.0, 0.07, 40, 0],
+	&"erase": [-16.0, 0.06, 45, 1],
+	&"error": [-12.0, 0.025, 180, 2],
+	&"unit_complete": [-10.0, 0.015, 120, 2],
+	&"hint": [-11.0, 0.015, 120, 2],
+	&"win": [-8.0, 0.0, 600, 3],
+	&"shot": [-19.0, 0.08, 45, 0],
+	&"impact": [-18.0, 0.10, 65, 1],
+	&"wall": [-24.0, 0.12, 90, 0],
+	&"reload": [-18.0, 0.035, 100, 1],
+	&"goal": [-10.0, 0.015, 250, 2],
+	&"loss": [-11.0, 0.0, 600, 3],
+	&"water": [-15.0, 0.06, 45, 1],
+}
+
+var _rng := RandomNumberGenerator.new()
+var _last_played: Dictionary = {}
+var _last_variant: Dictionary = {}
+var _last_pitch: Dictionary = {}
+var _priorities: Array[int] = []
+var _started: Array[int] = []
+var _last_sound_frame: int = -1
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_rng.randomize()
 	for i in POOL_SIZE:
 		var player := AudioStreamPlayer.new()
-		player.bus = "Master"
+		player.bus = "SFX"
 		add_child(player)
 		_players.append(player)
+		_priorities.append(-1)
+		_started.append(0)
+	get_tree().node_added.connect(_on_node_added)
+	_bind_existing_controls(get_tree().root)
 
 
-func _get_player() -> AudioStreamPlayer:
-	for player in _players:
-		if not player.playing:
-			return player
-	return _players[0]
+func _process(_delta: float) -> void:
+	if not PlatformSettings.sound_enabled:
+		for player in _players:
+			if player.playing:
+				player.stop()
+
+
+func _get_player(priority: int) -> AudioStreamPlayer:
+	var candidate := -1
+	for i in _players.size():
+		if not _players[i].playing:
+			return _players[i]
+		if _priorities[i] > priority:
+			continue
+		if candidate < 0 or _priorities[i] < _priorities[candidate] \
+				or (_priorities[i] == _priorities[candidate] and _started[i] < _started[candidate]):
+			candidate = i
+	return _players[candidate] if candidate >= 0 else null
+
+
+func play_cue(cue: StringName) -> void:
+	if not SOUNDS.has(cue):
+		push_error("FeedbackManager: unknown sound cue '%s'" % cue)
+		return
+	if not PlatformSettings.sound_enabled or _players.is_empty():
+		return
+	var profile: Array = PROFILES[cue]
+	var now := _now_msec()
+	if _last_played.has(cue) and now - int(_last_played[cue]) < int(profile[2]):
+		return
+	var player := _get_player(int(profile[3]))
+	if player == null:
+		return  # The voice budget is occupied by more important feedback.
+	var variants: Array = SOUNDS[cue]
+	var variant := _rng.randi_range(0, variants.size() - 1)
+	if variants.size() > 1 and variant == int(_last_variant.get(cue, -1)):
+		variant = (variant + 1) % variants.size()
+	var spread := float(profile[1])
+	var pitch := _rng.randf_range(1.0 - spread, 1.0 + spread)
+	if spread > 0.0 and absf(pitch - float(_last_pitch.get(cue, 0.0))) < spread * 0.2:
+		pitch = 1.0 + spread if pitch <= 1.0 else 1.0 - spread
+	player.stop()
+	player.stream = variants[variant]
+	player.volume_db = float(profile[0])
+	player.pitch_scale = pitch
+	player.play()
+	var slot := _players.find(player)
+	_priorities[slot] = int(profile[3])
+	_started[slot] = now
+	_last_played[cue] = now
+	_last_variant[cue] = variant
+	_last_pitch[cue] = pitch
+	_last_sound_frame = Engine.get_process_frames()
+
+
+func _bind_existing_controls(node: Node) -> void:
+	_bind_control(node)
+	for child in node.get_children():
+		_bind_existing_controls(child)
+
+
+func _on_node_added(node: Node) -> void:
+	if node is BaseButton or node is Slider:
+		_bind_added_control.call_deferred(weakref(node))
+
+
+func _bind_added_control(reference: WeakRef) -> void:
+	var node := reference.get_ref() as Node
+	if node != null:
+		_bind_control(node)
+
+
+func _bind_control(node: Node) -> void:
+	if not is_instance_valid(node):
+		return
+	if node is BaseButton and not node.pressed.is_connected(_queue_ui_sound):
+		node.pressed.connect(_queue_ui_sound)
+	if node is OptionButton and not node.item_selected.is_connected(_on_item_selected):
+		node.item_selected.connect(_on_item_selected)
+	if node is Slider and not node.gui_input.is_connected(_on_slider_input.bind(node)):
+		node.gui_input.connect(_on_slider_input.bind(node))
+
+
+func _on_item_selected(_index: int) -> void:
+	_queue_ui_sound()
+
+
+func _on_slider_input(event: InputEvent, slider: Slider) -> void:
+	if not slider.editable:
+		return
+	var pointer_press: bool = event is InputEventMouseButton and event.pressed \
+			and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]
+	var pointer_drag: bool = event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT
+	var touch: bool = event is InputEventScreenDrag or (event is InputEventScreenTouch and event.pressed)
+	var keyboard := event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right") \
+			or event.is_action_pressed("ui_up") or event.is_action_pressed("ui_down") \
+			or event.is_action_pressed("ui_home") or event.is_action_pressed("ui_end")
+	if pointer_press or pointer_drag or touch or keyboard:
+		_queue_ui_sound()
+
+
+func _queue_ui_sound() -> void:
+	_play_ui_sound.call_deferred(Engine.get_process_frames())
+
+
+func _play_ui_sound(input_frame: int) -> void:
+	# Gameplay feedback wins over the generic button cue, including keyboard actions.
+	if _last_sound_frame < input_frame:
+		play_select()
 
 
 func play_place() -> void:
-	if not PlatformSettings.sound_enabled:
-		return
-	_play_tone(800.0, 0.06, -12.0)
+	play_cue(&"place")
 
 
 func play_pencil() -> void:
-	if not PlatformSettings.sound_enabled:
-		return
-	_play_tone(1200.0, 0.03, -18.0)
+	play_cue(&"pencil")
 
 
 func play_erase() -> void:
-	if not PlatformSettings.sound_enabled:
-		return
-	_play_tone(400.0, 0.08, -14.0)
+	play_cue(&"erase")
 
 
 func play_error() -> void:
-	if not PlatformSettings.sound_enabled:
-		return
-	_play_tone(200.0, 0.15, -10.0)
+	play_cue(&"error")
 
 
 func play_select() -> void:
-	if not PlatformSettings.sound_enabled:
-		return
-	_play_tone(600.0, 0.03, -20.0)
+	play_cue(&"select")
 
 
 func play_win() -> void:
-	if not PlatformSettings.sound_enabled:
-		return
-	# Rising arpeggio
-	_play_tone(523.0, 0.12, -10.0)  # C5
-	var t := create_tween()
-	t.tween_callback(func() -> void: _play_tone(659.0, 0.12, -10.0)).set_delay(0.12)  # E5
-	t.tween_callback(func() -> void: _play_tone(784.0, 0.12, -10.0)).set_delay(0.12)  # G5
-	t.tween_callback(func() -> void: _play_tone(1047.0, 0.2, -8.0)).set_delay(0.12)   # C6
+	play_cue(&"win")
 
 
 func play_unit_complete() -> void:
-	if not PlatformSettings.sound_enabled:
-		return
-	_play_tone(880.0, 0.08, -14.0)
-
-
-func _play_tone(frequency: float, duration: float, volume_db: float) -> void:
-	var sample_count := int(SAMPLE_RATE * duration)
-	var audio := AudioStreamWAV.new()
-	audio.mix_rate = SAMPLE_RATE
-	audio.format = AudioStreamWAV.FORMAT_8_BITS
-	audio.stereo = false
-
-	var data := PackedByteArray()
-	data.resize(sample_count)
-
-	for i in sample_count:
-		var t := float(i) / SAMPLE_RATE
-		var envelope := 1.0 - (float(i) / sample_count)  # Linear fade out
-		envelope *= envelope  # Exponential decay
-		var sample := sin(t * frequency * TAU) * envelope
-		# Convert to 8-bit unsigned (0-255, 128 = center)
-		data[i] = int(clampf(sample * 80.0 + 128.0, 0.0, 255.0))
-
-	audio.data = data
-
-	var player := _get_player()
-	player.stream = audio
-	player.volume_db = volume_db
-	player.play()
+	play_cue(&"unit_complete")
 
 
 # ============================================================
