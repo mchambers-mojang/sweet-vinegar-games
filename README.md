@@ -50,7 +50,7 @@ A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into 
 
 ## Platform Features
 
-- **Themes** — Light, Dark, Neon, and a custom theme editor
+- **Themes** — System, Light, Dark, Neon, and custom palettes. In Settings → Appearance → Customize palette, preview clues, moves, hints and errors, check contrast, or start with Blue & gold. Choose **Apply & save** to use the palette.
 - **Replays** — Input-based recording with scrubbing and playback for all games
 - **Achievements** — Cross-game achievement system with per-game milestones
 - **Haptics & Effects** — Toggle screen shake, particles and device haptics. Turn off **Settings → Effects → Touch ripples** to hide the water effect and trail while dragging without changing particle effects.

@@ -48,7 +48,11 @@ func _draw() -> void:
 	var sun: Color = LANDSCAPES[mode][1]
 	var sky: Color = LANDSCAPES[mode][2]
 	if mode == "custom":
-		sky = AppTheme.palette.get_active_custom_palette().get("accent", sky)
+		var colors := AppTheme.palette.get_active_custom_palette()
+		if not colors.is_empty():
+			base = colors.bg.clamp()
+			sky = colors.accent.clamp()
+			sun = colors.secondary.clamp()
 	var bounds := Rect2(Vector2.ZERO, art)
 	draw_style_box(MenuStyle.panel(base, 12), bounds)
 	# Leave the rounded top and bottom of the base visible behind the ridges.

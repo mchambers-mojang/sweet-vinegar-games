@@ -379,14 +379,18 @@ func _draw() -> void:
 		_draw_block(bounds, side, rect_colors[i], rect_is_wrong[i])
 	if _dragging:
 		var preview := Rect2(origin + Vector2(_drag_preview.position) * side, Vector2(_drag_preview.size) * side)
-		var outline := MenuStyle.panel(Color("6bfceb50"), roundi(side * 0.12), Color("98fff1"))
+		var outline := MenuStyle.panel(AppTheme.custom_color("text_secondary", Color("6bfceb50")),
+				roundi(side * 0.12), AppTheme.custom_color("text_secondary", Color("98fff1")))
 		outline.set_border_width_all(2)
 		draw_style_box(outline, preview.grow(-1))
 	for pos: Vector2i in anchors:
 		var anchor: Dictionary = anchors[pos]
 		var area := int(anchor.get("area", 0))
 		var shape := int(anchor.get("shape", ShikakuLogic.SHAPE_ABSENT))
-		var ink := Color("08223c") if _find_rect_at(pos) >= 0 else Color.WHITE
+		var index := _find_rect_at(pos)
+		var ink := Color("08223c") if index >= 0 else AppTheme.custom_color("text_primary", Color.WHITE)
+		if index >= 0 and rect_is_wrong[index] and AppTheme.palette.is_custom():
+			ink = MenuStyle.on_accent(AppTheme.get_color("text_error").clamp())
 		var center := origin + (Vector2(pos) + Vector2.ONE * 0.5) * side
 		var both := area > 0 and shape != ShikakuLogic.SHAPE_ABSENT
 		if area > 0:
@@ -399,7 +403,7 @@ func _draw() -> void:
 
 func _draw_block(bounds: Rect2, side: float, color: Color, wrong: bool) -> void:
 	var block := bounds.grow(-maxf(1.3, side * 0.035))
-	var fill := ERROR_COLOR if wrong else color
+	var fill := AppTheme.custom_color("text_error", ERROR_COLOR) if wrong else color
 	if AppTheme.is_neon and not wrong:
 		fill.s = minf(1.0, fill.s * 1.42)
 	var box := MenuStyle.panel(fill, roundi(side * 0.12), fill.lightened(0.65))
@@ -417,10 +421,11 @@ func _draw_block(bounds: Rect2, side: float, color: Color, wrong: bool) -> void:
 		var y := bounds.position.y + i * side
 		draw_line(Vector2(block.position.x, y), Vector2(block.end.x, y), Color("0f304633"))
 	if wrong:
+		var stripe := MenuStyle.on_accent(fill) if AppTheme.palette.is_custom() else Color("991337")
 		var x := block.position.x + side * 0.08
 		while x < block.end.x - side * 0.15:
 			var start := Vector2(x, block.position.y + side * 0.15)
-			draw_line(start, start + Vector2(0.11, -0.11) * side, Color("991337"), side * 0.07, true)
+			draw_line(start, start + Vector2(0.11, -0.11) * side, stripe, side * 0.07, true)
 			x += side * 0.24
 
 

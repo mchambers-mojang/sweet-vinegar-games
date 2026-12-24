@@ -484,11 +484,13 @@ func _draw() -> void:
 
 	if preview_cells.is_empty() or preview_valid:
 		return
-	var outline := MenuStyle.panel(Color("9f1537bd"), roundi(side * 0.15), Color("ff8796"))
+	var fill := AppTheme.custom_color("text_error", Color("9f1537bd"))
+	var rim := AppTheme.custom_color("text_error", Color("ff8796"))
+	var outline := MenuStyle.panel(fill, roundi(side * 0.15), rim)
 	outline.set_border_width_all(maxi(2, roundi(side * 0.05)))
 	for pos in preview_cells:
 		if pos.x < 0 or pos.x >= GRID_SIZE or pos.y < 0 or pos.y >= GRID_SIZE:
 			continue
 		var rect := get_cell_screen_rect(pos.x, pos.y).grow(-side * 0.025)
 		draw_style_box(outline, rect)
-		_draw_mark(rect.get_center(), side, Color.WHITE)
+		_draw_mark(rect.get_center(), side, MenuStyle.on_accent(fill) if AppTheme.palette.is_custom() else Color.WHITE)

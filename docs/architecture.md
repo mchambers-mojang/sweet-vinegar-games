@@ -83,11 +83,15 @@ Carom uses the shared Game Menu without saves or statistics. Rapid taps on the H
 
 Replays, Achievements, Settings, Statistics and Leaderboard use `CollectionPage` for safe margins, a fixed header, optional `HubTabs` and one or two columns. Statistics reflows its cards on wide screens. Leaderboard keeps the mode picker and the player's rank outside the scroller when the player isn't in the top ten. `menu_scroll.gd` keeps scrolling vertical. Inside the scroller, set interactive buttons and wrapping panels to `MOUSE_FILTER_PASS` so drags reach it, and disable mouse input on decoration.
 
+Settings and the palette editor share `scripts/menu/settings_page.gd` for cards, rows and fields. The editor previews a draft with `ThemePalette.build_custom()` and flags swatches below 4.5:1 against the background before bloom. Only **Apply & save** switches to the draft. Custom palettes retain the neon-style controls, but `AppTheme.uses_glow()` disables bloom on light backgrounds.
+
 `GameDialog` shares the game cover, palette and scrolling behavior between How to Play, completion and Sudoku's Game Over. Pass the registry ID separately from the help topic so variant guides use their parent game's artwork. The body scrolls independently of the dialog actions.
 
 ### Puzzle screens
 
 `glass_puzzle.tscn` and `scripts/ui/puzzle_layout.gd` share the header, progress strip, and action deck. In Neon and custom themes, gameplay uses the palette's primary color for controls and secondary color for hints. The illustrated menus keep their quieter styling. `GlassBoard` frames the game-specific surfaces and uses the same `grid_rect()` for drawing, touch input, and replay previews.
+
+For a game-specific cue, `AppTheme.custom_color(role, fallback)` preserves the original color in built-in themes and uses the custom hue with the fallback's opacity otherwise. Use `text_primary` for clues, `text_secondary` for moves and hints, and `text_error` for conflicts. Pass the same role to `%Layout.set_status(message, role)` so the message follows theme changes; omit it for ordinary instructions. Keep non-color cues such as stripes, symbols and double rings, and preserve distinct region and piece colors.
 
 Blockudoku uses `blockudoku_glass.gdshader` for the Pinpoints board, Tube pieces, and three independent tray controls. Adjacent occupied cells with the same saved color share an outline. A valid drop preview is translucent in the shader input only, so it stays separate from matching pieces and never enters saves or replays.
 
