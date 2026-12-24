@@ -35,7 +35,11 @@ sweet-vinegar-games/
 └── test/                 # GUT unit and integration tests (test_*.gd)
 ```
 
-Each puzzle Game (`sudoku`, `shikaku`, `blockudoku`, `crown_grid`, `eclipse_grid`, `number_path`, `akari`, `aquarium`, `domino_weave`, `charge_grid`) is colocated inside `scripts/<game>/` — including its save and replay adapters — and follows uniform naming (`scenes/<game>_{menu,game,stats}.tscn` and `scripts/<game>/<game>_menu.gd`). `carom/` is a standalone 3D Game directory whose deterministic rollback Sim (`carom/scripts/sim/` & `carom/scripts/netcode/`) uses pure fixed-point math without Godot scene-tree dependencies per `docs/adr/0001-custom-deterministic-physics-for-multiplayer.md`.
+Each puzzle Game (`sudoku`, `shikaku`, `blockudoku`, `crown_grid`, `eclipse_grid`, `number_path`, `akari`, `aquarium`, `domino_weave`, `charge_grid`, `bridges`, `slitherlink`, `skyscrapers`) is colocated inside `scripts/<game>/` — including its save and replay adapters — and follows uniform naming (`scenes/<game>_{menu,game,stats}.tscn` and `scripts/<game>/<game>_menu.gd`). `carom/` is a standalone 3D Game directory whose deterministic rollback Sim (`carom/scripts/sim/` & `carom/scripts/netcode/`) uses pure fixed-point math without Godot scene-tree dependencies per `docs/adr/0001-custom-deterministic-physics-for-multiplayer.md`.
+
+Bridges, Slitherlink and Skyscrapers share `DeductionPuzzle` for single-index edits, hints and history, and `DeductionGameScreen` for timed Starter and Challenge sessions. Their `DeductionBoard` controls emit move requests; only the model applies edits. `deduction_puzzle.tscn` extends the glass layout with an undoable Reset that keeps the timer running.
+
+Each generator uses a seeded local RNG and checks for one solution from the clues. Bridges constrains the capacity of each route and checks network connectivity. Slitherlink propagates cell and dot constraints and verifies a single nonempty loop. Skyscrapers intersects the permitted row and column permutations. Saves and [replays](replay-system.md) keep the clues and edit history, not a trusted solution.
 
 Charge Grid uses three rectangular circuits. A route exists if the remaining tiles can be split into two sets, each connected to its battery and totaling that battery's remaining capacity. Merging leaves toward their battery gives a legal move order. Different orders can solve the same board.
 
@@ -112,20 +116,57 @@ Tune the shader's **Tube** group on a 0–100 scale: `rim`, `glow`, `seams`, `co
 
 ## Adding a New Game
 
-Follow this checklist when adding a new Game `<game>` to the Collection:
+Start with a playthrough for new mechanics. Once the design is agreed, choose **one** path using the [Game and Mode definitions](../CONTEXT.md#language), then complete the shared integration, accessibility and verification checks below. These are the defaults for Collection puzzles. Explain any intentionally unsupported capability rather than silently skipping it.
 
-1. **Create the package directory**: Put pure logic, puzzle generator, board control, menu script, game screen, and stats screen under `scripts/<game>/`. Keep logic and generation decoupled from scene-tree nodes so they unit-test cleanly.
-2. **Add scene constants**: Register `<GAME>_MENU`, `<GAME>_GAME`, and `<GAME>_STATS` in `scripts/scenes.gd`.
-3. **Create scenes**:
-   - Menu scene (`scenes/<game>_menu.tscn`) inheriting `scenes/components/base_menu.tscn` with a script extending `GameMenu` and a `MenuConfig` resource (`assets/menu/<game>_menu.tres`). Set `Illustration`'s `motif`, optional `scenery` and `night` color, and the `Description` label. Keep `MenuChoices.labels` in the same order as `option_values` and `leaderboard_modes`.
-   - Game screen (`scenes/<game>_game.tscn`) extending `GameScreen`, using `AsyncPuzzleGenerator` if generation runs on a worker thread, and calling `begin_session()`, `complete_session()`, `show_completion_dialog()`, plus `record_timed_win()` / `play_board_win_celebration()` / `toggle_pause_ui()` for timed puzzles.
-   - Stats scene (`scenes/<game>_stats.tscn`) inheriting `scenes/components/base_stats.tscn` with a script extending `GameStatsScreen` (no `TopBar/Title` node override needed; `_get_display_name()` sets `%Title` automatically).
-4. **Add colocated adapters** (when supported):
-   - `scripts/<game>/<game>_save_adapter.gd` extending `GameSaveAdapter` (schema validation + migration).
-   - `scripts/<game>/<game>_replay_adapter.gd` extending `GameReplayAdapter` (`setup_playback`, `apply_frame`, `reset_to_state`). Override `show_saved_board()` if the Hub preview needs moves not represented by the replay's initial state.
-5. **Register in `GameRegistry`**: Create `assets/menu/<game>_entry.tres` (`GameEntry`) referencing the shared `menu_config`, adapter scripts, and text-free `cover` texture under `assets/menu/gallery/`. For resumable Games, supply a `banner` with a dark left gradient and the illustration on the right, and set `accent` for the Resume button. Games without a `MenuConfig` can specify `menu_scene_path` directly. Add the entry to `GameRegistry.ENTRIES` in `scripts/menu/game_registry.gd`.
-6. **Register per-Game rules (if any)**: Add a `register_rule_schema(...)` declaration in `scripts/autoload/game_rules_registry.gd` with the Game's rule descriptors and scene paths so `SettingsScreen` renders them automatically.
-7. **Add tests**: Add `test/test_<game>*.gd` covering logic, save adapter validation, replay adapter playback, and stats/menu wiring.
+### Prototype playthrough
+
+For a new Game or a Mode that changes rules or controls, let the player try it **inside the GitHub Copilot app before implementing it in Godot**. Skip this step for an already approved prototype, an explicit request to go straight to implementation, or a size or difficulty change that keeps the same mechanics.
+
+- [ ] Build a small, self-contained HTML prototype in the session's artifacts folder, outside the shipping project. Include a short explanation, a solvable starter board, real moves and feedback, a win state and restart. Add a harder example when difficulty matters. Keep state in memory; no Platform wiring yet.
+- [ ] Open it in the app's **browser canvas**. Play through to completion using the visible controls, check mouse and touch interactions at phone width, then reset it and leave it open for the player. If the canvas is unavailable, provide the playable HTML and explain how to open it locally.
+- [ ] **Stop for the player's verdict.** Iterate in the preview until the user asks to proceed. A successful agent playthrough is not player approval. Carry the agreed rules, controls and example boards into the native implementation and its tests, not the browser code. The preview does not replace Godot accessibility checks.
+
+### New Game in the Hub
+
+Example: [Charge Grid](../scripts/charge_grid/). Use one stable `snake_case` ID across resources, screens, adapters, events and storage.
+
+- [ ] Put the board, scripts and scene-tree-independent logic, generator and solver (as needed) in `scripts/<game>/`. Register `Scenes.<GAME>_MENU`, `_GAME` and `_STATS` in `scripts/scenes.gd` for `scenes/<game>_{menu,game,stats}.tscn`.
+- [ ] Inherit `scenes/components/base_menu.tscn` with a `GameMenu` script and `assets/menu/<game>_menu.tres` (`MenuConfig`). Set routes, display name, help, options and abandon counters. Set the illustration's `motif`, optional `scenery` and `night` color, and `Description`.
+- [ ] Use `glass_puzzle.tscn` with `GameScreen` for play and `base_stats.tscn` with `GameStatsScreen` for statistics. Implement the identity, return path and stats hooks; `_get_display_name()` supplies the heading.
+- [ ] Create `assets/menu/<game>_entry.tres` (`GameEntry`) and add it to `GameRegistry.ENTRIES` in `scripts/menu/game_registry.gd`. Reference the same `MenuConfig` as the menu, the adapters and a text-free `cover` under `assets/menu/gallery/`. For Resume, set `accent` and a `banner` with a dark left gradient and artwork on the right.
+- [ ] Check the card appears once in both fresh and customized Hub orders. The Hub and replay browser/player read the registry; don't add parallel lists. A direct route may use `menu_scene_path` without a config. A non-saving menu sets `has_save_support = false`; no stats means an empty `stats_scene_path`.
+
+### New Mode in an existing Game
+
+Example: [Double Crown](../scripts/crown_grid/crown_grid_menu.gd). Keep the parent Game ID, Hub entry, scenes, save slot and adapters.
+
+- [ ] Extend the existing menu. Use `LaunchParams.option_value` for a tier or size; use `rule_set` for independent rule variants. Preserve old IDs and defaults. Validate supported combinations and restore the last valid selection via `PlatformSettings.get_section_value()` with a non-null default.
+- [ ] Carry the actual Mode through generation, play, Play Again, save, Resume, replay and history. Never infer it from a tier shared by two variants or the menu's current selection. Test legacy data missing the new field.
+- [ ] Decide which counters remain shared and which need distinct keys. For example, Double Crown shares overall wins but has separate best times, abandon counts, help and leaderboard modes. Account for the **saved** Mode when quitting or replacing a board.
+
+### Shared integration checks
+
+- [ ] **Launch and play:** Keep `MenuChoices` labels, option values and leaderboard modes aligned. An empty `option_values` uses the index. Exercise `launch(params: LaunchParams)` and `resume_game(data)` separately. For worker generation use `AsyncPuzzleGenerator`; handle cancellation, timeouts and leaving the screen without saving a partial board.
+- [ ] **Session:** Call `begin_session({}, seed)` for a new seeded board or `begin_session(saved_data)` on Resume. Emit `GameEvents.move_made` for accepted actions, save progress on Back, and finish once with `complete_session()` and `show_completion_dialog()`. Include Game and Mode in analytics and crash context. For timed puzzles reuse `record_timed_win()`, `play_board_win_celebration()` and `toggle_pause_ui()`.
+- [ ] **Persistence and replay:** Validate and migrate state in `<game>_save_adapter.gd` (`GameSaveAdapter`). Reject malformed or finished saves. Preserve the actual puzzle, rules and history needed to resume. In `<game>_replay_adapter.gd` (`GameReplayAdapter`), implement `setup_playback`, `apply_frame` and `reset_to_state`; override `show_saved_board()` when the initial state alone cannot show progress. Check both Resume previews, playback and backward seeking.
+- [ ] **Help and Settings:** Supply `assets/help/<topic>_help.tres` and verify the menu and active board show the right rules with the parent Game's artwork. For configurable rules, register descriptors, defaults and scene paths via `register_rule_schema()` in `scripts/autoload/game_rules_registry.gd`, not branches in `SettingsScreen`.
+- [ ] **Progress:** Match starts, completions, abandons, streaks, bests and history to the stats screen. Check `CATEGORY_ORDER` and `DEFINITIONS` in `scripts/achievements/achievement_catalog.gd`; use unique achievement IDs and trigger keys that the Game actually emits.
+- [ ] **Leaderboards:** For ranked choices, match the selected menu entry and `complete_session()` submission to `BOARD_CONFIG` in `server/signaling/db.ts`. Check units, sort direction and bounds in `server/signaling/server.test.ts`. Omit unranked choices from the picker and don't submit them.
+
+### Accessibility and player settings
+
+- [ ] **Apply palettes live.** Use `MenuStyle` and [shared puzzle styling](#puzzle-screens). Call `%Layout.apply_theme()` from `_apply_game_theme()`; refresh board drawings, shaders and visible messages on theme changes. Bind independent controls with `AppTheme.bind_theme_changed()`. Use `AppTheme.uses_glow()` for bloom, not `is_neon`: light custom palettes have Neon controls without glow.
+- [ ] **Make meaning independent of color.** Use `AppTheme.custom_color(role, fallback)` for authored cues: `text_primary` for clues, `text_secondary` for moves/hints, `text_error` for conflicts. Pass the same role to `%Layout.set_status()`. Pair color with symbols, patterns, outlines or text. Keep distinct pieces identifiable in monochrome and give icon-only controls accessible names.
+- [ ] **Respect player choices.** Check timer visibility, sound, haptics, screen shake, shockwaves, particles and touch ripples with each disabled in `PlatformSettings`. Use shared feedback helpers. Keep essential feedback available without sound, vibration or effects. Honor Game-specific legibility settings such as Number Path's high-contrast and large numbers.
+- [ ] **Verify the actual UI.** Check System, Light, Dark, Neon and **both light and dark custom backgrounds**. Change palettes via Settings mid-puzzle with a selection, hint or error visible; confirm the same board and tool return with updated colors. Inspect menus, dialogs, Resume and replay as well as the board. Check touch and mouse input, focus, small portrait and wide layouts.
+- [ ] **Check rendered contrast.** Follow [visual verification](visual-verification.md) on a populated board, including monochrome and the 4.5:1 text contrast target. The default scenario is Number Path and the built-in custom capture uses a dark background. Use the affected Game's scenario or inspect it directly. A headless run or a capture with zero measured regions does not verify contrast.
+
+### Verification and documentation
+
+- [ ] Add focused `test/test_<game>*.gd` coverage for rules, input, persistence, replay and completion. Exercise a palette switch with state on screen (see [Akari](../test/test_akari_game.gd)). For a Mode, prove the old behavior still works and no extra Hub entry appears.
+- [ ] The [shared integration tests](../test/test_logic_games_integration.gd) discover Hub entries and check menu wiring and shared puzzle palette roles. Extend explicit expectations for the new IDs, Mode mappings, adapters, help and achievement triggers. The generic checks cannot tell whether a tile launches the **right** rules or the board draws them legibly.
+- [ ] Run [GUT](#running-tests) and, for leaderboard changes, the signaling build and tests.
+- [ ] Update `README.md`, the relevant Game spec, and [replay documentation](replay-system.md) for changed rules or recording formats. Identify any unverified checks or deferred integration.
 
 ## Running Tests
 
@@ -148,7 +189,7 @@ try {
 }
 ```
 
-To run a single test script during iteration, pass `-gtest=res://test/test_<name>.gd` to `gut_cmdln.gd`.
+To run just the integration script during iteration, append `-gconfig= -gtest=res://test/test_logic_games_integration.gd -gexit` to the isolated `gut_cmdln.gd` command. Without `-gconfig=`, `.gutconfig.json` also selects the full test directory.
 
 For the signaling & leaderboard backend (`server/signaling/`):
 

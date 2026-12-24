@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Slitherlink"
+body = "Draw one continuous loop between the dots.\n\n• Tap an edge to cycle through line, X, and clear. Right-click to toggle an X. These notes are optional.\n• With the board focused, use Left and Right to select an edge and Space to change it.\n• Each number counts the lines around its square. A 3 needs three sides, a 0 needs none. Blank squares have no count.\n• An underline means the number matches. An ! means too many lines or too many X marks.\n• No branches, crossings or separate loops. Each dot must have either two lines or none. Check any circled dots.\n• Try a corner 3: both outside edges must be lines, or you could reach only two sides.\n• Hint adds or corrects one edge and rings it in gold. Undoing a hint still counts as using it."

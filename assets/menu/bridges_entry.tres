@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GameEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/menu/game_entry.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/bridges/bridges_save_adapter.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/bridges/bridges_replay_adapter.gd" id="3"]
+[ext_resource type="Resource" path="res://assets/menu/bridges_menu.tres" id="4"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/bridges.svg" id="5"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/bridges_banner.svg" id="6"]
+
+[resource]
+script = ExtResource("1")
+id = "bridges"
+title = "Bridges"
+menu_config = ExtResource("4")
+cover = ExtResource("5")
+banner = ExtResource("6")
+accent = Color(0.39, 0.96, 0.85, 1)
+save_adapter_script = ExtResource("2")
+replay_adapter_script = ExtResource("3")

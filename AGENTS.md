@@ -14,7 +14,11 @@ Single-context layout — one CONTEXT.md at the repo root. See `docs/agents/doma
 
 ### Codebase architecture
 
-High-level repo layout, authoritative Platform seams, "Adding a new Game" checklist, and headless GUT test commands live in `docs/architecture.md`.
+High-level repo layout, authoritative Platform seams, and headless GUT test commands live in `docs/architecture.md`.
+
+### Adding a Game or Mode
+
+Use the [add-game skill](.github/skills/add-game/SKILL.md) when prototyping, adding or integrating a Game, variant, difficulty, or board size. For new mechanics, start with a [playable prototype in the Copilot app](docs/architecture.md#prototype-playthrough) before building in Godot. Follow the [Game and Mode checklist](docs/architecture.md#adding-a-new-game), including accessibility and palette checks, even if skills are unavailable.
 
 ### Visual verification
 

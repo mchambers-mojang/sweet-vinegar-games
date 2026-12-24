@@ -1099,6 +1099,9 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'crown_grid:easy', 'crown_grid:medium', 'crown_grid:hard', 'crown_grid:expert',
     'crown_grid:double_easy', 'crown_grid:double_medium', 'crown_grid:double_hard',
     'charge_grid:easy', 'charge_grid:medium', 'charge_grid:hard',
+    'bridges:starter', 'bridges:challenge',
+    'slitherlink:starter', 'slitherlink:challenge',
+    'skyscrapers:starter', 'skyscrapers:challenge',
     'eclipse_grid:4', 'eclipse_grid:6', 'eclipse_grid:8', 'eclipse_grid:10',
     'number_path:easy', 'number_path:medium', 'number_path:hard', 'number_path:expert',
     'akari:5', 'akari:7', 'akari:9',
@@ -1179,6 +1182,18 @@ describe('Logic Games Integration — score submission', () => {
       expect(res.status).toBe(200);
       expect((res.body as Record<string, unknown>).accepted).toBe(true);
     }
+  });
+
+  test.each(['bridges', 'slitherlink', 'skyscrapers'])('separates %s difficulties and checks their time bounds', async game => {
+    const submit = (mode: string, value: number) => httpRequest({
+      method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game, mode, value },
+    });
+    expect((await submit('starter', 20)).body).toMatchObject({ accepted: true });
+    expect((await submit('challenge', 90)).body).toMatchObject({ accepted: true });
+    expect((await submit('starter', 30)).body).toMatchObject({ accepted: false, personal_best: 20 });
+    expect((await submit('challenge', 1)).status).toBe(400);
+    expect((await submit('starter', 3601)).status).toBe(400);
+    expect((await submit('expert', 120)).status).toBe(400);
   });
 
   test('keeps Double Crown times separate from Classic for the same player and tier', async () => {

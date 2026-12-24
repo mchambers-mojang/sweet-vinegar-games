@@ -482,6 +482,20 @@ func test_sudoku_stats_screen_renders_with_mock_stats() -> void:
 	assert_eq(_find_row_value(rows, "Completed"), "2")
 
 
+func test_deduction_statistics_keep_starter_and_challenge_times_separate() -> void:
+	var mock := MockStatsStore.new()
+	mock.record("bridges", {"tier": 0, "time": 40.0})
+	mock.record("bridges", {"tier": 1, "time": 90.0})
+	mock.record("bridges", {"tier": 0, "time": 50.0})
+	var screen := load(Scenes.BRIDGES_STATS).instantiate() as GameStatsScreen
+	screen._stats = mock
+	add_child_autofree(screen)
+	assert_eq(_collect_headers(screen.columns), ["Overall", "Starter", "Challenge"])
+	var rows := _collect_stat_rows(screen.columns)
+	assert_eq(_find_row_value(rows, "Average Time"), "00:45.00")
+	assert_has(rows, ["Average Time", "01:30.00"])
+
+
 func test_all_packed_stats_scenes_set_title_label_from_display_name() -> void:
 	var expected := {
 		Scenes.SUDOKU_STATS: "Sudoku Statistics",
@@ -494,6 +508,9 @@ func test_all_packed_stats_scenes_set_title_label_from_display_name() -> void:
 		Scenes.AQUARIUM_STATS: "Aquarium Statistics",
 		Scenes.DOMINO_WEAVE_STATS: "Domino Weave Statistics",
 		Scenes.CHARGE_GRID_STATS: "Charge Grid Statistics",
+		Scenes.BRIDGES_STATS: "Bridges Statistics",
+		Scenes.SLITHERLINK_STATS: "Slitherlink Statistics",
+		Scenes.SKYSCRAPERS_STATS: "Skyscrapers Statistics",
 	}
 	for scene_path in expected.keys():
 		var packed := load(scene_path) as PackedScene

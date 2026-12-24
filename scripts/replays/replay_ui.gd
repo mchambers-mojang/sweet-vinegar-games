@@ -26,6 +26,10 @@ static func details(replay: Dictionary) -> String:
 	var parts := PackedStringArray()
 	var tier := int(state.get("tier", state.get("difficulty", final.get("tier", final.get("difficulty", -1)))))
 	match header.get("game_mode"):
+		"bridges", "slitherlink", "skyscrapers":
+			if tier >= 0 and tier < DeductionPuzzle.MODES.size():
+				return DeductionPuzzle.MODES[tier].capitalize()
+			return ""
 		"sudoku":
 			var rules := int(state.get("rule_set", SudokuVariants.STANDARD))
 			match rules:

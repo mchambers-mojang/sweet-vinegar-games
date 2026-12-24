@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Thermo"
-body = "Start at the round bulb. Each digit must be larger than the last. You can skip numbers, as in 2, 4, 7."
+body = "Digits must increase from bulb to tip, as in 2, 4, 7."

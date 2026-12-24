@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Mini 6×6"
-body = "On a 6×6 board, use 1–6 exactly once in each row, column and 2×3 box. Mini has one difficulty."
+body = "On the 6×6 grid, use 1–6 once in each row, column and 2×3 box."

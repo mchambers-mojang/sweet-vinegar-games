@@ -1,8 +1,7 @@
 extends GutTest
 
 ## Shared integration tests for the generative logic-games collection release.
-## Covers the shared registration surfaces wired for Crown Grid, Eclipse Grid,
-## Number Path, Akari, Aquarium, Domino Weave and Charge Grid plus puzzle Modes:
+## Covers the shared registration surfaces for the puzzle Games and Modes:
 ## Hub registry entries, Scenes constants, replay allowlist/factory parity,
 ## help resources, save coexistence, achievement trigger keys, leaderboard mode
 ## labels/mapping, LaunchParams backward compatibility, and legacy behavior.
@@ -11,17 +10,8 @@ const ReplayPlayerScript := preload("res://scripts/replays/replay_player.gd")
 const SudokuStatsScreenScript := preload("res://scripts/sudoku/sudoku_stats_screen.gd")
 const HUB_SETTINGS := "user://test_hub_settings.cfg"
 
-const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid"]
-
-const MENU_CONFIGS := {
-	"crown_grid": "res://assets/menu/crown_grid_menu.tres",
-	"eclipse_grid": "res://assets/menu/eclipse_grid_menu.tres",
-	"number_path": "res://assets/menu/number_path_menu.tres",
-	"akari": "res://assets/menu/akari_menu.tres",
-	"aquarium": "res://assets/menu/aquarium_menu.tres",
-	"domino_weave": "res://assets/menu/domino_weave_menu.tres",
-	"charge_grid": "res://assets/menu/charge_grid_menu.tres",
-}
+const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave",
+		"charge_grid", "bridges", "slitherlink", "skyscrapers"]
 
 const EXPECTED_LEADERBOARD_MODES := {
 	"crown_grid": ["easy", "medium", "hard", "expert"],
@@ -31,6 +21,9 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"aquarium": ["5", "7", "9", "11"],
 	"domino_weave": ["8", "9", "10", "11", "12"],
 	"charge_grid": ["easy", "medium", "hard"],
+	"bridges": ["starter", "challenge"],
+	"slitherlink": ["starter", "challenge"],
+	"skyscrapers": ["starter", "challenge"],
 }
 
 var _settings_path: String
@@ -61,19 +54,48 @@ func test_registry_contains_new_distinct_games() -> void:
 		assert_true(gid in ids, "GameRegistry must contain '%s'" % gid)
 
 
+func test_every_hub_entry_resource_is_registered() -> void:
+	for file in ResourceLoader.list_directory("res://assets/menu/"):
+		if file.ends_with("_entry.tres"):
+			assert_has(GameRegistry.ENTRIES, load("res://assets/menu/" + file),
+				"Add %s to GameRegistry.ENTRIES" % file)
+
+
 func test_registry_entries_have_loadable_menu_scenes() -> void:
 	for entry: GameEntry in GameRegistry.ENTRIES:
+		assert_not_null(entry.cover, "%s needs Hub artwork" % entry.id)
 		assert_false(entry.menu_scene_path.is_empty(),
 			"Entry '%s' must define a menu_scene_path" % entry.id)
 		assert_true(ResourceLoader.exists(entry.menu_scene_path),
 			"Entry '%s' menu scene must exist: %s" % [entry.id, entry.menu_scene_path])
 		var packed := ResourceLoader.load(entry.menu_scene_path) as PackedScene
 		assert_not_null(packed, "Entry '%s' menu scene must load as a PackedScene" % entry.id)
+		var config := entry.menu_config
+		if not packed or not config:
+			continue
+		var menu := autofree(packed.instantiate()) as GameMenu
+		assert_not_null(menu, "%s must load a GameMenu" % entry.id)
+		if not menu:
+			continue
+		assert_same(menu.config, config, "%s menu and Hub must share a MenuConfig" % entry.id)
+		if config.option_button_unique_name.is_empty():
+			continue
+		var choices := menu.get_node_or_null("%" + config.option_button_unique_name) as MenuChoices
+		assert_not_null(choices, "%s needs the configured MenuChoices" % entry.id)
+		if not choices:
+			continue
+		var count := choices.labels.size()
+		assert_between(config.option_default_index, 0, count - 1, "%s default option" % entry.id)
+		if not config.option_values.is_empty():
+			assert_eq(config.option_values.size(), count, "%s launch values must match tiles" % entry.id)
+		if not config.leaderboard_modes.is_empty():
+			assert_eq(config.leaderboard_modes.size(), count, "%s leaderboard slots must match tiles" % entry.id)
 
 
 func test_registry_game_ids_are_unique() -> void:
 	var seen: Dictionary = {}
 	for entry: GameEntry in GameRegistry.ENTRIES:
+		assert_false(entry.id.is_empty(), "Missing Game ID in %s" % entry.resource_path)
 		assert_false(seen.has(entry.id), "Duplicate game id in GameRegistry: %s" % entry.id)
 		seen[entry.id] = true
 
@@ -332,7 +354,7 @@ func test_gallery_mouse_drag_reaches_carom_without_opening_a_game() -> void:
 	assert_false(area.intersects(card.get_global_rect()))
 
 	var viewport := hub.get_viewport()
-	var start := hub._game_buttons.sudoku as Button
+	var start := hub._game_buttons[GameRegistry.ENTRIES.front().id] as Button
 	var motion := GutInputFactory.mouse_motion(start.get_global_rect().get_center())
 	viewport.push_input(motion, true)
 	viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
@@ -435,6 +457,9 @@ func test_registry_save_adapter_types_for_all_puzzle_games() -> void:
 	assert_true(GameRegistry.create_save_adapter("aquarium") is AquariumSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("domino_weave") is DominoWeaveSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("charge_grid") is ChargeGridSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("bridges") is BridgesSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("slitherlink") is SlitherlinkSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("skyscrapers") is SkyscrapersSaveAdapter)
 	assert_null(GameRegistry.create_save_adapter("carom"))
 
 
@@ -450,6 +475,9 @@ func test_all_puzzle_game_screens_resolve_matching_save_adapter() -> void:
 		"aquarium": "res://scripts/aquarium/aquarium_game_screen.gd",
 		"domino_weave": "res://scripts/domino_weave/domino_weave_game_screen.gd",
 		"charge_grid": "res://scripts/charge_grid/charge_grid_game_screen.gd",
+		"bridges": "res://scripts/bridges/bridges_game_screen.gd",
+		"slitherlink": "res://scripts/slitherlink/slitherlink_game_screen.gd",
+		"skyscrapers": "res://scripts/skyscrapers/skyscrapers_game_screen.gd",
 	}
 	for expected_id: String in game_screens.keys():
 		var screen: GameScreen = load(game_screens[expected_id]).new()
@@ -476,6 +504,9 @@ func test_scene_constants_point_to_existing_scenes() -> void:
 		Scenes.AQUARIUM_MENU, Scenes.AQUARIUM_GAME, Scenes.AQUARIUM_STATS,
 		Scenes.DOMINO_WEAVE_MENU, Scenes.DOMINO_WEAVE_GAME, Scenes.DOMINO_WEAVE_STATS,
 		Scenes.CHARGE_GRID_MENU, Scenes.CHARGE_GRID_GAME, Scenes.CHARGE_GRID_STATS,
+		Scenes.BRIDGES_MENU, Scenes.BRIDGES_GAME, Scenes.BRIDGES_STATS,
+		Scenes.SLITHERLINK_MENU, Scenes.SLITHERLINK_GAME, Scenes.SLITHERLINK_STATS,
+		Scenes.SKYSCRAPERS_MENU, Scenes.SKYSCRAPERS_GAME, Scenes.SKYSCRAPERS_STATS,
 	]
 	for path: String in paths:
 		assert_true(ResourceLoader.exists(path), "Scene constant path must exist: %s" % path)
@@ -498,23 +529,76 @@ func test_sudoku_scenes_load_and_instantiate_cleanly() -> void:
 # ---------------------------------------------------------------------------
 
 func test_menu_configs_load_with_matching_ids() -> void:
-	for gid in MENU_CONFIGS.keys():
-		var config: MenuConfig = load(MENU_CONFIGS[gid])
-		assert_not_null(config, "MenuConfig must load for %s" % gid)
-		assert_eq(config.game_id, gid, "MenuConfig game_id must match %s" % gid)
-		assert_true(ResourceLoader.exists(config.game_scene_path),
-			"%s game scene must exist" % gid)
-		assert_true(ResourceLoader.exists(config.stats_scene_path),
-			"%s stats scene must exist" % gid)
+	for entry: GameEntry in GameRegistry.ENTRIES:
+		var config := entry.menu_config
+		if not config:
+			assert_false(entry.id in NEW_GAME_IDS, "%s needs a MenuConfig" % entry.id)
+			continue
+		assert_eq(config.game_id, entry.id, "MenuConfig game_id must match %s" % entry.id)
+		assert_true(ResourceLoader.exists(config.game_scene_path), "%s game scene must exist" % entry.id)
+		if entry.id in NEW_GAME_IDS or not config.stats_scene_path.is_empty():
+			assert_true(ResourceLoader.exists(config.stats_scene_path), "%s stats scene must exist" % entry.id)
+		if config.has_save_support:
+			assert_not_null(entry.save_adapter_script, "%s needs a save adapter for Resume" % entry.id)
+			assert_not_null(entry.banner, "%s needs Resume artwork" % entry.id)
+		if not config.help_topic.is_empty():
+			assert_not_null(HowToPlay._load_help(config.help_topic), "%s help topic must load" % entry.id)
+
+
+func test_puzzle_screens_apply_custom_palettes_on_return_from_settings() -> void:
+	var palette := AppTheme.palette
+	var original_mode := palette.get_mode()
+	var original_index := palette.active_custom_palette_index
+	AppTheme.set_theme_mode("light")
+	var screens: Array[GameScreen] = []
+	for entry: GameEntry in GameRegistry.ENTRIES:
+		if not entry.menu_config:
+			continue
+		var packed := load(entry.menu_config.game_scene_path) as PackedScene
+		assert_not_null(packed, "%s must have a playable scene" % entry.id)
+		if not packed:
+			continue
+		var screen := autofree(packed.instantiate()) as GameScreen
+		if not screen:
+			continue
+		assert_eq(screen._get_game_id(), entry.id, "%s must launch its own Game Screen" % entry.id)
+		screen._suppress_auto_resume = true
+		add_child(screen)
+		screen.get_node("%Layout").set_status("Conflict", "text_error")
+		remove_child(screen)
+		screens.append(screen)
+
+	# Settings changes the palette while the previous screen is outside the tree.
+	assert_gt(screens.size(), 0)
+	for bg in [Color.BLACK, Color.WHITE]:
+		var accent := Color.YELLOW if bg == Color.BLACK else Color.NAVY_BLUE
+		var secondary := Color.CYAN if bg == Color.BLACK else Color.PURPLE
+		var conflict := Color.PINK if bg == Color.BLACK else Color.MAROON
+		var index := palette.add_custom_palette("Integration", bg, accent, secondary, conflict)
+		palette.active_custom_palette_index = index
+		AppTheme.set_theme_mode("custom")
+		for screen in screens:
+			add_child(screen)
+			var id := screen._get_game_id()
+			assert_eq(screen.get_node("%Title").get_theme_color("font_color"), accent, "%s title" % id)
+			var hint := screen.get_node_or_null("%HintButton") as Button
+			if hint and hint.visible:
+				assert_eq(hint.get_theme_color("font_color"), secondary, "%s hint" % id)
+			assert_eq(screen.get_node("%Status").get_theme_color("font_color"), conflict, "%s error" % id)
+			remove_child(screen)
+		palette.remove_custom_palette(index)
+	palette.active_custom_palette_index = original_index
+	AppTheme.set_theme_mode(original_mode)
 
 
 func test_menu_configs_have_expected_leaderboard_modes() -> void:
 	for gid in EXPECTED_LEADERBOARD_MODES.keys():
-		var config: MenuConfig = load(MENU_CONFIGS[gid])
-		var modes: Array = []
-		for m in config.leaderboard_modes:
-			modes.append(m)
-		assert_eq(modes, EXPECTED_LEADERBOARD_MODES[gid],
+		var entry := GameRegistry.get_entry(gid)
+		if not entry or not entry.menu_config:
+			fail_test("%s needs a registered MenuConfig" % gid)
+			continue
+		var config := entry.menu_config
+		assert_eq(Array(config.leaderboard_modes), EXPECTED_LEADERBOARD_MODES[gid],
 			"%s leaderboard modes must match spec" % gid)
 		assert_true(config.leaderboard_is_time_based,
 			"%s leaderboards are time-based" % gid)
@@ -561,6 +645,9 @@ func test_replay_factory_returns_correct_adapter_types() -> void:
 	assert_true(player._create_adapter("aquarium") is AquariumReplayAdapter)
 	assert_true(player._create_adapter("domino_weave") is DominoWeaveReplayAdapter)
 	assert_true(player._create_adapter("charge_grid") is ChargeGridReplayAdapter)
+	assert_true(player._create_adapter("bridges") is BridgesReplayAdapter)
+	assert_true(player._create_adapter("slitherlink") is SlitherlinkReplayAdapter)
+	assert_true(player._create_adapter("skyscrapers") is SkyscrapersReplayAdapter)
 	player.free()
 
 
@@ -579,6 +666,7 @@ func test_replay_factory_rejects_unknown_mode() -> void:
 func test_help_resources_load_for_all_hub_games() -> void:
 	var topics := ["sudoku", "shikaku", "blockudoku", "carom",
 		"crown_grid", "crown_grid_double", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid",
+		"bridges", "slitherlink", "skyscrapers",
 		"sudoku_mini", "sudoku_variants", "shikaku_shapes"]
 	for topic: String in topics:
 		var path := "res://assets/help/%s_help.tres" % topic
@@ -604,6 +692,9 @@ func test_save_adapters_have_distinct_game_ids() -> void:
 		"aquarium": AquariumSaveAdapter.new(),
 		"domino_weave": DominoWeaveSaveAdapter.new(),
 		"charge_grid": ChargeGridSaveAdapter.new(),
+		"bridges": BridgesSaveAdapter.new(),
+		"slitherlink": SlitherlinkSaveAdapter.new(),
+		"skyscrapers": SkyscrapersSaveAdapter.new(),
 	}
 	var seen: Dictionary = {}
 	for expected_id in adapters.keys():
@@ -630,6 +721,9 @@ func test_saves_coexist_in_distinct_sections() -> void:
 		"aquarium": AquariumSaveAdapter.new(),
 		"domino_weave": DominoWeaveSaveAdapter.new(),
 		"charge_grid": ChargeGridSaveAdapter.new(),
+		"bridges": BridgesSaveAdapter.new(),
+		"slitherlink": SlitherlinkSaveAdapter.new(),
+		"skyscrapers": SkyscrapersSaveAdapter.new(),
 	}
 	var sentinel := 1
 	for game_id in adapters:
@@ -670,7 +764,8 @@ func test_achievement_ids_unique_and_match_dict_key() -> void:
 
 
 func test_new_game_achievement_categories_registered() -> void:
-	for category in ["Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave", "Charge Grid"]:
+	for category in ["Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave",
+			"Charge Grid", "Bridges", "Slitherlink", "Skyscrapers"]:
 		assert_true(AchievementCatalog.CATEGORY_ORDER.has(category),
 			"CATEGORY_ORDER must include %s" % category)
 
@@ -714,6 +809,15 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"charge_grid_first_win": "charge_grid.games_won",
 		"charge_grid_hard_win": "charge_grid.completed_t2",
 		"charge_grid_streak_5": "charge_grid.current_streak",
+		"bridges_first_win": "bridges.games_won",
+		"bridges_challenge_win": "bridges.completed_t1",
+		"bridges_streak_5": "bridges.current_streak",
+		"slitherlink_first_win": "slitherlink.games_won",
+		"slitherlink_challenge_win": "slitherlink.completed_t1",
+		"slitherlink_streak_5": "slitherlink.current_streak",
+		"skyscrapers_first_win": "skyscrapers.games_won",
+		"skyscrapers_challenge_win": "skyscrapers.completed_t1",
+		"skyscrapers_streak_5": "skyscrapers.current_streak",
 		"sudoku_mini_win": "sudoku.completed_mini",
 		"shikaku_shapes_win": "shikaku.completed_shapes_s5",
 		"shikaku_shapes_15_win": "shikaku.completed_shapes_s15",
