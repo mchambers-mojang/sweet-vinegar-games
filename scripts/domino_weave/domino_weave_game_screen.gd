@@ -162,6 +162,16 @@ func _on_hint() -> void:
 		_after_move(logic.use_hint(), "hint_applied")
 
 
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key := event as InputEventKey
+		if _has_no_modifiers(key) and _effective_keycode(key) == KEY_R:
+			if _can_handle_shortcuts() and not _is_shortcut_paused() and _trigger_shortcut_button("%RotateButton"):
+				_mark_input_handled()
+				return
+	super._unhandled_key_input(event)
+
+
 func _after_move(slot: int, event_type: String) -> void:
 	if slot < 0:
 		return
