@@ -250,9 +250,11 @@ func test_game_order_keeps_edits_for_retry_when_saving_fails() -> void:
 	PlatformSettings.save_path = TEST_SETTINGS_PATH.path_join("unwritable.cfg")
 	dialog.confirmed.emit()
 	PlatformSettings.save_path = TEST_SETTINGS_PATH
-	assert_push_error("Cannot save settings")
+	# Linux rejects the path on open; Windows rejects it on write.
+	assert_push_error("settings:")
 	await wait_process_frames(3)
 	assert_true(dialog.visible)
+	assert_string_contains(dialog._message.text, "Could not save your game order")
 	assert_true(dialog._scroll.get_global_rect().encloses(dialog._message.get_global_rect()))
 	assert_eq(_read_persisted_value("hub", "game_order"), GameRegistry.default_hub_order())
 	dialog.confirmed.emit()
