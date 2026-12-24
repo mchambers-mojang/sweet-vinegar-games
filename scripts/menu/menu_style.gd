@@ -149,7 +149,12 @@ static func destructive_confirmation(host: Node, dialog: ConfirmationDialog, con
 	dialog.get_label().modulate = content_tint()
 	for action: Button in [dialog.get_ok_button(), dialog.get_cancel_button()]:
 		var tint := warning() if action == dialog.get_ok_button() else accent()
-		button(action, tint.lerp(ink(), 0.25), Color(tint, 0.14), Color(tint, 0.7))
+		var fill := Color(tint, 0.14)
+		var text := tint.lerp(ink(), 0.25)
+		if AppTheme.palette.is_custom():
+			var surface := background().blend(fill)
+			text = tint if ThemePalette.contrast_ratio(tint, surface) >= 4.5 else on_accent(surface)
+		button(action, text, fill, Color(tint, 0.7))
 		action.add_theme_font_size_override("font_size", 15)
 		action.modulate = content_tint()
 	attach_modal(host, dialog)

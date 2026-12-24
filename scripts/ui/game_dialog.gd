@@ -22,7 +22,7 @@ func setup(host: Node, game_id: String, heading: String, primary: String, captio
 	_accent = MenuStyle.game_accent(entry)
 	title = heading
 	borderless = true
-	transparent_bg = not AppTheme.is_neon
+	transparent_bg = not AppTheme.uses_glow()
 	dialog_autowrap = true
 	ok_button_text = primary
 	var panel := MenuStyle.panel(MenuStyle.background(), 20, Color(_accent, 0.4))

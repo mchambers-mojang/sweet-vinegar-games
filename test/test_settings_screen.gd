@@ -387,6 +387,50 @@ func test_light_custom_background_does_not_bloom_and_low_contrast_actions_remain
 	assert_eq(remove.get_theme_color("font_color"), AppTheme.get_color("text_error"))
 
 
+func test_game_dialogs_keep_applied_palette_roles_and_contrast() -> void:
+	var screen := _open_phone(Scenes.GAME_PICKER)
+	var menu := load(Scenes.AKARI_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	var light := {"bg": Color.WHITE, "accent": Color("132549"), "secondary": Color("006252"), "error": Color("707070")}
+	for colors: Dictionary in [light, ThemePalette.blue_and_gold_colors()]:
+		AppTheme.palette.active_custom_palette_index = AppTheme.palette.add_custom_palette(
+				"Test", colors.bg, colors.accent, colors.secondary, colors.error)
+		AppTheme.set_theme_mode("custom")
+		var order := _open_order(screen)
+		assert_eq(order.transparent_bg, not AppTheme.uses_glow())
+		assert_eq((order.get_theme_stylebox("panel") as StyleBoxFlat).bg_color, colors.bg)
+		assert_eq(_order_button(order, "Blockudoku").get_theme_color("font_color"), colors.accent)
+		var save := order.get_ok_button().get_theme_stylebox("normal") as StyleBoxFlat
+		assert_eq(save.bg_color, colors.secondary)
+		order.confirmed.emit()
+		await wait_process_frames(2)
+		var loaded := ThemePalette.new()
+		loaded.load()
+		assert_true(loaded.is_custom())
+		assert_eq(loaded.get_active_custom_palette(), AppTheme.palette.get_active_custom_palette())
+
+		menu._show_abandon_dialog()
+		var prompt := menu.find_children("*", "ConfirmationDialog", false, false)[0] as ConfirmationDialog
+		assert_eq(prompt.transparent_bg, not AppTheme.uses_glow())
+		assert_eq((prompt.get_theme_stylebox("panel") as StyleBoxFlat).bg_color, colors.bg)
+		assert_eq(prompt.get_label().get_theme_color("font_color"), colors.accent)
+		assert_eq(prompt.get_label().modulate, MenuStyle.content_tint())
+		var cancel := prompt.get_cancel_button()
+		assert_eq(cancel.get_theme_color("font_color"), colors.secondary)
+		assert_eq(Color((cancel.get_theme_stylebox("normal") as StyleBoxFlat).bg_color, 1.0), colors.secondary)
+		var confirm := prompt.get_ok_button()
+		assert_eq(confirm.modulate, MenuStyle.content_tint())
+		assert_eq(cancel.modulate, confirm.modulate)
+		var fill := (confirm.get_theme_stylebox("normal") as StyleBoxFlat).bg_color
+		assert_eq(Color(fill, 1.0), colors.error)
+		var text := confirm.get_theme_color("font_color")
+		assert_gte(ThemePalette.contrast_ratio(text, colors.bg.blend(fill)), 4.5)
+		if AppTheme.uses_glow():
+			assert_eq(text, colors.error)
+		prompt.canceled.emit()
+		await wait_process_frames(2)
+
+
 func test_deleting_the_active_palette_reverts_to_neon_and_leaves_a_saveable_draft() -> void:
 	var editor := EditorScene.instantiate() as PaletteEditor
 	add_child_autofree(editor)

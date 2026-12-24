@@ -89,7 +89,7 @@ Settings and the palette editor share `scripts/menu/settings_page.gd` for cards,
 
 `GameDialog` shares the game cover, palette and scrolling behavior between How to Play, completion and Sudoku's Game Over. Pass the registry ID separately from the help topic so variant guides use their parent game's artwork. The body scrolls independently of the dialog actions.
 
-Use `MenuStyle.destructive_confirmation()` for replacing or quitting a saved Game, resetting statistics, and deleting replays. Both buttons have equal touch targets and stay visible without hover or focus. The dialog dims the background, focuses Cancel, and dismisses on either choice. Put the question in the body because the dialog has no title bar.
+Use `MenuStyle.destructive_confirmation()` for replacing or quitting a saved Game, resetting statistics, deleting replays, and discarding palette edits. Both buttons have equal touch targets and stay visible without hover or focus. Custom palettes use the menu's readable Error and Secondary colors for the destructive action and Cancel, respectively. Text below 4.5:1 against the resting button fill switches to black or white without changing the saved palette. The dialog dims the background, focuses Cancel, and dismisses on either choice. Put the question in the body because the dialog has no title bar.
 
 ### Puzzle screens
 
