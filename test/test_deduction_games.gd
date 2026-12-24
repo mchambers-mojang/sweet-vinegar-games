@@ -1,0 +1,182 @@
+extends GutTest
+
+const ROOT := "user://test_deduction_games/"
+const GAMES := ["bridges", "slitherlink", "skyscrapers"]
+const ReplayStore := preload("res://scripts/autoload/replay_system.gd")
+const SaveStore := preload("res://scripts/autoload/game_save_manager.gd")
+const StatsStore := preload("res://scripts/autoload/game_stats_manager.gd")
+
+var _replays: ReplayStore
+var _saves: SaveStore
+var _stats: StatsStore
+var _submission_enabled: bool
+
+
+func before_each() -> void:
+	_submission_enabled = PlayerIdentity.leaderboard_data_enabled
+	PlayerIdentity.leaderboard_data_enabled = false
+	_replays = ReplayStore.new()
+	_replays.active_replay_path = ROOT + "active.json"
+	_replays.replays_dir = ROOT
+	_replays.index_path = ROOT + "index.json"
+	_replays.legacy_replays_path = ROOT + "legacy.json"
+	add_child_autofree(_replays)
+	_saves = autofree(SaveStore.new())
+	_saves.save_path = ROOT + "saves.cfg"
+	_stats = autofree(StatsStore.new())
+	_stats.save_path = ROOT + "stats.cfg"
+
+
+func after_each() -> void:
+	PlayerIdentity.leaderboard_data_enabled = _submission_enabled
+	var dir := DirAccess.open(ROOT)
+	if dir:
+		for filename in dir.get_files():
+			DirAccess.remove_absolute(ROOT + filename)
+		DirAccess.remove_absolute(ROOT)
+
+
+func _screen(entry: GameEntry) -> DeductionGameScreen:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	var scene := load(entry.menu_config.game_scene_path) as PackedScene
+	var screen := scene.instantiate() as DeductionGameScreen
+	screen._recorder = _replays
+	screen._storage = _replays
+	screen._stats = _stats
+	viewport.add_child(screen)
+	screen._save_adapter._store = _saves
+	screen.set_process(false)
+	return screen
+
+
+func test_menu_launch_pause_and_layout(game = use_parameters(GAMES)) -> void:
+	var entry := GameRegistry.get_entry(game)
+	var menu := (load(entry.menu_scene_path) as PackedScene).instantiate() as GameMenu
+	add_child_autofree(menu)
+	var screen := _screen(entry)
+	for tier in 2:
+		menu.get_node("%TierButton").selected = tier
+		var entries := menu._get_leaderboard_entries()
+		assert_eq(entries.modes[entries.selected_index], ["starter", "challenge"][tier])
+		screen.launch(menu._build_launch_params(menu._get_current_option_value()))
+		assert_eq(screen.logic.tier, tier)
+		assert_same(screen.board.puzzle, screen.logic)
+		screen.get_node("%PauseButton").pressed.emit()
+		assert_false(screen.board.visible)
+		assert_true(screen.get_node("%HintButton").disabled)
+		screen.get_node("%HintButton").pressed.emit()
+		assert_eq(screen.logic.values, screen.logic.initial)
+		screen.get_node("%PauseButton").pressed.emit()
+		assert_true(screen.board.visible)
+		for size: Vector2i in [Vector2i(390, 844), Vector2i(1280, 844)]:
+			screen.get_viewport().size = size
+			await wait_process_frames(3)
+			var bounds := Rect2(Vector2.ZERO, size)
+			assert_true(bounds.encloses(screen.board.get_global_rect()))
+			assert_true(bounds.encloses(screen.get_node("%Deck").get_global_rect()))
+			assert_gt(screen.board.grid_rect().size.x, 300.0)
+
+
+func test_keyboard_moves_and_undo_use_the_same_history(game = use_parameters(GAMES)) -> void:
+	var screen := _screen(GameRegistry.get_entry(game))
+	screen.start_new_game(1, 42)
+	var viewport := screen.get_viewport()
+	screen.board.grab_focus()
+	viewport.push_input(GutInputFactory.key_down(KEY_RIGHT), true)
+	viewport.push_input(GutInputFactory.key_down(KEY_1 if game == "skyscrapers" else KEY_SPACE), true)
+	assert_eq(screen.logic.values[1], 1)
+	var undo := GutInputFactory.key_down(KEY_Z)
+	undo.command_or_control_autoremap = true
+	viewport.push_input(undo, true)
+	assert_eq(screen.logic.values, screen.logic.initial)
+	assert_true(screen.logic.history.can_redo())
+
+
+func test_resume_with_redo_timed_win_and_scrub(game = use_parameters(GAMES)) -> void:
+	var entry := GameRegistry.get_entry(game)
+	var screen := _screen(entry)
+	screen.start_new_game(1, 0)
+	screen.elapsed_time = 65.5
+	screen.get_node("%HintButton").pressed.emit()
+	var first := screen.logic.values.duplicate()
+	assert_ne(first, screen.logic.initial)
+	screen.get_node("%FirstTool").pressed.emit()
+	assert_eq(screen.logic.values, screen.logic.initial)
+	screen.get_node("%UndoButton").pressed.emit()
+	var adapter := screen._save_adapter
+	var saved := adapter.restore_if_resumable()
+	assert_eq(saved.random_seed, 0)
+	assert_eq(_saves.get_last_played(), game)
+	var player := GameRegistry.create_replay_adapter(game)
+	var visual := player.setup_playback(saved) as DeductionBoard
+	add_child_autofree(visual)
+	player.show_saved_board(saved, visual)
+	assert_eq(visual.puzzle.values, first)
+	assert_eq(visual.mouse_filter, Control.MOUSE_FILTER_IGNORE)
+	var resumed := _screen(entry)
+	resumed._try_auto_resume()
+	assert_eq(resumed.replay_id, screen.replay_id)
+	assert_eq(resumed.elapsed_time, 65.5)
+	assert_eq(resumed.logic.hints_used, 1)
+	resumed.get_node("%RedoButton").pressed.emit()
+	assert_eq(resumed.logic.values, resumed.logic.initial)
+	resumed.get_node("%UndoButton").pressed.emit()
+	assert_eq(resumed.logic.values, first)
+	watch_signals(GameEvents)
+	for i in resumed.logic.values.size():
+		if resumed.logic.values[i] != resumed.logic.solution[i]:
+			resumed.board.move_requested.emit(i, resumed.logic.solution[i])
+	assert_true(resumed.logic.is_completed)
+	assert_false(adapter.has_save())
+	assert_eq(_saves.get_last_played(), "")
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", [game, "challenge", 65.5])
+	assert_eq(_stats.get_counter(game, "started_t1"), 1)
+	assert_eq(_stats.get_counter(game, "completed_t1"), 1)
+	assert_eq(_stats.get_counter(game, "best_t1"), 65500)
+	assert_eq(_stats.get_counter(game, "completed_t0"), 0)
+	var replay := _replays.get_replay_by_id(resumed.replay_id)
+	assert_eq(ReplayUI.details(replay), "Challenge")
+	var initial := player.get_initial_state(replay)
+	player.reset_to_state(initial, visual)
+	for frame in replay.frames:
+		player.apply_frame(frame, visual, true)
+	assert_eq(visual.puzzle.values, resumed.logic.values)
+	assert_true(visual.puzzle.is_completed)
+	player.reset_to_state(initial, visual)
+	assert_eq(visual.puzzle.values, visual.puzzle.initial)
+	player.apply_frame(replay.frames[0], visual)
+	assert_eq(visual.puzzle.values, first)
+
+
+func test_resume_without_recording_keeps_prior_undo_and_rejects_invalid_history() -> void:
+	var model := SlitherlinkGenerator.generate(0, 42)
+	model.move(0, SlitherlinkLogic.CROSS)
+	var save := model.serialize()
+	save.merge({"random_seed": 42, "elapsed_time": 15.0, "replay_id": "missing"})
+	var adapter := SlitherlinkSaveAdapter.new(_saves)
+	adapter.save(save)
+	var screen := _screen(GameRegistry.get_entry("slitherlink"))
+	screen._try_auto_resume()
+	screen.get_node("%UndoButton").pressed.emit()
+	var replay := _replays.finish_session("abandoned", 0, screen.elapsed_time)
+	assert_eq(ReplayUI.details(replay), "Starter")
+	var player := SlitherlinkReplayAdapter.new()
+	var initial := player.get_initial_state(replay)
+	var visual := player.setup_playback(initial) as DeductionBoard
+	add_child_autofree(visual)
+	player.reset_to_state(initial, visual)
+	assert_eq(visual.puzzle.values[0], SlitherlinkLogic.CROSS)
+	player.apply_frame(replay.frames[0], visual)
+	assert_eq(visual.puzzle.values, model.initial)
+	for invalid in [[], [1.5, 1], [0, 2], [0, 0], [model.values.size(), 1]]:
+		save.actions = [invalid]
+		assert_null(adapter.decode(save))
+	save.actions = []
+	assert_null(adapter.decode(save), "Cursor beyond last edit")
+	for i in model.solution.size():
+		if model.solution[i] == SlitherlinkLogic.LINE:
+			save.actions.append([i, SlitherlinkLogic.LINE])
+	save.cursor = save.actions.size()
+	assert_null(adapter.decode(save), "Already solved")

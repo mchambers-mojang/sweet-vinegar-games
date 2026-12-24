@@ -1,0 +1,27 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/components/base_menu.tscn" id="1"]
+[ext_resource type="Script" path="res://scripts/bridges/bridges_menu.gd" id="2"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/bridges.svg" id="3"]
+[ext_resource type="Script" path="res://scripts/menu/menu_choices.gd" id="4"]
+
+[sub_resource type="AtlasTexture" id="Motif"]
+atlas = ExtResource("3")
+region = Rect2(0, 0, 768, 600)
+
+[node name="BridgesMenu" instance=ExtResource("1")]
+script = ExtResource("2")
+
+[node name="Illustration" parent="." index=0]
+motif = SubResource("Motif")
+night = Color(0.03, 0.09, 0.19, 1)
+
+[node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
+text = "Link every island in one network without crossing bridges."
+
+[node name="TierButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("4")
+labels = PackedStringArray("5×5", "7×7")
+captions = PackedStringArray("Starter", "Challenge")

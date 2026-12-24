@@ -1,8 +1,7 @@
 extends GutTest
 
 ## Shared integration tests for the generative logic-games collection release.
-## Covers the shared registration surfaces wired for Crown Grid, Eclipse Grid,
-## Number Path, Akari, Aquarium, Domino Weave and Charge Grid plus puzzle Modes:
+## Covers the shared registration surfaces for the puzzle Games and Modes:
 ## Hub registry entries, Scenes constants, replay allowlist/factory parity,
 ## help resources, save coexistence, achievement trigger keys, leaderboard mode
 ## labels/mapping, LaunchParams backward compatibility, and legacy behavior.
@@ -11,7 +10,8 @@ const ReplayPlayerScript := preload("res://scripts/replays/replay_player.gd")
 const SudokuStatsScreenScript := preload("res://scripts/sudoku/sudoku_stats_screen.gd")
 const HUB_SETTINGS := "user://test_hub_settings.cfg"
 
-const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid"]
+const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave",
+		"charge_grid", "bridges", "slitherlink", "skyscrapers"]
 
 const EXPECTED_LEADERBOARD_MODES := {
 	"crown_grid": ["easy", "medium", "hard", "expert"],
@@ -21,6 +21,9 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"aquarium": ["5", "7", "9", "11"],
 	"domino_weave": ["8", "9", "10", "11", "12"],
 	"charge_grid": ["easy", "medium", "hard"],
+	"bridges": ["starter", "challenge"],
+	"slitherlink": ["starter", "challenge"],
+	"skyscrapers": ["starter", "challenge"],
 }
 
 var _settings_path: String
@@ -351,7 +354,7 @@ func test_gallery_mouse_drag_reaches_carom_without_opening_a_game() -> void:
 	assert_false(area.intersects(card.get_global_rect()))
 
 	var viewport := hub.get_viewport()
-	var start := hub._game_buttons.sudoku as Button
+	var start := hub._game_buttons[GameRegistry.ENTRIES.front().id] as Button
 	var motion := GutInputFactory.mouse_motion(start.get_global_rect().get_center())
 	viewport.push_input(motion, true)
 	viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
@@ -454,6 +457,9 @@ func test_registry_save_adapter_types_for_all_puzzle_games() -> void:
 	assert_true(GameRegistry.create_save_adapter("aquarium") is AquariumSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("domino_weave") is DominoWeaveSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("charge_grid") is ChargeGridSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("bridges") is BridgesSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("slitherlink") is SlitherlinkSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("skyscrapers") is SkyscrapersSaveAdapter)
 	assert_null(GameRegistry.create_save_adapter("carom"))
 
 
@@ -469,6 +475,9 @@ func test_all_puzzle_game_screens_resolve_matching_save_adapter() -> void:
 		"aquarium": "res://scripts/aquarium/aquarium_game_screen.gd",
 		"domino_weave": "res://scripts/domino_weave/domino_weave_game_screen.gd",
 		"charge_grid": "res://scripts/charge_grid/charge_grid_game_screen.gd",
+		"bridges": "res://scripts/bridges/bridges_game_screen.gd",
+		"slitherlink": "res://scripts/slitherlink/slitherlink_game_screen.gd",
+		"skyscrapers": "res://scripts/skyscrapers/skyscrapers_game_screen.gd",
 	}
 	for expected_id: String in game_screens.keys():
 		var screen: GameScreen = load(game_screens[expected_id]).new()
@@ -495,6 +504,9 @@ func test_scene_constants_point_to_existing_scenes() -> void:
 		Scenes.AQUARIUM_MENU, Scenes.AQUARIUM_GAME, Scenes.AQUARIUM_STATS,
 		Scenes.DOMINO_WEAVE_MENU, Scenes.DOMINO_WEAVE_GAME, Scenes.DOMINO_WEAVE_STATS,
 		Scenes.CHARGE_GRID_MENU, Scenes.CHARGE_GRID_GAME, Scenes.CHARGE_GRID_STATS,
+		Scenes.BRIDGES_MENU, Scenes.BRIDGES_GAME, Scenes.BRIDGES_STATS,
+		Scenes.SLITHERLINK_MENU, Scenes.SLITHERLINK_GAME, Scenes.SLITHERLINK_STATS,
+		Scenes.SKYSCRAPERS_MENU, Scenes.SKYSCRAPERS_GAME, Scenes.SKYSCRAPERS_STATS,
 	]
 	for path: String in paths:
 		assert_true(ResourceLoader.exists(path), "Scene constant path must exist: %s" % path)
@@ -633,6 +645,9 @@ func test_replay_factory_returns_correct_adapter_types() -> void:
 	assert_true(player._create_adapter("aquarium") is AquariumReplayAdapter)
 	assert_true(player._create_adapter("domino_weave") is DominoWeaveReplayAdapter)
 	assert_true(player._create_adapter("charge_grid") is ChargeGridReplayAdapter)
+	assert_true(player._create_adapter("bridges") is BridgesReplayAdapter)
+	assert_true(player._create_adapter("slitherlink") is SlitherlinkReplayAdapter)
+	assert_true(player._create_adapter("skyscrapers") is SkyscrapersReplayAdapter)
 	player.free()
 
 
@@ -651,6 +666,7 @@ func test_replay_factory_rejects_unknown_mode() -> void:
 func test_help_resources_load_for_all_hub_games() -> void:
 	var topics := ["sudoku", "shikaku", "blockudoku", "carom",
 		"crown_grid", "crown_grid_double", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid",
+		"bridges", "slitherlink", "skyscrapers",
 		"sudoku_mini", "sudoku_variants", "shikaku_shapes"]
 	for topic: String in topics:
 		var path := "res://assets/help/%s_help.tres" % topic
@@ -676,6 +692,9 @@ func test_save_adapters_have_distinct_game_ids() -> void:
 		"aquarium": AquariumSaveAdapter.new(),
 		"domino_weave": DominoWeaveSaveAdapter.new(),
 		"charge_grid": ChargeGridSaveAdapter.new(),
+		"bridges": BridgesSaveAdapter.new(),
+		"slitherlink": SlitherlinkSaveAdapter.new(),
+		"skyscrapers": SkyscrapersSaveAdapter.new(),
 	}
 	var seen: Dictionary = {}
 	for expected_id in adapters.keys():
@@ -702,6 +721,9 @@ func test_saves_coexist_in_distinct_sections() -> void:
 		"aquarium": AquariumSaveAdapter.new(),
 		"domino_weave": DominoWeaveSaveAdapter.new(),
 		"charge_grid": ChargeGridSaveAdapter.new(),
+		"bridges": BridgesSaveAdapter.new(),
+		"slitherlink": SlitherlinkSaveAdapter.new(),
+		"skyscrapers": SkyscrapersSaveAdapter.new(),
 	}
 	var sentinel := 1
 	for game_id in adapters:
@@ -742,7 +764,8 @@ func test_achievement_ids_unique_and_match_dict_key() -> void:
 
 
 func test_new_game_achievement_categories_registered() -> void:
-	for category in ["Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave", "Charge Grid"]:
+	for category in ["Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave",
+			"Charge Grid", "Bridges", "Slitherlink", "Skyscrapers"]:
 		assert_true(AchievementCatalog.CATEGORY_ORDER.has(category),
 			"CATEGORY_ORDER must include %s" % category)
 
@@ -786,6 +809,15 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"charge_grid_first_win": "charge_grid.games_won",
 		"charge_grid_hard_win": "charge_grid.completed_t2",
 		"charge_grid_streak_5": "charge_grid.current_streak",
+		"bridges_first_win": "bridges.games_won",
+		"bridges_challenge_win": "bridges.completed_t1",
+		"bridges_streak_5": "bridges.current_streak",
+		"slitherlink_first_win": "slitherlink.games_won",
+		"slitherlink_challenge_win": "slitherlink.completed_t1",
+		"slitherlink_streak_5": "slitherlink.current_streak",
+		"skyscrapers_first_win": "skyscrapers.games_won",
+		"skyscrapers_challenge_win": "skyscrapers.completed_t1",
+		"skyscrapers_streak_5": "skyscrapers.current_streak",
 		"sudoku_mini_win": "sudoku.completed_mini",
 		"shikaku_shapes_win": "shikaku.completed_shapes_s5",
 		"shikaku_shapes_15_win": "shikaku.completed_shapes_s15",
