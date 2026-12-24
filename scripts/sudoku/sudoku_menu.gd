@@ -21,7 +21,6 @@ const MINI_LABELS := ["Mini 6×6"]
 
 const BOARDS := [RULE_SET_STANDARD, RULE_SET_KILLER, RULE_SET_MINI]
 const CHESS := [RULE_SET_STANDARD, RULE_SET_ANTI_KNIGHT, RULE_SET_ANTI_KING]
-const CHECK := preload("res://assets/icons/rule_check.svg")
 
 var _rule_set_index: int = RULE_SET_STANDARD
 var _board_rules: HBoxContainer
@@ -50,7 +49,6 @@ func _on_menu_ready() -> void:
 	_chess_rules = _add_rule_row("Chess rule", CHESS, _chess_group)
 	_extra_rules = _add_rule_row("Extra rules", SudokuVariants.EXTRAS)
 	_update_rules()
-	AppTheme.bind_theme_changed(self, _style_matrix)
 
 
 func _add_rule_row(title: String, rules: Array, group: ButtonGroup = null) -> HBoxContainer:
@@ -58,13 +56,11 @@ func _add_rule_row(title: String, rules: Array, group: ButtonGroup = null) -> HB
 	%RuleMatrix.add_child(section)
 	var header := HBoxContainer.new()
 	section.add_child(header)
-	var label := Label.new()
-	label.text = title
+	var label := MenuStyle.section(title)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(label)
 	var hint := Label.new()
-	hint.text = "Choose one" if group else "Choose any"
-	hint.add_theme_font_size_override("font_size", 13)
+	hint.add_theme_font_size_override("font_size", 12)
 	header.add_child(hint)
 	_row_hints.append(hint)
 	var row := HBoxContainer.new()
@@ -74,14 +70,17 @@ func _add_rule_row(title: String, rules: Array, group: ButtonGroup = null) -> HB
 		var button := Button.new()
 		if rule == RULE_SET_STANDARD:
 			button.text = "Standard" if group == _board_group else "None"
+		elif rule == RULE_SET_MINI:
+			button.text = "Mini"
 		else:
 			button.text = SudokuHelp.content(rule).title
 		button.toggle_mode = true
 		button.button_group = group
 		button.button_pressed = group != null and rule == RULE_SET_STANDARD
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.custom_minimum_size.y = 46
-		button.add_theme_font_size_override("font_size", 14)
+		button.custom_minimum_size.y = 44
+		button.add_theme_font_size_override("font_size", 13)
+		button.add_theme_font_override("font", MenuStyle.bold())
 		button.toggled.connect(func(enabled: bool) -> void:
 			if enabled or not group:
 				_update_rules(rule if enabled else RULE_SET_STANDARD)
@@ -90,44 +89,15 @@ func _add_rule_row(title: String, rules: Array, group: ButtonGroup = null) -> HB
 	return row
 
 
-func _style_matrix() -> void:
-	var matrix_theme := Theme.new()
-	var accent := AppTheme.get_color("text_secondary")
-	var text := AppTheme.get_color("button_text")
-	var background := AppTheme.get_color("background")
-	var normal := StyleBoxFlat.new()
-	normal.set_corner_radius_all(8)
-	normal.set_content_margin_all(8)
-	normal.bg_color = AppTheme.get_color("button_bg")
-	normal.set_border_width_all(1)
-	normal.border_color = normal.bg_color.lerp(text, 0.5)
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = AppTheme.get_color("button_bg_hover")
-	hover.border_color = text
-	var selected := normal.duplicate() as StyleBoxFlat
-	selected.bg_color = background.lerp(accent, 0.1)
-	selected.set_border_width_all(2)
-	selected.border_color = accent
-	var inactive := normal.duplicate() as StyleBoxFlat
-	inactive.bg_color = background
-	inactive.border_color = AppTheme.get_color("grid_line_thin")
-	var focus := hover.duplicate() as StyleBoxFlat
-	focus.draw_center = false
-	focus.set_expand_margin_all(3)
-	matrix_theme.set_stylebox("normal", "Button", normal)
-	matrix_theme.set_stylebox("hover", "Button", hover)
-	matrix_theme.set_stylebox("pressed", "Button", selected)
-	matrix_theme.set_stylebox("hover_pressed", "Button", selected)
-	matrix_theme.set_stylebox("disabled", "Button", inactive)
-	matrix_theme.set_stylebox("focus", "Button", focus)
-	matrix_theme.set_color("font_focus_color", "Button", text)
-	matrix_theme.set_color("font_hover_pressed_color", "Button", text)
-	matrix_theme.set_color("font_disabled_color", "Button", background.lerp(text, 0.52))
-	matrix_theme.set_color("icon_pressed_color", "Button", accent)
-	matrix_theme.set_color("icon_hover_pressed_color", "Button", accent)
-	%RuleMatrix.theme = matrix_theme
-	for hint in _row_hints:
-		hint.add_theme_color_override("font_color", background.lerp(text, 0.78))
+func _apply_game_theme() -> void:
+	super._apply_game_theme()
+	for row: HBoxContainer in [_board_rules, _chess_rules, _extra_rules]:
+		for button: Button in row.get_children():
+			MenuStyle.choice(button, _accent)
+	for label: Label in %RuleMatrix.find_children("*", "Label", true, false):
+		label.add_theme_color_override("font_color", MenuStyle.muted())
+	%RuleHint.add_theme_color_override("font_color", MenuStyle.muted())
+	%MiniDifficulty.add_theme_color_override("font_color", _accent)
 
 
 func _build_launch_params(option_value: int) -> LaunchParams:
@@ -199,17 +169,17 @@ func _update_rules(changed_rule: int = RULE_SET_STANDARD) -> void:
 	for row: HBoxContainer in [_board_rules, _chess_rules, _extra_rules]:
 		for button: Button in row.get_children():
 			button.disabled = row != _board_rules and not can_mix
-			button.icon = CHECK if button.button_pressed and not button.disabled else null
 	_row_hints[1].text = "Choose one" if can_mix else "Standard only"
-	_row_hints[2].text = "Choose any" if can_mix else "Standard only"
+	_row_hints[2].text = "Combine freely" if can_mix else "Standard only"
 	var explain := changed_rule if changed_rule != RULE_SET_STANDARD else _rule_set_index
-	%RuleHint.text = SudokuHelp.content(explain).body
+	%RuleHint.text = "Mix one chess rule with any extra rules." if explain == RULE_SET_STANDARD \
+			else SudokuHelp.content(explain).body
 	_update_difficulty_options(_rule_set_index)
 
 
 ## Mini uses a fixed level without changing the player's 9x9 selection.
 func _update_difficulty_options(rule_idx: int) -> void:
-	var diff_btn := %DifficultyButton as OptionButton
+	var diff_btn := %DifficultyButton as MenuChoices
 	var is_mini := rule_idx == RULE_SET_MINI
 	diff_btn.visible = not is_mini
 	%MiniDifficulty.visible = is_mini
@@ -217,6 +187,6 @@ func _update_difficulty_options(rule_idx: int) -> void:
 		return
 
 	var disable_evil := rule_idx == RULE_SET_KILLER or rule_idx >= SudokuVariants.X
-	diff_btn.set_item_disabled(4, disable_evil)
+	(diff_btn.get_child(4) as Button).disabled = disable_evil
 	if disable_evil and diff_btn.selected == 4:
 		diff_btn.selected = 3  # Clamp to Expert

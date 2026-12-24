@@ -120,6 +120,35 @@ func test_library_features_latest_bookmark_once_and_keeps_other_rows_newest_firs
 	assert_true(recent[2].accessibility_name.begins_with("Play Shikaku"))
 
 
+func test_library_drag_over_cover_and_play_row_scrolls_without_opening_a_recording() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	var library := (load(Scenes.REPLAYS) as PackedScene).instantiate()
+	viewport.add_child(library)
+	for i in 10:
+		var replay := _make_replay(str(i), "aquarium")
+		replay.frames = [{"tick": 1000}]
+		storage.save_replay(replay)
+	library._build_ui(storage.get_recent_replays())
+	await wait_process_frames(4)
+	var scroll := library.get_node("%Scroll") as ScrollContainer
+	var row := library._recent.find_children("*", "Button", true, false)[0] as Button
+	watch_signals(row)
+	for target: Control in [library.get_node("%Artwork"), row]:
+		var before := scroll.scroll_vertical
+		var motion := GutInputFactory.mouse_motion(target.get_global_rect().get_center())
+		viewport.push_input(motion, true)
+		viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
+		motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+		motion = GutInputFactory.mouse_relative_motion(Vector2(0, -32), motion)
+		viewport.push_input(motion, true)
+		await wait_process_frames(2)
+		viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
+		assert_gt(scroll.scroll_vertical, before)
+		assert_signal_not_emitted(row, "pressed")
+
+
 func test_replay_details_preserve_recorded_combined_sudoku_rules_and_score() -> void:
 	var sudoku := _make_replay("combo", "sudoku")
 	sudoku.header.initial_state = {"rule_set": SudokuVariants.THERMO | SudokuVariants.KROPKI, "difficulty": 1}

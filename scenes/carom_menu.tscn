@@ -1,35 +1,38 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/components/base_menu.tscn" id="1"]
 [ext_resource type="Script" path="res://carom/scripts/carom_menu.gd" id="2"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/carom_art.webp" id="3"]
+[ext_resource type="Texture2D" path="res://assets/icons/menu_online.svg" id="4"]
+[ext_resource type="Script" path="res://scripts/menu/menu_choices.gd" id="5"]
 
 [node name="CaromMenu" instance=ExtResource("1")]
 script = ExtResource("2")
 
-[node name="DifficultyRow" type="HBoxContainer" parent="MarginContainer/VBoxContainer" index=6]
-custom_minimum_size = Vector2(0, 44)
-layout_mode = 2
-alignment = 1
+[node name="Illustration" parent="." index=0]
+motif = ExtResource("3")
+night = Color(0.031, 0.051, 0.141, 1)
 
-[node name="DifficultyLabel" type="Label" parent="MarginContainer/VBoxContainer/DifficultyRow"]
-layout_mode = 2
-text = "Difficulty:"
+[node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
+text = "Ricochet shots to score a goal."
 
-[node name="DifficultyButton" type="OptionButton" parent="MarginContainer/VBoxContainer/DifficultyRow"]
+[node name="Section" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options/Divider" index=1]
+text = "SOLO DIFFICULTY"
+
+[node name="DifficultyButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true
 layout_mode = 2
-item_count = 4
-popup/item_0/text = "Easy"
-popup/item_1/text = "Medium"
-popup/item_1/id = 1
-popup/item_2/text = "Hard"
-popup/item_2/id = 2
-popup/item_3/text = "Brutal"
-popup/item_3/id = 3
-selected = 1
+script = ExtResource("5")
+labels = PackedStringArray("Easy", "Medium", "Hard", "Brutal")
 
-[node name="OnlineButton" type="Button" parent="MarginContainer/VBoxContainer" index=7]
+[node name="NewGameButton" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Actions" index=0]
+text = "Play solo   →"
+
+[node name="OnlineButton" type="Button" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Actions"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 50)
+custom_minimum_size = Vector2(0, 56)
 layout_mode = 2
+theme_override_constants/icon_max_width = 21
 text = "Online (Beta)"
+icon = ExtResource("4")
+expand_icon = true

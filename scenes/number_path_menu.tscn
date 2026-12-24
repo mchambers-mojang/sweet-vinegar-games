@@ -1,28 +1,27 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/components/base_menu.tscn" id="1"]
 [ext_resource type="Script" path="res://scripts/number_path/number_path_menu.gd" id="2"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/number_path_bg.webp" id="3"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/number_path_art.webp" id="4"]
+[ext_resource type="Script" path="res://scripts/menu/menu_choices.gd" id="5"]
 
 [node name="NumberPathMenu" instance=ExtResource("1")]
 script = ExtResource("2")
 
-[node name="TierRow" type="HBoxContainer" parent="MarginContainer/VBoxContainer" index=6]
-layout_mode = 2
-alignment = 1
+[node name="Illustration" parent="." index=0]
+scenery = ExtResource("3")
+motif = ExtResource("4")
+night = Color(0.024, 0.094, 0.169, 1)
 
-[node name="TierLabel" type="Label" parent="MarginContainer/VBoxContainer/TierRow"]
-layout_mode = 2
-text = "Difficulty: "
+[node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
+text = "Visit every square and connect the numbers."
 
-[node name="TierButton" type="OptionButton" parent="MarginContainer/VBoxContainer/TierRow"]
+[node name="Section" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options/Divider" index=1]
+text = "DIFFICULTY"
+
+[node name="TierButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true
 layout_mode = 2
-item_count = 4
-popup/item_0/text = "Easy"
-popup/item_1/text = "Medium"
-popup/item_1/id = 1
-popup/item_2/text = "Hard"
-popup/item_2/id = 2
-popup/item_3/text = "Expert"
-popup/item_3/id = 3
-selected = 0
+script = ExtResource("5")
+labels = PackedStringArray("Easy", "Medium", "Hard", "Expert")

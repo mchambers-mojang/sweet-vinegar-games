@@ -2,7 +2,7 @@ extends Control
 class_name GameMenu
 
 ## Base class for all game menus. Handles shared ceremony (theme, safe area,
-## settings navigation, back navigation, How-to-Play injection) and the
+## settings navigation, back navigation, How-to-Play) and the
 ## continue/new-game/abandon flow.
 ##
 ## Config-driven mode (preferred): assign a MenuConfig .tres to `config` in
@@ -12,7 +12,7 @@ class_name GameMenu
 ## Legacy mode: leave config null and override the virtual methods below
 ## directly.  Existing subclasses work without changes.
 
-# --- MenuConfig resource (config-driven mode) ---
+const GameCard := preload("res://scripts/menu/game_card.gd")
 
 ## Assign a MenuConfig resource to enable config-driven behaviour.
 ## When set, all virtual methods below delegate to the resource.
@@ -21,6 +21,8 @@ class_name GameMenu
 # Cached save adapter — set in _ready() via _get_save_adapter().
 # null for games that have not yet migrated to the adapter contract.
 var _save_adapter: GameSaveAdapter = null
+var _choices: MenuChoices
+var _accent: Color
 
 # --- Virtual methods (config-driven defaults; override in legacy subclasses) ---
 
@@ -71,7 +73,7 @@ func _get_save_adapter() -> GameSaveAdapter:
 
 
 ## Called after base _ready() completes.
-## Config-driven menus: sets up the option button and registers game rules.
+## Config-driven menus: restores the selected tile and registers game rules.
 ## Legacy subclasses: override to wire game-specific UI.
 func _on_menu_ready() -> void:
 	if not config:
@@ -79,20 +81,17 @@ func _on_menu_ready() -> void:
 	# Register game rules defaults (no-op on subsequent calls)
 	if not config.game_rules.is_empty():
 		GameRulesRegistry.register_rules(config.game_id, config.game_rules)
-	# Apply saved or default selection on the option dropdown (if present)
-	if not config.option_button_unique_name.is_empty():
-		var opt_btn := get_node_or_null("%" + config.option_button_unique_name) as OptionButton
-		if opt_btn:
-			var saved_idx := _load_last_option_index()
-			var idx := saved_idx if saved_idx >= 0 and saved_idx < opt_btn.item_count else config.option_default_index
-			if idx < opt_btn.item_count:
-				opt_btn.selected = idx
-			else:
-				push_warning("MenuConfig: option_default_index %d is out of bounds (item_count=%d) for %s" % [
-					config.option_default_index, opt_btn.item_count, config.game_id
-				])
-			opt_btn.item_selected.connect(_on_option_changed)
-	# Leaderboard button is wired in _ready() via _setup_leaderboard_button()
+	if _choices:
+		var saved_idx := _load_last_option_index()
+		var count := _choices.labels.size()
+		var idx := saved_idx if saved_idx >= 0 and saved_idx < count else config.option_default_index
+		if idx >= 0 and idx < count:
+			_choices.selected = idx
+		else:
+			push_warning("MenuConfig: option_default_index %d is out of bounds (item_count=%d) for %s" % [
+				config.option_default_index, count, config.game_id
+			])
+		_choices.item_selected.connect(_on_option_changed)
 
 
 ## Build leaderboard mode/label lists and the pre-selected index matching the
@@ -104,21 +103,18 @@ func _get_leaderboard_entries() -> Dictionary:
 	var labels: PackedStringArray = PackedStringArray()
 	if not config or config.leaderboard_modes.is_empty():
 		return {"modes": modes, "labels": labels, "selected_index": 0}
-	var opt_btn: OptionButton = null
-	if not config.option_button_unique_name.is_empty():
-		opt_btn = get_node_or_null("%" + config.option_button_unique_name) as OptionButton
 	for i in range(config.leaderboard_modes.size()):
 		var m: String = config.leaderboard_modes[i]
 		if m.is_empty():
 			continue
 		modes.append(m)
-		if opt_btn and i < opt_btn.item_count:
-			labels.append(opt_btn.get_item_text(i))
+		if _choices and i < _choices.labels.size():
+			labels.append(_choices.get_item_text(i))
 		else:
 			labels.append(m.capitalize())
 	var current_opt_idx := _get_current_option_index()
 	var selected_lb_idx := 0
-	# Map the option dropdown index to our filtered modes list
+	# Map the selected tile to our filtered modes list.
 	if current_opt_idx >= 0 and current_opt_idx < config.leaderboard_modes.size():
 		var current_mode: String = config.leaderboard_modes[current_opt_idx]
 		for j in range(modes.size()):
@@ -132,34 +128,19 @@ func _get_leaderboard_entries() -> Dictionary:
 	}
 
 
-## Adds a "Leaderboard" button below stats (if leaderboard modes are configured).
-func _setup_leaderboard_button(stats_btn: Button) -> void:
-	var initial_entries := _get_leaderboard_entries()
-	var initial_modes: PackedStringArray = initial_entries.get("modes", PackedStringArray())
-	if initial_modes.is_empty():
-		return
-	# Create button
-	var btn := Button.new()
-	btn.text = "Leaderboard"
-	btn.custom_minimum_size = Vector2(0, 50)
-	btn.pressed.connect(func() -> void:
-		var entries := _get_leaderboard_entries()
-		var modes: PackedStringArray = entries.get("modes", PackedStringArray())
-		var labels: PackedStringArray = entries.get("labels", PackedStringArray())
-		var selected_lb_idx: int = int(entries.get("selected_index", 0))
-		var return_path := _get_menu_scene_path()
-		SceneTransition.navigate(Scenes.LEADERBOARD, func(screen: Node) -> void:
-			screen.setup(config.game_id, modes, labels, config.leaderboard_is_time_based, selected_lb_idx, return_path)
-		)
+func _open_leaderboard() -> void:
+	var entries := _get_leaderboard_entries()
+	var return_path := _get_menu_scene_path()
+	SceneTransition.navigate(Scenes.LEADERBOARD, func(screen: Node) -> void:
+		screen.setup(config.game_id, entries.modes, entries.labels, config.leaderboard_is_time_based,
+				entries.selected_index, return_path)
 	)
-	# Place below stats button
-	if stats_btn:
-		stats_btn.get_parent().add_child(btn)
-		stats_btn.get_parent().move_child(btn, stats_btn.get_index() + 1)
-	else:
-		var vbox := find_child("VBoxContainer", true, false)
-		if vbox:
-			vbox.add_child(btn)
+
+
+func _open_settings(setup: Callable = Callable()) -> void:
+	var SettingsScreen := load("res://scripts/settings_screen.gd")
+	SettingsScreen.return_scene = _get_menu_scene_path()
+	SceneTransition.push(Scenes.SETTINGS, setup)
 
 
 ## Build LaunchParams for starting a new game with the given resolved option value.
@@ -207,7 +188,7 @@ func _on_abandon_confirmed() -> void:
 ## Config-driven: applies title_color_key to the TitleLabel when set.
 ## Legacy: override to apply colours (base provides a default panel background).
 func _apply_game_theme() -> void:
-	if config and not config.title_color_key.is_empty():
+	if config and not config.title_color_key.is_empty() and not AppTheme.is_neon:
 		var title_lbl := get_node_or_null("%TitleLabel") as Label
 		if title_lbl:
 			title_lbl.add_theme_color_override("font_color", AppTheme.get_color(config.title_color_key))
@@ -218,6 +199,8 @@ func _apply_game_theme() -> void:
 func _ready() -> void:
 	# Cache the save adapter (null for games not yet using the adapter contract)
 	_save_adapter = _get_save_adapter()
+	if config and not config.option_button_unique_name.is_empty():
+		_choices = get_node("%" + config.option_button_unique_name) as MenuChoices
 
 	# Set title
 	var title_lbl := get_node_or_null("%TitleLabel") as Label
@@ -241,11 +224,7 @@ func _ready() -> void:
 		)
 
 	if settings_btn:
-		settings_btn.pressed.connect(func() -> void:
-			var SettingsScreen := load("res://scripts/settings_screen.gd")
-			SettingsScreen.return_scene = _get_menu_scene_path()
-			SceneTransition.push(Scenes.SETTINGS)
-		)
+		settings_btn.pressed.connect(_open_settings)
 
 	if stats_btn and not _get_stats_scene_path().is_empty():
 		stats_btn.pressed.connect(func() -> void:
@@ -254,13 +233,12 @@ func _ready() -> void:
 	elif stats_btn:
 		stats_btn.visible = false
 
-	# Leaderboard button (shown only when config has leaderboard modes)
-	_setup_leaderboard_button(stats_btn)
-
 	# Save/continue flow
 	if continue_btn:
-		var resumable := _has_save_support() and (
-			_save_adapter.can_resume() if _save_adapter else GameSaveManager.has_saved_game(_get_game_id()))
+		var saved := {}
+		if _has_save_support():
+			saved = _save_adapter.restore_if_resumable() if _save_adapter else GameSaveManager.load_game(_get_game_id())
+		var resumable := not saved.is_empty()
 		continue_btn.visible = resumable
 		var row := get_node_or_null("%SavedGameRow") as HBoxContainer
 		if row:
@@ -268,25 +246,37 @@ func _ready() -> void:
 			%QuitButton.pressed.connect(_show_abandon_dialog.bind(false))
 		if resumable:
 			continue_btn.pressed.connect(_on_continue_pressed)
+			if row:
+				_show_save(saved)
 
 	# Wire start/play button (connected regardless of save support so that
 	# games with no saves, e.g. Carom, still work via _on_new_game_pressed).
 	if start_btn:
 		start_btn.pressed.connect(_on_new_game_pressed)
 
-	# How to Play button injection
-	if not _get_help_topic().is_empty() and settings_btn:
-		var btn := Button.new()
-		btn.text = "How to Play"
-		btn.custom_minimum_size = Vector2(0, 50)
-		btn.pressed.connect(_show_help)
-		settings_btn.get_parent().add_child(btn)
-		settings_btn.get_parent().move_child(btn, settings_btn.get_index())
-
-	# Theme
+	_on_menu_ready()
+	if has_node("%MenuScroll"):
+		%LeaderboardButton.visible = not _get_leaderboard_entries().modes.is_empty()
+		%LeaderboardButton.pressed.connect(_open_leaderboard)
+		%HelpButton.visible = not _get_help_topic().is_empty()
+		%HelpButton.pressed.connect(_show_help)
+		%MenuScroll.resized.connect(_fit_menu)
+		_fit_menu()
 	AppTheme.bind_theme_changed(self, _apply_theme_internal)
 
-	_on_menu_ready()
+
+func _show_save(saved: Dictionary) -> void:
+	var preview := GameCard.add_preview(%Preview, GameRegistry.get_entry(_get_game_id()), saved)
+	%Preview.visible = preview != null
+	if preview:
+		preview.scale = Vector2.ONE * (%Preview.custom_minimum_size.x / GameCard.PREVIEW_SIZE)
+	_update_details(saved)
+	PlatformSettings.settings_changed.connect(_update_details.bind(saved))
+
+
+func _update_details(saved: Dictionary) -> void:
+	%Details.text = GameCard.save_details(saved)
+	%ContinueButton.accessibility_name = "Continue " + %Details.text
 
 
 # --- Continue/New-game/Abandon orchestration ---
@@ -337,23 +327,18 @@ func _show_abandon_dialog(start_replacement := true) -> void:
 # --- Option value helpers ---
 
 ## Returns the currently selected option value.
-## If an OptionButton is named in config, reads its selected index and maps it
+## If a MenuChoices grid is named in config, reads its selected index and maps it
 ## through config.option_values (if set).  Returns 0 when no option is present.
 func _get_current_option_value() -> int:
 	return _resolve_option_value(_get_current_option_index())
 
 
-## Returns the currently selected index of the option dropdown, or 0 if absent.
+## Returns the selected option tile, or 0 if absent.
 func _get_current_option_index() -> int:
-	if not config or config.option_button_unique_name.is_empty():
-		return 0
-	var opt_btn := get_node_or_null("%" + config.option_button_unique_name) as OptionButton
-	if not opt_btn:
-		return 0
-	return opt_btn.selected
+	return _choices.selected if _choices else 0
 
 
-## Maps a dropdown index to its configured integer value.
+## Maps a tile index to its configured integer value.
 ## When config.option_values is empty the index itself is returned.
 func _resolve_option_value(idx: int) -> int:
 	if not config:
@@ -365,11 +350,96 @@ func _resolve_option_value(idx: int) -> int:
 
 # --- Theme ---
 
+func _fit_menu() -> void:
+	var width: float = %MenuScroll.size.x
+	var wide := width >= 740
+	%Spread.vertical = not wide
+	%Spread.add_theme_constant_override("separation", 52 if wide else 20)
+	%UnderTitle.size_flags_vertical = SIZE_EXPAND_FILL if wide else SIZE_FILL
+	%UnderTitle.size_flags_stretch_ratio = 0.46
+	%UnderTitle.custom_minimum_size.y = 0 if wide else 10
+	var column_width := (width - 52) * 0.5 if wide else width
+	var inset := maxi(0, floori((column_width - 470) * 0.5))
+	%Inset.add_theme_constant_override("margin_left", inset)
+	%Inset.add_theme_constant_override("margin_right", inset)
+	var title_size := clampi(roundi(column_width * 0.108), 32, 58)
+	%TitleLabel.add_theme_font_size_override("font_size", title_size)
+	%Description.add_theme_font_size_override("font_size", clampi(title_size / 3, 14, 18))
+	$Illustration.queue_redraw()
+
+
 func _apply_theme_internal() -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = AppTheme.get_color("background")
-	add_theme_stylebox_override("panel", style)
+	var bg := MenuStyle.background()
+	if has_node("%MenuScroll"):
+		var entry := GameRegistry.get_entry(_get_game_id())
+		_accent = entry.accent if MenuStyle.neon() and entry else MenuStyle.accent()
+		if MenuStyle.neon():
+			bg = $Illustration.night
+		$MarginContainer.modulate = MenuStyle.content_tint()
+		_style_controls()
+	add_theme_stylebox_override("panel", MenuStyle.panel(bg, 0))
 	_apply_game_theme()
+
+
+func _style_controls() -> void:
+	var ink := MenuStyle.ink()
+	var muted := MenuStyle.muted()
+	for btn: Button in [%BackButton, %SettingsButton]:
+		MenuStyle.circle(btn, true)
+	%Games.add_theme_color_override("font_color", Color.WHITE)
+	%Games.add_theme_color_override("font_shadow_color", Color("06101f"))
+	%Games.add_theme_constant_override("shadow_offset_x", 0)
+	%Games.add_theme_constant_override("shadow_offset_y", 1)
+	for label: Label in [%TitleLabel, %Description, %ContinueLabel]:
+		label.add_theme_color_override("font_color", ink)
+	for label: Label in [%Details, %Section]:
+		label.add_theme_color_override("font_color", muted)
+	%Divider/Left.color = Color(ink, 0.16)
+	%Divider/Right.color = Color(ink, 0.16)
+	for child in %Options.get_children():
+		if child is MenuChoices:
+			child.apply_theme(_accent)
+		elif child is Button:
+			_style_secondary(child, ink)
+	if %SavedGameRow.visible:
+		MenuStyle.button(%ContinueButton, ink, Color(_accent, 0.09), Color(_accent, 0.35), 20)
+		MenuStyle.button(%QuitButton, muted, Color(_accent, 0.09), Color(_accent, 0.35), 20)
+		for state in ["normal", "hover", "pressed", "focus"]:
+			var left := %ContinueButton.get_theme_stylebox(state) as StyleBoxFlat
+			var right := %QuitButton.get_theme_stylebox(state) as StyleBoxFlat
+			left.corner_radius_top_right = 0
+			left.corner_radius_bottom_right = 0
+			left.border_width_right = 0
+			right.corner_radius_top_left = 0
+			right.corner_radius_bottom_left = 0
+			right.border_width_left = 0
+		%Play.add_theme_stylebox_override("panel", MenuStyle.panel(_accent, 18))
+		%Play/Icon.modulate = MenuStyle.on_accent(_accent)
+	for btn: Button in %Actions.get_children():
+		if btn == %NewGameButton and not %SavedGameRow.visible:
+			MenuStyle.primary(btn, _accent, 17)
+			var primary := btn.get_theme_stylebox("normal") as StyleBoxFlat
+			primary.shadow_size = 10
+			primary.shadow_offset = Vector2(0, 4)
+			primary.shadow_color = Color(_accent, 0.12)
+		else:
+			_style_secondary(btn, _accent)
+	for btn: Button in %Links.get_children():
+		btn.size_flags_horizontal = SIZE_EXPAND_FILL
+		btn.custom_minimum_size.y = 56
+		btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		btn.expand_icon = true
+		btn.add_theme_constant_override("icon_max_width", 21)
+		btn.add_theme_font_size_override("font_size", 13)
+		MenuStyle.button(btn, muted)
+
+
+func _style_secondary(btn: Button, color: Color) -> void:
+	var ink := MenuStyle.ink()
+	MenuStyle.button(btn, color, Color(ink, 0.05), Color(ink, 0.16), 17)
+	if btn.icon:
+		MenuStyle.pad_button(btn, 18)
 
 
 # --- Helpers ---

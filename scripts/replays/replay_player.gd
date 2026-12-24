@@ -100,7 +100,7 @@ func _apply_theme() -> void:
 	$Sky.visible = MenuStyle.neon()
 	# Keep the board's own game-specific glow while toning down the chrome.
 	for part in [%TopBar, _game_info, _transport]:
-		part.modulate = Color(0.81, 0.81, 0.81) if AppTheme.is_neon else Color.WHITE
+		part.modulate = MenuStyle.content_tint()
 	for label in [%TopBar/Title, %GameTitle, info_label]:
 		label.add_theme_color_override("font_color", MenuStyle.ink())
 	for label in [%GameDetails, progress_label]:
@@ -115,7 +115,7 @@ func _apply_theme() -> void:
 		MenuStyle.circle(button)
 		MenuStyle.button(button, MenuStyle.ink(), Color.TRANSPARENT, Color.TRANSPARENT, 22)
 	var accent := MenuStyle.accent()
-	ReplayUI.primary(play_button, accent, 27)
+	MenuStyle.primary(play_button, accent, 27)
 	var face := play_button.get_theme_stylebox("normal") as StyleBoxFlat
 	face.shadow_color = Color(accent, 0.18)
 	face.shadow_size = 14

@@ -26,6 +26,7 @@ func _fit_columns() -> void:
 
 func _style_page() -> void:
 	add_theme_stylebox_override("panel", MenuStyle.panel(MenuStyle.background(), 0))
-	$MarginContainer.modulate = Color(0.81, 0.81, 0.81) if AppTheme.is_neon else Color.WHITE
+	$MarginContainer.modulate = MenuStyle.content_tint()
+	$Sky.visible = MenuStyle.neon()
 	%PageTitle.add_theme_color_override("font_color", MenuStyle.ink())
 	MenuStyle.circle(back_button)

@@ -49,8 +49,8 @@ func _screen():
 func test_size_selection_launch_and_mouse_touch_input() -> void:
 	var menu := load(Scenes.AKARI_MENU).instantiate() as GameMenu
 	add_child_autofree(menu)
-	var options := menu.get_node("%SizeButton") as OptionButton
-	options.select(2)
+	var options := menu.get_node("%SizeButton") as MenuChoices
+	options.selected = 2
 	assert_eq(menu._get_leaderboard_entries().selected_index, 2)
 	var screen = _screen()
 	screen.launch(menu._build_launch_params(menu._get_current_option_value()))

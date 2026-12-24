@@ -9,6 +9,7 @@ func setup(current: String, scroll: ScrollContainer) -> void:
 		var path: String = DESTINATIONS[tab.get_index()]
 		if current == path:
 			_active = tab
+			tab.item_rect_changed.connect(queue_redraw)
 			tab.pressed.connect(func() -> void: scroll.scroll_vertical = 0)
 		else:
 			tab.pressed.connect(func() -> void: SceneTransition.navigate(path))

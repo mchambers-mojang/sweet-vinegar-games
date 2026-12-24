@@ -450,7 +450,7 @@ func test_sudoku_matrix_combines_extras_but_only_one_chess_rule() -> void:
 func test_mini_keeps_sudoku_menu_still_and_restores_standard_difficulty() -> void:
 	var menu = load(Scenes.SUDOKU_MENU).instantiate()
 	add_child_autofree(menu)
-	var difficulty := menu.get_node("%DifficultyButton") as OptionButton
+	var difficulty := menu.get_node("%DifficultyButton") as MenuChoices
 	difficulty.selected = 4
 	var mini := menu._board_rules.get_child(2) as Button
 	var start := menu.get_node("%NewGameButton") as Button
@@ -687,6 +687,36 @@ func test_shikaku_menu_leaderboard_entries_include_shapes_modes() -> void:
 	assert_eq(shapes_entries["modes"].size(), 12)
 	assert_eq(int(shapes_entries["selected_index"]), 6)
 	menu.free()
+
+
+func test_tile_clicks_set_shikaku_launch_and_leaderboard_and_restore_saved_size() -> void:
+	var original := PlatformSettings.save_path
+	PlatformSettings.save_path = "user://test_menu_tiles.cfg"
+	PlatformSettings.set_section_value("last_mode", "shikaku", 0)
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	var scene := load(Scenes.SHIKAKU_MENU) as PackedScene
+	var menu := scene.instantiate() as GameMenu
+	viewport.add_child(menu)
+	await wait_process_frames(4)
+	var sizes := menu.get_node("%SizeButton") as MenuChoices
+	for tile: Button in [menu.get_node("%ModeButton").get_child(1), sizes.get_child(4)]:
+		var center := tile.get_global_rect().get_center()
+		viewport.push_input(GutInputFactory.mouse_left_button_down(center), true)
+		viewport.push_input(GutInputFactory.mouse_left_button_up(center), true)
+		assert_true(tile.button_pressed)
+	var launch := menu._build_launch_params(menu._get_current_option_value())
+	assert_eq(launch.rule_set, ShikakuLogic.RULE_SET_SHAPES)
+	assert_eq(launch.option_value, 12)
+	var entries := menu._get_leaderboard_entries()
+	assert_eq(entries.modes[entries.selected_index], "shapes_12")
+	var reopened := scene.instantiate() as GameMenu
+	viewport.add_child(reopened)
+	assert_eq(reopened._get_current_option_value(), 12)
+	assert_true(reopened.get_node("%SizeButton").get_child(4).button_pressed)
+	DirAccess.remove_absolute(PlatformSettings.save_path)
+	PlatformSettings.save_path = original
 
 
 func test_sudoku_menu_leaderboard_entries_include_variants_and_mini() -> void:

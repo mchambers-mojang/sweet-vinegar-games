@@ -123,6 +123,50 @@ func test_hub_resumes_only_a_valid_unfinished_board() -> void:
 	assert_null(_portrait_hub("aquarium", {"size": 5}).resume_button)
 
 
+func test_menu_preview_tracks_the_timer_and_dragging_it_reveals_the_last_action() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(320, 568)
+	add_child_autofree(viewport)
+	var menu := load(Scenes.AQUARIUM_MENU).instantiate() as GameMenu
+	var save := _unfinished_aquarium()
+	save.elapsed_time = 134.0
+	var original := GameSaveManager.save_path
+	var timer := PlatformSettings.show_timer
+	GameSaveManager.save_path = "user://test_menu_preview.cfg"
+	GameSaveManager.save_game("aquarium", save, true)
+	PlatformSettings.show_timer = true
+	viewport.add_child(menu)
+	GameSaveManager.clear_all()
+	GameSaveManager.save_path = original
+	var board := menu.get_node("%Preview").get_child(0).get_child(0) as AquariumBoard
+	assert_eq(board.logic.levels, save.levels)
+	var resume := menu.get_node("%ContinueButton") as Button
+	assert_true(resume.accessibility_name.contains("02:14"))
+	PlatformSettings.show_timer = false
+	PlatformSettings.settings_changed.emit()
+	assert_eq(menu.get_node("%Details").text, "5×5")
+	assert_false(resume.accessibility_name.contains("02:14"))
+	PlatformSettings.show_timer = timer
+	PlatformSettings.settings_changed.emit()
+
+	await wait_process_frames(4)
+	var scroll := menu.get_node("%MenuScroll") as ScrollContainer
+	var last := menu.get_node("%LeaderboardButton") as Button
+	assert_false(scroll.get_global_rect().encloses(last.get_global_rect()))
+	watch_signals(resume)
+	var motion := GutInputFactory.mouse_motion(board.get_global_rect().get_center())
+	viewport.push_input(motion, true)
+	viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	motion = GutInputFactory.mouse_relative_motion(Vector2(30, -250), motion)
+	viewport.push_input(motion, true)
+	await wait_process_frames(2)
+	viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
+	assert_signal_not_emitted(resume, "pressed")
+	assert_true(scroll.get_global_rect().encloses(last.get_global_rect()))
+	assert_eq(scroll.scroll_horizontal, 0)
+
+
 func test_hub_reflows_on_resize_without_losing_the_saved_board() -> void:
 	var hub := _portrait_hub("aquarium", _unfinished_aquarium())
 	var viewport := hub.get_viewport() as SubViewport
@@ -176,7 +220,7 @@ func test_secret_card_survives_reflow_and_routes_to_the_shared_carom_menu() -> v
 	assert_false(menu.get_node("%StatsButton").is_visible_in_tree())
 	assert_true(online.pressed.is_connected(menu._on_online_pressed))
 	assert_lt(start.size.x, viewport.size.x * 0.5)
-	assert_almost_eq(start.get_global_rect().get_center().x, 750.0, 1.0)
+	assert_gt(start.global_position.x, 750.0, "Controls sit beside the illustration")
 	viewport.size = Vector2i(390, 844)
 	await wait_process_frames(4)
 	assert_true(viewport.get_visible_rect().encloses(online.get_global_rect()))

@@ -85,22 +85,6 @@ static func summary(replay: Dictionary) -> String:
 	return " · ".join(parts)
 
 
-static func primary(button: Button, fill: Color, radius := 14) -> void:
-	var ink := Color("051d32") if fill.srgb_to_linear().get_luminance() > 0.2 else Color.WHITE
-	MenuStyle.button(button, ink, fill, Color.TRANSPARENT, radius)
-	button.self_modulate = Color(0.85, 0.85, 0.85) if AppTheme.is_neon else Color.WHITE
-	button.add_theme_font_override("font", MenuStyle.bold())
-
-
-static func pad_button(button: Button, horizontal: int, vertical := 0) -> void:
-	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
-		var box := button.get_theme_stylebox(state) as StyleBoxFlat
-		box.content_margin_left = horizontal
-		box.content_margin_right = horizontal
-		box.content_margin_top = vertical
-		box.content_margin_bottom = vertical
-
-
 static func share(screen: Control, code: String) -> void:
 	if code.is_empty():
 		toast(screen, "Replay code could not be created")
@@ -143,8 +127,8 @@ static func confirm_delete(screen: Control, message: String, confirmed: Callable
 	dialog.get_cancel_button().custom_minimum_size = Vector2(110, 46)
 	MenuStyle.button(dialog.get_ok_button(), Color("ff848d") if MenuStyle.neon() else AppTheme.get_color("text_error"))
 	MenuStyle.button(dialog.get_cancel_button(), MenuStyle.ink(), Color(MenuStyle.ink(), 0.1))
-	pad_button(dialog.get_ok_button(), 12, 10)
-	pad_button(dialog.get_cancel_button(), 18, 10)
+	MenuStyle.pad_button(dialog.get_ok_button(), 12, 10)
+	MenuStyle.pad_button(dialog.get_cancel_button(), 18, 10)
 	screen.add_child(dialog)
 	dialog.confirmed.connect(confirmed)
 	dialog.confirmed.connect(dialog.queue_free)

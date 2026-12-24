@@ -1,28 +1,25 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/components/base_menu.tscn" id="1"]
 [ext_resource type="Script" path="res://scripts/crown_grid/crown_grid_menu.gd" id="2"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/crown_grid_bg.webp" id="3"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/crown_grid_art.webp" id="4"]
+[ext_resource type="Script" path="res://scripts/menu/menu_choices.gd" id="5"]
 
 [node name="CrownGridMenu" instance=ExtResource("1")]
 script = ExtResource("2")
 
-[node name="TierRow" type="HBoxContainer" parent="MarginContainer/VBoxContainer" index=6]
-layout_mode = 2
-alignment = 1
+[node name="Illustration" parent="." index=0]
+scenery = ExtResource("3")
+motif = ExtResource("4")
+night = Color(0.125, 0.047, 0.145, 1)
 
-[node name="TierLabel" type="Label" parent="MarginContainer/VBoxContainer/TierRow"]
-layout_mode = 2
-text = "Difficulty: "
+[node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
+text = "Place one crown in each region."
 
-[node name="TierButton" type="OptionButton" parent="MarginContainer/VBoxContainer/TierRow"]
+[node name="TierButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true
 layout_mode = 2
-item_count = 4
-popup/item_0/text = "Easy (6×6)"
-popup/item_1/text = "Medium (7×7)"
-popup/item_1/id = 1
-popup/item_2/text = "Hard (8×8)"
-popup/item_2/id = 2
-popup/item_3/text = "Expert (9×9)"
-popup/item_3/id = 3
-selected = 0
+script = ExtResource("5")
+labels = PackedStringArray("6×6", "7×7", "8×8", "9×9")
+captions = PackedStringArray("Easy", "Medium", "Hard", "Expert")

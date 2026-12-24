@@ -24,32 +24,38 @@ func _ready() -> void:
 	if _save.is_empty():
 		return
 	PlatformSettings.settings_changed.connect(queue_redraw)
-	var adapter := GameRegistry.create_replay_adapter(entry.id)
+	_preview = add_preview(self, entry, _save)
+	if _preview:
+		_preview.pivot_offset = _preview.size * 0.5
+		_preview.rotation_degrees = 7
+		resized.connect(_place_preview)
+		_place_preview()
+
+
+static func add_preview(parent: Control, game: GameEntry, data: Dictionary) -> Panel:
+	var adapter := GameRegistry.create_replay_adapter(game.id)
 	if not adapter:
-		return
-	var board := adapter.setup_playback(_save)
-	_preview = Panel.new()
-	_preview.mouse_behavior_recursive = MOUSE_BEHAVIOR_DISABLED
-	_preview.focus_behavior_recursive = FOCUS_BEHAVIOR_DISABLED
-	_preview.process_mode = PROCESS_MODE_DISABLED
+		return null
+	var board := adapter.setup_playback(data)
+	var preview := Panel.new()
+	preview.mouse_behavior_recursive = MOUSE_BEHAVIOR_DISABLED
+	preview.focus_behavior_recursive = FOCUS_BEHAVIOR_DISABLED
+	preview.process_mode = PROCESS_MODE_DISABLED
 	var frame := StyleBoxFlat.new()
 	frame.bg_color = Color("0c1c34")
 	frame.set_corner_radius_all(24)
 	frame.set_border_width_all(3)
 	frame.border_color = Color("dffaffb0")
-	frame.shadow_color = Color(entry.accent, 0.38)
+	frame.shadow_color = Color(game.accent, 0.38)
 	frame.shadow_size = 34
-	_preview.add_theme_stylebox_override("panel", frame)
-	_preview.size = Vector2.ONE * PREVIEW_SIZE
-	_preview.pivot_offset = _preview.size * 0.5
-	_preview.rotation_degrees = 7
-	add_child(_preview)
-	_preview.add_child(board)
+	preview.add_theme_stylebox_override("panel", frame)
+	preview.size = Vector2.ONE * PREVIEW_SIZE
+	parent.add_child(preview)
+	preview.add_child(board)
 	board.position = Vector2(12, 12)
-	board.size = _preview.size - 2 * board.position
-	adapter.show_saved_board(_save, board)
-	resized.connect(_place_preview)
-	_place_preview()
+	board.size = preview.size - 2 * board.position
+	adapter.show_saved_board(data, board)
+	return preview
 
 
 func _place_preview() -> void:
@@ -111,6 +117,20 @@ func _title(at: Vector2, width: float, font_size: int) -> void:
 	draw_string(font, at, entry.title, HORIZONTAL_ALIGNMENT_LEFT, width, font_size, Color.WHITE)
 
 
+static func save_details(data: Dictionary) -> String:
+	var w := int(data.get("size", data.get("width", 0)))
+	if data.has("current_grid"):
+		w = roundi(sqrt(data.current_grid.size()))
+	var details := "%d×%d" % [w, int(data.get("height", w))] if w > 0 else ""
+	if data.has("score"):
+		details = "Score: %d" % data.score
+	if PlatformSettings.show_timer and data.has("elapsed_time"):
+		if not details.is_empty():
+			details += "  ·  "
+		details += TimeFormat.format_time(data.elapsed_time)
+	return details
+
+
 func _draw_resume() -> void:
 	var font := get_theme_font("font")
 	var wide := size.x >= 840
@@ -118,17 +138,7 @@ func _draw_resume() -> void:
 	var y := roundf(size.y * 0.5) + (22 if wide else 0)
 	draw_string(font, Vector2(x, y - 52), "IN PROGRESS", HORIZONTAL_ALIGNMENT_LEFT, -1, 13 if wide else 11, entry.accent)
 	_title(Vector2(x, y - 14), size.x * (0.36 if wide else 0.445), 34 if wide else 31)
-	var w := int(_save.get("size", _save.get("width", 0)))
-	if _save.has("current_grid"):
-		w = roundi(sqrt(_save.current_grid.size()))
-	var details := "%d×%d" % [w, int(_save.get("height", w))] if w > 0 else ""
-	if _save.has("score"):
-		details = "Score: %d" % _save.score
-	if PlatformSettings.show_timer and _save.has("elapsed_time"):
-		if not details.is_empty():
-			details += "  ·  "
-		details += TimeFormat.format_time(_save.elapsed_time)
-	draw_string(font, Vector2(x, y + 9), details, HORIZONTAL_ALIGNMENT_LEFT, -1, 16 if wide else 13, Color("d8f7ff"))
+	draw_string(font, Vector2(x, y + 9), save_details(_save), HORIZONTAL_ALIGNMENT_LEFT, -1, 16 if wide else 13, Color("d8f7ff"))
 	var bounds := Rect2(size * 0.5 - Vector2(68, 25), Vector2(136, 50)) if wide else Rect2(x, y + 21, 108, 42)
 	var chip := StyleBoxFlat.new()
 	chip.bg_color = entry.accent

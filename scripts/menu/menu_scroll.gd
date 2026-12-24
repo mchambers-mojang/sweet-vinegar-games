@@ -9,8 +9,20 @@ var _mouse_scrolling := false
 func _ready() -> void:
 	horizontal_scroll_mode = SCROLL_MODE_DISABLED
 	follow_focus = true
+	AppTheme.bind_theme_changed(self, _style_scroll)
 	if not DisplayServer.is_touchscreen_available():
 		gui_input.connect(_on_mouse_input)
+
+
+func _style_scroll() -> void:
+	var bar := get_v_scroll_bar()
+	var track := StyleBoxEmpty.new()
+	track.set_content_margin_all(3)
+	bar.add_theme_stylebox_override("scroll", track)
+	for state in ["grabber", "grabber_highlight", "grabber_pressed"]:
+		var thumb := MenuStyle.panel(Color(MenuStyle.muted(), 0.28 if state == "grabber" else 0.52), 3)
+		thumb.set_content_margin_all(3)
+		bar.add_theme_stylebox_override(state, thumb)
 
 
 func _on_mouse_input(event: InputEvent) -> void:

@@ -43,18 +43,17 @@ func _go_home() -> void:
 
 func _apply_theme() -> void:
 	MenuStyle.button(%ImportButton, MenuStyle.accent(), Color(MenuStyle.ink(), 0.05), Color(MenuStyle.ink(), 0.15))
-	MenuStyle.circle(%FeatureMore)
-	MenuStyle.button(%FeatureMore, Color.WHITE, Color("041229a6"), Color("ffffff42"), 21)
-	ReplayUI.pad_button(%ImportButton, 12)
+	MenuStyle.circle(%FeatureMore, true)
+	MenuStyle.pad_button(%ImportButton, 12)
 	%Empty/Title.add_theme_color_override("font_color", MenuStyle.ink())
 	%Empty/Message.add_theme_color_override("font_color", MenuStyle.muted())
-	ReplayUI.primary(%ChooseButton, MenuStyle.accent())
+	MenuStyle.primary(%ChooseButton, MenuStyle.accent())
 	var panel := MenuStyle.panel(MenuStyle.background().lerp(MenuStyle.ink(), 0.06), 0, Color(MenuStyle.ink(), 0.2))
 	panel.set_content_margin_all(18)
 	_options.add_theme_stylebox_override("panel", panel)
 	%Actions/Title.add_theme_color_override("font_color", MenuStyle.ink())
 	%Actions/Details.add_theme_color_override("font_color", MenuStyle.muted())
-	ReplayUI.primary(%Actions/Watch, MenuStyle.accent())
+	MenuStyle.primary(%Actions/Watch, MenuStyle.accent())
 	for button in [%Actions/Bookmark, %Actions/Share]:
 		MenuStyle.button(button, MenuStyle.ink(), Color(MenuStyle.ink(), 0.07))
 	MenuStyle.button(%Actions/Delete, Color("ff848d") if MenuStyle.neon() else AppTheme.get_color("text_error"))
@@ -113,8 +112,8 @@ func _show_feature() -> void:
 	var duration := float(_featured.get("footer", {}).get("duration", 0.0))
 	_configure_play(%WatchButton, _featured)
 	%WatchButton.text = "Unavailable" if %WatchButton.disabled else "Watch · " + TimeFormat.format_time(duration)
-	ReplayUI.primary(%WatchButton, accent)
-	ReplayUI.pad_button(%WatchButton, 12)
+	MenuStyle.primary(%WatchButton, accent)
+	MenuStyle.pad_button(%WatchButton, 12)
 	_size_feature()
 	_feature.queue_redraw()
 

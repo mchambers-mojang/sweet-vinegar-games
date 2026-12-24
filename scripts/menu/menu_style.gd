@@ -12,7 +12,7 @@ static func background() -> Color:
 
 
 static func ink() -> Color:
-	return Color("f6f9ff") if neon() else AppTheme.get_color("label_text")
+	return Color("f6f9ff") if neon() else AppTheme.get_color("label_text").clamp()
 
 
 static func muted() -> Color:
@@ -20,7 +20,18 @@ static func muted() -> Color:
 
 
 static func accent() -> Color:
-	return Color("83e9ee") if neon() else AppTheme.get_color("text_secondary")
+	return Color("83e9ee") if neon() else AppTheme.get_color("text_secondary").clamp()
+
+
+## Keep text and solid buttons legible with the gameplay bloom still active.
+static func content_tint() -> Color:
+	return Color(0.7, 0.7, 0.7) if AppTheme.is_neon else Color.WHITE
+
+
+static func on_accent(fill: Color) -> Color:
+	if fill.srgb_to_linear().get_luminance() <= 0.2:
+		return Color.WHITE
+	return Color.BLACK if AppTheme.is_neon else Color("05182c")
 
 
 static func bold() -> FontVariation:
@@ -64,13 +75,42 @@ static func button(btn: Button, color: Color, fill: Color = Color.TRANSPARENT,
 		btn.add_theme_color_override("font_color" if state == "normal" else "font_%s_color" % state, tint)
 
 
-static func circle(btn: Button) -> void:
+static func primary(btn: Button, fill: Color, radius := 14) -> void:
+	button(btn, on_accent(fill), fill, Color.TRANSPARENT, radius)
+	# Solid fills contribute more bloom behind their text than outlined tiles.
+	btn.self_modulate = Color(0.8, 0.8, 0.8) if neon() else Color.WHITE
+	btn.add_theme_font_override("font", bold())
+
+
+static func pad_button(btn: Button, horizontal: int, vertical := 0) -> void:
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		var box := btn.get_theme_stylebox(state) as StyleBoxFlat
+		box.content_margin_left = horizontal
+		box.content_margin_right = horizontal
+		box.content_margin_top = vertical
+		box.content_margin_bottom = vertical
+
+
+static func circle(btn: Button, over_art := false) -> void:
 	btn.custom_minimum_size = Vector2(44, 44)
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	btn.expand_icon = true
 	btn.add_theme_constant_override("icon_max_width", 21)
-	button(btn, ink(), Color(ink(), 0.05), Color(ink(), 0.16), 22)
+	if over_art:
+		button(btn, Color.WHITE, Color("08163599"), Color("ffffff42"), 21)
+	else:
+		button(btn, ink(), Color(ink(), 0.05), Color(ink(), 0.16), 21)
+
+
+static func choice(btn: Button, key: Color) -> void:
+	button(btn, ink(), Color(ink(), 0.045), Color(ink(), 0.16), 13)
+	for state in ["pressed", "hover_pressed"]:
+		var selected := panel(Color(key, 0.14), 13, Color(key, 0.85))
+		selected.set_border_width_all(2)
+		btn.add_theme_stylebox_override(state, selected)
+		btn.add_theme_color_override("font_%s_color" % state, key)
+		btn.add_theme_color_override("icon_%s_color" % state, key)
 
 
 static func section(text: String) -> Label:

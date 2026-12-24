@@ -92,12 +92,12 @@ func test_hub_menu_launch_resume_win_stats_and_replay_scrubbing(n = use_paramete
 	var entry := GameRegistry.get_entry("aquarium")
 	var menu := (load(entry.menu_scene_path) as PackedScene).instantiate() as GameMenu
 	add_child_autofree(menu)
-	var options := menu.get_node("%SizeButton") as OptionButton
+	var options := menu.get_node("%SizeButton") as MenuChoices
 	var index := [5, 7, 9, 11].find(n)
-	assert_gt(options.item_count, index)
-	if index >= options.item_count:
+	assert_gt(options.get_child_count(), index)
+	if index >= options.get_child_count():
 		return
-	options.select(index)
+	options.selected = index
 	assert_eq(menu._get_current_option_value(), n)
 	var entries := menu._get_leaderboard_entries()
 	assert_eq(entries.modes[entries.selected_index], str(n))

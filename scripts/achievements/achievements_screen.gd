@@ -216,7 +216,7 @@ func _show_detail(award: Dictionary) -> void:
 	var card := MenuStyle.panel(MenuStyle.background().lerp(MenuStyle.ink(), 0.06), 24, Color(MenuStyle.ink(), 0.16))
 	card.set_content_margin_all(20)
 	%DetailCard.add_theme_stylebox_override("panel", card)
-	%DetailCard.modulate = Color(0.81, 0.81, 0.81) if AppTheme.is_neon else Color.WHITE
+	%DetailCard.modulate = MenuStyle.content_tint()
 	var content: VBoxContainer = %DetailContent
 	_clear(content)
 	var header := _row()
@@ -254,8 +254,7 @@ func _show_detail(award: Dictionary) -> void:
 	var done := Button.new()
 	done.text = "Done"
 	done.custom_minimum_size.y = 48
-	done.add_theme_font_override("font", MenuStyle.bold())
-	MenuStyle.button(done, MenuStyle.background(), MenuStyle.accent())
+	MenuStyle.primary(done, MenuStyle.accent())
 	done.pressed.connect(_back)
 	content.add_child(done)
 	done.grab_focus()
