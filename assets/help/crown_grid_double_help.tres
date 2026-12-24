@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Double Crown"
-body = "Place two crowns in each row, column and outlined region. Crowns cannot touch, even diagonally.\n\nTap to cycle: blank → × → crown → blank. Right-click to toggle a crown.\n\nSwipe from a blank to mark or from an × to erase. Undo reverses the swipe.\n\nA check means two. Outlined crowns conflict. Inspect region isolates a color. In Settings, turn on auto-mark to see blocked squares."
+body = "Place two crowns in each row, column and outlined region. Crowns can't touch, even diagonally.\n\nTap to cycle: × (ruled out) → crown → blank.\nRight-click to toggle a crown. Swipe from a blank square to add marks or from × to erase them.\n\nChoose Inspect region, then tap a square to highlight its region."

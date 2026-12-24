@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Crown Grid"
-body = "Place exactly one Crown in each row, column, and outlined region.\n\nNo two Crowns may be diagonally adjacent.\n\n• Tap once to mark a cell as Excluded (×)\n• Tap again to place a Crown\n• Tap a third time to clear the cell\n• Swipe from a blank square to add × marks, or from an × to erase marks. Crowns stay put.\n• Lift to apply the preview. Undo reverses the whole swipe.\n• Choose Inspect region and tap a square to isolate its region without making a move. Choose Play to keep solving.\n• A check means a region has one Crown. An exclamation mark flags a conflict.\n• Use Hint if you get stuck"
+body = "Place one crown in each row, column and outlined region. Crowns can't touch, even diagonally.\n\nTap to cycle: × (ruled out) → crown → blank.\nSwipe from a blank square to add marks or from × to erase them. Undo reverses the whole swipe.\n\nChoose Inspect region, then tap a square to highlight its region."

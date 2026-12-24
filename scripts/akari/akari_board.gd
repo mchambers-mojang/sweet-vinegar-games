@@ -142,12 +142,14 @@ func _draw_wall(index: int, rect: Rect2, clue: int) -> void:
 	var font_size := maxi(1, roundi(side * 0.53))
 	var text_pos := rect.position + Vector2(0, side * 0.47 + (
 			font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5)
-	var color := Color("ffe094") if logic.counts[index] == clue else Color.WHITE
+	var color := AppTheme.custom_color("text_primary", Color.WHITE)
+	if logic.counts[index] == clue:
+		color = AppTheme.custom_color("text_secondary", Color("ffe094"))
 	draw_string(font, text_pos, str(clue), HORIZONTAL_ALIGNMENT_CENTER, side, font_size, color)
 	if logic.conflicts[index]:
-		draw_rect(rect.grow(-side * 0.05), Color("ff556b"), false, side * 0.055)
+		draw_rect(rect.grow(-side * 0.05), AppTheme.custom_color("text_error", Color("ff556b")), false, side * 0.055)
 		draw_string(font, rect.position + Vector2(side * 0.74, side * 0.4), "!",
-				HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(1, int(side * 0.32)), Color("ff8b99"))
+				HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(1, int(side * 0.32)), AppTheme.custom_color("text_error", Color("ff8b99")))
 	elif logic.counts[index] == clue:
 		var base := center + Vector2.DOWN * side * 0.34
 		draw_line(base - Vector2.RIGHT * side * 0.18, base + Vector2.RIGHT * side * 0.18,
@@ -163,13 +165,18 @@ func _draw_collisions(grid: Rect2, side: float) -> void:
 		for other in logic.puzzle.sources[i]:
 			if other > i and logic.cells[other] == AkariLogic.BULB:
 				var end := grid.position + Vector2(other % n + 0.5, other / n + 0.5) * side
-				draw_dashed_line(start, end, Color("b20034"), side * 0.09, side * 0.13)
+				var warning := AppTheme.custom_color("text_error", Color("b20034"))
+				if AppTheme.palette.is_custom():
+					draw_dashed_line(start, end, MenuStyle.on_accent(warning), side * 0.14, side * 0.13)
+				draw_dashed_line(start, end, warning, side * 0.09, side * 0.13)
 
 
 func _draw_slash(center: Vector2, side: float) -> void:
 	var stroke := side * 0.056
 	var slash := Vector2(1, -1) * side * 0.29
-	for color: Color in [INK, Color("ff435b")]:
-		var width := stroke * 2.0 if color == INK else stroke
+	var warning := AppTheme.custom_color("text_error", Color("ff435b"))
+	var outline := MenuStyle.on_accent(warning) if AppTheme.palette.is_custom() else INK
+	for color: Color in [outline, warning]:
+		var width := stroke * 2.0 if color == outline else stroke
 		draw_circle(center, side * 0.41, color, false, width, true)
 		draw_line(center - slash, center + slash, color, width, true)

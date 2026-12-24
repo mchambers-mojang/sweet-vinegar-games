@@ -94,6 +94,7 @@ func _apply_game_theme() -> void:
 	%Layout.apply_theme()
 	# Match the board's glass even when the deck dims its text and buttons.
 	block_tray.modulate = Color.WHITE / MenuStyle.content_tint()
+	%Trophy.modulate = AppTheme.custom_color("text_secondary", Color(1, 0.87, 0.55))
 	%Best.add_theme_color_override("font_color",
 			AppTheme.get_color("timer_text") if AppTheme.is_neon else Color(1, 0.87, 0.55))
 
@@ -649,7 +650,7 @@ func _show_combo_text(total_clears: int, combo: int) -> void:
 
 	var color: Color
 	if AppTheme.is_neon:
-		color = Color(0.0, 1.5, 1.5) if combo <= 2 else Color(2.0, 0.3, 1.8)
+		color = AppTheme.get_color("button_text" if combo <= 2 else "text_secondary")
 	else:
 		color = Color(0.2, 0.6, 1.0) if combo <= 2 else Color(0.8, 0.2, 0.8)
 
@@ -667,11 +668,10 @@ func _check_for_new_best() -> void:
 		return
 	_new_best_shown = true
 
-	var color := Color(0.0, 2.0, 1.5) if AppTheme.is_neon else Color(0.2, 0.75, 1.0)
 	var cell_size := board._get_cell_size()
 	var origin := board._get_grid_origin()
 	var center := origin + Vector2(cell_size * 4.5, cell_size * 4.5)
-	ComboLabel.create(board, center, "NEW BEST!", color)
+	ComboLabel.new_best(board, center)
 	_haptic.vibrate_medium()
 
 

@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Kropki"
-body = "White dots join consecutive digits (4 and 5). Black dots mean one is double the other (3 and 6). No dot means no extra rule."
+body = "White dots mean the digits differ by 1. Black dots mean one is twice the other. No dot means no extra rule."

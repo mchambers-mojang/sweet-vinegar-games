@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Eclipse Grid"
-body = "Fill every cell with a sun or a moon. A thin ring marks a fixed clue.\n\n• Each row and column must have as many suns as moons.\n• Never place three suns or three moons in a row, horizontally or vertically.\n• Between neighboring cells, = means the pieces must match and ≠ means they must differ.\n\nTap a cell to cycle through sun, moon, and blank. Use Hint if you get stuck."
+body = "Fill each row and column with equal numbers of suns and moons. Never place three of the same in a row, across or down.\n\n= means the two neighbors must match. ≠ means they must differ. Rings mark fixed clues.\n\nTap to cycle through sun, moon and blank."

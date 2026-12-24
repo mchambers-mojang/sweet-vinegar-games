@@ -23,6 +23,10 @@ var _pulse := 0.0
 var _tween: Tween
 
 
+static func battery_color(first: bool) -> Color:
+	return AppTheme.custom_color("text_primary", MINT) if first else AppTheme.custom_color("text_secondary", GOLD)
+
+
 func setup(model: ChargeGridLogic) -> void:
 	logic = model
 	_setup_tiles(logic.width, logic.height, Color("14243e"))
@@ -214,18 +218,22 @@ func _draw_node(cell: int, rect: Rect2) -> void:
 			draw_style_box(MenuStyle.panel(Color("0c192c"), radius, Color("385472")), rect)
 		draw_circle(center, side * 0.05, Color("54718c"), true, -1, true)
 		return
-	var tone := MINT if cell == 0 else GOLD
 	var accent := AppTheme.get_color("timer_text").clamp() if AppTheme.is_neon else MINT
 	var fill := Color("294668")
 	var rim := Color("86acc9")
 	var ink := ICE
 	if port:
-		fill = tone if value else INK
+		var tone := battery_color(cell == 0)
+		fill = tone if value else AppTheme.custom_color("button_bg", INK)
 		rim = ICE if value else tone
 		ink = INK if value else tone
+		if value and AppTheme.palette.is_custom():
+			ink = MenuStyle.on_accent(fill)
 	elif cell == selected:
-		fill = INK.lerp(accent, 0.23)
+		fill = AppTheme.custom_color("button_bg", INK).lerp(accent, 0.23)
 		rim = accent
+		if AppTheme.palette.is_custom():
+			ink = MenuStyle.on_accent(fill)
 	var box := MenuStyle.panel(fill, radius, rim)
 	box.shadow_color = Color("040a1dbb")
 	box.shadow_offset = Vector2.DOWN * side * 0.055

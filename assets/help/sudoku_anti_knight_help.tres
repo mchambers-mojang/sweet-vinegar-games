@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Anti-Knight"
-body = "Equal digits cannot be a knight's move apart: two cells across and one up or down, or vice versa."
+body = "Matching digits can't be a knight's move apart: two cells straight, then one sideways."

@@ -126,10 +126,15 @@ func _setup_glow() -> void:
 	_update_glow()
 
 
+## A bright custom background would bloom across the entire UI.
+func uses_glow() -> bool:
+	return is_neon and is_dark
+
+
 func _update_glow() -> void:
 	if _glow_layer == null:
 		return
-	if is_neon:
+	if uses_glow():
 		if not _world_env.is_inside_tree():
 			_glow_layer.add_child(_world_env)
 	else:
@@ -173,6 +178,12 @@ func set_dark(dark: bool) -> void:
 
 func get_color(key: String) -> Color:
 	return palette.get_color(key)
+
+
+## Keep each game's authored colors in built-in modes. Custom overlays take
+## their hue from the palette without inheriting HDR bloom or losing opacity.
+func custom_color(key: String, fallback: Color) -> Color:
+	return Color(get_color(key).clamp(), fallback.a) if palette.is_custom() else fallback
 
 
 func get_theme_resource() -> Theme:
@@ -268,7 +279,7 @@ func _rebuild_ui_theme() -> void:
 	btn_normal.set_corner_radius_all(8)
 	btn_normal.set_content_margin_all(10)
 	if is_neon:
-		btn_normal.border_color = Color(0.0, 0.8, 0.8, 0.5)
+		btn_normal.border_color = custom_color("text_primary", Color(0.0, 0.8, 0.8, 0.5))
 		btn_normal.set_border_width_all(1)
 
 	var btn_hover := StyleBoxFlat.new()
@@ -276,7 +287,7 @@ func _rebuild_ui_theme() -> void:
 	btn_hover.set_corner_radius_all(8)
 	btn_hover.set_content_margin_all(10)
 	if is_neon:
-		btn_hover.border_color = Color(0.0, 1.2, 1.2, 0.8)
+		btn_hover.border_color = custom_color("text_primary", Color(0.0, 1.2, 1.2, 0.8))
 		btn_hover.set_border_width_all(2)
 
 	var btn_pressed := StyleBoxFlat.new()
@@ -284,7 +295,7 @@ func _rebuild_ui_theme() -> void:
 	btn_pressed.set_corner_radius_all(8)
 	btn_pressed.set_content_margin_all(10)
 	if is_neon:
-		btn_pressed.border_color = Color(1.5, 0.2, 1.0, 0.8)
+		btn_pressed.border_color = custom_color("text_secondary", Color(1.5, 0.2, 1.0, 0.8))
 		btn_pressed.set_border_width_all(2)
 
 	var btn_disabled := StyleBoxFlat.new()
@@ -313,7 +324,7 @@ func _rebuild_ui_theme() -> void:
 	check_normal.set_corner_radius_all(4)
 	check_normal.set_content_margin_all(4)
 	if is_neon:
-		check_normal.border_color = Color(0.0, 0.8, 0.8, 0.4)
+		check_normal.border_color = custom_color("text_primary", Color(0.0, 0.8, 0.8, 0.4))
 		check_normal.set_border_width_all(1)
 
 	var check_hover := StyleBoxFlat.new()
@@ -321,7 +332,7 @@ func _rebuild_ui_theme() -> void:
 	check_hover.set_corner_radius_all(4)
 	check_hover.set_content_margin_all(4)
 	if is_neon:
-		check_hover.border_color = Color(0.0, 1.0, 1.0, 0.6)
+		check_hover.border_color = custom_color("text_primary", Color(0.0, 1.0, 1.0, 0.6))
 		check_hover.set_border_width_all(1)
 
 	var check_pressed := StyleBoxFlat.new()
@@ -329,7 +340,7 @@ func _rebuild_ui_theme() -> void:
 	check_pressed.set_corner_radius_all(4)
 	check_pressed.set_content_margin_all(4)
 	if is_neon:
-		check_pressed.border_color = Color(1.5, 0.2, 1.0, 0.8)
+		check_pressed.border_color = btn_pressed.border_color
 		check_pressed.set_border_width_all(1)
 
 	var check_focus := StyleBoxEmpty.new()
@@ -354,7 +365,7 @@ func _rebuild_ui_theme() -> void:
 	popup_panel.set_corner_radius_all(6)
 	popup_panel.set_content_margin_all(4)
 	if is_neon:
-		popup_panel.border_color = Color(0.0, 0.8, 0.8, 0.6)
+		popup_panel.border_color = custom_color("text_primary", Color(0.0, 0.8, 0.8, 0.6))
 		popup_panel.set_border_width_all(1)
 	ui_theme.set_stylebox("panel", "PopupMenu", popup_panel)
 
@@ -364,7 +375,7 @@ func _rebuild_ui_theme() -> void:
 	popup_panel_style.set_corner_radius_all(6)
 	popup_panel_style.set_content_margin_all(8)
 	if is_neon:
-		popup_panel_style.border_color = Color(0.0, 0.8, 0.8, 0.6)
+		popup_panel_style.border_color = popup_panel.border_color
 		popup_panel_style.set_border_width_all(1)
 	ui_theme.set_stylebox("panel", "PopupPanel", popup_panel_style)
 

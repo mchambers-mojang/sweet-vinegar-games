@@ -39,7 +39,7 @@ const REL_BADGE_MAX_RADIUS := 18.0
 
 func _apply_glass_theme() -> void:
 	super()
-	if AppTheme.is_neon:
+	if MenuStyle.neon():
 		self_modulate = Color(0.85, 0.81, 0.98)
 
 
@@ -229,9 +229,9 @@ func _draw() -> void:
 		var rect := Rect2(origin + Vector2(i % grid_size, i / grid_size) * cs, Vector2.ONE * cs)
 		draw_texture_rect(SOLAR if cells[i] == PLUS else LUNAR, rect, false)
 		if i < givens.size() and givens[i] != EMPTY:
-			draw_circle(rect.get_center(), cs * 0.41, Color("ffe1ab59"), false, ring_width, true)
+			draw_circle(rect.get_center(), cs * 0.41, AppTheme.custom_color("text_primary", Color("ffe1ab59")), false, ring_width, true)
 		if error_cells.has(i):
-			var warning := MenuStyle.panel(Color.TRANSPARENT, roundi(cs * 0.14), Color("ff4966"))
+			var warning := MenuStyle.panel(Color.TRANSPARENT, roundi(cs * 0.14), AppTheme.custom_color("text_error", Color("ff4966")))
 			warning.set_border_width_all(maxi(2, roundi(cs * 0.065)))
 			draw_style_box(warning, rect.grow(-cs * 0.035))
 	_draw_relations(origin, cs)
@@ -267,8 +267,9 @@ func _draw_relations(origin: Vector2, cs: float) -> void:
 
 func _draw_relation_badge(center: Vector2, radius: float, rel: int, broken: bool) -> void:
 	draw_circle(center, radius, Color("160b26"), true, -1, true)
-	draw_circle(center, radius * 0.9, Color("ff5168") if broken else Color("ffe5bb"), true, -1, true)
-	_draw_relation_symbol(center, radius, rel, Color("231128"))
+	var fill := AppTheme.custom_color("text_error", Color("ff5168")) if broken else AppTheme.custom_color("text_primary", Color("ffe5bb"))
+	draw_circle(center, radius * 0.9, fill, true, -1, true)
+	_draw_relation_symbol(center, radius, rel, MenuStyle.on_accent(fill) if AppTheme.palette.is_custom() else Color("231128"))
 
 
 func _draw_relation_symbol(center: Vector2, radius: float, rel: int, color: Color) -> void:

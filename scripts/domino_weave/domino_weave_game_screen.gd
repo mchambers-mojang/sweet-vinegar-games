@@ -84,7 +84,7 @@ static func _build(cancelled: Callable, count: int, first_seed: int) -> Dictiona
 
 func _on_generated(result: Dictionary) -> void:
 	if result.is_empty():
-		status.text = "Could not build a puzzle. Go back and try again."
+		%Layout.set_status("Could not build a puzzle. Go back and try again.", "text_error")
 		return
 	logic = result.model
 	_generation_seed = result.seed
@@ -96,7 +96,7 @@ func resume_game(data: Dictionary) -> void:
 	_generator.cancel()
 	logic = Logic.from_save(data)
 	if not logic:
-		status.text = "Could not load this board. Start a new puzzle."
+		%Layout.set_status("Could not load this board. Start a new puzzle.", "text_error")
 		return
 	begin_session(data)
 
@@ -175,7 +175,7 @@ func _after_move(slot: int, event_type: String) -> void:
 		_handle_win()
 		return
 	if hinted:
-		status.text = logic.hint_text
+		%Layout.set_status(logic.hint_text, "text_secondary")
 		_haptic.vibrate_medium()
 	elif logic.has_conflict:
 		_haptic.vibrate_error()
@@ -205,24 +205,25 @@ func _refresh() -> void:
 	%Layout.set_progress("Tiles  %d / %d" % [logic.placed_count, logic.pieces.size()],
 			logic.placed_count, logic.pieces.size(), "Clues  %d / %d" % [logic.matched_count, logic.clue_count])
 	if is_paused:
-		status.text = "Tap Resume to continue."
+		%Layout.set_status("Tap Resume to continue.")
 	elif logic.is_completed:
-		status.text = "Every clue matched!"
+		%Layout.set_status("Every clue matched!")
 	elif board.is_dragging_tile():
-		status.text = "Find two open squares." if board.preview_pair == Logic.IN_TRAY else "Release to place."
+		var message := "Find two open squares." if board.preview_pair == Logic.IN_TRAY else "Release to place."
 		if not DisplayServer.is_touchscreen_available():
-			status.text += " Right-click or R to rotate."
+			message += " Right-click or R to rotate."
+		%Layout.set_status(message)
 	elif board.blocked_cell >= 0:
-		status.text = "No room here. Rotate or try another spot."
+		%Layout.set_status("No room here. Rotate or try another spot.", "text_error")
 	elif slot >= 0 and not placed:
 		var axis := "Vertical" if board.vertical else "Horizontal"
-		status.text = "%s. Tap to place. Tap the tile to rotate." % axis
+		%Layout.set_status("%s. Tap to place. Tap the tile to rotate." % axis)
 	elif logic.has_conflict:
-		status.text = "Check the clues marked !  Flip or move a tile."
+		%Layout.set_status("Check the clues marked !  Flip or move a tile.", "text_error")
 	elif slot >= 0:
-		status.text = "Drag to move. Flip swaps the ends."
+		%Layout.set_status("Drag to move. Flip swaps the ends.")
 	else:
-		status.text = "Drag a tile onto the board, or tap to select it."
+		%Layout.set_status("Drag a tile onto the board, or tap to select it.")
 
 
 func _on_pause() -> void:

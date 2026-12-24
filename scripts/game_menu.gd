@@ -298,30 +298,22 @@ func _on_new_game_pressed() -> void:
 
 func _show_abandon_dialog(start_replacement := true) -> void:
 	var dialog := ConfirmationDialog.new()
-	dialog.title = "Abandon Game?" if start_replacement else "Quit %s?" % _get_display_name()
-	dialog.dialog_text = "Starting a new game will abandon\nyour current game." if start_replacement \
-			else "This ends the current game.\nYou won't be able to resume it."
-	dialog.ok_button_text = "Start New" if start_replacement else "Quit game"
+	dialog.title = "Start a new game?" if start_replacement else "Quit %s?" % _get_display_name()
+	dialog.dialog_text = "%s\nYou'll lose your current progress." % dialog.title
+	dialog.ok_button_text = "Start new game" if start_replacement else "Quit game"
 	dialog.cancel_button_text = "Cancel"
-	dialog.min_size = Vector2i(300, 0)
-	dialog.size = Vector2i(300, 0)
-	add_child(dialog)
-	dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dialog.popup_centered()
-	dialog.confirmed.connect(func() -> void:
+	MenuStyle.destructive_confirmation(self, dialog, func() -> void:
 		_on_abandon_confirmed()
 		if _save_adapter:
 			ReplaySystem.abandon_saved_session(_save_adapter.restore())
 			_save_adapter.clear()
 		else:
 			GameSaveManager.clear_save(_get_game_id())
-		dialog.queue_free()
 		if start_replacement:
 			_start_game()
 		else:
 			SceneTransition.navigate(Scenes.GAME_PICKER)
 	)
-	dialog.canceled.connect(func() -> void: dialog.queue_free())
 
 
 # --- Option value helpers ---

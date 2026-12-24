@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Charge Grid"
-body = "Use every number to fill A and B exactly. Each battery can take several deliveries but cannot overflow.\n\nDrag a number along one wire, or tap it and then its neighbor. Moving 2 onto 5 makes 7 where the 5 was. The square you leave goes dark.\n\nHint shows a safe move. Follow the arrow or tap Play hint.\n\nStuck? Undo a move or Reset the board. Reset keeps the clock running and can be undone."
+body = "Use every number to fill batteries A and B exactly. Add charge in stages without going over either target.\n\nDrag a number along one wire, or tap it and then its neighbor. Moving 2 onto 5 makes 7. The square you leave goes dark and blocks that route.\n\nTap Hint to preview a safe move, then Play hint to make it."

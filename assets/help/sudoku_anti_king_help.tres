@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Anti-King"
-body = "Equal digits cannot touch diagonally, even across the corners of different boxes."
+body = "Matching digits can't touch diagonally."

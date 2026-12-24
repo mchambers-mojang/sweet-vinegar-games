@@ -127,18 +127,24 @@ func get_section_value(section: String, key: String, default: Variant = null) ->
 
 
 ## Write a single value into `section`/`key`, preserving all other sections and keys.
-func set_section_value(section: String, key: String, value: Variant) -> void:
+func set_section_value(section: String, key: String, value: Variant) -> Error:
 	var config := ConfigFile.new()
-	config.load(save_path)
+	var error := config.load(save_path)
+	if error != OK and error != ERR_FILE_NOT_FOUND:
+		push_error("Cannot update settings: %s" % error_string(error))
+		return error
 	config.set_value(section, key, value)
-	_save_config(config)
+	return _save_config(config)
 
 
-func _save_config(config: ConfigFile) -> void:
+func _save_config(config: ConfigFile) -> Error:
 	var dir_path := save_path.get_base_dir()
 	if not dir_path.is_empty() and dir_path != "user://" and not DirAccess.dir_exists_absolute(dir_path):
 		DirAccess.make_dir_recursive_absolute(dir_path)
-	config.save(save_path)
+	var error := config.save(save_path)
+	if error != OK:
+		push_error("Cannot save settings: %s" % error_string(error))
+	return error
 
 
 func _save_to_config(config: ConfigFile) -> void:

@@ -1,6 +1,6 @@
 # Visual Verification & Screenshot Comparison
 
-Sweet Vinegar Games uses Godot's mobile renderer with a `WorldEnvironment` (ACES tonemapping + additive HDR glow at `glow_hdr_threshold = 0.8`) whenever `AppTheme.is_neon` is true. Because `--headless` disables GPU rendering and viewport capture, visual/contrast bugs caused by bloom or tonemapping **cannot** be caught by headless unit tests alone.
+Sweet Vinegar Games uses Godot's mobile renderer with a `WorldEnvironment` (ACES tonemapping + additive HDR glow at `glow_hdr_threshold = 0.8`) when `AppTheme.uses_glow()` is true: Neon and dark-background custom palettes. Light-background custom palettes skip bloom to avoid washing out text. Because `--headless` disables GPU rendering and viewport capture, visual/contrast bugs caused by bloom or tonemapping **cannot** be caught by headless unit tests alone.
 
 `tools/visual_verify/` provides an automated, repeatable, zero-dependency visual verification loop that captures real GPU-rendered screenshots, measures pixel-level WCAG contrast and bloom washout, simulates monochrome output, and generates before/after visual diff sheets.
 

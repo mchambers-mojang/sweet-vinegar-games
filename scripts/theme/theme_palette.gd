@@ -149,8 +149,11 @@ func set_mode(mode: String) -> void:
 		"custom":
 			is_neon = true
 			is_dark = true
+			if not is_custom() and not custom_palettes.is_empty():
+				active_custom_palette_index = 0
 			var pal: Dictionary = get_active_custom_palette()
 			if not pal.is_empty():
+				is_dark = is_dark_color(pal.bg)
 				_apply_color_set(build_custom(pal["bg"], pal["accent"], pal["secondary"], pal["error"]))
 			else:
 				_apply_color_set(_neon_colors)
@@ -165,6 +168,22 @@ func get_color(key: String) -> Color:
 ## Returns the current active mode string.
 func get_mode() -> String:
 	return _mode
+
+
+func is_custom() -> bool:
+	return _mode == "custom" and active_custom_palette_index >= 0 and active_custom_palette_index < custom_palettes.size()
+
+
+static func is_dark_color(color: Color) -> bool:
+	# White has higher contrast than black below this relative luminance.
+	return color.clamp().srgb_to_linear().get_luminance() < 0.179
+
+
+## Estimate contrast for the SDR swatches, before any gameplay bloom.
+static func contrast_ratio(a: Color, b: Color) -> float:
+	var first := a.clamp().srgb_to_linear().get_luminance()
+	var second := b.clamp().srgb_to_linear().get_luminance()
+	return (maxf(first, second) + 0.05) / (minf(first, second) + 0.05)
 
 
 ## Persist mode and custom palette arrays via PlatformSettings.
@@ -237,21 +256,11 @@ static func build_custom(bg: Color, accent: Color, secondary: Color, error: Colo
 		clampf(bg.g + s * 0.3, 0.0, 1.0),
 		clampf(bg.b + s, 0.0, 1.0))
 
-	# Cell tinting — bg + small fraction of the accent/secondary/error color.
-	var t := 0.08
-	var cell_sel := Color(
-		clampf(bg.r + accent.r * t * 1.5, 0.0, 1.0),
-		clampf(bg.g + accent.g * t * 1.5, 0.0, 1.0),
-		clampf(bg.b + accent.b * t * 2.0, 0.0, 1.0))
-	var cell_same := Color(
-		clampf(bg.r + secondary.r * t, 0.0, 1.0),
-		clampf(bg.g + secondary.g * t * 0.05, 0.0, 1.0),
-		clampf(bg.b + secondary.b * t * 1.5, 0.0, 1.0))
-	var cell_hi := Color(
-		clampf(bg.r + secondary.r * t * 0.5, 0.0, 1.0),
-		clampf(bg.g + secondary.g * t * 0.3, 0.0, 1.0),
-		clampf(bg.b + secondary.b * t, 0.0, 1.0))
-	var cell_err := Color(clampf(error.r * 0.25, 0.0, 1.0), clampf(error.g * 0.05, 0.0, 1.0), clampf(error.b * 0.1, 0.0, 1.0))
+	# Tint all channels equally so, for example, a blue error isn't muted relative to red.
+	var cell_sel := cell_bg.lerp(accent.clamp(), 0.20)
+	var cell_same := cell_bg.lerp(secondary.clamp(), 0.16)
+	var cell_hi := cell_bg.lerp(secondary.clamp(), 0.08)
+	var cell_err := cell_bg.lerp(error.clamp(), 0.25)
 
 	# Thin grid: bg lightened with faint accent tint (clamped, not HDR)
 	var grid_thin := Color(
@@ -353,6 +362,15 @@ static func default_palette_colors() -> Dictionary:
 		"accent": Color(0.0, 1.5, 1.5),
 		"secondary": Color(2.0, 0.3, 1.8),
 		"error": Color(2.0, 0.0, 0.2),
+	}
+
+
+static func blue_and_gold_colors() -> Dictionary:
+	return {
+		"bg": Color("0b1426"),
+		"accent": Color("80d4ff"),
+		"secondary": Color("ffcf57"),
+		"error": Color("ff899c"),
 	}
 
 

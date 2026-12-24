@@ -485,16 +485,16 @@ func _update_button_states() -> void:
 
 func _show_dimensions(span: Vector2i) -> void:
 	if is_paused:
-		%Status.text = "Tap Resume to continue."
+		%Layout.set_status("Tap Resume to continue.")
 	elif span != Vector2i.ZERO:
 		var dimensions := "%d × %d  =  %d" % [span.x, span.y, span.x * span.y]
 		if %Status.text != dimensions:
 			_sound.play_pencil()
-		%Status.text = dimensions
+		%Layout.set_status(dimensions, "text_secondary")
 	elif board.rect_is_wrong.has(true):
-		%Status.text = "Tap a striped rectangle to remove it."
+		%Layout.set_status("Tap a striped rectangle to remove it.", "text_error")
 	else:
-		%Status.text = "Drag around one clue. Tap a rectangle to remove it."
+		%Layout.set_status("Drag around one clue. Tap a rectangle to remove it.")
 
 
 func _cheat_place_one() -> void:
