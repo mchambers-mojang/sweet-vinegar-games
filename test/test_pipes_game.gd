@@ -52,6 +52,77 @@ func _screen():
 	return screen
 
 
+func test_menu_code_describes_saved_board_and_rejects_bare_numbers() -> void:
+	var data := PipesLogic.new(PipesGenerator.generate(4, 1403)).serialize()
+	data.merge({"elapsed_time": 11.0, "random_seed": 1403})
+	PipesSaveAdapter.new().save(data)
+	var menu := load(Scenes.PIPES_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	menu.get_node("%PuzzleCodeButton").pressed.emit()
+	var dialog := menu.find_children("*", "AcceptDialog", true, false).front() as PuzzleCodeDialog
+	assert_string_contains(dialog.find_child("CopyPuzzleCode", true, false).text, "PIPES-4C-1403")
+	var input := dialog.find_child("PuzzleCodeInput", true, false) as LineEdit
+	input.text = "42"
+	input.text_changed.emit(input.text)
+	assert_true(dialog.get_ok_button().disabled)
+	input.text = "pipes-6w-42"
+	input.text_changed.emit(input.text)
+	assert_false(dialog.get_ok_button().disabled)
+	assert_false(dialog.find_child("CopyPuzzleCode", true, false).is_visible_in_tree())
+	assert_not_null(dialog.find_children("*", "PipesBoard", true, false).front())
+
+
+func test_code_practice_leaves_existing_save_replay_and_stats_untouched() -> void:
+	var original = _screen()
+	original.start_new_game(4, 1403)
+	await wait_until(func() -> bool: return original._is_initialized(), 4.0)
+	original._on_tile_tapped(0, false)
+	original._on_pause()
+	var copy := original.find_child("CopyPuzzleCode", true, false) as Button
+	assert_string_contains(copy.accessibility_name, "PIPES-4C-1403")
+	var saved := GameSaveManager.load_game("pipes")
+	var replay: Dictionary = _replay._active_replay.duplicate(true)
+	var recent := GameSaveManager.get_recent_played()
+	original.queue_free()
+	await wait_process_frames(1)
+
+	watch_signals(GameEvents)
+	var practice = _screen()
+	practice.launch_practice(PuzzleCode.parse("PIPES-6W-42"), Scenes.GAME_PICKER)
+	await wait_until(func() -> bool: return practice._is_initialized(), 4.0)
+	assert_eq(practice.logic.puzzle.initial_masks, PipesGenerator.generate(6, 42, Callable(), PipesPuzzle.RULE_TORUS).initial_masks)
+	assert_eq(practice.random_seed, 42)
+	assert_false(practice.is_timer_started())
+	practice._on_tile_tapped(2, true)
+	assert_true(practice.is_timer_started())
+	practice._on_pause()
+	assert_string_contains(practice.find_child("CopyPuzzleCode", true, false).text, "PIPES-6W-42")
+	practice._on_back()
+	var leave := practice.find_children("*", "AcceptDialog", true, false).front() as GameDialog
+	assert_eq(leave.title, "Leave practice?")
+	leave.confirmed.emit()
+	await wait_process_frames(1)
+	practice._on_pause()
+	for i in 40:
+		if practice.logic.is_completed:
+			break
+		practice._on_hint()
+	assert_true(practice.logic.is_completed)
+	await wait_seconds(0.6)
+	var win := practice.find_children("*", "AcceptDialog", true, false).front() as GameDialog
+	assert_string_contains(win.find_child("CopyPuzzleCode", true, false).text, "PIPES-6W-42")
+	assert_false(win.find_children("*", "Button", true, false).any(func(b: Button) -> bool: return b.text == "Save Replay"))
+	assert_signal_not_emitted(GameEvents, "game_started")
+	assert_signal_not_emitted(GameEvents, "game_ended")
+	assert_signal_not_emitted(GameEvents, "move_made")
+	assert_signal_not_emitted(GameEvents, "leaderboard_score_ready")
+	assert_eq(GameStatsManager.get_counter("general", "games_played"), 1)
+	assert_eq(GameStatsManager.get_counter("pipes", "completed_torus_s6"), 0)
+	assert_eq(GameSaveManager.load_game("pipes"), saved)
+	assert_eq(GameSaveManager.get_recent_played(), recent)
+	assert_eq(_replay._active_replay, replay)
+
+
 func test_custom_light_and_dark_palettes_update_loop_and_hint_without_switching_tools() -> void:
 	var palette := AppTheme.palette
 	var original_mode := palette.get_mode()

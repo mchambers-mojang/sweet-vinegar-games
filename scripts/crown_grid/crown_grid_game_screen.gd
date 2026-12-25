@@ -131,7 +131,7 @@ func start_new_game(tier: int, rule_set := CrownGridLogic.RULE_CLASSIC, forced_s
 
 
 func launch(params: LaunchParams) -> void:
-	start_new_game(params.option_value, params.rule_set)
+	start_new_game(params.option_value, params.rule_set, _launch_seed)
 
 
 func resume_game(data: Dictionary) -> void:
@@ -295,7 +295,7 @@ func _on_rule_changed(game_id: String, key: String) -> void:
 		logic.auto_mark = GameRulesRegistry.get_rule(game_id, key, false)
 		board.auto_mark = logic.auto_mark
 		if logic.rule_set == CrownGridLogic.RULE_DOUBLE:
-			_recorder.record_input(elapsed_time, "board_state_snapshot", {
+			_record_input("board_state_snapshot", {
 				"cells": Array(logic.cells), "auto_mark": logic.auto_mark,
 			})
 	elif key == "strict_assistance":
@@ -317,7 +317,7 @@ func _show_generation_failed_dialog() -> void:
 	dialog.popup_centered()
 	dialog.confirmed.connect(func() -> void:
 		dialog.queue_free()
-		SceneTransition.navigate(Scenes.CROWN_GRID_MENU)
+		navigate_to_menu(Scenes.CROWN_GRID_MENU)
 	)
 
 
@@ -347,7 +347,7 @@ func _on_cell_tapped(cell: Vector2i, direct_crown := false) -> void:
 		return
 
 	start_timer()
-	_recorder.record_input(elapsed_time, "cell_state_changed", {
+	_record_input("cell_state_changed", {
 		"col": cell.x,
 		"row": cell.y,
 		"new_state": result.new_state,
@@ -359,7 +359,7 @@ func _on_cell_tapped(cell: Vector2i, direct_crown := false) -> void:
 		for ac in result.auto_marked:
 			auto_cols.append(ac.x)
 			auto_rows.append(ac.y)
-		_recorder.record_input(elapsed_time, "exclusions_painted", {"cols": auto_cols, "rows": auto_rows})
+		_record_input("exclusions_painted", {"cols": auto_cols, "rows": auto_rows})
 
 	_refresh_board()
 	if result.new_state == CrownGridLogic.CELL_CROWN:
@@ -403,7 +403,7 @@ func _on_cells_dragged(paint_cells: Array[Vector2i]) -> void:
 	for c in result.changed_cells:
 		cols.append(c.x)
 		rows.append(c.y)
-	_recorder.record_input(elapsed_time, "exclusions_painted", {
+	_record_input("exclusions_painted", {
 		"cols": cols, "rows": rows, "new_state": result.new_state,
 	})
 	_haptic.vibrate_light()
@@ -416,7 +416,7 @@ func _on_undo() -> void:
 		return
 	logic.undo()
 	_sound.play_erase()
-	_recorder.record_input(elapsed_time, "board_state_snapshot", {"cells": Array(logic.cells)})
+	_record_input("board_state_snapshot", {"cells": Array(logic.cells)})
 	_refresh_board()
 	_save_current_state()
 
@@ -426,7 +426,7 @@ func _on_redo() -> void:
 		return
 	logic.redo()
 	_sound.play_place()
-	_recorder.record_input(elapsed_time, "board_state_snapshot", {"cells": Array(logic.cells)})
+	_record_input("board_state_snapshot", {"cells": Array(logic.cells)})
 	_refresh_board()
 	_save_current_state()
 
@@ -451,7 +451,7 @@ func _on_hint() -> void:
 	_crash.register_user_action("crown_grid_hint_used")
 
 	if result.cell.x >= 0:
-		_recorder.record_input(elapsed_time, "hint_applied", {
+		_record_input("hint_applied", {
 			"col": result.cell.x,
 			"row": result.cell.y,
 			"new_state": result.new_state,
@@ -462,7 +462,7 @@ func _on_hint() -> void:
 			for ac in result.auto_marked:
 				auto_cols.append(ac.x)
 				auto_rows.append(ac.y)
-			_recorder.record_input(elapsed_time, "exclusions_painted", {"cols": auto_cols, "rows": auto_rows})
+			_record_input("exclusions_painted", {"cols": auto_cols, "rows": auto_rows})
 		_haptic.vibrate_medium()
 	else:
 		var hint_cols: Array = []
@@ -470,7 +470,7 @@ func _on_hint() -> void:
 		for hc in result.changed_cells:
 			hint_cols.append(hc.x)
 			hint_rows.append(hc.y)
-		_recorder.record_input(elapsed_time, "hint_applied", {
+		_record_input("hint_applied", {
 			"type": "exclusions",
 			"cols": hint_cols,
 			"rows": hint_rows,
@@ -491,7 +491,7 @@ func _on_pause() -> void:
 func _on_back() -> void:
 	_async_gen.cancel()
 	_crash.register_user_action("crown_grid_back_to_menu")
-	if _is_initialized() and not logic.is_completed:
+	if not _practice_code and _is_initialized() and not logic.is_completed:
 		if logic.rule_set == CrownGridLogic.RULE_CLASSIC:
 			var completed: Dictionary = _recorder.finish_session("abandoned", 0, elapsed_time, {
 				"tier": _tier, "size": _tier_size, "rule_set": logic.rule_set,
@@ -513,7 +513,7 @@ func _get_leaderboard_mode() -> String:
 
 
 func _handle_win() -> void:
-	_recorder.record_input(elapsed_time, "game_completed", {"tier": _tier, "rule_set": logic.rule_set})
+	_record_input("game_completed", {"tier": _tier, "rule_set": logic.rule_set})
 	complete_session("win", logic.hints_used, {
 		"tier": _tier,
 		"size": _tier_size,
@@ -532,7 +532,7 @@ func _handle_win() -> void:
 			"time": elapsed_time,
 		}
 	)
-	_analytics.log_event("game_over", {
+	_log_game_over({
 		"game": "crown_grid",
 		"won": true,
 		"tier": _tier,

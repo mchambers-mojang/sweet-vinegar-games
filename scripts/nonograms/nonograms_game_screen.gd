@@ -60,7 +60,7 @@ func _on_game_screen_ready() -> void:
 
 
 func launch(params: LaunchParams) -> void:
-	start_new_game(params.option_value)
+	start_new_game(params.option_value, _launch_seed)
 
 
 func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
@@ -250,7 +250,7 @@ func _commit_stroke() -> void:
 	var replay_edits: Array = []
 	for edit: Dictionary in committed:
 		replay_edits.append({"index": int(edit["index"]), "value": int(edit["next"])})
-	GameEvents.move_made.emit("nonograms", {
+	_emit_move({
 		"elapsed_time": elapsed_time,
 		"event_type": "stroke_applied",
 		"edits": replay_edits,
@@ -270,7 +270,7 @@ func _on_undo() -> void:
 	if changes.is_empty():
 		return
 	board.clear_hint()
-	GameEvents.move_made.emit("nonograms", {
+	_emit_move({
 		"elapsed_time": elapsed_time,
 		"event_type": "undo_applied",
 		"edits": changes,
@@ -290,7 +290,7 @@ func _on_redo() -> void:
 	if changes.is_empty():
 		return
 	board.clear_hint()
-	GameEvents.move_made.emit("nonograms", {
+	_emit_move({
 		"elapsed_time": elapsed_time,
 		"event_type": "redo_applied",
 		"edits": changes,
@@ -314,7 +314,7 @@ func _on_hint() -> void:
 		return
 	var idx := int(hint["index"])
 	var val := int(hint["value"])
-	GameEvents.move_made.emit("nonograms", {
+	_emit_move({
 		"elapsed_time": elapsed_time,
 		"event_type": "hint_applied",
 		"edits": [{"index": idx, "value": val}],
@@ -407,7 +407,7 @@ func _handle_win() -> void:
 		{"type": "completion", "size": n, "time": elapsed_time, "hints_used": logic.hints_used},
 		extra
 	)
-	_analytics.log_event("game_over", {
+	_log_game_over({
 		"game": "nonograms",
 		"won": true,
 		"size": n,

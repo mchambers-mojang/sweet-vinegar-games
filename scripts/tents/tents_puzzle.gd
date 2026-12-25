@@ -9,6 +9,7 @@ const SIZE_LABELS := {
 }
 
 var size: int = 5
+var fallback_seed := -1
 var trees: PackedByteArray = PackedByteArray()
 var row_clues: PackedInt32Array = PackedInt32Array()
 var col_clues: PackedInt32Array = PackedInt32Array()

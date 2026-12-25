@@ -100,12 +100,41 @@ func _spawn_hub(viewport_size := Vector2i(390, 844)) -> Control:
 	return hub
 
 
+func test_code_opens_practice_from_hub_and_returns_to_hub() -> void:
+	PlatformSettings.reduce_motion = true
+	SceneTransition._nav_stack.clear()
+	var hub := load(Scenes.GAME_PICKER).instantiate() as Control
+	_nav_cleanup_nodes.append(hub)
+	get_tree().root.add_child(hub)
+	get_tree().current_scene = hub
+	await wait_process_frames(3)
+	hub.get_node("%PuzzleCodeButton").pressed.emit()
+	var dialog := hub.find_children("*", "AcceptDialog", true, false).front() as PuzzleCodeDialog
+	var field := dialog.find_child("PuzzleCodeInput", true, false) as LineEdit
+	field.text = "PIPES-4C-1403"
+	field.text_changed.emit(field.text)
+	dialog.confirmed.emit()
+	await SceneTransition.transition_completed
+	var game := get_tree().current_scene as GameScreen
+	_nav_cleanup_nodes.append(game)
+	await wait_until(game._is_initialized, 4.0)
+	assert_eq(game.scene_file_path, Scenes.PIPES_GAME)
+	assert_eq(game.puzzle_code().text(), "PIPES-4C-1403")
+	assert_false(GameSaveManager.has_saved_game("pipes"))
+	game.get_node("%BackButton").pressed.emit()
+	await SceneTransition.transition_completed
+	_nav_cleanup_nodes.append(get_tree().current_scene)
+	assert_eq(get_tree().current_scene.scene_file_path, Scenes.GAME_PICKER)
+	assert_true(GameSaveManager.get_recent_played().is_empty())
+
+
 func test_surprise_button_exists_and_fits_header_without_overlap_at_phone_and_desktop() -> void:
-	for vp_size: Vector2i in [Vector2i(390, 844), Vector2i(1280, 844)]:
+	for vp_size: Vector2i in [Vector2i(320, 640), Vector2i(390, 844), Vector2i(1280, 844)]:
 		var hub := _spawn_hub(vp_size)
 		await wait_process_frames(4)
 
 		var surprise_btn := hub.get_node_or_null("%SurpriseButton") as Button
+		var code_btn := hub.get_node("%PuzzleCodeButton") as Button
 		var settings_btn := hub.get_node_or_null("%SettingsButton") as Button
 		var title_label := hub.get_node_or_null("%TitleLabel") as Label
 		var header := surprise_btn.get_parent() as HBoxContainer if surprise_btn else null
@@ -118,8 +147,10 @@ func test_surprise_button_exists_and_fits_header_without_overlap_at_phone_and_de
 		assert_not_null(surprise_btn.icon, "%%SurpriseButton must have a monochrome icon")
 		assert_eq(surprise_btn.accessibility_name, "Surprise Me")
 		assert_eq(surprise_btn.tooltip_text, "Surprise Me — pick a random game")
-		assert_eq(surprise_btn.get_index(), settings_btn.get_index() - 1,
-			"%%SurpriseButton must sit directly to the left of %%SettingsButton")
+		assert_eq(surprise_btn.get_index(), code_btn.get_index() - 1)
+		assert_eq(code_btn.get_index(), settings_btn.get_index() - 1)
+		assert_eq(code_btn.accessibility_name, "Enter puzzle code")
+		assert_eq(code_btn.size, settings_btn.size)
 
 		assert_gte(surprise_btn.size.x, 44.0, "Touch target width must be >= 44px at %s" % str(vp_size))
 		assert_gte(surprise_btn.size.y, 44.0, "Touch target height must be >= 44px at %s" % str(vp_size))
@@ -131,13 +162,14 @@ func test_surprise_button_exists_and_fits_header_without_overlap_at_phone_and_de
 		var settings_rect := settings_btn.get_global_rect()
 		var header_rect := header.get_global_rect()
 
-		assert_lte(title_label.get_minimum_size().x, title_rect.size.x + 0.5,
-			"TitleLabel must not clip at %s (min=%.1f, actual=%.1f)" % [
-				str(vp_size), title_label.get_minimum_size().x, title_rect.size.x])
+		var title_width := title_label.get_theme_font("font").get_string_size(title_label.text,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, title_label.get_theme_font_size("font_size")).x
+		assert_lte(title_width, title_rect.size.x + 0.5, "Title must fit at %s" % str(vp_size))
 		assert_lte(title_rect.end.x, surprise_rect.position.x + 0.5,
 			"TitleLabel must not overlap %%SurpriseButton at %s" % str(vp_size))
-		assert_lte(surprise_rect.end.x, settings_rect.position.x + 0.5,
-			"%%SurpriseButton must not overlap %%SettingsButton at %s" % str(vp_size))
+		assert_lte(surprise_rect.end.x, code_btn.get_global_rect().position.x + 0.5)
+		assert_lte(code_btn.get_global_rect().end.x, settings_rect.position.x + 0.5)
+		assert_lte(settings_rect.end.x, vp_size.x + 0.5)
 		assert_lte(settings_rect.end.x, header_rect.end.x + 1.0,
 			"Header action buttons must stay inside Header bounds at %s" % str(vp_size))
 		assert_almost_eq(surprise_rect.position.y, settings_rect.position.y, 1.0,

@@ -63,7 +63,7 @@ func _on_game_screen_ready() -> void:
 
 
 func launch(params: LaunchParams) -> void:
-	start_new_game(params.option_value)
+	start_new_game(params.option_value, _launch_seed if _practice_code else 0)
 
 
 func start_new_game(n: int, preset_seed: int = 0) -> void:
@@ -77,7 +77,7 @@ func start_new_game(n: int, preset_seed: int = 0) -> void:
 	%Title.text = "Aquarium  ·  %d×%d" % [_size, _size]
 	_refresh()
 
-	if preset_seed == 0:
+	if preset_seed == 0 and not _practice_code:
 		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), _size))
 		if not cached.is_empty() and cached.get("result") is Dictionary:
 			var data := cached["result"] as Dictionary
@@ -90,7 +90,7 @@ func start_new_game(n: int, preset_seed: int = 0) -> void:
 			PuzzlePrefetchCache.cancel()
 
 	var sz := _size
-	var gen_seed := preset_seed if preset_seed != 0 else PuzzlePrefetchCache.create_seed()
+	var gen_seed := preset_seed if preset_seed != 0 or _practice_code else PuzzlePrefetchCache.create_seed()
 	%SettingsButton.disabled = true
 	_async_gen.animate_label(self, status, "Generating")
 	_async_gen.start(
@@ -196,7 +196,7 @@ func _on_hint() -> void:
 	if tank < 0:
 		return
 	start_timer()
-	_recorder.record_input(elapsed_time, "level_changed", {"tank": tank, "level": logic.levels[tank]})
+	_record_input("level_changed", {"tank": tank, "level": logic.levels[tank]})
 	board.highlight_tank = -1 if logic.is_completed else tank
 	board.update_level(tank)
 	_refresh()
@@ -214,7 +214,7 @@ func _after_move(tank: int, prev_level := -1) -> void:
 		return
 	start_timer()
 	board.highlight_tank = -1
-	_recorder.record_input(elapsed_time, "level_changed", {"tank": tank, "level": logic.levels[tank]})
+	_record_input("level_changed", {"tank": tank, "level": logic.levels[tank]})
 	board.update_level(tank)
 	_refresh()
 	if logic.is_completed:
@@ -294,7 +294,7 @@ func _handle_win() -> void:
 	complete_session("win", logic.history.undo_size(), result, str(_size), elapsed_time)
 	var best := record_timed_win("best_s%d" % _size, "completed_s%d" % _size,
 			{"type": "completion", "size": _size, "time": elapsed_time})
-	_analytics.log_event("game_over", {"game": _get_game_id(), "won": true,
+	_log_game_over({"game": _get_game_id(), "won": true,
 			"size": _size, "elapsed_time": elapsed_time})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, Color(0.0, 1.5, 2.0), grid.size.x)

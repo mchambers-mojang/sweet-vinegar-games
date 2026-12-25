@@ -95,6 +95,12 @@ Settings and the palette editor share `scripts/menu/settings_page.gd` for cards,
 
 Use `MenuStyle.destructive_confirmation()` for replacing or quitting a saved Game, resetting statistics, deleting replays, and discarding palette edits. Both buttons have equal touch targets and stay visible without hover or focus. Custom palettes use the menu's readable Error and Secondary colors for the destructive action and Cancel, respectively. Text below 4.5:1 against the resting button fill switches to black or white without changing the saved palette. The dialog dims the background, focuses Cancel, and dismisses on either choice. Put the question in the body because the dialog has no title bar.
 
+### Puzzle codes
+
+`PuzzleCodeDialog` opens from the **#** button on the Hub or a supported Game Menu. `PuzzleCode` resolves the full code against `GameRegistry` and the current Hub visit. Use the saved option and rule set, not the last menu selection. For example, `PIPES-6W-42` is a Wrap-Around 6×6 puzzle. The middle field combines a grid size, piece count or zero-based difficulty with `C` (default), `W` (Wrap-Around), `D` (Double Crown), `S` (Shapes) or `V` plus the Sudoku rule-set ID. The last field identifies the generation run. `F` identifies a verified fallback layout by symmetry in Islands, Tents and Calcudoku. Minesweeper records the successful fallback candidate's seed. Sudoku preserves the original generation difficulty separately from the rated difficulty.
+
+`GameScreen.launch_practice()` sets the code and return route **before** calling the usual `launch(params)`. Forward `_launch_seed` to the generator and never retry a code with a different seed. Practice runs are local to that screen, including across a Settings push. Use `_emit_move()`, `_record_input()` and `_log_game_over()` instead of writing directly to global services: the active replay may still belong to a regular game. Practice skips the normal save, score, leaderboard, achievement and replay lifecycle. Back asks before discarding moves and returns to the originating Hub or Game Menu. Restart and Play Again reopen the same code.
+
 ### Puzzle screens
 
 `glass_puzzle.tscn` and `scripts/ui/puzzle_layout.gd` share the header, progress strip, and action deck. In Neon and custom themes, gameplay uses the palette's primary color for controls and secondary color for hints. The illustrated menus keep their quieter styling. `GlassBoard` frames the game-specific surfaces and uses the same `grid_rect()` for drawing, touch input, and replay previews.

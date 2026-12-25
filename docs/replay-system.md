@@ -4,6 +4,8 @@ This implementation provides deterministic input capture, crash reproduction, an
 
 ## What is recorded
 
+Puzzle codes are not replay codes. A puzzle code recreates the starting board without sharing any moves. Opening one starts an unranked practice game: it neither replaces nor appends to the active replay, and its results do not offer Save Replay.
+
 Each replay is stored as:
 
 - **Header**

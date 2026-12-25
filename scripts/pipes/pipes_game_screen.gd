@@ -61,7 +61,7 @@ func _on_game_screen_ready() -> void:
 
 
 func launch(params: LaunchParams) -> void:
-	start_new_game(params.option_value, -1, params.rule_set)
+	start_new_game(params.option_value, _launch_seed, params.rule_set)
 
 
 func start_new_game(
@@ -229,7 +229,7 @@ func _after_move(res: Dictionary, event_type: String) -> void:
 	if not res.get("changed", false):
 		return
 	var idx: int = int(res.get("index", -1))
-	GameEvents.move_made.emit("pipes", {
+	_emit_move({
 		"elapsed_time": elapsed_time,
 		"event_type": event_type,
 		"index": idx,
@@ -340,7 +340,7 @@ func _handle_win() -> void:
 		},
 		extra
 	)
-	_analytics.log_event("game_over", {
+	_log_game_over({
 		"game": "pipes",
 		"won": true,
 		"size": n,

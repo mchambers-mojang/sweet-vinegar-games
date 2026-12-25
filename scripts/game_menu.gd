@@ -259,6 +259,8 @@ func _ready() -> void:
 	_on_menu_ready()
 	_warm_prefetch()
 	if has_node("%MenuScroll"):
+		%PuzzleCodeButton.visible = PuzzleCode.supports(GameRegistry.get_entry(_get_game_id()))
+		%PuzzleCodeButton.pressed.connect(_open_puzzle_code)
 		%LeaderboardButton.visible = not _get_leaderboard_entries().modes.is_empty()
 		%LeaderboardButton.pressed.connect(_open_leaderboard)
 		%HelpButton.visible = not _get_help_topic().is_empty()
@@ -270,6 +272,14 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_cancel_owned_prefetch()
+
+
+func _open_puzzle_code() -> void:
+	var saved := _save_adapter.restore_if_resumable() if _save_adapter else {}
+	var current := PuzzleCode.from_state(_get_game_id(), saved)
+	var params := _build_launch_params(_get_current_option_value())
+	var example := PuzzleCode.example(GameRegistry.get_entry(_get_game_id()), params)
+	PuzzleCodeDialog.open(self, _get_menu_scene_path(), current, example)
 
 
 func _show_save(saved: Dictionary) -> void:
@@ -385,7 +395,7 @@ func _apply_theme_internal() -> void:
 func _style_controls() -> void:
 	var ink := MenuStyle.ink()
 	var muted := MenuStyle.muted()
-	for btn: Button in [%BackButton, %SettingsButton]:
+	for btn: Button in [%BackButton, %PuzzleCodeButton, %SettingsButton]:
 		MenuStyle.circle(btn, true)
 	%Games.add_theme_color_override("font_color", Color.WHITE)
 	%Games.add_theme_color_override("font_shadow_color", Color("06101f"))

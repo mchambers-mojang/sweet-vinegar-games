@@ -58,7 +58,10 @@ static func fallback_puzzle(size: int, seed_value: int = 0) -> IslandsPuzzle:
 			continue
 		var puzzle := _refine_clues_for_uniqueness(n, sea_mask, islands, spec, rng, Callable())
 		if puzzle != null:
-			return _apply_symmetry(puzzle, absi(seed_value) % 8)
+			var symmetry := absi(seed_value) % 8
+			var result := _apply_symmetry(puzzle, symmetry)
+			result.fallback_seed = symmetry
+			return result
 	return null
 
 

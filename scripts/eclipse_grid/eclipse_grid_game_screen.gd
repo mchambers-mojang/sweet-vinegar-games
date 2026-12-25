@@ -148,7 +148,7 @@ func _exit_tree() -> void:
 # ---------------------------------------------------------------------------
 
 func launch(params: LaunchParams) -> void:
-	launch_new_game(params.option_value)
+	launch_new_game(params.option_value, _launch_seed)
 
 
 func launch_new_game(sz_param: int, forced_seed: int = -1) -> void:
@@ -248,7 +248,7 @@ func _on_cell_tapped(index: int) -> void:
 		_haptic.vibrate_light()
 		return
 	start_timer()
-	_recorder.record_input(elapsed_time, "glyph_changed", {
+	_record_input("glyph_changed", {
 		"index": index,
 		"old_value": result.old_value,
 		"new_value": result.new_value,
@@ -276,7 +276,7 @@ func _on_undo() -> void:
 	if result.index < 0:
 		return
 	_sound.play_erase()
-	_recorder.record_input(elapsed_time, "glyph_changed", {
+	_record_input("glyph_changed", {
 		"index": result.index,
 		"old_value": result.old_value,
 		"new_value": result.new_value,
@@ -293,7 +293,7 @@ func _on_redo() -> void:
 	if result.index < 0:
 		return
 	_sound.play_place()
-	_recorder.record_input(elapsed_time, "glyph_changed", {
+	_record_input("glyph_changed", {
 		"index": result.index,
 		"old_value": result.old_value,
 		"new_value": result.new_value,
@@ -312,7 +312,7 @@ func _on_hint() -> void:
 	start_timer()
 	_sound.play_cue(&"hint")
 	_crash.register_user_action("eclipse_grid_hint_used")
-	_recorder.record_input(elapsed_time, "hint_applied", {"index": result.index, "value": result.value})
+	_record_input("hint_applied", {"index": result.index, "value": result.value})
 	_refresh_board()
 	_haptic.vibrate_medium()
 	_update_button_states()
@@ -336,11 +336,11 @@ func _on_pause() -> void:
 
 func _on_back() -> void:
 	_cancel_generation()
-	if _is_initialized() and not logic.is_completed:
+	if not _practice_code and _is_initialized() and not logic.is_completed:
 		_stats.set_counter("general", "current_win_streak", 0)
 	if _is_initialized():
 		_save_current_state()
-	SceneTransition.navigate(Scenes.ECLIPSE_GRID_MENU)
+	navigate_to_menu(Scenes.ECLIPSE_GRID_MENU)
 
 
 # ---------------------------------------------------------------------------
@@ -348,7 +348,7 @@ func _on_back() -> void:
 # ---------------------------------------------------------------------------
 
 func _handle_win() -> void:
-	_recorder.record_input(elapsed_time, "game_completed", {"size": grid_size})
+	_record_input("game_completed", {"size": grid_size})
 	var lb_mode := str(grid_size) if grid_size in [4, 6, 8, 10] else ""
 	complete_session("win", logic.hints_used, {
 		"size": grid_size,
@@ -359,7 +359,7 @@ func _handle_win() -> void:
 		"completed_s%d" % grid_size,
 		{"type": "completion", "size": grid_size, "time": elapsed_time}
 	)
-	_analytics.log_event("game_over", {
+	_log_game_over({
 		"game": "eclipse_grid",
 		"won": true,
 		"size": grid_size,

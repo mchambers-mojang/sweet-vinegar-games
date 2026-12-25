@@ -71,7 +71,7 @@ func _apply_game_theme() -> void:
 
 
 func launch(params: LaunchParams) -> void:
-	start_new_game(params.option_value)
+	start_new_game(params.option_value, _launch_seed)
 
 
 func start_new_game(tier: int, preset_seed := -1) -> void:
@@ -257,7 +257,7 @@ func _revert_to_checkpoint() -> void:
 	while logic.history.undo_size() > target:
 		if not logic.apply_action("undo_applied", {}):
 			break
-		GameEvents.move_made.emit(config.game_id, {
+		_emit_move({
 			"event_type": "undo_applied",
 			"elapsed_time": elapsed_time,
 		})
@@ -276,7 +276,7 @@ func _act(event: String, payload: Dictionary = {}, hint_reason := "") -> void:
 	if not _should_tick_timer() or not logic.apply_action(event, payload):
 		return
 	payload.merge({"event_type": event, "elapsed_time": elapsed_time})
-	GameEvents.move_made.emit(config.game_id, payload)
+	_emit_move(payload)
 	board.refresh(payload.index if event == "hint_applied" else -1,
 			hint_reason if event == "hint_applied" else "")
 	if logic.is_completed:
@@ -376,7 +376,7 @@ func _handle_win() -> void:
 	complete_session("win", logic.history.undo_size(), result, config.leaderboard_modes[tier], elapsed_time)
 	var best := record_timed_win("best_t%d" % tier, "completed_t%d" % tier,
 			{"type": "completion", "tier": tier, "time": elapsed_time, "hints_used": logic.hints_used})
-	_analytics.log_event("game_over", {"game": config.game_id, "won": true, "tier": tier,
+	_log_game_over({"game": config.game_id, "won": true, "tier": tier,
 			"elapsed_time": elapsed_time, "hints_used": logic.hints_used})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, %Layout.accent, grid.size.x)

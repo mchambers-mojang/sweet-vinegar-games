@@ -64,7 +64,10 @@ static func fallback_puzzle(size: int, seed_value: int = 0) -> TentsPuzzle:
 			Callable()
 		)
 		if puzzle != null:
-			return _apply_symmetry(puzzle, absi(seed_value) % 8)
+			var symmetry := absi(seed_value) % 8
+			var result := _apply_symmetry(puzzle, symmetry)
+			result.fallback_seed = symmetry
+			return result
 	return null
 
 

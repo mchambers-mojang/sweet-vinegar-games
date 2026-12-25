@@ -63,6 +63,11 @@ var elapsed_time: float = 0.0
 var random_seed: int = 0
 var replay_id: String = ""
 
+var _practice_code: PuzzleCode
+var _practice_origin := ""
+var _launch_seed: int:
+	get: return _practice_code.seed_value if _practice_code else -1
+
 # Cached save adapter — set in _ready() via _get_save_adapter().
 # null for games that have not yet migrated to the adapter contract.
 var _save_adapter: GameSaveAdapter = null
@@ -105,6 +110,27 @@ func _deserialize_state(_data: Dictionary) -> void:
 ## (e.g. params.option_value for difficulty or grid size) and call begin_session().
 func launch(_params: LaunchParams) -> void:
 	pass
+
+
+func launch_practice(code: PuzzleCode, origin: String) -> void:
+	if code.entry.id != _get_game_id() or not PuzzleCode.supports(code.entry):
+		push_error("Puzzle code does not match this game")
+		return
+	_suppress_auto_resume = true
+	_practice_code = code
+	_practice_origin = origin
+	var params := code.entry.menu_config.build_launch_params(code.option)
+	params.rule_set = code.rules
+	PuzzleCodeDialog.mark_practice(self)
+	launch(params)
+
+
+func puzzle_code() -> PuzzleCode:
+	if _practice_code:
+		return _practice_code
+	if not _is_initialized() or not PuzzleCode.supports(GameRegistry.get_entry(_get_game_id())):
+		return null
+	return PuzzleCode.from_state(_get_game_id(), _serialize_state())
 
 
 ## Return true if the game has been explicitly initialized (from menu).
@@ -217,6 +243,24 @@ func _on_game_move_made(game_id: String, _move_data: Dictionary) -> void:
 		start_timer()
 
 
+## A previous regular game may still own the global replay recorder.
+func _emit_move(data: Dictionary) -> void:
+	if _practice_code:
+		start_timer()
+	else:
+		GameEvents.move_made.emit(_get_game_id(), data)
+
+
+func _record_input(event_type: String, payload: Dictionary) -> void:
+	if not _practice_code:
+		_recorder.record_input(elapsed_time, event_type, payload)
+
+
+func _log_game_over(data: Dictionary) -> void:
+	if not _practice_code:
+		_analytics.log_event("game_over", data)
+
+
 ## Return the difficulty level for the game_started domain event.
 ## Override in game screens with explicit difficulty (e.g. Sudoku).
 ## Returns -1 for games without an explicit difficulty level.
@@ -259,6 +303,9 @@ func _ready() -> void:
 
 	# Let subclass do its own setup
 	_on_game_screen_ready()
+	var paused := get_node_or_null("%Paused") as Label
+	if paused:
+		paused.visibility_changed.connect(_update_pause_code.bind(paused))
 
 	# Auto-resume (deferred so subclass _ready and explicit init can happen first)
 	_try_auto_resume.call_deferred()
@@ -471,7 +518,7 @@ func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
 				game_id + "_resume_game",
 				_get_resume_crash_params(saved_data))
 	else:
-		random_seed = preset_seed if preset_seed != 0 else _create_session_seed()
+		random_seed = preset_seed if preset_seed != 0 or _practice_code else _create_session_seed()
 		elapsed_time = 0.0
 		replay_id = ""
 		_timer_started = not _wait_for_first_move()
@@ -486,6 +533,8 @@ func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
 		push_error("GameScreen: %s setup failed to initialize game state" % game_id)
 		return
 	_update_timer_display(true)
+	if _practice_code:
+		return
 
 	if not is_resuming or not _recorder.is_recording(replay_id):
 		replay_id = _recorder.start_session(
@@ -511,6 +560,8 @@ func complete_session(
 	leaderboard_mode: String = "",
 	leaderboard_value: float = 0.0
 ) -> void:
+	if _practice_code:
+		return
 	var game_id := _get_game_id()
 	GameEvents.game_ended.emit(game_id, outcome, elapsed_time)
 	if not leaderboard_mode.is_empty():
@@ -530,25 +581,37 @@ func show_completion_dialog(
 	ok_text: String = "Play Again"
 ) -> AcceptDialog:
 	var dialog := GameDialog.new()
-	dialog.setup(self, _get_game_id(), title, ok_text)
+	dialog.setup(self, _get_game_id(), title, "Play this puzzle again" if _practice_code else ok_text)
 	dialog.set_result(body_text)
-	dialog.add_action("Menu", &"menu")
-	dialog.add_action("Save Replay", &"bookmark")
+	PuzzleCodeDialog.add_copy_action(dialog, puzzle_code())
+	dialog.add_action("Back" if _practice_code else "Menu", &"menu")
+	if not _practice_code:
+		dialog.add_action("Save Replay", &"bookmark")
 	dialog.present()
 	dialog.confirmed.connect(func() -> void:
 		dialog.queue_free()
-		if on_play_again.is_valid():
+		if _practice_code:
+			_practice_code.play(_practice_origin)
+		elif on_play_again.is_valid():
 			on_play_again.call()
 	)
 	dialog.custom_action.connect(func(action: StringName) -> void:
 		if action == "menu":
 			dialog.queue_free()
 			navigate_to_menu(menu_scene)
-		elif action == "bookmark":
+		elif action == "bookmark" and not _practice_code:
 			var ok: bool = _storage.bookmark_latest_replay()
 			dialog.set_result(body_text + "\n\n" + ("✓ Replay bookmarked!" if ok else "✗ No replay to bookmark"))
 	)
 	return dialog
+
+
+func _update_pause_code(paused: Label) -> void:
+	if not paused.is_visible_in_tree() or not _is_initialized():
+		return
+	var code := puzzle_code()
+	if code:
+		PuzzleCodeDialog.show_paused_code(paused, code, _practice_origin)
 
 
 # --- Timed puzzle helpers ---
@@ -581,6 +644,8 @@ func record_timed_win(
 	history_entry: Dictionary,
 	extra_counters: Array[String] = []
 ) -> bool:
+	if _practice_code:
+		return false
 	var game_id := _get_game_id()
 	var prev_best_ms: int = _stats.get_counter(game_id, best_counter)
 	var is_new_best: bool = prev_best_ms == 0 or elapsed_time < (float(prev_best_ms) / 1000.0)
@@ -632,7 +697,7 @@ func play_board_win_celebration(
 # --- Save / Resume ---
 
 func save_progress(mark_played := false) -> void:
-	if _is_completed():
+	if _practice_code or _is_completed():
 		return
 	if _save_adapter:
 		_save_adapter.save(_serialize_state(), mark_played)
@@ -641,6 +706,8 @@ func save_progress(mark_played := false) -> void:
 
 
 func clear_save() -> void:
+	if _practice_code:
+		return
 	if _save_adapter:
 		_save_adapter.clear()
 	else:
@@ -665,6 +732,8 @@ func _try_auto_resume() -> void:
 ## Save current game state to disk and flush the active replay.
 ## Defined here so subclasses do not need to repeat the two-line body.
 func _save_current_state(mark_played := false) -> void:
+	if _practice_code:
+		return
 	save_progress(mark_played)
 	_recorder.flush_active_replay()
 
@@ -678,7 +747,12 @@ func _on_settings_pressed() -> void:
 
 
 func navigate_to_menu(menu_scene: String) -> void:
-	SceneTransition.navigate(menu_scene)
+	if not _practice_code:
+		SceneTransition.navigate(menu_scene)
+	elif _timer_started and not _is_completed():
+		PuzzleCodeDialog.confirm_leave(self, _practice_code, _practice_origin)
+	else:
+		SceneTransition.navigate(_practice_origin)
 
 
 # --- Help Button ---

@@ -77,6 +77,7 @@ A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into 
 
 ## Platform Features
 
+- **Puzzle codes** — Tap **#** next to Surprise Me on the Hub or next to Settings in a puzzle menu. Paste a full code (try `PIPES-6W-42`) to open the same starting puzzle, size and mode. Tap the code in Pause, on the results screen or under **# → Current game** to copy it. Practice is temporary and unranked: it never replaces Continue, records a replay or changes stats, streaks or achievements. Leaving discards your moves. Codes are for grid puzzles, not Blockudoku or Carom; beta games must first be visible on the Hub.
 - **Themes** — System, Light, Dark, Neon, and custom palettes. In Settings → Appearance → Customize palette, preview clues, moves, hints and errors, check contrast, or start with Blue & gold. Choose **Apply & save** to use the palette.
 - **Replays** — Input-based recording with scrubbing and playback for all games
 - **Collection Stats** — Cross-game overview tab on the Hub aggregating total puzzles solved, completion rate, recorded solve time, hintless win rate, favorite games with per-game drill-down, and recent solve history

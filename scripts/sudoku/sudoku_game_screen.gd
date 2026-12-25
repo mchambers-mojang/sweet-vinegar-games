@@ -15,6 +15,8 @@ var constraints: Array[SudokuConstraint] = []
 
 # UI-only state
 var difficulty: int = 0
+# A generator can rate the result differently from the tier used to build it.
+var _generation_difficulty := 0
 var rule_set: int = SudokuVariants.STANDARD
 var _can_continue_after_failure: bool = false
 var is_paused: bool = false
@@ -107,6 +109,7 @@ func _serialize_state() -> Dictionary:
 	state["error_mode"] = GameRulesRegistry.get_rule("sudoku", "error_mode")
 	state["can_continue_after_failure"] = _can_continue_after_failure
 	state["random_seed"] = random_seed
+	state["generation_difficulty"] = _generation_difficulty
 	state["replay_id"] = replay_id
 	state["rule_set"] = rule_set
 	# grid_spec_id is already written by logic.serialize(); also write rule_set
@@ -186,6 +189,7 @@ func _on_game_screen_ready() -> void:
 
 func start_new_game(diff: int, forced_seed: int = -1) -> void:
 	difficulty = 0 if rule_set == RULE_SET_MINI else diff
+	_generation_difficulty = difficulty
 	is_killer = rule_set == RULE_SET_KILLER
 	_can_continue_after_failure = false
 	is_paused = false
@@ -222,10 +226,12 @@ func start_new_game(diff: int, forced_seed: int = -1) -> void:
 
 func launch(params: LaunchParams) -> void:
 	rule_set = params.rule_set
-	start_new_game(params.option_value)
+	start_new_game(params.option_value, _launch_seed)
 
 func resume_game(data: Dictionary) -> void:
 	difficulty = data.get("difficulty", 0)
+	# Legacy replay hashes cannot regenerate a board without its original seed.
+	_generation_difficulty = data.get("generation_difficulty", difficulty) if data.has("random_seed") else -1
 	rule_set = data.get("rule_set", 0)
 	is_killer = data.get("is_killer", false)
 	_can_continue_after_failure = data.get("can_continue_after_failure", false)
@@ -540,7 +546,7 @@ func _on_fill_notes_pressed() -> void:
 	start_timer()
 	_sound.play_pencil()
 	_haptic.vibrate_light()
-	_recorder.record_input(elapsed_time, "fill_notes", {"count": res.updated_cells.size()})
+	_record_input("fill_notes", {"count": res.updated_cells.size()})
 	for idx: int in res.updated_cells:
 		board.cells[idx].set_pencil_marks(logic.pencil_marks[idx])
 	_update_button_states()
@@ -562,7 +568,7 @@ func _on_hint_pressed() -> void:
 	_active_hint_reason = "" if result.game_won else result.reason
 	interaction.clear_multi_selection()
 	interaction.set_selected_index(result.cell_index)
-	_recorder.record_input(elapsed_time, "hint_pressed", {"index": result.cell_index, "value": result.number})
+	_record_input("hint_pressed", {"index": result.cell_index, "value": result.number})
 
 	var cell := board.cells[result.cell_index]
 	cell.set_value(result.number)
@@ -603,8 +609,8 @@ func _on_pause_pressed() -> void:
 
 func _on_back_pressed() -> void:
 	_async_gen.cancel()
-	if not _is_initialized():
-		SceneTransition.navigate(Scenes.SUDOKU_MENU)
+	if _practice_code or not _is_initialized():
+		navigate_to_menu(Scenes.SUDOKU_MENU)
 		return
 	var completed: Dictionary = _recorder.finish_session("abandoned", logic.count_filled_cells(), elapsed_time, {
 		"difficulty": difficulty,
@@ -623,7 +629,7 @@ func _on_back_pressed() -> void:
 ## Navigates back to the Sudoku menu. Invoked either directly (when no
 ## transition is active) or via SceneTransition.transition_completed.
 func _abort_generation_failure() -> void:
-	SceneTransition.navigate(Scenes.SUDOKU_MENU)
+	navigate_to_menu(Scenes.SUDOKU_MENU)
 
 
 func _on_undo_pressed() -> void:
@@ -668,6 +674,9 @@ func _on_redo_pressed() -> void:
 
 func _handle_win() -> void:
 	_clear_hint_reason()
+	if _practice_code:
+		_play_win_celebration()
+		return
 	var won := not logic.is_failed
 	var final_state := {
 		"difficulty": difficulty,
@@ -787,12 +796,12 @@ func _apply_interaction_result(res: SudokuInteraction.ActionResult) -> void:
 	_clear_hint_reason()
 
 	for ev: Dictionary in res.replay_inputs:
-		_recorder.record_input(elapsed_time, str(ev["type"]), ev["payload"])
+		_record_input(str(ev["type"]), ev["payload"])
 
 	for move: Dictionary in res.move_events:
 		var move_data := move.duplicate()
 		move_data["elapsed_time"] = elapsed_time
-		GameEvents.move_made.emit("sudoku", move_data)
+		_emit_move(move_data)
 
 	if not res.color_updated_cells.is_empty() or not res.pencil_updated_cells.is_empty() \
 			or not res.erased_cells.is_empty() or not res.strike_cells.is_empty():
@@ -879,9 +888,10 @@ func _apply_interaction_result(res: SudokuInteraction.ActionResult) -> void:
 		_sound.play_cue(&"loss")
 		_can_continue_after_failure = false
 		_update_button_states()
-		_stats.set_counter("general", "current_win_streak", 0)
-		_achievements.check_stats()
-		_log_game_over_analytics(false)
+		if not _practice_code:
+			_stats.set_counter("general", "current_win_streak", 0)
+			_achievements.check_stats()
+			_log_game_over_analytics(false)
 		_show_fail_dialog()
 
 	if res.game_won:
@@ -1074,10 +1084,15 @@ func _show_fail_dialog() -> void:
 	var dialog := GameDialog.new()
 	dialog.setup(self, _get_game_id(), "Game Over", "Play Again")
 	dialog.set_result("You've made %d mistakes." % SudokuLogic.FAIL_AT_STRIKES)
+	PuzzleCodeDialog.add_copy_action(dialog, puzzle_code())
 	dialog.add_action("Menu", &"menu")
 	dialog.add_action("Continue", &"continue")
 	dialog.present()
 	dialog.confirmed.connect(func() -> void:
+		if _practice_code:
+			dialog.queue_free()
+			_practice_code.play(_practice_origin)
+			return
 		var completed: Dictionary = _recorder.finish_session("failed", logic.count_filled_cells(), elapsed_time, {
 			"difficulty": difficulty,
 			"strikes": logic.strikes,
@@ -1094,6 +1109,10 @@ func _show_fail_dialog() -> void:
 			_save_current_state()
 			dialog.queue_free()
 		elif action == "menu":
+			if _practice_code:
+				dialog.queue_free()
+				SceneTransition.navigate(_practice_origin)
+				return
 			var completed: Dictionary = _recorder.finish_session("failed", logic.count_filled_cells(), elapsed_time, {
 				"difficulty": difficulty,
 				"strikes": logic.strikes,
