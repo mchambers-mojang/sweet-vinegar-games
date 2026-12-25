@@ -1395,3 +1395,10 @@ const DEFINITIONS := {
 		"progress_mode": "exact",
 	},
 }
+
+
+## Trigger keys use the stable Game ID, not the displayed category name.
+static func is_available(achievement_id: String) -> bool:
+	var key: String = DEFINITIONS[achievement_id].trigger.key
+	var entry := GameRegistry.get_entry(key.get_slice(".", 0))
+	return entry == null or GameRegistry.is_visible_in_hub(entry)

@@ -79,10 +79,11 @@ func _ready() -> void:
 
 
 func _build_game_buttons() -> void:
+	GameRegistry.begin_hub_visit()
 	for entry: GameEntry in GameRegistry.ENTRIES:
 		var btn := GameCard.new(entry)
 		btn.add_theme_font_override("font", title_label.get_theme_font("font"))
-		btn.visible = entry.unlock_rule != "secret_tap"
+		btn.visible = GameRegistry.is_visible_in_hub(entry)
 		btn.pressed.connect(func() -> void:
 			if ResourceLoader.exists(entry.menu_scene_path):
 				SceneTransition.navigate(entry.menu_scene_path)
@@ -404,6 +405,7 @@ func _register_secret_tap(entry: GameEntry, now_sec: float, is_touch: bool) -> v
 	taps.clear()
 	var btn := _game_buttons.get(entry.id) as Button
 	if btn and not btn.visible:
+		GameRegistry.reveal_for_visit(entry)
 		btn.visible = true
 		if is_inside_tree():
 			_size_cards()

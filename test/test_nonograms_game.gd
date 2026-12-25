@@ -77,19 +77,25 @@ func test_beta_gate_matches_carom_and_reveals_both_on_secret_tap() -> void:
 	PlayerIdentity.is_setup_complete = true
 	var hub := load(Scenes.GAME_PICKER).instantiate() as Control
 	viewport.add_child(hub)
-	PlayerIdentity.is_setup_complete = was_setup
 	await wait_process_frames(4)
 
 	var carom_btn := hub._game_buttons["carom"] as Button
 	var nono_btn := hub._game_buttons["nonograms"] as Button
 	assert_false(carom_btn.visible)
 	assert_false(nono_btn.visible)
+	assert_false(AchievementCatalog.is_available("nonograms_first_win"))
 
 	for i in 5:
 		hub._handle_unlock_taps(float(i) * 0.12, false)
 	await wait_process_frames(4)
 	assert_true(carom_btn.visible, "Carom reveals on 5 rapid clicks")
 	assert_true(nono_btn.visible, "Nonograms reveals alongside Carom on 5 rapid clicks")
+	assert_true(AchievementCatalog.is_available("nonograms_first_win"))
+
+	hub.queue_free()
+	viewport.add_child(load(Scenes.GAME_PICKER).instantiate())
+	PlayerIdentity.is_setup_complete = was_setup
+	assert_false(AchievementCatalog.is_available("nonograms_first_win"), "Reveals expire on a fresh Hub visit")
 
 
 func test_menu_launch_is_unranked_and_supports_all_sizes() -> void:

@@ -29,6 +29,21 @@ static var ENTRIES: Array[GameEntry] = [
 	preload("res://assets/menu/nonograms_entry.tres"),
 ]
 
+## Hub tabs replace the picker scene. Keep reveals until a new Hub is built.
+static var _revealed_games: Dictionary[String, bool] = {}
+
+
+static func begin_hub_visit() -> void:
+	_revealed_games.clear()
+
+
+static func reveal_for_visit(entry: GameEntry) -> void:
+	_revealed_games[entry.id] = true
+
+
+static func is_visible_in_hub(entry: GameEntry) -> bool:
+	return entry.unlock_rule.is_empty() or _revealed_games.has(entry.id)
+
 
 static func default_hub_order() -> Array[String]:
 	var ids: Array[String] = []
