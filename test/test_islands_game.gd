@@ -263,3 +263,53 @@ func test_save_resume_completion_leaderboard_and_replay_scrub() -> void:
 	assert_false(visual.logic.is_completed)
 	await wait_seconds(0.6)
 	assert_eq(screen.find_children("*", "AcceptDialog", true, false).size(), 1)
+
+
+func test_pointer_tap_and_drag_completion_triggers_win_and_unsuppresses_drag() -> void:
+	var screen = _screen()
+	screen.start_new_game(5, 77)
+	await wait_until(func() -> bool: return screen._is_initialized(), 3.0)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized():
+		return
+	await wait_process_frames(2)
+
+	var board: IslandsBoard = screen.board
+	var logic: IslandsLogic = screen.logic
+	var sol := logic.puzzle.solve()
+	var sea_indices: Array[int] = []
+	for i in sol.size():
+		if sol[i] == 1:
+			sea_indices.append(i)
+	assert_gt(sea_indices.size(), 1)
+
+	# Paint all but the last Sea cell via logic, then finish via real mouse press+release.
+	var prep: Array[Dictionary] = []
+	for k in range(sea_indices.size() - 1):
+		var idx := sea_indices[k]
+		prep.append({"index": idx, "from": logic.cells[idx], "to": IslandsLogic.SEA})
+	screen._on_stroke_finished(prep)
+	assert_false(logic.is_completed)
+
+	watch_signals(GameEvents)
+	var final_idx := sea_indices[sea_indices.size() - 1]
+	var pos := _cell_center(board, final_idx)
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	down.position = pos
+	board._gui_input(down)
+
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.pressed = false
+	up.position = pos
+	board._gui_input(up)
+
+	assert_true(logic.is_completed, "Real pointer click on final Sea square must complete Islands")
+	assert_true(screen._win_handled, "Win handler must run when completing via pointer input")
+	assert_false(board._drag_active, "Drag state must reset immediately on completion")
+	assert_signal_emitted(GameEvents, "leaderboard_score_ready")
+	assert_eq(GameStatsManager.get_counter("islands", "completed_s5"), 1)
+	await wait_seconds(0.6)
+	assert_eq(screen.find_children("*", "AcceptDialog", true, false).size(), 1, "Completion dialog must appear")

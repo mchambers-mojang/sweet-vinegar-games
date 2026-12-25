@@ -323,7 +323,7 @@ func test_persistence_skip_and_start_playing_cta() -> void:
 	var cg := MicroTutorial.present(host, "charge_grid", func() -> void: done_called[0] = true)
 	await wait_process_frames(2)
 	for step in cg.steps:
-		cg._on_charge_grid_move_requested(int(step["source"]), int(step["target"]))
+		cg.active_board.move_requested.emit(int(step["source"]), int(step["target"]))
 	await wait_process_frames(2)
 	assert_true(cg.is_completed)
 	cg.get_node("%StartPlayingButton").pressed.emit()
@@ -368,6 +368,12 @@ func test_first_play_menu_flow_for_slitherlink_and_domino_weave() -> void:
 	for pair in [
 		{"scene": Scenes.SLITHERLINK_MENU, "id": "slitherlink"},
 		{"scene": Scenes.DOMINO_WEAVE_MENU, "id": "domino_weave"},
+		{"scene": Scenes.ISLANDS_MENU, "id": "islands"},
+		{"scene": Scenes.MINESWEEPER_MENU, "id": "minesweeper"},
+		{"scene": Scenes.PIPES_MENU, "id": "pipes"},
+		{"scene": Scenes.TENTS_MENU, "id": "tents"},
+		{"scene": Scenes.CALCUDOKU_MENU, "id": "calcudoku"},
+		{"scene": Scenes.NONOGRAMS_MENU, "id": "nonograms"},
 	]:
 		var game_id: String = pair["id"]
 		MicroTutorial.mark_seen(game_id, false)
@@ -390,6 +396,203 @@ func test_first_play_menu_flow_for_slitherlink_and_domino_weave() -> void:
 		assert_true(MicroTutorial.has_seen(game_id), "Closing tutorial should mark %s seen" % game_id)
 		menu.queue_free()
 		await wait_process_frames(2)
+
+
+func test_all_expanded_guides_complete_in_three_moves_with_nudges() -> void:
+	# 1. Islands (real mouse clicks on IslandsBoard)
+	var isl := _mount_tutorial("islands")
+	await wait_process_frames(3)
+	var isl_board := isl.active_board as IslandsBoard
+	var isl_logic := isl.active_logic as IslandsLogic
+	_click(isl_board, isl_board.cell_rect(3, 0).get_center())
+	await wait_process_frames(1)
+	assert_eq(isl.step_index, 0, "Islands wrong cell should not advance")
+	assert_true(isl.get_node("%NudgeCard").visible, "Islands wrong cell should nudge")
+	for step in isl.steps:
+		var idx := int(step["cell"])
+		_click(isl_board, isl_board.cell_rect(idx % 5, idx / 5).get_center())
+		await wait_process_frames(1)
+	assert_true(isl_logic.is_completed, "Islands logic must complete after 3 moves")
+	assert_true(isl.is_completed, "Islands tutorial must complete")
+
+	# 2. Minesweeper (reveal ✦, Flag toggle + tap mine, reveal final safe corner)
+	var ms := _mount_tutorial("minesweeper")
+	await wait_process_frames(3)
+	var ms_board := ms.active_board as MinesweeperBoard
+	var ms_logic := ms.active_logic as MinesweeperLogic
+	_click(ms_board, ms_board.cell_rect(0).get_center())
+	await wait_process_frames(1)
+	assert_eq(ms.step_index, 0, "Minesweeper wrong square should not advance")
+	assert_true(ms.get_node("%NudgeCard").visible)
+	# Move 1: reveal ✦ at 12
+	_click(ms_board, ms_board.cell_rect(12).get_center())
+	await wait_process_frames(1)
+	assert_eq(ms.step_index, 1)
+	# Wrong action on mine (left-click without Flag) nudges instead of exploding
+	_click(ms_board, ms_board.cell_rect(2).get_center())
+	await wait_process_frames(1)
+	assert_eq(ms.step_index, 1)
+	assert_false(ms_logic.is_failed, "Tutorial must protect player from mine explosion on wrong click")
+	# Move 2: toggle Flag button then tap 2
+	ms.get_node("%RotateButton").pressed.emit()
+	_click(ms_board, ms_board.cell_rect(2).get_center())
+	await wait_process_frames(1)
+	assert_eq(ms.step_index, 2)
+	# Move 3: reveal safe corner 3
+	_click(ms_board, ms_board.cell_rect(3).get_center())
+	await wait_process_frames(1)
+	assert_true(ms_logic.is_completed, "Minesweeper logic must complete after 3 moves")
+	assert_true(ms.is_completed)
+
+	# 3. Pipes
+	var pp := _mount_tutorial("pipes")
+	await wait_process_frames(3)
+	var pp_board := pp.active_board as PipesBoard
+	var pp_logic := pp.active_logic as PipesLogic
+	_click(pp_board, pp_board.cell_rect(0).get_center())
+	await wait_process_frames(1)
+	assert_eq(pp.step_index, 0)
+	assert_true(pp.get_node("%NudgeCard").visible)
+	for step in pp.steps:
+		_click(pp_board, pp_board.cell_rect(int(step["cell"])).get_center())
+		await wait_process_frames(1)
+	assert_true(pp_logic.is_completed, "Pipes logic must complete after 3 moves")
+	assert_true(pp.is_completed)
+
+	# 4. Tents & Trees (double-tap cycle + right-click direct tent)
+	var tn := _mount_tutorial("tents")
+	await wait_process_frames(3)
+	var tn_board := tn.active_board as TentsBoard
+	var tn_logic := tn.active_logic as TentsLogic
+	_click(tn_board, tn_board.cell_rect(2, 0).get_center())
+	await wait_process_frames(1)
+	assert_eq(tn.step_index, 0)
+	assert_true(tn.get_node("%NudgeCard").visible)
+	# Move 1 via double-tap cycle (Empty -> Grass -> Tent)
+	_click(tn_board, tn_board.cell_rect(3, 0).get_center())
+	await wait_process_frames(1)
+	assert_eq(tn.step_index, 0, "First tap places Grass and prompts second tap")
+	_click(tn_board, tn_board.cell_rect(3, 0).get_center())
+	await wait_process_frames(1)
+	assert_eq(tn.step_index, 1)
+	# Moves 2 & 3 via right-click direct Tent
+	_right_click(tn_board, tn_board.cell_rect(3, 2).get_center())
+	await wait_process_frames(1)
+	assert_eq(tn.step_index, 2)
+	_right_click(tn_board, tn_board.cell_rect(2, 4).get_center())
+	await wait_process_frames(1)
+	assert_true(tn_logic.is_completed, "Tents logic must complete after 3 moves")
+	assert_true(tn.is_completed)
+
+	# 5. Calcudoku
+	var ck := _mount_tutorial("calcudoku")
+	await wait_process_frames(3)
+	var ck_board := ck.active_board as CalcudokuBoard
+	var ck_logic := ck.active_logic as CalcudokuLogic
+	ck_board.digit_entered.emit(0, 3)
+	await wait_process_frames(1)
+	assert_eq(ck.step_index, 0)
+	assert_true(ck.get_node("%NudgeCard").visible)
+	for step in ck.steps:
+		ck_board.digit_entered.emit(int(step["cell"]), int(step["digit"]))
+		await wait_process_frames(1)
+	assert_true(ck_logic.is_completed, "Calcudoku logic must complete after 3 moves")
+	assert_true(ck.is_completed)
+
+	# 6. Nonograms
+	var ng := _mount_tutorial("nonograms")
+	await wait_process_frames(3)
+	var ng_board := ng.active_board as NonogramsBoard
+	var ng_logic := ng.active_logic as NonogramsLogic
+	_click(ng_board, ng_board.get_cell_rect(0, 0).get_center())
+	await wait_process_frames(1)
+	assert_eq(ng.step_index, 0)
+	assert_true(ng.get_node("%NudgeCard").visible)
+	for step in ng.steps:
+		var idx := int(step["cell"])
+		_click(ng_board, ng_board.get_cell_rect(idx % 5, idx / 5).get_center())
+		await wait_process_frames(1)
+	assert_true(ng_logic.is_completed, "Nonograms logic must complete after 3 moves")
+	assert_true(ng.is_completed)
+
+	# 7. Aquarium
+	var aq := _mount_tutorial("aquarium")
+	await wait_process_frames(3)
+	var aq_board := aq.active_board as AquariumBoard
+	var aq_logic := aq.active_logic as AquariumLogic
+	aq_board.cell_tapped.emit(2)
+	await wait_process_frames(1)
+	assert_eq(aq.step_index, 0)
+	assert_true(aq.get_node("%NudgeCard").visible)
+	for step in aq.steps:
+		aq_board.cell_tapped.emit(int((step["cells"] as Array)[0]))
+		await wait_process_frames(1)
+	assert_true(aq_logic.is_completed, "Aquarium logic must complete after 3 moves")
+	assert_true(aq.is_completed)
+
+	# 8. Akari
+	var ak := _mount_tutorial("akari")
+	await wait_process_frames(3)
+	var ak_board := ak.active_board as AkariBoard
+	var ak_logic := ak.active_logic as AkariLogic
+	ak_board.cell_tapped.emit(1, false)
+	await wait_process_frames(1)
+	assert_eq(ak.step_index, 0)
+	assert_true(ak.get_node("%NudgeCard").visible)
+	for step in ak.steps:
+		ak_board.cell_tapped.emit(int(step["cell"]), false)
+		await wait_process_frames(1)
+	assert_true(ak_logic.is_completed, "Akari logic must complete after 3 moves")
+	assert_true(ak.is_completed)
+
+	# 9. Bridges
+	var br := _mount_tutorial("bridges")
+	await wait_process_frames(3)
+	var br_board := br.active_board as BridgesBoard
+	var br_logic := br.active_logic as BridgesLogic
+	br_board.move_requested.emit(3, 1)
+	await wait_process_frames(1)
+	assert_eq(br.step_index, 0)
+	assert_true(br.get_node("%NudgeCard").visible)
+	for step in br.steps:
+		br_board.move_requested.emit(int(step["route"]), int(step["value"]))
+		await wait_process_frames(1)
+	assert_true(br_logic.is_completed, "Bridges logic must complete after 3 moves")
+	assert_true(br.is_completed)
+
+	# 10. Crown Grid
+	var cg := _mount_tutorial("crown_grid")
+	await wait_process_frames(3)
+	var cg_board := cg.active_board as CrownGridBoard
+	var cg_logic := cg.active_logic as CrownGridLogic
+	_click(cg_board, cg_board.get_cell_center(0, 0))
+	await wait_process_frames(1)
+	assert_eq(cg.step_index, 0)
+	assert_true(cg.get_node("%NudgeCard").visible)
+	# Classic Crown Grid places Crowns by double-tapping (Empty -> × -> Crown)
+	for step in cg.steps:
+		var ck_cell: Vector2i = step["cell"]
+		_click(cg_board, cg_board.get_cell_center(ck_cell.x, ck_cell.y))
+		await wait_process_frames(1)
+		_click(cg_board, cg_board.get_cell_center(ck_cell.x, ck_cell.y))
+		await wait_process_frames(1)
+	assert_true(cg_logic.is_completed, "Crown Grid logic must complete after 3 moves")
+	assert_true(cg.is_completed)
+
+	# 11. Skyscrapers
+	var sk := _mount_tutorial("skyscrapers")
+	await wait_process_frames(3)
+	var sk_board := sk.active_board as SkyscrapersBoard
+	var sk_logic := sk.active_logic as SkyscrapersLogic
+	sk_board.move_requested.emit(0, 2)
+	await wait_process_frames(1)
+	assert_eq(sk.step_index, 0)
+	assert_true(sk.get_node("%NudgeCard").visible)
+	for step in sk.steps:
+		sk_board.move_requested.emit(int(step["cell"]), int(step["value"]))
+		await wait_process_frames(1)
+	assert_true(sk_logic.is_completed, "Skyscrapers logic must complete after 3 moves")
+	assert_true(sk.is_completed)
 
 
 func test_responsive_layout_portrait_and_wide_plus_theme_contrast() -> void:

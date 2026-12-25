@@ -617,10 +617,10 @@ func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dic
 	var game_id := "slitherlink"
 	var show_complete := false
 	var advance_steps := 0
-	if preset.begins_with("charge_grid"):
-		game_id = "charge_grid"
-	elif preset.begins_with("domino_weave"):
-		game_id = "domino_weave"
+	for gid in MicroTutorial.SUPPORTED_GAMES:
+		if preset.begins_with(gid):
+			game_id = gid
+			break
 	if preset.ends_with("_complete"):
 		show_complete = true
 	elif preset.ends_with("_step2"):
@@ -637,11 +637,33 @@ func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dic
 		var step: Dictionary = tutorial.steps[i]
 		match game_id:
 			"slitherlink":
-				tutorial._on_slitherlink_move_requested(int(step["edge"]), SlitherlinkLogic.LINE)
+				tutorial.active_board.move_requested.emit(int(step["edge"]), SlitherlinkLogic.LINE)
 			"charge_grid":
-				tutorial._on_charge_grid_move_requested(int(step["source"]), int(step["target"]))
+				tutorial.active_board.move_requested.emit(int(step["source"]), int(step["target"]))
 			"domino_weave":
-				tutorial._on_domino_placement_requested(int(step["slot"]), step["pair"])
+				tutorial.active_board.placement_requested.emit(int(step["slot"]), step["pair"])
+			"islands":
+				tutorial.active_board.stroke_finished.emit([{"index": int(step["cell"]), "from": IslandsLogic.EMPTY, "to": IslandsLogic.SEA}])
+			"minesweeper":
+				tutorial.active_board.cell_tapped.emit(int(step["cell"]), str(step["action"]) == "flag")
+			"pipes":
+				tutorial.active_board.tile_tapped.emit(int(step["cell"]), false)
+			"tents":
+				tutorial.active_board.tent_toggled.emit(int(step["cell"]))
+			"calcudoku":
+				tutorial.active_board.digit_entered.emit(int(step["cell"]), int(step["digit"]))
+			"nonograms":
+				tutorial.active_board.stroke_started.emit(int(step["cell"]), false)
+			"aquarium":
+				tutorial.active_board.cell_tapped.emit(int((step["cells"] as Array)[0]))
+			"akari":
+				tutorial.active_board.cell_tapped.emit(int(step["cell"]), false)
+			"bridges":
+				tutorial.active_board.move_requested.emit(int(step["route"]), int(step["value"]))
+			"crown_grid":
+				tutorial.active_board.crown_requested.emit(step["cell"])
+			"skyscrapers":
+				tutorial.active_board.move_requested.emit(int(step["cell"]), int(step["value"]))
 
 	return {
 		"meta": {

@@ -31,4 +31,4 @@ func apply_frame(frame: Dictionary, visual: Control, suppress_effects: bool = fa
 	var touched := board.logic.apply_replay_changes(changes)
 	if not touched.is_empty():
 		var hl := -1 if suppress_effects else touched[touched.size() - 1]
-		board.refresh(hl)
+		board.refresh(hl, not suppress_effects)

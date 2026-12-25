@@ -1,9 +1,13 @@
 extends GameScreen
 
+const WATER_ANIMATION_INTERVAL := 1.0 / 30.0
+
 var logic: IslandsLogic
 var is_paused: bool = false
 var _generator := AsyncPuzzleGenerator.new()
 var _generation_seed: int = 0
+var _win_handled: bool = false
+var _water_redraw_accum: float = 0.0
 
 @onready var board: IslandsBoard = %IslandsBoard
 @onready var pause_button: Button = %PauseButton
@@ -37,8 +41,30 @@ func _should_tick_timer() -> bool:
 
 func _apply_game_theme() -> void:
 	%Layout.apply_theme()
+	var ocean := %Ocean.material as ShaderMaterial
+	if ocean != null:
+		ocean.set_shader_parameter("background", AppTheme.get_color("background"))
+		ocean.set_shader_parameter("light_mode", not AppTheme.is_dark)
+		ocean.set_shader_parameter("custom_palette", AppTheme.palette.is_custom())
+		ocean.set_shader_parameter("animate_water", not PlatformSettings.reduce_motion)
+	if not AppTheme.is_dark and not AppTheme.palette.is_custom():
+		for label: Label in [%Title, timer_label]:
+			label.add_theme_color_override("font_color", Color("082e47"))
+			label.add_theme_constant_override("outline_size", 0)
 	if board != null:
 		board.queue_redraw()
+
+
+func _process(delta: float) -> void:
+	super._process(delta)
+	if not OS.low_processor_usage_mode or is_paused or PlatformSettings.reduce_motion \
+			or not is_visible_in_tree():
+		_water_redraw_accum = 0.0
+		return
+	_water_redraw_accum += delta
+	if _water_redraw_accum >= WATER_ANIMATION_INTERVAL:
+		_water_redraw_accum = fmod(_water_redraw_accum, WATER_ANIMATION_INTERVAL)
+		%Ocean.queue_redraw()
 
 
 func _on_game_screen_ready() -> void:
@@ -51,6 +77,7 @@ func _on_game_screen_ready() -> void:
 	undo_button.pressed.connect(_on_undo)
 	redo_button.pressed.connect(_on_redo)
 	hint_button.pressed.connect(_on_hint)
+	PlatformSettings.settings_changed.connect(_apply_game_theme)
 	_on_tool_changed()
 
 
@@ -99,6 +126,7 @@ func _serialize_state() -> Dictionary:
 
 
 func _setup_game(saved_data: Dictionary) -> void:
+	_win_handled = false
 	if saved_data.is_empty():
 		random_seed = _generation_seed
 	var n := logic.puzzle.size
@@ -146,7 +174,9 @@ func _on_tool_changed() -> void:
 
 
 func _on_stroke_finished(recorded: Array[Dictionary]) -> void:
-	if not _should_tick_timer():
+	# Note: live drag painting mutates logic.cells during pointer-down/drag, so
+	# logic.is_completed may already be true by the time the stroke commits.
+	if logic == null or is_paused or _win_handled:
 		return
 	var applied := logic.commit_live_stroke(recorded)
 	_after_changes(applied, "stroke_applied")
@@ -196,7 +226,8 @@ func _after_changes(
 	})
 	board.refresh(highlight_index)
 	_refresh_controls()
-	if logic.is_completed:
+	if logic.is_completed and not _win_handled:
+		_win_handled = true
 		_handle_win()
 		return
 	if event_type == "hint_applied":
@@ -209,7 +240,7 @@ func _after_changes(
 	else:
 		var last_to := int(applied[applied.size() - 1]["to"])
 		match last_to:
-			IslandsLogic.SEA: _sound.play_place()
+			IslandsLogic.SEA: _sound.play_cue(&"water")
 			IslandsLogic.LAND: _sound.play_pencil()
 			IslandsLogic.EMPTY: _sound.play_erase()
 		_haptic.vibrate_light()

@@ -4,8 +4,10 @@ extends GlassBoard
 signal stroke_finished(recorded: Array[Dictionary])
 signal land_toggled(index: int)
 
+const WATER_SHADER := preload("res://scripts/islands/islands_water.gdshader")
 const TOOL_SEA := 0
 const TOOL_LAND := 1
+const MAX_CELLS := 81
 
 var logic: IslandsLogic
 var active_tool: int = TOOL_SEA
@@ -14,6 +16,10 @@ var _bold := MenuStyle.bold()
 var _hint_cell: int = -1
 var _pulse: float = 0.0
 var _tween: Tween
+var _sea_levels := PackedFloat32Array()
+var _sea_mask := PackedInt32Array()
+var _pool_flags := PackedInt32Array()
+var _cell_tweens: Array[Tween] = []
 
 # Pointer drag state
 var _drag_active: bool = false
@@ -25,12 +31,18 @@ var _drag_recorded: Array[Dictionary] = []
 
 
 func _init() -> void:
-	super(preload("res://shaders/tile_grid.gdshader"))
+	super(WATER_SHADER)
+	_sea_levels.resize(MAX_CELLS)
+	_sea_mask.resize(MAX_CELLS)
+	_pool_flags.resize(MAX_CELLS)
+	_cell_tweens.resize(MAX_CELLS)
 
 
 func _ready() -> void:
 	super._ready()
 	hidden.connect(_abort_drag)
+	PlatformSettings.settings_changed.connect(_sync_shader_settings)
+	_sync_shader_settings()
 
 
 func _notification(what: int) -> void:
@@ -38,23 +50,39 @@ func _notification(what: int) -> void:
 		_abort_drag()
 
 
+func _apply_glass_theme() -> void:
+	super._apply_glass_theme()
+	_sync_shader_settings()
+
+
+func _sync_shader_settings() -> void:
+	_surface.set_shader_parameter("dark_mode", AppTheme.is_dark)
+	_surface.set_shader_parameter("bubbles", PlatformSettings.particle_effects_enabled)
+	_surface.set_shader_parameter("animate_water", not PlatformSettings.reduce_motion)
+	_surface.set_shader_parameter(
+		"error_color",
+		AppTheme.custom_color("text_error", Color("e63956")).clamp()
+	)
+	queue_redraw()
+
+
 func setup(model: IslandsLogic) -> void:
 	_abort_drag()
-	if _tween:
-		_tween.kill()
-		_tween = null
+	_kill_all_tweens()
 	logic = model
 	_hint_cell = -1
 	_pulse = 0.0
 	if logic != null:
 		var n := logic.puzzle.size
+		_surface.set_shader_parameter("side", n)
 		_setup_tiles(n, n, Color("19415e"))
+		_sync_water_state(false)
 	else:
 		_tray.hide()
 	queue_redraw()
 
 
-func refresh(highlight_index: int = -1) -> void:
+func refresh(highlight_index: int = -1, animate_water: bool = true) -> void:
 	if _tween:
 		_tween.kill()
 		_tween = null
@@ -63,7 +91,53 @@ func refresh(highlight_index: int = -1) -> void:
 	if highlight_index >= 0 and is_inside_tree():
 		_tween = create_tween()
 		_tween.tween_method(_set_pulse, 1.0, 0.0, 0.65)
+	_sync_water_state(animate_water)
 	queue_redraw()
+
+
+func _kill_all_tweens() -> void:
+	if _tween:
+		_tween.kill()
+		_tween = null
+	for i in _cell_tweens.size():
+		if _cell_tweens[i]:
+			_cell_tweens[i].kill()
+			_cell_tweens[i] = null
+
+
+func _sync_water_state(animate: bool) -> void:
+	if logic == null:
+		return
+	var count := mini(logic.cells.size(), MAX_CELLS)
+	var allow_tween := animate and is_inside_tree() and not PlatformSettings.reduce_motion
+	for i in MAX_CELLS:
+		if i >= count:
+			_sea_mask[i] = 0
+			_pool_flags[i] = 0
+			_sea_levels[i] = 0.0
+			continue
+		var is_sea := 1 if logic.cells[i] == IslandsLogic.SEA else 0
+		var target := float(is_sea)
+		_sea_mask[i] = is_sea
+		_pool_flags[i] = 1 if logic.pool_conflicts[i] != 0 else 0
+		if absf(_sea_levels[i] - target) > 0.001:
+			if _cell_tweens[i]:
+				_cell_tweens[i].kill()
+				_cell_tweens[i] = null
+			if allow_tween:
+				var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+				tw.tween_method(_set_cell_sea_level.bind(i), _sea_levels[i], target, 0.22)
+				_cell_tweens[i] = tw
+			else:
+				_sea_levels[i] = target
+	_surface.set_shader_parameter("sea_mask", _sea_mask)
+	_surface.set_shader_parameter("pool_flags", _pool_flags)
+	_surface.set_shader_parameter("sea_levels", _sea_levels)
+
+
+func _set_cell_sea_level(val: float, idx: int) -> void:
+	_sea_levels[idx] = val
+	_surface.set_shader_parameter("sea_levels", _sea_levels)
 
 
 func _set_pulse(val: float) -> void:
@@ -88,7 +162,8 @@ func _pos_to_cell(pos: Vector2) -> Vector2i:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if logic == null or logic.is_completed or mouse_filter == MOUSE_FILTER_IGNORE \
+	if logic == null or (logic.is_completed and not _drag_active) \
+			or mouse_filter == MOUSE_FILTER_IGNORE \
 			or event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 
@@ -114,7 +189,7 @@ func _gui_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_RIGHT:
 			if event.pressed and not event.canceled and not _drag_active \
-					and grid_rect().has_point(event.position):
+					and not logic.is_completed and grid_rect().has_point(event.position):
 				var cell := _pos_to_cell(event.position)
 				var idx := cell.y * logic.puzzle.size + cell.x
 				if logic.can_edit(idx):
@@ -141,7 +216,7 @@ func _gui_input(event: InputEvent) -> void:
 		return
 
 	if pressed:
-		if not grid_rect().has_point(pos):
+		if logic.is_completed or not grid_rect().has_point(pos):
 			return
 		var cell := _pos_to_cell(pos)
 		var idx := cell.y * logic.puzzle.size + cell.x
@@ -163,17 +238,11 @@ func _gui_input(event: InputEvent) -> void:
 			if cell != _last_drag_cell:
 				for step in Geometry2D.bresenham_line(_last_drag_cell, cell):
 					_paint_drag_cell(step)
+					if not _drag_active:
+						break
 				_last_drag_cell = cell
-		if released:
-			var recorded := _drag_recorded.duplicate(true)
-			_drag_active = false
-			_drag_pointer = -1
-			_drag_seen.clear()
-			_drag_recorded.clear()
-			DragEffect.unsuppress()
-			queue_redraw()
-			if not recorded.is_empty():
-				stroke_finished.emit(recorded)
+		if released and _drag_active:
+			_finish_drag()
 		accept_event()
 
 
@@ -188,7 +257,23 @@ func _paint_drag_cell(cell: Vector2i) -> void:
 		return
 	logic.set_cell_direct(idx, _drag_target)
 	_drag_recorded.append({"index": idx, "from": from_val, "to": _drag_target})
+	_sync_water_state(true)
 	queue_redraw()
+	if logic.is_completed:
+		_finish_drag()
+
+
+func _finish_drag() -> void:
+	var recorded := _drag_recorded.duplicate(true)
+	_drag_active = false
+	_drag_pointer = -1
+	_drag_seen.clear()
+	_drag_recorded.clear()
+	DragEffect.unsuppress()
+	_sync_water_state(true)
+	queue_redraw()
+	if not recorded.is_empty():
+		stroke_finished.emit(recorded)
 
 
 func _abort_drag() -> void:
@@ -198,6 +283,7 @@ func _abort_drag() -> void:
 		for i in range(_drag_recorded.size() - 1, -1, -1):
 			var entry: Dictionary = _drag_recorded[i]
 			logic.set_cell_direct(int(entry["index"]), int(entry["from"]))
+		_sync_water_state(false)
 	_drag_active = false
 	_drag_pointer = -1
 	_drag_seen.clear()
@@ -219,83 +305,61 @@ func _palette_colors() -> Dictionary:
 	var err := AppTheme.custom_color("text_error", Color("e63956"))
 	if custom:
 		var paper := AppTheme.get_color("cell_background").clamp()
-		var bg := AppTheme.get_color("background").clamp()
 		var primary := AppTheme.get_color("text_primary").clamp()
 		var secondary := AppTheme.get_color("text_secondary").clamp()
 		var dark_paper := ThemePalette.is_dark_color(paper)
-		var land_fill := paper
-		# Give fixed clue tiles distinct separation from editable blank land tiles.
-		var clue_bg := paper.lightened(0.18) if dark_paper else paper.darkened(0.16)
-		if ThemePalette.contrast_ratio(clue_bg, land_fill) < 1.8:
-			clue_bg = Color("273348") if dark_paper else Color("d6dde6")
-		var clue_ink := _ensure_contrast_ink(primary, clue_bg, 6.0)
-		var sea_fill: Color
-		if dark_paper:
-			sea_fill = primary.lerp(Color.WHITE, 0.12)
-			if ThemePalette.contrast_ratio(sea_fill, land_fill) < 4.5:
-				sea_fill = Color("d8ecff")
-		else:
-			sea_fill = primary.darkened(0.32) if not ThemePalette.is_dark_color(primary) else primary
-			if ThemePalette.contrast_ratio(sea_fill, land_fill) < 4.5:
-				sea_fill = Color("13304d")
-		var wave_ink := MenuStyle.on_accent(sea_fill)
+		var clue_bg := paper.darkened(0.68) if not dark_paper else paper.lightened(0.16)
+		if ThemePalette.contrast_ratio(clue_bg, paper) < 2.2:
+			clue_bg = Color("0c2238") if not dark_paper else Color("1c354c")
+		var clue_ink := _ensure_contrast_ink(Color("f7fbff"), clue_bg, 6.5)
 		var ok_ink := _ensure_contrast_ink(secondary, clue_bg, 6.0)
-		var dot_ink := _ensure_contrast_ink(primary, land_fill, 4.5)
-		var grid_line := Color(dot_ink, 0.30)
+		var dot_core := Color("fff9e8")
+		var dot_ring := Color("0d273b")
 		return {
-			"land": land_fill,
 			"clue_bg": clue_bg,
 			"clue_ink": clue_ink,
-			"sea": sea_fill,
-			"wave": Color(wave_ink, 0.85),
+			"clue_rim": Color(primary, 0.85),
 			"ok": ok_ink,
 			"ok_border": secondary,
-			"dot": dot_ink,
+			"dot_core": dot_core,
+			"dot_ring": dot_ring,
 			"err": err,
-			"grid": grid_line,
 			"hint": secondary,
 		}
 	if AppTheme.is_neon:
-		# Avoid large bright-white surfaces under WorldEnvironment additive bloom:
-		# crisp dark clue medallions with luminous numbers keep >= 8:1 contrast and zero washout.
+		# Luminous nocturnal stone medallions with crisp contrast and zero bloom washout.
 		return {
-			"land": Color("47687d"),
-			"clue_bg": Color("0d1f33"),
-			"clue_ink": Color("f5fbff"),
-			"sea": Color("081628"),
-			"wave": Color("5ee8f5"),
+			"clue_bg": Color("0a1d31"),
+			"clue_ink": Color("eef9ff"),
+			"clue_rim": Color("6ce3ea"),
 			"ok": Color("7effc6"),
 			"ok_border": Color("4ff0b0"),
-			"dot": Color("eef9ff"),
+			"dot_core": Color("dff8ff"),
+			"dot_ring": Color("0a2338"),
 			"err": Color("ff4763"),
-			"grid": Color("6b92ab"),
 			"hint": Color("49f0c8"),
 		}
 	if AppTheme.is_dark:
 		return {
-			"land": Color("dfd8c7"),
-			"clue_bg": Color("1a3247"),
+			"clue_bg": Color("0d2438"),
 			"clue_ink": Color("f7fbff"),
-			"sea": Color("0d2238"),
-			"wave": Color("75d2ed"),
+			"clue_rim": Color("e9d8a6"),
 			"ok": Color("7ef2be"),
 			"ok_border": Color("48d99b"),
-			"dot": Color("123147"),
+			"dot_core": Color("fff6dc"),
+			"dot_ring": Color("0d293e"),
 			"err": Color("ff4d6a"),
-			"grid": Color("5c6a7a"),
 			"hint": Color("2ad1b8"),
 		}
 	return {
-		"land": Color("f4efe3"),
-		"clue_bg": Color("1d3b54"),
+		"clue_bg": Color("102c44"),
 		"clue_ink": Color("ffffff"),
-		"sea": Color("102d47"),
-		"wave": Color("82dcf0"),
+		"clue_rim": Color("fff2c6"),
 		"ok": Color("9affcc"),
-		"ok_border": Color("138055"),
-		"dot": Color("153e59"),
+		"ok_border": Color("18b878"),
+		"dot_core": Color("fffdf2"),
+		"dot_ring": Color("0d2d45"),
 		"err": Color("d42042"),
-		"grid": Color("9aa6b2"),
 		"hint": Color("0b8a76"),
 	}
 
@@ -311,8 +375,7 @@ func _draw() -> void:
 
 	var pal := _palette_colors()
 	var pad := maxf(1.2, side * 0.032)
-	var radius := maxi(3, roundi(side * 0.14))
-	var font_size := maxi(10, roundi(side * 0.50))
+	var font_size := maxi(10, roundi(side * 0.46))
 	var baseline := (_bold.get_ascent(font_size) - _bold.get_descent(font_size)) * 0.5
 
 	for i in logic.cells.size():
@@ -325,49 +388,14 @@ func _draw() -> void:
 		var state := logic.cells[i]
 
 		if state == IslandsLogic.SEA:
-			var sea_box := MenuStyle.panel(pal["sea"], radius, Color(pal["wave"], 0.42))
-			draw_style_box(sea_box, tile)
-			_draw_wave(center, side, pal["wave"])
 			if logic.pool_conflicts[i] != 0:
 				_draw_pool_warning(tile, side, pal["err"])
 			elif logic.sea_disconnect_conflicts[i] != 0:
 				_draw_disconnect_warning(tile, side, pal["err"])
-		else:
-			var fill: Color = pal["clue_bg"] if clue > 0 else pal["land"]
-			var border: Color = pal["grid"]
-			var bw := 1
-			if clue > 0 and logic.clue_conflicts[i] != 0:
-				border = pal["err"]
-				bw = maxi(2, roundi(side * 0.065))
-			elif clue > 0 and logic.satisfied_clues[i] != 0:
-				border = pal["ok_border"]
-				bw = maxi(2, roundi(side * 0.060))
-			elif clue > 0:
-				border = Color(pal["clue_ink"], 0.45)
-				bw = maxi(2, roundi(side * 0.045))
-			var land_box := MenuStyle.panel(fill, radius, border)
-			land_box.set_border_width_all(bw)
-			draw_style_box(land_box, tile)
-
-			if clue > 0:
-				var text_col: Color = pal["clue_ink"]
-				if logic.satisfied_clues[i] != 0:
-					text_col = pal["ok"]
-				draw_string(
-					_bold,
-					Vector2(tile.position.x, center.y + baseline - side * 0.02),
-					str(clue),
-					HORIZONTAL_ALIGNMENT_CENTER,
-					tile.size.x,
-					font_size,
-					text_col
-				)
-				if logic.clue_conflicts[i] != 0:
-					_draw_error_badge(tile, side, pal["err"])
-				elif logic.satisfied_clues[i] != 0:
-					_draw_check_badge(tile, side, pal["ok"])
-			elif state == IslandsLogic.LAND:
-				_draw_land_dot(center, side, pal["dot"])
+		elif clue > 0:
+			_draw_clue_medallion(tile, center, side, clue, i, pal, font_size, baseline)
+		elif state == IslandsLogic.LAND:
+			_draw_land_beacon(center, side, pal["dot_core"], pal["dot_ring"])
 
 		if i == _hint_cell and _pulse > 0.0:
 			var h_col := Color(pal["hint"], _pulse)
@@ -377,34 +405,71 @@ func _draw() -> void:
 			draw_rect(h_rect, h_col, false, maxf(2.0, side * 0.055))
 
 
-func _draw_wave(center: Vector2, side: float, color: Color) -> void:
-	var w := side * 0.24
-	var amp := side * 0.055
-	var stroke := maxf(1.4, side * 0.045)
-	for row_off: float in [-side * 0.085, side * 0.095]:
-		var pts := PackedVector2Array([
-			center + Vector2(-w, row_off),
-			center + Vector2(-w * 0.5, row_off - amp),
-			center + Vector2(0.0, row_off),
-			center + Vector2(w * 0.5, row_off + amp),
-			center + Vector2(w, row_off),
-		])
-		draw_polyline(pts, color, stroke, true)
+func _draw_clue_medallion(
+		tile: Rect2,
+		center: Vector2,
+		side: float,
+		clue: int,
+		index: int,
+		pal: Dictionary,
+		font_size: int,
+		baseline: float) -> void:
+	var radius := side * 0.365
+	var rim_width := maxf(2.0, side * 0.055)
+	var rim_col: Color = pal["clue_rim"]
+	var text_col: Color = pal["clue_ink"]
+	var satisfied := logic.satisfied_clues[index] != 0
+	var conflicted := logic.clue_conflicts[index] != 0
+	if conflicted:
+		rim_col = pal["err"]
+		rim_width = maxf(2.4, side * 0.072)
+	elif satisfied:
+		rim_col = pal["ok_border"]
+		text_col = pal["ok"]
+		rim_width = maxf(2.4, side * 0.068)
+
+	# Grounding drop shadow on the island terrain.
+	draw_circle(center + Vector2(0.0, side * 0.038), radius * 1.04, Color(0.02, 0.06, 0.12, 0.42), true, -1.0, true)
+	# Sculpted high-contrast compass medallion disc.
+	draw_circle(center, radius, pal["clue_bg"], true, -1.0, true)
+	# Subtle inner bevel arc for dimensional polish.
+	draw_arc(center, radius - rim_width * 0.65, -PI * 0.85, -PI * 0.15, 18, Color(1, 1, 1, 0.22), maxf(1.0, side * 0.024), true)
+	draw_arc(center, radius, 0.0, TAU, 32, rim_col, rim_width, true)
+
+	draw_string(
+		_bold,
+		Vector2(tile.position.x, center.y + baseline - side * 0.015),
+		str(clue),
+		HORIZONTAL_ALIGNMENT_CENTER,
+		tile.size.x,
+		font_size,
+		text_col
+	)
+	if conflicted:
+		_draw_error_badge(tile, side, pal["err"])
+	elif satisfied:
+		_draw_check_badge(tile, side, pal["ok"], pal["clue_bg"])
 
 
-func _draw_land_dot(center: Vector2, side: float, color: Color) -> void:
-	draw_circle(center, side * 0.105, color, true, -1.0, true)
-	draw_circle(center, side * 0.21, Color(color, 0.55), false, maxf(1.4, side * 0.04), true)
+func _draw_land_beacon(center: Vector2, side: float, core: Color, ring: Color) -> void:
+	# Tactile coastal survey marker legible over golden beach, emerald foliage, and monochrome.
+	draw_circle(center + Vector2(0.0, side * 0.024), side * 0.175, Color(0.02, 0.07, 0.12, 0.30), true, -1.0, true)
+	draw_circle(center, side * 0.165, ring, true, -1.0, true)
+	draw_circle(center, side * 0.115, core, true, -1.0, true)
+	draw_circle(center, side * 0.048, ring, true, -1.0, true)
 
 
-func _draw_check_badge(tile: Rect2, side: float, color: Color) -> void:
-	var p := tile.end - Vector2(side * 0.20, side * 0.18)
+func _draw_check_badge(tile: Rect2, side: float, color: Color, bg: Color) -> void:
+	var center := tile.get_center()
+	var badge := center + Vector2(side * 0.275, side * 0.275)
+	draw_circle(badge, side * 0.13, bg, true, -1.0, true)
+	draw_arc(badge, side * 0.13, 0.0, TAU, 20, color, maxf(1.2, side * 0.032), true)
 	var pts := PackedVector2Array([
-		p + Vector2(-side * 0.085, -side * 0.01),
-		p + Vector2(-side * 0.02, side * 0.065),
-		p + Vector2(side * 0.095, -side * 0.08),
+		badge + Vector2(-side * 0.064, -side * 0.004),
+		badge + Vector2(-side * 0.014, side * 0.048),
+		badge + Vector2(side * 0.070, -side * 0.058),
 	])
-	draw_polyline(pts, color, maxf(1.8, side * 0.055), true)
+	draw_polyline(pts, color, maxf(1.6, side * 0.046), true)
 
 
 func _draw_error_badge(tile: Rect2, side: float, err: Color) -> void:
@@ -418,21 +483,26 @@ func _draw_error_badge(tile: Rect2, side: float, err: Color) -> void:
 
 
 func _draw_pool_warning(tile: Rect2, side: float, err: Color) -> void:
-	var inset := tile.grow(-side * 0.05)
+	var inset := tile.grow(-side * 0.06)
 	var outline := MenuStyle.on_accent(err)
-	var stroke := maxf(1.8, side * 0.052)
-	# Hatched diagonal warning stripes + high-contrast ring (non-color cue).
-	var a1 := inset.position + Vector2(inset.size.x * 0.18, inset.size.y * 0.82)
-	var b1 := inset.position + Vector2(inset.size.x * 0.82, inset.size.y * 0.18)
-	var a2 := inset.position + Vector2(inset.size.x * 0.18, inset.size.y * 0.45)
-	var b2 := inset.position + Vector2(inset.size.x * 0.45, inset.size.y * 0.18)
-	var a3 := inset.position + Vector2(inset.size.x * 0.55, inset.size.y * 0.82)
-	var b3 := inset.position + Vector2(inset.size.x * 0.82, inset.size.y * 0.55)
+	var stroke := maxf(1.6, side * 0.045)
+	var radius := maxi(4, roundi(side * 0.16))
+	# Hatched diagonal warning stripes + high-contrast rounded frame (non-color cue).
+	var a1 := inset.position + Vector2(inset.size.x * 0.22, inset.size.y * 0.78)
+	var b1 := inset.position + Vector2(inset.size.x * 0.78, inset.size.y * 0.22)
+	var a2 := inset.position + Vector2(inset.size.x * 0.20, inset.size.y * 0.44)
+	var b2 := inset.position + Vector2(inset.size.x * 0.44, inset.size.y * 0.20)
+	var a3 := inset.position + Vector2(inset.size.x * 0.56, inset.size.y * 0.80)
+	var b3 := inset.position + Vector2(inset.size.x * 0.80, inset.size.y * 0.56)
 	for seg: Array in [[a1, b1], [a2, b2], [a3, b3]]:
-		draw_line(seg[0], seg[1], outline, stroke * 1.7, true)
+		draw_line(seg[0], seg[1], outline, stroke * 1.65, true)
 		draw_line(seg[0], seg[1], err, stroke * 0.9, true)
-	draw_rect(inset, outline, false, stroke * 1.6)
-	draw_rect(inset, err, false, stroke)
+	var frame_outer := MenuStyle.panel(Color.TRANSPARENT, radius, outline)
+	frame_outer.set_border_width_all(maxi(2, roundi(stroke * 1.5)))
+	draw_style_box(frame_outer, inset)
+	var frame_inner := MenuStyle.panel(Color.TRANSPARENT, radius, err)
+	frame_inner.set_border_width_all(maxi(2, roundi(stroke * 0.95)))
+	draw_style_box(frame_inner, inset)
 
 
 func _draw_disconnect_warning(tile: Rect2, side: float, err: Color) -> void:

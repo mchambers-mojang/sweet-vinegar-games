@@ -3,15 +3,27 @@
 [ext_resource type="PackedScene" path="res://scenes/components/glass_puzzle.tscn" id="1"]
 [ext_resource type="Script" path="res://scripts/islands/islands_game_screen.gd" id="2"]
 [ext_resource type="Script" path="res://scripts/islands/islands_board.gd" id="3"]
-[ext_resource type="Texture2D" path="res://assets/menu/gallery/islands_banner.svg" id="4"]
+[ext_resource type="Texture2D" path="res://assets/islands/archipelago_bg.svg" id="4"]
 [ext_resource type="Texture2D" path="res://assets/icons/islands_sea.svg" id="5"]
 [ext_resource type="Texture2D" path="res://assets/icons/islands_land.svg" id="6"]
+[ext_resource type="Shader" path="res://scripts/islands/islands_ocean.gdshader" id="7"]
+
+[sub_resource type="ShaderMaterial" id="Ocean"]
+resource_local_to_scene = true
+shader = ExtResource("7")
 
 [node name="IslandsGame" instance=ExtResource("1")]
 script = ExtResource("2")
 
+[node name="Ocean" type="TextureRect" parent="." index=0]
+unique_name_in_owner = true
+material = SubResource("Ocean")
+layout_mode = 2
+mouse_filter = 2
+texture = ExtResource("4")
+expand_mode = 1
+
 [node name="Layout" parent="MarginContainer" index=0]
-scenery = ExtResource("4")
 accent = Color(0.286, 0.886, 0.839, 1)
 
 [node name="Title" parent="MarginContainer/Layout/Header" index=1]

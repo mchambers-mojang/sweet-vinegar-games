@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="1688" viewBox="0 0 390 844">
+  <defs>
+    <linearGradient id="atollFar" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#197b8c" stop-opacity=".65"/>
+      <stop offset="1" stop-color="#072742" stop-opacity=".95"/>
+    </linearGradient>
+    <linearGradient id="atollNear" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#14586e" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#05172d"/>
+    </linearGradient>
+    <linearGradient id="reefShelf" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#27a8b5" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#0a405c" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Faint nautical chart compass rings in open water -->
+  <g fill="none" stroke="#8deaf4" stroke-width="1" opacity=".11">
+    <circle cx="332" cy="148" r="62"/>
+    <circle cx="332" cy="148" r="40" stroke-dasharray="4 6"/>
+    <path d="M332 76V220M260 148H404M288 104L376 192M376 104L288 192"/>
+  </g>
+  <!-- Subtle distant seafoam swells -->
+  <g fill="none" stroke="#9bf5ff" stroke-width="1.4" stroke-linecap="round" opacity=".16">
+    <path d="M24 176Q48 168 72 176T120 176"/>
+    <path d="M38 190Q56 184 74 190"/>
+    <path d="M276 664Q304 656 332 664T382 664"/>
+    <path d="M18 696Q44 689 70 696"/>
+  </g>
+  <!-- Submerged turquoise coral shelf near bottom -->
+  <path fill="url(#reefShelf)" d="M0 738Q78 718 156 754T312 734Q356 726 390 742V844H0Z"/>
+  <!-- Distant archipelago silhouettes along the bottom edge -->
+  <path fill="url(#atollFar)" d="M0 784Q36 742 86 762Q126 778 168 796Q216 760 272 772Q332 746 390 778V844H0Z"/>
+  <!-- Shoreline foam rims hugging distant atolls -->
+  <g fill="none" stroke="#98f4ff" stroke-width="1.8" opacity=".24">
+    <path d="M0 792Q48 776 102 798Q162 818 228 796Q304 772 390 794"/>
+    <path d="M18 814Q88 802 154 822Q232 838 310 812Q352 800 390 810"/>
+  </g>
+  <!-- Foreground deep coastal sandbar & coves -->
+  <path fill="url(#atollNear)" d="M0 806Q52 782 114 812Q188 838 260 808Q324 782 390 804V844H0Z"/>
+  <path fill="#051326" opacity=".88" d="M0 822Q78 844 166 832T326 834Q360 830 390 820V844H0Z"/>
+  <!-- Drifting sea-surface sparkles -->
+  <g fill="#aef8ff" opacity=".28">
+    <circle cx="58" cy="146" r="1.6"/><circle cx="72" cy="136" r="1.1"/>
+    <circle cx="322" cy="118" r="1.5"/><circle cx="352" cy="184" r="1.2"/>
+    <circle cx="96" cy="744" r="1.5"/><circle cx="294" cy="738" r="1.7"/>
+    <circle cx="204" cy="768" r="1.3"/><circle cx="348" cy="712" r="1.2"/>
+  </g>
+</svg>

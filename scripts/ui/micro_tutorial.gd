@@ -1,8 +1,8 @@
 class_name MicroTutorial
 extends Control
 
-## Formal interactive 1-board micro-tutorial mounting real game boards
-## (SlitherlinkBoard, ChargeGridBoard, DominoWeaveBoard) with 3 guided moves.
+## Formal interactive 1-board micro-tutorial shell mounting real game boards
+## with 3 guided moves via MicroTutorialGuides.
 
 signal step_changed(step_index: int, total_steps: int)
 signal completed
@@ -10,11 +10,10 @@ signal skipped
 signal closed(was_completed: bool)
 
 const SCENE_PATH := "res://scenes/components/micro_tutorial.tscn"
-const SUPPORTED_GAMES: Array[String] = ["slitherlink", "charge_grid", "domino_weave"]
+const SUPPORTED_GAMES: Array[String] = MicroTutorialGuides.SUPPORTED_GAMES
 const SETTINGS_SECTION := "tutorials"
 const LAYER_NAME := "_MicroTutorialLayer"
-
-const DominoClue := DominoWeaveSolver.Clue
+const WATER_TICK_INTERVAL := 1.0 / 30.0
 
 var game_id: String = ""
 var step_index: int = 0
@@ -28,17 +27,27 @@ var active_logic: RefCounted = null
 var steps: Array[Dictionary] = []
 var last_nudge: String = ""
 
+var _guides: MicroTutorialGuides = null
 var _accent: Color = Color("83e9ee")
 var _step_pills: Array[Panel] = []
 var _pulse_phase: float = 0.0
 var _nudge_pulse: float = 0.0
+var _water_accum: float = 0.0
 var _bold := MenuStyle.bold()
 var _closing := false
 var _last_layout_size := Vector2.ZERO
 
 
 static func is_supported(p_game_id: String) -> bool:
-	return p_game_id in SUPPORTED_GAMES
+	return MicroTutorialGuides.is_supported(p_game_id)
+
+
+static func _find_slitherlink_edge(model: SlitherlinkLogic, dot_a: int, dot_b: int) -> int:
+	return MicroTutorialGuides.find_slitherlink_edge(model, dot_a, dot_b)
+
+
+func _slitherlink_edge_midpoint(edge_idx: int) -> Vector2:
+	return _guides._slitherlink_edge_midpoint(edge_idx) if _guides != null else Vector2.ZERO
 
 
 static func _seen_key(p_game_id: String) -> String:
@@ -131,13 +140,19 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	var redraw_cue := false
-	if _animations_enabled() and not is_completed and active_board != null:
+	if animations_enabled() and not is_completed and active_board != null:
 		_pulse_phase = fmod(_pulse_phase + delta * 3.6, TAU)
 		redraw_cue = true
 	if _nudge_pulse > 0.0:
 		_nudge_pulse = maxf(0.0, _nudge_pulse - delta * 2.5)
 	if redraw_cue:
 		%CueOverlay.queue_redraw()
+	if OS.low_processor_usage_mode and not reduce_motion and not PlatformSettings.reduce_motion \
+			and active_board != null and MicroTutorialGuides.needs_water_tick(game_id):
+		_water_accum += delta
+		if _water_accum >= WATER_TICK_INTERVAL:
+			_water_accum = fmod(_water_accum, WATER_TICK_INTERVAL)
+			active_board.queue_redraw()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -208,13 +223,73 @@ func finish_tutorial() -> void:
 	queue_free()
 
 
-func _animations_enabled() -> bool:
+func animations_enabled() -> bool:
 	if reduce_motion:
 		return false
 	var store := _resolve_store(settings_store)
 	if store != null and "particle_effects_enabled" in store:
 		return bool(store.particle_effects_enabled)
 	return PlatformSettings.particle_effects_enabled
+
+
+func pulse_phase() -> float:
+	return _pulse_phase
+
+
+func cue_overlay() -> Control:
+	return %CueOverlay
+
+
+func action_button() -> Button:
+	return %RotateButton
+
+
+func redraw_cue() -> void:
+	%CueOverlay.queue_redraw()
+
+
+func mount_board(board: Control, model: RefCounted) -> void:
+	active_logic = model
+	active_board = board
+	board.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	%BoardMount.add_child(board)
+
+
+func set_copy(complete_body: String, footer_hint: String) -> void:
+	%CompleteBody.text = complete_body
+	%FooterHint.text = footer_hint
+
+
+func set_status_meters(primary_text: String, val_a: int, max_a: int, secondary_text: String = "") -> void:
+	%StatusPrimary.text = primary_text
+	%MeterA.max_value = maxf(1.0, float(max_a))
+	%MeterA.value = float(val_a)
+	%MeterA.visible = true
+	if secondary_text.is_empty():
+		%StatusSecondary.visible = false
+	else:
+		%StatusSecondary.text = secondary_text
+		%StatusSecondary.visible = true
+	%MeterB.visible = false
+
+
+func set_dual_meters(
+	primary_text: String,
+	val_a: int,
+	max_a: int,
+	secondary_text: String,
+	val_b: int,
+	max_b: int
+) -> void:
+	%StatusPrimary.text = primary_text
+	%MeterA.max_value = maxf(1.0, float(max_a))
+	%MeterA.value = float(val_a)
+	%MeterA.visible = true
+	%StatusSecondary.text = secondary_text
+	%StatusSecondary.visible = true
+	%MeterB.max_value = maxf(1.0, float(max_b))
+	%MeterB.value = float(val_b)
+	%MeterB.visible = true
 
 
 func _clear_board() -> void:
@@ -226,6 +301,8 @@ func _clear_board() -> void:
 
 func _build_tutorial() -> void:
 	_clear_board()
+	if _guides == null:
+		_guides = MicroTutorialGuides.new(self)
 	steps.clear()
 	step_index = 0
 	is_completed = false
@@ -235,17 +312,12 @@ func _build_tutorial() -> void:
 	%CompleteCard.visible = false
 	%CoachCard.visible = true
 	%SkipButton.visible = true
-	%RotateButton.visible = game_id == "domino_weave"
+	%RotateButton.visible = false
 	%MeterB.visible = false
 	%StatusSecondary.visible = false
 
-	match game_id:
-		"slitherlink":
-			_setup_slitherlink()
-		"charge_grid":
-			_setup_charge_grid()
-		"domino_weave":
-			_setup_domino_weave()
+	_guides.build(game_id)
+	_guides.update_action_button(game_id)
 
 	_rebuild_step_pills()
 	_update_step_ui()
@@ -253,361 +325,28 @@ func _build_tutorial() -> void:
 	step_changed.emit(step_index, steps.size())
 
 
-# ---------------------------------------------------------------------------
-# Handcrafted 3-move real boards
-# ---------------------------------------------------------------------------
-
-static func _find_slitherlink_edge(model: SlitherlinkLogic, dot_a: int, dot_b: int) -> int:
-	var lo := mini(dot_a, dot_b)
-	var hi := maxi(dot_a, dot_b)
-	for i in model.edges.size():
-		if model.edges[i].x == lo and model.edges[i].y == hi:
-			return i
-	return -1
-
-
-func _setup_slitherlink() -> void:
-	var model := SlitherlinkLogic.new(0)  # 4×4 grid (5×5 dots, 40 edges)
-	# Selected clues highlight the 3-clue corner, the adjacent 0, and the closing loop.
-	var blank := SlitherlinkLogic.BLANK
-	model.clues = [
-		blank, 2, 2, blank,
-		blank, blank, 0, 3,
-		blank, 2, 2, 2,
-		blank, blank, blank, blank,
-	]
-	var prefilled_pairs: Array[Vector2i] = [
-		Vector2i(1, 2), Vector2i(2, 3), Vector2i(3, 8), Vector2i(8, 9), Vector2i(9, 14),
-		Vector2i(1, 6), Vector2i(6, 11), Vector2i(11, 16), Vector2i(16, 17),
-	]
-	var cross_pairs: Array[Vector2i] = [
-		Vector2i(8, 13), Vector2i(12, 13),
-	]
-	var step_pairs: Array[Vector2i] = [
-		Vector2i(13, 14),  # Move 1: complete the 3 clue in cell (3,1)
-		Vector2i(13, 18),  # Move 2: continue from dot 13 (degree 2)
-		Vector2i(17, 18),  # Move 3: close the single continuous loop
-	]
-
-	var start: Array[int] = []
-	start.resize(model.edges.size())
-	var answer: Array[int] = []
-	answer.resize(model.edges.size())
-
-	for pair in prefilled_pairs:
-		var idx := _find_slitherlink_edge(model, pair.x, pair.y)
-		start[idx] = SlitherlinkLogic.LINE
-		answer[idx] = SlitherlinkLogic.LINE
-	for pair in cross_pairs:
-		var idx := _find_slitherlink_edge(model, pair.x, pair.y)
-		start[idx] = SlitherlinkLogic.CROSS
-	var target_edges: Array[int] = []
-	for pair in step_pairs:
-		var idx := _find_slitherlink_edge(model, pair.x, pair.y)
-		answer[idx] = SlitherlinkLogic.LINE
-		target_edges.append(idx)
-
-	model.configure(0, start, answer)
-	active_logic = model
-
-	var board := SlitherlinkBoard.new()
-	board.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	%BoardMount.add_child(board)
-	board.setup(model)
-	board.highlight = target_edges[0]
-	board.move_requested.connect(_on_slitherlink_move_requested)
-	board.notice_changed.connect(_on_slitherlink_notice_changed)
-	active_board = board
-
-	steps = [
-		{
-			"edge": target_edges[0],
-			"dots": step_pairs[0],
-			"instruction": "Tap the bottom edge of the 3.",
-			"why": "A 3 needs three lines around its square — the 0 next door rules out the left side.",
-			"nudge": "Tap the pulsing edge right beneath the 3 to complete its three lines.",
-		},
-		{
-			"edge": target_edges[1],
-			"dots": step_pairs[1],
-			"instruction": "Continue the line straight down from that dot.",
-			"why": "Every active dot needs exactly 2 lines — a path can't end early or branch.",
-			"nudge": "Tap the pulsing vertical edge below the corner dot to keep the path going.",
-		},
-		{
-			"edge": target_edges[2],
-			"dots": step_pairs[2],
-			"instruction": "Close the final gap to finish one loop.",
-			"why": "Joining the last two loose ends satisfies every clue in a single continuous loop.",
-			"nudge": "Tap the pulsing bottom edge to connect both loose ends.",
-		},
-	]
-	%CompleteBody.text = "You built one continuous loop matching every clue. Tap any edge twice if you want an optional X mark."
-	%FooterHint.text = "Tap between two dots to draw a line."
-
-
-func _setup_charge_grid() -> void:
-	# 4×3 circuit: Battery A (-7) at 0, 4 at 1, 3 at 5, 5 at 7, Battery B (-5) at 11.
-	var cells: Array[int] = [
-		-7, 4, 0, 0,
-		0, 3, 0, 5,
-		0, 0, 0, -5,
-	]
-	var model := ChargeGridLogic.new(0, cells)
-	active_logic = model
-
-	var board := ChargeGridBoard.new()
-	board.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	%BoardMount.add_child(board)
-	board.setup(model)
-	board.move_requested.connect(_on_charge_grid_move_requested)
-	board.selection_changed.connect(_on_charge_grid_selection_changed)
-	active_board = board
-
-	%MeterB.visible = true
-	%StatusSecondary.visible = true
-
-	steps = [
-		{
-			"source": 5,
-			"target": 1,
-			"instruction": "Move 3 up onto 4 to combine them into 7.",
-			"why": "Combining adds both numbers together — and the square you leave goes dark.",
-			"nudge": "Drag 3 up onto 4, or tap 3 and then tap 4.",
-		},
-		{
-			"source": 1,
-			"target": 0,
-			"instruction": "Deliver 7 left into Battery A.",
-			"why": "Battery A needs exactly 7 — it locks in with a ✓ as soon as it's full.",
-			"nudge": "Drag 7 left into Battery A, or tap 7 and then tap A.",
-		},
-		{
-			"source": 7,
-			"target": 11,
-			"instruction": "Send 5 down into Battery B to solve the circuit.",
-			"why": "Filling both batteries with zero charge left over completes the grid.",
-			"nudge": "Drag 5 down into Battery B, or tap 5 and then tap B.",
-		},
-	]
-	%CompleteBody.text = "Both batteries are full with no charge wasted. Merge leaves first so a dark square never strands a number."
-	%FooterHint.text = "Drag along a wire, or tap a number then its neighbor."
-
-
-func _setup_domino_weave() -> void:
-	# Compact 8-square board on the 5×4 grid:
-	#   Row 0: [1, 2] -> sum 7 (Move 1: 3|4 horizontal)
-	#   Row 1: [6, 7] -> sum 5 (Move 3: 1|4 horizontal), [8] -> top of '='
-	#   Row 2: [11, 12] -> sum 6 (pre-placed 2|4 anchor), [13] -> bottom of '=' (Move 2: 3|3 vertical)
-	var mask := (1 << 1) | (1 << 2) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 11) | (1 << 12) | (1 << 13)
-	var tray: Array[Vector2i] = [
-		Vector2i(3, 4),
-		Vector2i(3, 3),
-		Vector2i(1, 4),
-		Vector2i(2, 4),
-	]
-	var regions: Array[DominoClue] = [
-		DominoClue.new([1, 2], "sum", 7),
-		DominoClue.new([8, 13], "same", 0),
-		DominoClue.new([6, 7], "sum", 5),
-		DominoClue.new([11, 12], "sum", 6),
-	]
-	var proof: Array[Dictionary] = [
-		{"rank": DominoWeaveSolver.RANK_SQUARE, "required": 1, "slot": 0, "cells": Vector2i(1, 2)},
-		{"rank": DominoWeaveSolver.RANK_SQUARE, "required": 8, "slot": 1, "cells": Vector2i(8, 13)},
-		{"rank": DominoWeaveSolver.RANK_SQUARE, "required": 6, "slot": 2, "cells": Vector2i(6, 7)},
-		{"rank": DominoWeaveSolver.RANK_SQUARE, "required": 11, "slot": 3, "cells": Vector2i(11, 12)},
-	]
-	var model := DominoWeaveLogic.new(mask, tray, regions, proof)
-	model.apply_placement(3, Vector2i(11, 12))
-	active_logic = model
-
-	var board := DominoWeaveBoard.new()
-	board.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	%BoardMount.add_child(board)
-	board.setup(model)
-	board.placement_requested.connect(_on_domino_placement_requested)
-	board.selection_changed.connect(_on_domino_selection_changed)
-	active_board = board
-
-	steps = [
-		{
-			"slot": 0,
-			"pair": Vector2i(1, 2),
-			"needs_vertical": false,
-			"instruction": "Place 3|4 into the 7 region at the top.",
-			"why": "A number badge sets the exact dot sum for its colored region (3 + 4 = 7).",
-			"nudge": "Drag 3|4 onto the top 7 region, or tap 3|4 then tap either square inside it.",
-		},
-		{
-			"slot": 1,
-			"pair": Vector2i(8, 13),
-			"needs_vertical": true,
-			"instruction": "Rotate 3|3 vertical, then place it in the = region.",
-			"why": "An = region needs matching ends. Tap a selected domino again (or tap Rotate) to turn it.",
-			"nudge": "Select 3|3, turn it vertical with Rotate (or a second tap), then place it on =.",
-		},
-		{
-			"slot": 2,
-			"pair": Vector2i(6, 7),
-			"needs_vertical": false,
-			"instruction": "Place the last 1|4 domino into the 5 region.",
-			"why": "Covering every square while matching every badge solves the board.",
-			"nudge": "Drag 1|4 into the 5 region, or tap 1|4 then tap the last open squares.",
-		},
-	]
-	%CompleteBody.text = "Every colored region matches its badge! Tiles can cross region borders, and tapping a selected tile turns it."
-	%FooterHint.text = "Drag a tile, or tap to select then tap the board."
-	_update_rotate_button()
-
-
-# ---------------------------------------------------------------------------
-# Guided move handlers (real board signals)
-# ---------------------------------------------------------------------------
-
-func _on_slitherlink_move_requested(index: int, value: int) -> void:
-	if is_completed or step_index >= steps.size():
-		return
-	var step := steps[step_index]
-	var model := active_logic as SlitherlinkLogic
-	var board := active_board as SlitherlinkBoard
-	if index == int(step["edge"]) and value == SlitherlinkLogic.LINE:
-		if model.move(index, value):
-			var mid := _slitherlink_edge_midpoint(index)
-			_advance_step(mid)
-			board.refresh(int(steps[step_index]["edge"]) if not is_completed else -1)
-	elif index == int(step["edge"]):
-		_show_nudge("Tap or left-click the pulsing edge to draw a line (not an X).")
-	else:
-		_show_nudge(str(step["nudge"]))
-
-
-func _on_slitherlink_notice_changed() -> void:
-	if is_completed:
-		return
-	var board := active_board as SlitherlinkBoard
-	if board and not board.notice.is_empty():
-		_show_nudge(board.notice)
-
-
-func _on_charge_grid_move_requested(source: int, target: int) -> void:
-	if is_completed or step_index >= steps.size():
-		return
-	var step := steps[step_index]
-	var model := active_logic as ChargeGridLogic
-	var board := active_board as ChargeGridBoard
-	if source == int(step["source"]) and target == int(step["target"]):
-		if model.move(source, target):
-			var center := board.cell_rect(target).get_center()
-			board.refresh(target)
-			_advance_step(center)
-	else:
-		board.clear_selection()
-		if step_index == 0 and source == 1 and target == 0:
-			_show_nudge("Combine 3 onto 4 first — moving 4 early would leave 3 stranded behind a dark square!")
-		elif step_index == 0 and source == 1 and target == 5:
-			_show_nudge("Move 3 up onto 4 instead so the combined 7 stays next to Battery A.")
-		else:
-			_show_nudge(str(step["nudge"]))
-
-
-func _on_charge_grid_selection_changed() -> void:
-	if is_completed:
-		return
-	var board := active_board as ChargeGridBoard
-	if board and not board.notice.is_empty():
-		_show_nudge(board.notice)
-	%CueOverlay.queue_redraw()
-
-
-func _on_domino_placement_requested(slot: int, pair: Vector2i) -> void:
-	if is_completed or step_index >= steps.size():
-		return
-	var step := steps[step_index]
-	var model := active_logic as DominoWeaveLogic
-	var board := active_board as DominoWeaveBoard
-	var expected_slot := int(step["slot"])
-	var expected_pair: Vector2i = step["pair"]
-	var matches_pair := pair == expected_pair or pair == Vector2i(expected_pair.y, expected_pair.x)
-	if slot == expected_slot and matches_pair:
-		if model.move(slot, pair) >= 0:
-			var center := board.cell_rect(expected_pair.x).merge(board.cell_rect(expected_pair.y)).get_center()
-			board.select_tile(-1)
-			_advance_step(center)
-	else:
-		if slot == 3:
-			_show_nudge("Leave the 2|4 anchor in place — focus on the highlighted domino in the tray.")
-		elif slot != expected_slot:
-			_show_nudge("Use the highlighted domino in the tray for this move.")
-		elif bool(step["needs_vertical"]) and absi(pair.x - pair.y) != DominoWeaveBoard.WIDTH:
-			_show_nudge("Rotate 3|3 vertical first (tap Rotate or tap the selected tile) to fit the = region.")
-		else:
-			_show_nudge(str(step["nudge"]))
-		if slot == expected_slot and model.placements[slot] == DominoWeaveLogic.IN_TRAY:
-			var keep_vertical := board.vertical
-			board.select_tile(slot)
-			if keep_vertical:
-				board.vertical = true
-				board.queue_redraw()
-		else:
-			board.select_tile(-1)
-		_update_rotate_button()
-
-
-func _on_domino_selection_changed() -> void:
-	_update_rotate_button()
-	if not is_completed and step_index < steps.size():
-		var board := active_board as DominoWeaveBoard
-		var step := steps[step_index]
-		if board and board.blocked_cell >= 0:
-			if bool(step["needs_vertical"]) and not board.vertical:
-				_show_nudge("No horizontal room there — tap Rotate (or tap 3|3 again) to turn it vertical.")
-			else:
-				_show_nudge("No room there — try the highlighted squares.")
-	%CueOverlay.queue_redraw()
-
-
 func _on_rotate_pressed() -> void:
-	if is_completed:
-		return
-	var board := active_board as DominoWeaveBoard
-	if board == null:
-		return
-	if board.selected < 0 and step_index < steps.size():
-		board.select_tile(int(steps[step_index]["slot"]))
-	if board.can_turn():
-		board.turn()
-	_update_rotate_button()
-	%CueOverlay.queue_redraw()
+	if _guides != null:
+		_guides.handle_action_button(game_id)
 
 
 func _update_rotate_button() -> void:
-	if game_id != "domino_weave":
-		%RotateButton.visible = false
-		return
-	%RotateButton.visible = not is_completed
-	var board := active_board as DominoWeaveBoard
-	if board == null or is_completed:
-		%RotateButton.disabled = true
-		return
-	%RotateButton.disabled = false
-	var emphasize := step_index < steps.size() and bool(steps[step_index]["needs_vertical"]) \
-			and board.selected == int(steps[step_index]["slot"]) and not board.vertical
-	_style_rotate_button(emphasize)
+	if _guides != null:
+		_guides.update_action_button(game_id)
 
 
 # ---------------------------------------------------------------------------
 # Step progression, nudges & feedback
 # ---------------------------------------------------------------------------
 
-func _advance_step(effect_pos: Vector2) -> void:
+func advance_step(effect_pos: Vector2) -> void:
 	_clear_nudge()
 	step_index += 1
 	if step_index >= steps.size():
 		is_completed = true
 		FeedbackManager.play_win()
 		FeedbackManager.vibrate_success()
-		if _animations_enabled() and active_board != null:
+		if animations_enabled() and active_board != null:
 			var ring_color := AppTheme.custom_color("text_secondary", _accent)
 			EffectFactory.neon_ring(active_board, effect_pos, ring_color, 110.0, 0.45, 1.0)
 			EffectFactory.neon_burst(active_board, effect_pos, ring_color, 14, 0.9)
@@ -616,7 +355,7 @@ func _advance_step(effect_pos: Vector2) -> void:
 	else:
 		FeedbackManager.play_place()
 		FeedbackManager.vibrate_light()
-		if _animations_enabled() and active_board != null:
+		if animations_enabled() and active_board != null:
 			var ring_color := AppTheme.custom_color("text_secondary", _accent)
 			EffectFactory.neon_ring(active_board, effect_pos, ring_color, 54.0, 0.3, 0.7)
 		_update_step_ui()
@@ -627,7 +366,7 @@ func _advance_step(effect_pos: Vector2) -> void:
 	_schedule_layout()
 
 
-func _show_nudge(message: String) -> void:
+func show_nudge(message: String) -> void:
 	if message.is_empty():
 		return
 	last_nudge = message
@@ -668,43 +407,8 @@ func _update_step_ui() -> void:
 
 
 func _update_status_strip() -> void:
-	match game_id:
-		"slitherlink":
-			var model := active_logic as SlitherlinkLogic
-			if model:
-				var p := model.progress()
-				%StatusPrimary.text = "Clues  %d / %d" % [p.x, p.y]
-				%MeterA.max_value = maxf(1.0, float(p.y))
-				%MeterA.value = float(p.x)
-				%MeterA.visible = true
-				%StatusSecondary.visible = false
-				%MeterB.visible = false
-		"charge_grid":
-			var model := active_logic as ChargeGridLogic
-			if model:
-				var goal_a := -model.initial[0]
-				var goal_b := -model.initial[-1]
-				var fill_a := goal_a + model.values[0]
-				var fill_b := goal_b + model.values[-1]
-				%StatusPrimary.text = "A  %d / %d" % [fill_a, goal_a]
-				%MeterA.max_value = maxf(1.0, float(goal_a))
-				%MeterA.value = float(fill_a)
-				%MeterA.visible = true
-				%StatusSecondary.text = "B  %d / %d" % [fill_b, goal_b]
-				%StatusSecondary.visible = true
-				%MeterB.max_value = maxf(1.0, float(goal_b))
-				%MeterB.value = float(fill_b)
-				%MeterB.visible = true
-		"domino_weave":
-			var model := active_logic as DominoWeaveLogic
-			if model:
-				%StatusPrimary.text = "Tiles  %d / %d" % [model.placed_count, model.pieces.size()]
-				%MeterA.max_value = maxf(1.0, float(model.pieces.size()))
-				%MeterA.value = float(model.placed_count)
-				%MeterA.visible = true
-				%StatusSecondary.text = "Clues  %d / %d" % [model.matched_count, model.clue_count]
-				%StatusSecondary.visible = true
-				%MeterB.visible = false
+	if _guides != null:
+		_guides.update_status_strip(game_id)
 
 
 func _rebuild_step_pills() -> void:
@@ -742,150 +446,16 @@ func _update_step_pills() -> void:
 # Pulsing target cue overlay (real board coordinates only)
 # ---------------------------------------------------------------------------
 
-func _slitherlink_dot_pos(dot: int) -> Vector2:
-	var board := active_board as SlitherlinkBoard
-	var model := active_logic as SlitherlinkLogic
-	if board == null or model == null:
-		return Vector2.ZERO
-	var grid := board.grid_rect()
-	var step := grid.size.x / float(model.size + 1)
-	var width := model.size + 1
-	return grid.position + Vector2(dot % width + 0.5, dot / width + 0.5) * step
-
-
-func _slitherlink_edge_midpoint(edge_idx: int) -> Vector2:
-	var model := active_logic as SlitherlinkLogic
-	if model == null or edge_idx < 0 or edge_idx >= model.edges.size():
-		return Vector2.ZERO
-	var pair := model.edges[edge_idx]
-	return (_slitherlink_dot_pos(pair.x) + _slitherlink_dot_pos(pair.y)) * 0.5
-
-
 func _draw_cue_overlay() -> void:
-	if is_completed or active_board == null or step_index >= steps.size():
+	if is_completed or active_board == null or step_index >= steps.size() or _guides == null:
 		return
-	var pulse := 0.5 + 0.5 * sin(_pulse_phase) if _animations_enabled() else 0.78
+	var pulse := 0.5 + 0.5 * sin(_pulse_phase) if animations_enabled() else 0.78
 	var cue_color := _cue_highlight_color()
 	var backing := Color(0.03, 0.05, 0.12, 0.86) if AppTheme.is_dark or not AppTheme.palette.is_custom() else Color(1.0, 1.0, 1.0, 0.9)
-
-	match game_id:
-		"slitherlink":
-			_draw_slitherlink_cue(steps[step_index], pulse, cue_color, backing)
-		"charge_grid":
-			_draw_charge_grid_cue(steps[step_index], pulse, cue_color, backing)
-		"domino_weave":
-			_draw_domino_cue(steps[step_index], pulse, cue_color, backing)
+	_guides.draw_cue(game_id, steps[step_index], pulse, cue_color, backing)
 
 
-func _draw_slitherlink_cue(step: Dictionary, pulse: float, cue_color: Color, backing: Color) -> void:
-	var board := active_board as SlitherlinkBoard
-	var model := active_logic as SlitherlinkLogic
-	if board == null or model == null:
-		return
-	var grid := board.grid_rect()
-	if grid.size.x < 10.0:
-		return
-	var cell_step := grid.size.x / float(model.size + 1)
-	var pair: Vector2i = step["dots"]
-	var a := _slitherlink_dot_pos(pair.x)
-	var b := _slitherlink_dot_pos(pair.y)
-	var mid := (a + b) * 0.5
-
-	# Soft halo + crisp glowing target edge guide
-	%CueOverlay.draw_line(a, b, Color(cue_color, 0.28 + 0.22 * pulse), maxf(cell_step * 0.24, 9.0), true)
-	%CueOverlay.draw_line(a, b, backing, maxf(cell_step * 0.13, 5.0), true)
-	%CueOverlay.draw_line(a, b, cue_color, maxf(cell_step * 0.085, 3.2), true)
-
-	# Concentric pulsing target rings at the edge midpoint
-	var r_inner := maxf(cell_step * 0.16, 7.0)
-	var r_outer := r_inner + (4.0 + 7.0 * pulse)
-	%CueOverlay.draw_arc(mid, r_inner, 0.0, TAU, 32, backing, 4.2, true)
-	%CueOverlay.draw_arc(mid, r_inner, 0.0, TAU, 32, cue_color, 2.6, true)
-	%CueOverlay.draw_arc(mid, r_outer, 0.0, TAU, 32, Color(cue_color, 0.75 - 0.45 * pulse), 2.2, true)
-
-
-func _draw_charge_grid_cue(step: Dictionary, pulse: float, cue_color: Color, backing: Color) -> void:
-	var board := active_board as ChargeGridBoard
-	if board == null or board.grid_rect().size.x < 10.0:
-		return
-	var source := int(step["source"])
-	var target := int(step["target"])
-	var src_rect := board.cell_rect(source)
-	var dst_rect := board.cell_rect(target)
-	var side := src_rect.size.x
-	var selected_source := board.selected == source
-
-	# Outline source (if not yet picked) and target cell
-	if not selected_source:
-		_draw_rounded_cue_box(src_rect.grow(-side * 0.05), roundi(side * 0.22), cue_color, backing, 2.6 + 1.0 * pulse)
-	_draw_rounded_cue_box(dst_rect.grow(-side * 0.04), roundi(side * 0.22), cue_color, backing, 3.0 + 1.4 * pulse)
-
-	# Directional flow arrow centered cleanly over the connecting wire
-	var start := src_rect.get_center()
-	var end := dst_rect.get_center()
-	var dir := (end - start).normalized()
-	var arrow_start := start + dir * side * 0.31
-	var arrow_end := end - dir * side * 0.31
-	_draw_directional_arrow(arrow_start, arrow_end, cue_color, backing, maxf(3.0, side * 0.052), maxf(8.5, side * 0.145))
-
-	# Traveling spark along the wire when motion is enabled
-	if _animations_enabled():
-		var t := fmod(_pulse_phase / TAU, 1.0)
-		var spark_pos := arrow_start.lerp(arrow_end, t)
-		%CueOverlay.draw_circle(spark_pos, maxf(4.0, side * 0.075), backing, true, -1, true)
-		%CueOverlay.draw_circle(spark_pos, maxf(2.8, side * 0.05), cue_color, true, -1, true)
-
-
-func _draw_domino_cue(step: Dictionary, pulse: float, cue_color: Color, backing: Color) -> void:
-	var board := active_board as DominoWeaveBoard
-	if board == null or board.grid_rect().size.x < 10.0:
-		return
-	var slot := int(step["slot"])
-	var pair: Vector2i = step["pair"]
-	var needs_vertical := bool(step["needs_vertical"])
-	var dock := board.tray_rect(slot)
-	var dst := board.cell_rect(pair.x).merge(board.cell_rect(pair.y))
-	var side := board.cell_rect(0).size.x
-	var selected_here := board.selected == slot
-
-	if not selected_here:
-		# Highlight target domino in the tray + badge-safe target outline on the board
-		_draw_rounded_cue_box(dock.grow(-dock.size.y * 0.02), int(dock.size.y * 0.18), cue_color, backing, 2.8 + 1.2 * pulse)
-		_draw_domino_target_frame(dst.grow(-1.0), side, Color(cue_color, 0.85), backing, 2.4)
-		var start := Vector2(dock.get_center().x, dock.position.y - 2.0)
-		if step_index == 0:
-			# Curve cleanly along the left void column so the arrow never crosses middle tiles
-			var end := Vector2(dst.position.x - 4.0, dst.get_center().y + side * 0.08)
-			var ctrl := Vector2(dst.position.x - side * 0.72, lerpf(start.y, end.y, 0.55))
-			_draw_curved_arrow(start, ctrl, end, cue_color, backing, 2.8, 9.0)
-		else:
-			var end := Vector2(dst.get_center().x, dst.end.y + 4.0)
-			var dir := (end - start).normalized()
-			if start.distance_to(end) > 24.0:
-				_draw_directional_arrow(start + dir * 4.0, end - dir * 4.0, cue_color, backing, 2.8, 9.0)
-	elif needs_vertical and not board.vertical:
-		# Cue the player to rotate the selected domino vertical
-		var center := dock.get_center()
-		var radius := minf(dock.size.x, dock.size.y) * (0.34 + 0.04 * pulse)
-		%CueOverlay.draw_arc(center, radius, -PI * 0.75, PI * 0.55, 28, backing, 5.2, true)
-		%CueOverlay.draw_arc(center, radius, -PI * 0.75, PI * 0.55, 28, cue_color, 3.0, true)
-		var tip := center + Vector2(cos(PI * 0.55), sin(PI * 0.55)) * radius
-		var tangent := Vector2(-sin(PI * 0.55), cos(PI * 0.55))
-		var back_dir := -tangent
-		var wing := tangent.orthogonal()
-		%CueOverlay.draw_polyline([tip + (back_dir + wing * 0.8) * 8.0, tip, tip + (back_dir - wing * 0.8) * 8.0],
-				backing, 4.8, true)
-		%CueOverlay.draw_polyline([tip + (back_dir + wing * 0.8) * 8.0, tip, tip + (back_dir - wing * 0.8) * 8.0],
-				cue_color, 2.8, true)
-		_draw_domino_target_frame(dst.grow(-1.0), side, Color(cue_color, 0.65), backing, 2.2)
-	else:
-		# Selected & oriented: pulse destination pair brightly without covering its clue badge
-		_draw_domino_target_frame(dst.grow(-1.0), side, cue_color, backing, 3.2 + 1.4 * pulse)
-		_draw_domino_target_frame(dst.grow(3.0 + 3.5 * pulse), side, Color(cue_color, 0.68 - 0.38 * pulse), Color.TRANSPARENT, 2.0)
-
-
-func _draw_domino_target_frame(rect: Rect2, side: float, color: Color, backing: Color, width: float) -> void:
-	# Leave the top-left badge notch clear so region badges (7, =, 5) remain unobstructed.
+func draw_domino_target_frame(rect: Rect2, side: float, color: Color, backing: Color, width: float) -> void:
 	var notch_x := minf(rect.size.x * 0.45, side * 0.48)
 	var notch_y := minf(rect.size.y * 0.36, side * 0.28)
 	var pts := PackedVector2Array([
@@ -900,7 +470,7 @@ func _draw_domino_target_frame(rect: Rect2, side: float, color: Color, backing: 
 	%CueOverlay.draw_polyline(pts, color, width, true)
 
 
-func _draw_curved_arrow(start: Vector2, ctrl: Vector2, end: Vector2, color: Color, backing: Color, width: float, head_len: float) -> void:
+func draw_curved_arrow(start: Vector2, ctrl: Vector2, end: Vector2, color: Color, backing: Color, width: float, head_len: float) -> void:
 	var pts := PackedVector2Array()
 	var segments := 18
 	for i in segments + 1:
@@ -917,7 +487,7 @@ func _draw_curved_arrow(start: Vector2, ctrl: Vector2, end: Vector2, color: Colo
 	%CueOverlay.draw_polyline([wing_a, end, wing_b], color, width, true)
 
 
-func _draw_rounded_cue_box(rect: Rect2, radius: int, color: Color, backing: Color, width: float) -> void:
+func draw_rounded_cue_box(rect: Rect2, radius: int, color: Color, backing: Color, width: float) -> void:
 	var back_box := MenuStyle.panel(Color.TRANSPARENT, radius + 1, backing)
 	back_box.set_border_width_all(maxi(2, roundi(width + 2.2)))
 	%CueOverlay.draw_style_box(back_box, rect)
@@ -926,7 +496,7 @@ func _draw_rounded_cue_box(rect: Rect2, radius: int, color: Color, backing: Colo
 	%CueOverlay.draw_style_box(fg_box, rect)
 
 
-func _draw_directional_arrow(start: Vector2, end: Vector2, color: Color, backing: Color, width: float, head_len: float) -> void:
+func draw_directional_arrow(start: Vector2, end: Vector2, color: Color, backing: Color, width: float, head_len: float) -> void:
 	var dir := (end - start).normalized()
 	var ortho := dir.orthogonal()
 	var wing_a := end - dir * head_len + ortho * head_len * 0.65
@@ -960,13 +530,7 @@ func _schedule_layout() -> void:
 
 
 func _board_aspect_ratio() -> float:
-	match game_id:
-		"charge_grid":
-			return 0.78
-		"domino_weave":
-			return DominoWeaveBoard.BOARD_RATIO
-		_:
-			return 1.0
+	return MicroTutorialGuides.board_aspect_ratio(game_id)
 
 
 func _layout_children() -> void:
@@ -1183,7 +747,7 @@ func _apply_theme() -> void:
 	%CueOverlay.queue_redraw()
 
 
-func _style_rotate_button(emphasize: bool) -> void:
+func style_action_button(emphasize: bool) -> void:
 	var bg := MenuStyle.background().clamp()
 	var ink := _ensure_contrast(MenuStyle.ink(), bg, 4.5)
 	var accent := _readable_accent(bg)
