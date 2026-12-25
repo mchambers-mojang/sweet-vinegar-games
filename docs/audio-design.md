@@ -48,7 +48,7 @@ events cannot overload the output.
 | Number Path | Drag selection, accepted path steps, truncation, contradiction, undo/redo, hints, completion |
 | Akari | Bulbs, exclusion marks, erase, bulb & clue conflicts, undo/redo, hints, completion |
 | Aquarium | Liquid placement/level-change cue, row/column overflow errors, undo/redo, hints, completion |
-| Blockudoku | Grab, quiet grid preview, rotation, stone placement/rejection, undo/redo, clear chime, glass shatter, game-over cadence |
+| Blockudoku | Grab, quiet grid preview, rotation, stone placement/rejection, undo/redo, glass shatter, game-over cadence |
 | Domino Weave | Tile placement, tray return/erase, conflict errors, undo/redo, hints, completion |
 | Charge Grid | Electric conduit moves, dead-end & rejected move errors, undo/redo/reset, hints, completion |
 | Bridges | Wood bridge placement, blocked/full route errors, checkpoint/revert, undo/redo/reset, hints, completion |
@@ -63,9 +63,9 @@ events cannot overload the output.
 | Carom, offline and online | Shots, projectile and puck collisions, reload start/ready, goals, win/loss and opponent-forfeit win |
 | Achievements | Completion chime when the toast appears |
 
-Blockudoku layers a soft glass crack and fading tinkles under the clear chime
-or game-over cadence. It plays once when the first tile breaks, even for a
-multi-line clear or a whole-board sweep. Particle settings only affect visuals.
+Blockudoku uses a dry crack and a scatter of short glass impacts instead of
+the completion chime. It plays once when the first tile breaks, even for a
+multi-line clear or a whole-board game-over sweep. Particle settings only affect visuals.
 
 Generic UI feedback is deferred until gameplay handlers run; if that input
 already produced a semantic cue, the extra button tick is suppressed. Setting

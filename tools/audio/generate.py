@@ -44,32 +44,39 @@ def bell(t, frequency, decay):
     )
 
 
-def shatter(t, variant, low_noise, brush):
-    # A short cluster of fractures, then individual chips settling on glass.
-    crack = math.exp(-t * 67)
-    crack += 0.58 * math.exp(-abs(t - 0.013) * 310)
-    crack += 0.32 * math.exp(-abs(t - 0.029) * 250)
-    value = crack * (0.75 * low_noise + 0.26 * brush)
-    value += 0.33 * bell(t, 610, 60) + 0.22 * bell(t, 1450, 45)
-    for start, frequency, gain in (
-        (0.008, 2093, 0.18), (0.037, 1568, 0.16), (0.081, 2637, 0.115),
-        (0.144, 1760, 0.095), (0.229, 2349, 0.065), (0.335, 1976, 0.038),
-    ):
-        age = t - start * (1.07 if variant else 1.0)
-        if age < 0:
-            continue
-        # Inharmonic overtones decay faster than the ringing fundamental.
-        phase = math.tau * frequency * age
-        ring = math.sin(phase) * math.exp(-age * 22)
-        ring += 0.34 * math.sin(phase * 2.68) * math.exp(-age * 47)
-        ring += 0.28 * brush * math.exp(-age * 200)
-        value += gain * (1.0 - math.exp(-age * 2400)) * ring
-    return value
+def glass_fragments(rng, count):
+    samples = [0.0] * count
+    for _ in range(72):
+        # Most fragments hit together; a few scatter farther and land later.
+        start = 0.004 + 0.35 * rng.random() ** 2.2
+        strength = rng.uniform(0.09, 0.27) * math.exp(-start * 5)
+        gap = rng.uniform(0.018, 0.085)
+        # The pane cracks lower than the small chips that bounce away.
+        scale = 0.55 if start < 0.025 else 1.0
+        modes = (rng.uniform(1100, 3400), rng.uniform(3400, 6100), rng.uniform(6100, 9800))
+        decay = rng.uniform(0.002, 0.006)
+        click = []
+        for i in range(round(5 * decay * RATE)):
+            t = i / RATE
+            phase = math.tau * t * scale
+            value = math.sin(modes[0] * phase) + 0.85 * math.sin(modes[1] * phase)
+            value += 0.5 * math.sin(modes[2] * phase) + 0.25 * rng.uniform(-1, 1)
+            click.append(value * math.exp(-t / decay))
+        for _ in range(3):
+            offset = round(start * RATE)
+            for i, value in zip(range(offset, count), click):
+                samples[i] += value * strength
+            start += gap
+            gap *= 0.55
+            strength *= 0.42
+    return samples
 
 
 def render(name, variant):
     rng = random.Random(4200 + variant)
     count = round(DURATIONS[name] * RATE)
+    if name == "shatter":
+        fragments = glass_fragments(rng, count)
     samples = []
     low_noise = 0.0
     color = (0.97, 1.035)[variant]
@@ -147,7 +154,8 @@ def render(name, variant):
             )
             value += 0.26 * low_noise * math.exp(-t * 95) + 0.18 * brush * math.exp(-t * 125)
         elif name == "shatter":
-            value = shatter(t, variant, low_noise, brush)
+            crack = math.exp(-t * 70) + 0.7 * math.exp(-abs(t - 0.011) * 350)
+            value = crack * (1.5 * low_noise + 0.14 * brush) + fragments[i]
         else:
             raise ValueError(name)
         # Smooth both boundaries, including noisy transients and delayed chime tails.

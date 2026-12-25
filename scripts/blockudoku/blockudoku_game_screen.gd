@@ -456,7 +456,6 @@ func _end_drag(screen_pos: Vector2) -> void:
 					"combo": place_result.combo,
 					"bonus": place_result.combo_bonus,
 				})
-			_sound.play_unit_complete()
 			_haptic.vibrate_medium()
 
 			# Show combo/multi-clear celebration text

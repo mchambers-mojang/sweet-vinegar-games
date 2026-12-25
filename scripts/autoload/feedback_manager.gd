@@ -56,7 +56,7 @@ const PROFILES := {
 	&"wood": [-12.5, 0.055, 35, 1],
 	&"pop": [-13.5, 0.06, 30, 1],
 	&"stone": [-12.5, 0.05, 30, 1],
-	&"shatter": [-17.0, 0.025, 120, 1],
+	&"shatter": [-14.0, 0.025, 120, 2],
 }
 
 var _rng := RandomNumberGenerator.new()

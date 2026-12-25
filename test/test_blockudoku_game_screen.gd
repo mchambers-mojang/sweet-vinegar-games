@@ -133,12 +133,13 @@ func test_cross_clear_plays_one_shatter_after_the_flash() -> void:
 	screen.logic.board_grid.assign(board.grid)
 	screen._start_drag(0, screen.block_tray.get_child(0).get_global_rect().get_center())
 	screen._end_drag(board.global_position + board.get_cell_center(4, 5))
-	assert_eq(screen._sound.calls.count("play_unit_complete"), 1)
+	assert_eq(screen._sound.calls.count("play_cue:stone"), 1)
 	assert_false(screen._sound.calls.has("play_cue:shatter"))
 	board._clear_anim_tween.custom_step(board.CLEAR_FLASH_DURATION + 0.01)
 	assert_eq(screen._sound.calls.count("play_cue:shatter"), 1)
 	board._clear_anim_tween.custom_step(board.CLEAR_SWEEP_DURATION)
 	assert_eq(screen._sound.calls.count("play_cue:shatter"), 1)
+	assert_false(screen._sound.calls.has("play_unit_complete"), "The shatter replaces the clear chime")
 
 
 func test_box_shatter_waits_for_the_first_tile_and_skips_suppressed_clears() -> void:
