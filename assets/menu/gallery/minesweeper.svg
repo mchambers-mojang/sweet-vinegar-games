@@ -49,10 +49,11 @@
       <path d="M136 86h30" stroke="#f5f9ff" stroke-width="6" stroke-linecap="round"/>
       <path d="M150 37l39 14-39 16Z" fill="url(#flagGrad)" stroke="#fff6d6" stroke-width="2.5" stroke-linejoin="round"/>
     </g>
-    <!-- Decorative sonar pips on revealed safe tiles (text-free clue dots) -->
-    <circle cx="62" cy="60" r="10" fill="#78d8ff"/>
-    <circle cx="246" cy="152" r="8" fill="#72f5a8"/>
-    <circle cx="270" cy="152" r="8" fill="#72f5a8"/>
+    <!-- Revealed clues: 1 and 2 -->
+    <g fill="none" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+      <path transform="translate(62 60)" d="M-14-12L1-23H3V23M-13 23H17" stroke="#78d8ff"/>
+      <path transform="translate(258 152)" d="M-16-11C-15-27 15-28 15-11C15-1 5 5-16 23H17" stroke="#72f5a8"/>
+    </g>
     <!-- Stylized naval mine in bottom-right tile -->
     <g transform="translate(258, 244)">
       <g stroke="#ff8fa0" stroke-width="6" stroke-linecap="round">
