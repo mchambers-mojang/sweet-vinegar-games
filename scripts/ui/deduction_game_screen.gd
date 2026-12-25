@@ -20,6 +20,10 @@ var _generator := AsyncPuzzleGenerator.new()
 @abstract func _generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> DeductionPuzzle
 
 
+func _get_prefetch_generator() -> Callable:
+	return Callable()
+
+
 func _get_game_id() -> String:
 	return config.game_id
 
@@ -46,7 +50,7 @@ func _should_tick_timer() -> bool:
 
 func _on_game_screen_ready() -> void:
 	board.move_requested.connect(_on_move)
-	board.notice_changed.connect(_refresh)
+	board.notice_changed.connect(_on_notice_changed)
 	%BackButton.pressed.connect(_on_back)
 	%PauseButton.pressed.connect(_on_pause)
 	%UndoButton.pressed.connect(_act.bind("undo_applied"))
@@ -86,7 +90,19 @@ func start_new_game(tier: int, preset_seed := -1) -> void:
 	%Paused.hide()
 	board.setup(null)
 	_refresh()
-	_generation_seed = preset_seed if preset_seed >= 0 else _create_session_seed()
+
+	if preset_seed < 0:
+		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), tier))
+		if not cached.is_empty() and cached.get("result") is DeductionPuzzle:
+			var puzzle := cached["result"] as DeductionPuzzle
+			if puzzle.tier == tier:
+				_generation_seed = int(cached["seed"])
+				_on_generated(puzzle)
+				return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+
+	_generation_seed = preset_seed if preset_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	var puzzle_seed := _generation_seed
 	%Layout.set_status("Generating puzzle", "")
 	_generator.animate_label(self, status, "Generating puzzle")
@@ -184,6 +200,17 @@ func _handle_shortcut_key(_event: InputEvent) -> bool:
 	return false
 
 
+func _get_place_cue() -> StringName:
+	return &"place"
+
+
+func _on_notice_changed() -> void:
+	_refresh()
+	if _should_tick_timer() and board.notice_role == "text_error":
+		_sound.play_error()
+		_haptic.vibrate_error()
+
+
 func _on_hint() -> void:
 	if not _should_tick_timer():
 		return
@@ -193,6 +220,8 @@ func _on_hint() -> void:
 	if index < 0:
 		push_error("%s: no hint available for unfinished puzzle" % config.display_name)
 		%Layout.set_status("No hint available. Undo your last move and try again.", "text_error")
+		_sound.play_error()
+		_haptic.vibrate_error()
 		return
 	var reason := str(info.get("reason", ""))
 	_act("hint_applied", {"index": index, "value": value}, reason)
@@ -253,15 +282,23 @@ func _act(event: String, payload: Dictionary = {}, hint_reason := "") -> void:
 	if logic.is_completed:
 		_handle_win()
 		return
-	if event == "note_edit":
+	if event == "hint_applied":
+		_sound.play_cue(&"hint")
+		_haptic.vibrate_medium()
+	elif event == "note_edit":
 		_sound.play_pencil()
+		_haptic.vibrate_light()
 	elif event in ["undo_applied", "board_reset"] or payload.get("value", 1) == 0:
 		_sound.play_erase()
+		_haptic.vibrate_light()
+	elif logic.status_role() == "text_error":
+		_sound.play_error()
+		_haptic.vibrate_error()
+	elif int(payload.get("value", 1)) < 0:
+		_sound.play_pencil()
+		_haptic.vibrate_light()
 	else:
-		_sound.play_place()
-	if event == "hint_applied":
-		_haptic.vibrate_medium()
-	else:
+		_sound.play_cue(_get_place_cue())
 		_haptic.vibrate_light()
 	_save_current_state()
 
@@ -343,7 +380,25 @@ func _handle_win() -> void:
 			"elapsed_time": elapsed_time, "hints_used": logic.hints_used})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, %Layout.accent, grid.size.x)
+	_warm_next_puzzle(tier)
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
+
+
+func _warm_next_puzzle(tier: int) -> void:
+	var gen := _get_prefetch_generator()
+	if not gen.is_valid():
+		return
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), tier),
+		next_seed,
+		_make_prefetch_work(gen, tier, next_seed)
+	)
+
+
+static func _make_prefetch_work(gen: Callable, tier: int, puzzle_seed: int) -> Callable:
+	return func(cancel_check: Callable) -> DeductionPuzzle:
+		return gen.call(tier, puzzle_seed, cancel_check)
 
 
 func _show_win_dialog() -> void:

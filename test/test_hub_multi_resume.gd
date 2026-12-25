@@ -437,6 +437,12 @@ func test_menu_config_record_abandon_handles_mode_aware_games() -> void:
 	crown_cfg.record_abandon({"tier": 2, "rule_set": CrownGridLogic.RULE_CLASSIC})
 	assert_eq(GameStatsManager.get_counter("crown_grid", "abandoned_t2"), 1)
 
+	var pipes_cfg := GameRegistry.get_entry("pipes").menu_config
+	pipes_cfg.record_abandon({"size": 6, "rule_set": PipesPuzzle.RULE_TORUS})
+	assert_eq(GameStatsManager.get_counter("pipes", "abandoned_torus_s6"), 1)
+	pipes_cfg.record_abandon({"size": 8, "rule_set": PipesPuzzle.RULE_CLASSIC})
+	assert_eq(GameStatsManager.get_counter("pipes", "abandoned_s8"), 1)
+
 
 # ===========================================================================
 # 3. MenuScroll drag compatibility & responsive layout bounds

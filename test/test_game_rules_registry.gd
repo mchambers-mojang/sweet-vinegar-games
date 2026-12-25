@@ -261,3 +261,41 @@ func test_builtin_schemas_register_sudoku_blockudoku_and_number_path() -> void:
 	for key in NumberPathMenuConfig.game_rules.keys():
 		assert_eq(registry.get_rule(NumberPathBoard.GAME_ID, key), NumberPathMenuConfig.game_rules[key],
 			"Number Path menu config default mismatch for key '%s'" % key)
+
+
+func test_builtin_opt_in_smart_assists_default_false_and_persist() -> void:
+	var store := _make_store()
+	var registry := _make_registry(store)
+
+	# Scene resolution
+	assert_eq(registry.resolve_game_id_for_scene(Scenes.TENTS_MENU), "tents")
+	assert_eq(registry.resolve_game_id_for_scene(Scenes.TENTS_GAME), "tents")
+	assert_eq(registry.resolve_game_id_for_scene(Scenes.MINESWEEPER_MENU), "minesweeper")
+	assert_eq(registry.resolve_game_id_for_scene(Scenes.MINESWEEPER_GAME), "minesweeper")
+
+	# All 3b opt-in assists default to false
+	assert_false(registry.get_rule("tents", "auto_grass"))
+	assert_false(registry.get_rule("minesweeper", "auto_flag_numbers"))
+	assert_false(registry.get_rule("minesweeper", "no_flag_mode"))
+	assert_false(registry.get_rule("sudoku", "auto_prune_notes"))
+
+	var tents_cfg: MenuConfig = preload("res://assets/menu/tents_menu.tres")
+	for key: String in tents_cfg.game_rules:
+		assert_eq(registry.get_rule("tents", key), tents_cfg.game_rules[key])
+	var ms_cfg: MenuConfig = preload("res://assets/menu/minesweeper_menu.tres")
+	for key: String in ms_cfg.game_rules:
+		assert_eq(registry.get_rule("minesweeper", key), ms_cfg.game_rules[key])
+
+	# Toggle and verify persistence across registry instances
+	registry.set_rule("tents", "auto_grass", true)
+	registry.set_rule("minesweeper", "auto_flag_numbers", true)
+	registry.set_rule("minesweeper", "no_flag_mode", true)
+	registry.set_rule("sudoku", "auto_prune_notes", true)
+	registry.save()
+
+	var reloaded := _make_registry(_make_store())
+	assert_eq(reloaded.resolve_game_id_for_scene(Scenes.TENTS_GAME), "tents")
+	assert_true(reloaded.get_rule("tents", "auto_grass"))
+	assert_true(reloaded.get_rule("minesweeper", "auto_flag_numbers"))
+	assert_true(reloaded.get_rule("minesweeper", "no_flag_mode"))
+	assert_true(reloaded.get_rule("sudoku", "auto_prune_notes"))

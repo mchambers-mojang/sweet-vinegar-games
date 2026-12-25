@@ -6,10 +6,17 @@ const TEST_ROOT := "user://test_minesweeper/"
 var _save_path: String
 var _stats_path: String
 var _submission_enabled: bool
+var _orig_auto_flag: bool
+var _orig_no_flag: bool
 var _replay: Node
 
 
 func before_each() -> void:
+	PuzzlePrefetchCache.clear()
+	_orig_auto_flag = bool(GameRulesRegistry.get_rule("minesweeper", "auto_flag_numbers", false))
+	_orig_no_flag = bool(GameRulesRegistry.get_rule("minesweeper", "no_flag_mode", false))
+	GameRulesRegistry.set_rule("minesweeper", "auto_flag_numbers", false)
+	GameRulesRegistry.set_rule("minesweeper", "no_flag_mode", false)
 	_save_path = GameSaveManager.save_path
 	_stats_path = GameStatsManager.save_path
 	_submission_enabled = PlayerIdentity.leaderboard_data_enabled
@@ -26,6 +33,9 @@ func before_each() -> void:
 
 
 func after_each() -> void:
+	PuzzlePrefetchCache.clear()
+	GameRulesRegistry.set_rule("minesweeper", "auto_flag_numbers", _orig_auto_flag)
+	GameRulesRegistry.set_rule("minesweeper", "no_flag_mode", _orig_no_flag)
 	PlayerIdentity.leaderboard_data_enabled = _submission_enabled
 	GameStatsManager.clear_all()
 	GameSaveManager.save_path = _save_path
@@ -250,3 +260,53 @@ func test_mine_hit_clears_save_resets_streak_and_shows_game_over_dialog() -> voi
 	var dialogs := screen.find_children("*", "AcceptDialog", true, false)
 	assert_eq(dialogs.size(), 1)
 	assert_eq((dialogs[0] as AcceptDialog).title, "Mine Hit!")
+
+
+func test_auto_flag_numbers_and_no_flag_mode_ui_and_undo() -> void:
+	var mines := PackedByteArray()
+	mines.resize(36)
+	mines[0] = 1
+	mines[6] = 1
+	mines[35] = 1
+	var puzzle := MinesweeperPuzzle.new(6, mines, 18)
+
+	# Auto-flag numbers enabled via GameRulesRegistry
+	GameRulesRegistry.set_rule("minesweeper", "auto_flag_numbers", true)
+	var screen = _screen()
+	screen.logic = MinesweeperLogic.new(puzzle)
+	for idx in [1, 2, 7, 8]:
+		screen.logic.cells[idx] = MinesweeperLogic.REVEALED
+	screen.logic._refresh()
+	screen.begin_session({}, 55)
+	assert_true(screen.flag_button.visible)
+	assert_true(screen.get_node("%Tools").visible)
+
+	# Tapping revealed clue 2 at index 1 auto-flags 0 and 6 in one undoable move.
+	screen._on_cell_tapped(1, false)
+	assert_eq(screen.logic.cells[0], MinesweeperLogic.FLAGGED)
+	assert_eq(screen.logic.cells[6], MinesweeperLogic.FLAGGED)
+	assert_false(screen.undo_button.disabled)
+
+	# Undo reverts both flags in one click.
+	screen.undo_button.pressed.emit()
+	assert_eq(screen.logic.cells[0], MinesweeperLogic.HIDDEN)
+	assert_eq(screen.logic.cells[6], MinesweeperLogic.HIDDEN)
+
+	# Live toggle No-Flag Mode ON -> hides Flag button & Tools, disables right-click flagging.
+	screen.flag_button.button_pressed = true
+	GameRulesRegistry.set_rule("minesweeper", "no_flag_mode", true)
+	assert_false(screen.flag_button.visible)
+	assert_false(screen.get_node("%Tools").visible)
+	assert_true(screen.reveal_button.button_pressed)
+	assert_false(screen.flag_button.button_pressed)
+
+	# Right-click flagging must do nothing; tapping saturated number must NOT auto-flag.
+	screen._on_cell_tapped(0, true)
+	assert_eq(screen.logic.cells[0], MinesweeperLogic.HIDDEN)
+	screen._on_cell_tapped(1, false)
+	assert_eq(screen.logic.cells[0], MinesweeperLogic.HIDDEN)
+	assert_eq(screen.logic.cells[6], MinesweeperLogic.HIDDEN)
+
+	# Left-click still reveals safe cells normally!
+	screen._on_cell_tapped(3, false)
+	assert_eq(screen.logic.cells[3], MinesweeperLogic.REVEALED)

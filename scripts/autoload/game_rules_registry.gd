@@ -194,14 +194,42 @@ func _register_builtin_schemas() -> void:
 			"default": true,
 		},
 		{
-			"key": "auto_remove_pencil_marks",
-			"label": "Auto-Remove Pencil Marks",
+			"key": "auto_prune_notes",
+			"label": "Auto-Prune Notes",
 			"type": "bool",
-			"default": true,
+			"default": false,
 		},
 	]
 	var sudoku_scenes: Array[String] = [Scenes.SUDOKU_MENU, Scenes.SUDOKU_GAME]
 	_register_builtin_schema("sudoku", "Sudoku", sudoku_descriptors, sudoku_scenes)
+
+	var tents_descriptors: Array[Dictionary] = [
+		{
+			"key": "auto_grass",
+			"label": "Auto-Mark Grass",
+			"type": "bool",
+			"default": false,
+		},
+	]
+	_register_builtin_schema("tents", "Tents & Trees", tents_descriptors,
+			[Scenes.TENTS_MENU, Scenes.TENTS_GAME])
+
+	var minesweeper_descriptors: Array[Dictionary] = [
+		{
+			"key": "auto_flag_numbers",
+			"label": "Auto-Flag Saturated Numbers",
+			"type": "bool",
+			"default": false,
+		},
+		{
+			"key": "no_flag_mode",
+			"label": "No-Flag Mode",
+			"type": "bool",
+			"default": false,
+		},
+	]
+	_register_builtin_schema("minesweeper", "Minesweeper", minesweeper_descriptors,
+			[Scenes.MINESWEEPER_MENU, Scenes.MINESWEEPER_GAME])
 
 	var blockudoku_descriptors: Array[Dictionary] = [
 		{

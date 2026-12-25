@@ -1,4 +1,4 @@
-[gd_scene load_steps=14 format=3]
+[gd_scene load_steps=15 format=3]
 
 [ext_resource type="Script" path="res://scripts/game_picker.gd" id="1"]
 [ext_resource type="Texture2D" path="res://assets/icons/red_cap.png" id="2"]
@@ -6,6 +6,7 @@
 [ext_resource type="PackedScene" path="res://scenes/components/hub_tabs.tscn" id="4"]
 [ext_resource type="Script" path="res://scripts/menu/menu_scroll.gd" id="5"]
 [ext_resource type="Script" path="res://scripts/menu/menu_frame.gd" id="7"]
+[ext_resource type="Texture2D" path="res://assets/icons/dice.svg" id="8"]
 
 [sub_resource type="FontVariation" id="Wordmark"]
 variation_embolden = 0.7
@@ -107,6 +108,18 @@ layout_mode = 2
 theme_override_fonts/font = SubResource("SmallCaps")
 theme_override_font_sizes/font_size = 11
 text = "GAMES"
+
+[node name="SurpriseButton" type="Button" parent="MarginContainer/Content/Stack/Header"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(44, 44)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Surprise Me — pick a random game"
+accessibility_name = "Surprise Me"
+theme_override_constants/icon_max_width = 21
+icon = ExtResource("8")
+icon_alignment = 1
+expand_icon = true
 
 [node name="SettingsButton" type="Button" parent="MarginContainer/Content/Stack/Header"]
 unique_name_in_owner = true

@@ -8,9 +8,9 @@ void fragment() {
 	vec4 reef = texture(TEXTURE, UV);
 	float depth = 1.0 - UV.y;
 	float beam = (UV.x + 0.8 * UV.y) / (1.0 + 0.55 * UV.y);
-	float rays = sin(beam * 23.0 + sin(beam * 39.0 + TIME * 0.37));
-	rays += 0.5 * sin(beam * 75.0 + TIME * 0.29);
-	float sunlight = pow(depth, 3.5) * (0.95 + 0.12 * rays);
+	float rays = sin(beam * 11.0 + sin(beam * 19.0 + TIME * 0.30));
+	rays += 0.45 * sin(beam * 31.0 + TIME * 0.22);
+	float sunlight = pow(depth, 3.2) * (0.95 + 0.14 * rays);
 	vec3 ocean;
 	if (light_mode) {
 		ocean = mix(background.rgb, vec3(0.72, 0.91, 0.96), 0.3 + 0.65 * sunlight);

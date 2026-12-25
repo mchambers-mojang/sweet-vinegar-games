@@ -6,19 +6,18 @@ uniform bool light_mode = false;
 uniform bool custom_palette = false;
 uniform bool animate_water = true;
 
+#include "res://shaders/organic_water.gdshaderinc"
+
 void fragment() {
 	vec4 scenery = texture(TEXTURE, UV);
 	float t = animate_water ? TIME : 0.0;
 	float depth = 1.0 - UV.y;
-	// Gentle aerial sunlight and drifting ocean caustic sheen across the backdrop.
+	// Broad aerial sunlight and spacious drifting ocean caustic sheen across the backdrop.
 	float beam = (UV.x + 0.65 * UV.y) / (1.0 + 0.45 * UV.y);
-	float rays = sin(beam * 21.0 + sin(beam * 35.0 + t * 0.34));
-	rays += 0.45 * sin(beam * 64.0 + t * 0.25);
-	float sunlight = pow(depth, 2.8) * (0.94 + 0.12 * rays);
-
-	vec2 q = UV * vec2(8.0, 14.0) + sin(UV.yx * 6.0 + t * 0.32);
-	float folds = sin(q.x + t * 0.28) + sin(q.y - t * 0.35) + 0.5 * sin(q.x + q.y);
-	float shimmer = (1.0 - smoothstep(0.0, 0.52, abs(folds))) * 0.5;
+	float rays = sin(beam * 10.0 + sin(beam * 17.0 + t * 0.28));
+	rays += 0.40 * sin(beam * 28.0 + t * 0.20);
+	float sunlight = pow(depth, 2.6) * (0.94 + 0.13 * rays);
+	float shimmer = organic_water_caustics(UV, t * 0.55, vec2(7.0, 12.0)) * 0.45;
 
 	vec3 ocean;
 	if (custom_palette) {

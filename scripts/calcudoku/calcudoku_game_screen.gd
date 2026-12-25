@@ -63,8 +63,21 @@ func launch(params: LaunchParams) -> void:
 
 func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
 	var n := grid_size if grid_size in CalcudokuLogic.SIZES else 4
-	_generation_seed = forced_seed if forced_seed >= 0 else _create_session_seed()
+	logic = null
+	_refresh_controls()
+	if forced_seed < 0:
+		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), n))
+		if not cached.is_empty() and cached.get("result") is Dictionary:
+			var data := cached["result"] as Dictionary
+			if not data.is_empty():
+				_generation_seed = int(cached["seed"])
+				_on_generated(data)
+				return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+	_generation_seed = forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	var puzzle_seed := _generation_seed
 	_generator.animate_label(self, status)
 	_generator.start(
@@ -88,6 +101,7 @@ func _on_generated(puzzle: Dictionary) -> void:
 
 func resume_game(data: Dictionary) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
 	var model := CalcudokuLogic.from_save(data)
 	if model == null:
 		return
@@ -178,6 +192,8 @@ func _on_digit_entered(index: int, digit: int) -> void:
 		return
 	if notes_button.button_pressed:
 		if logic.values[index] != 0:
+			_sound.play_error()
+			_haptic.vibrate_error()
 			%Layout.set_status("Erase this square before adding pencil notes.")
 			return
 		var note_res := logic.toggle_note(index, digit)
@@ -246,7 +262,7 @@ func _after_move(result: Dictionary, event_type: String, prev_satisfied: int, wa
 			_sound.play_cue(&"unit_complete")
 			_haptic.vibrate_light()
 		else:
-			_sound.play_place()
+			_sound.play_cue(&"stone")
 			_haptic.vibrate_light()
 
 	_save_current_state()
@@ -329,7 +345,18 @@ func _handle_win() -> void:
 	})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, CalcudokuBoard.ACCENT, grid.size.x * 0.65)
+	_warm_next_puzzle(n)
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
+
+
+func _warm_next_puzzle(n: int) -> void:
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), n),
+		next_seed,
+		func(cancelled: Callable) -> Dictionary:
+			return CalcudokuGenerator.generate(n, next_seed, cancelled)
+	)
 
 
 func _show_win_dialog() -> void:

@@ -698,7 +698,7 @@ func test_replay_factory_rejects_unknown_mode() -> void:
 func test_help_resources_load_for_all_hub_games() -> void:
 	var topics := ["sudoku", "shikaku", "blockudoku", "carom",
 		"crown_grid", "crown_grid_double", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid",
-		"bridges", "slitherlink", "skyscrapers", "nonograms", "minesweeper", "pipes", "islands", "tents", "calcudoku",
+		"bridges", "slitherlink", "skyscrapers", "nonograms", "minesweeper", "pipes", "pipes_torus", "islands", "tents", "calcudoku",
 		"sudoku_mini", "sudoku_variants", "shikaku_shapes"]
 	for topic: String in topics:
 		var path := "res://assets/help/%s_help.tres" % topic
@@ -956,6 +956,24 @@ func test_shikaku_shapes_is_a_mode_not_a_hub_game() -> void:
 		assert_eq(params.option_value, size)
 	assert_eq(Array(menu.SHAPES_LEADERBOARD_MODES),
 		["shapes_5", "shapes_7", "shapes_8", "shapes_10", "shapes_12", "shapes_15"])
+	menu.free()
+
+
+func test_pipes_torus_is_a_mode_not_a_hub_game() -> void:
+	for entry: GameEntry in GameRegistry.ENTRIES:
+		assert_ne(entry.id, "pipes_torus", "Pipes Torus must not be a separate Hub Game")
+		assert_ne(entry.id, "torus", "Pipes Torus must not be a separate Hub Game")
+	var menu = load("res://scripts/pipes/pipes_menu.gd").new()
+	var config: MenuConfig = load("res://assets/menu/pipes_menu.tres")
+	var sizes := Array(config.option_values)
+	assert_eq(sizes, [4, 6, 8])
+	menu._rule_set_index = PipesPuzzle.RULE_TORUS
+	for size in sizes:
+		var params: LaunchParams = menu._build_launch_params(size)
+		assert_eq(params.rule_set, PipesPuzzle.RULE_TORUS)
+		assert_eq(params.option_value, size)
+	assert_eq(menu._get_help_topic(), "pipes_torus")
+	assert_eq(Array(menu.TORUS_LEADERBOARD_MODES), ["torus_4", "torus_6", "torus_8"])
 	menu.free()
 
 

@@ -532,3 +532,67 @@ func test_sudoku_screen_displays_hint_reason_and_preserves_across_palette_switch
 	# Selecting another cell clears the hint explanation.
 	screen._on_cell_selected(0)
 	assert_ne(status.text, "4 is the only legal digit for Row 1, Col 3.")
+
+
+func test_auto_prune_notes_defaults_false_and_undoes_cleanly_when_enabled() -> void:
+	var default_logic := SudokuLogic.new()
+	assert_false(default_logic.auto_remove_pencil_marks, "Auto-prune notes must default off")
+	default_logic._setup_from_arrays(0, TEST_PUZZLE, TEST_SOLUTION)
+	default_logic.pencil_marks[3] = [4, 5]
+	default_logic.pencil_marks[9] = [4, 7]
+	default_logic.place_number(2, 4)
+	assert_true(4 in default_logic.pencil_marks[3], "Peer pencil mark must remain when auto-prune is off")
+	assert_true(4 in default_logic.pencil_marks[9], "Box peer pencil mark must remain when auto-prune is off")
+
+	# When enabled, placing a digit prunes peers and Undo restores them cleanly.
+	default_logic.undo()
+	default_logic.auto_remove_pencil_marks = true
+	default_logic.place_number(2, 4)
+	assert_eq(default_logic.pencil_marks[3], [5])
+	assert_eq(default_logic.pencil_marks[9], [7])
+	default_logic.undo()
+	assert_eq(default_logic.pencil_marks[3], [4, 5])
+	assert_eq(default_logic.pencil_marks[9], [4, 7])
+	default_logic.redo()
+	assert_eq(default_logic.pencil_marks[3], [5])
+	assert_eq(default_logic.pencil_marks[9], [7])
+
+
+func test_fill_notes_populates_legal_candidates_and_undoes_redoes_atomically() -> void:
+	# Put a manual partial mark on cell 2 to verify exact restoration on Undo.
+	logic.pencil_marks[2] = [9]
+	var res := logic.fill_notes()
+	assert_true(res.success)
+	assert_gt(res.updated_cells.size(), 0)
+	# Given cell 0 must stay without pencil marks; empty cell 2 (row 0, col 2) has legal candidates {1, 2, 4}.
+	assert_eq(logic.pencil_marks[0], [])
+	assert_eq(logic.pencil_marks[2], [1, 2, 4])
+	# Calling fill_notes again when already up-to-date is a no-op without adding undo history.
+	var undo_depth := logic.undo_stack.size()
+	var second := logic.fill_notes()
+	assert_false(second.success)
+	assert_eq(logic.undo_stack.size(), undo_depth)
+
+	# Single Undo reverts ALL cells back to their exact prior pencil marks!
+	var u := logic.undo()
+	assert_true(u.success)
+	assert_eq(logic.pencil_marks[2], [9])
+	assert_eq(logic.pencil_marks[3], [])
+
+	# Single Redo restores the filled candidate notes!
+	var r := logic.redo()
+	assert_true(r.success)
+	assert_eq(logic.pencil_marks[2], [1, 2, 4])
+	assert_gt((logic.pencil_marks[3] as Array).size(), 0)
+
+
+func test_fill_notes_respects_mini_and_variant_constraints() -> void:
+	var ak_logic := SudokuLogic.new(false, false)
+	ak_logic._setup_from_arrays(0, TEST_PUZZLE, TEST_SOLUTION)
+	ak_logic.constraints = [AntiKnightConstraint.new()]
+	# Cell 2 (0,2) has a knight-peer at (1,4)=13 which holds given 9, and (2,1)=19 holds given 9,
+	# and (1,0)=9 holds given 6, and (2,3)=21 is empty. Verify 6 and 9 are excluded from cell 2!
+	var res := ak_logic.fill_notes()
+	assert_true(res.success)
+	assert_false(6 in ak_logic.pencil_marks[2], "Anti-Knight peer 6 at (1,0) must be excluded")
+	assert_true(4 in ak_logic.pencil_marks[2], "True solution digit 4 must remain a legal candidate")

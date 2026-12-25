@@ -49,6 +49,7 @@ func _apply_game_theme() -> void:
 
 func _on_game_screen_ready() -> void:
 	board.move_requested.connect(_on_move)
+	board.move_rejected.connect(_on_move_rejected)
 	board.selection_changed.connect(_refresh)
 	%BackButton.pressed.connect(_on_back)
 	%PauseButton.pressed.connect(_on_pause)
@@ -182,6 +183,12 @@ func _on_reset() -> void:
 		board.clear_selection()
 
 
+func _on_move_rejected() -> void:
+	if _should_tick_timer():
+		_sound.play_error()
+		_haptic.vibrate_error()
+
+
 func _on_hint() -> void:
 	if not _should_tick_timer() or logic.dead_end:
 		return
@@ -190,6 +197,7 @@ func _on_hint() -> void:
 		return
 	logic.hints_used += 1
 	board.show_hint()
+	_sound.play_cue(&"hint")
 	_haptic.vibrate_medium()
 	_save_current_state()
 
@@ -206,14 +214,15 @@ func _after_action(event_type: String, payload: Dictionary = {}) -> void:
 	if logic.is_completed:
 		_handle_win()
 		return
-	if logic.dead_end:
-		_haptic.vibrate_error()
-	else:
-		_haptic.vibrate_light()
 	if event_type in ["undo_applied", "board_reset"]:
 		_sound.play_erase()
+		_haptic.vibrate_light()
+	elif logic.dead_end:
+		_sound.play_error()
+		_haptic.vibrate_error()
 	else:
-		_sound.play_place()
+		_sound.play_cue(&"electric")
+		_haptic.vibrate_light()
 	_save_current_state()
 
 

@@ -1,6 +1,6 @@
 extends HBoxContainer
 
-const DESTINATIONS := [Scenes.GAME_PICKER, Scenes.REPLAYS, Scenes.ACHIEVEMENTS]
+const DESTINATIONS := [Scenes.GAME_PICKER, Scenes.COLLECTION_STATS, Scenes.REPLAYS, Scenes.ACHIEVEMENTS]
 var _active: Button
 
 
@@ -23,9 +23,11 @@ func setup(current: String, scroll: ScrollContainer) -> void:
 
 
 func _resize_tabs() -> void:
+	var font_size := 14 if size.x >= 520 else (12 if size.x >= 400 else 11)
+	var icon_size := 25 if size.x >= 520 else 22
 	for tab: Button in get_children():
-		tab.add_theme_font_size_override("font_size", 14 if size.x >= 520 else 12)
-		tab.add_theme_constant_override("icon_max_width", 25 if size.x >= 520 else 22)
+		tab.add_theme_font_size_override("font_size", font_size)
+		tab.add_theme_constant_override("icon_max_width", icon_size)
 	queue_redraw()
 
 

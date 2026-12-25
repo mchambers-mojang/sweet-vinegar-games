@@ -22,6 +22,7 @@ const PIPES_SCENE := preload("res://scenes/pipes_game.tscn")
 const ISLANDS_SCENE := preload("res://scenes/islands_game.tscn")
 const TENTS_SCENE := preload("res://scenes/tents_game.tscn")
 const CALCUDOKU_SCENE := preload("res://scenes/calcudoku_game.tscn")
+const COLLECTION_STATS_SCENE := preload("res://scenes/collection_stats.tscn")
 const SETTINGS_PATH := "user://settings.cfg"
 
 var _settings_existed: bool = false
@@ -247,6 +248,10 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		var setup := _setup_calcudoku_scenario(container, opts)
 		meta = setup["meta"]
 		rois = setup["rois"]
+	elif str(opts["scenario"]) == "collection_stats":
+		var setup := _setup_collection_stats_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
 	else:
 		push_error("VisualVerify: unknown scenario '%s'" % str(opts["scenario"]))
 
@@ -349,6 +354,10 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 			"h": rect.size.y,
 			"cell_size": rect.size.x / float(board_node.logic.grid_size),
 		}
+	elif str(opts["scenario"]) == "collection_stats" and meta.has("_screen_ref"):
+		var stats_screen: CollectionStatsScreen = meta["_screen_ref"]
+		meta.erase("_screen_ref")
+		rois = _collect_collection_stats_rois(stats_screen)
 
 	var img := get_viewport().get_texture().get_image()
 	img.convert(Image.FORMAT_RGBA8)
@@ -385,7 +394,7 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 	var thresholds := {"min_contrast": float(opts["min_contrast"])}
 	if str(opts["scenario"]) in ["nonograms", "minesweeper", "pipes", "calcudoku"]:
 		thresholds["min_badge_cell_contrast"] = 1.0
-	elif str(opts["scenario"]) in ["islands", "tents"]:
+	elif str(opts["scenario"]) in ["islands", "tents", "collection_stats"]:
 		thresholds["min_badge_cell_contrast"] = 0.0
 	var roi_reports: Array = []
 	var min_contrast := 999.0
@@ -664,6 +673,24 @@ func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dic
 				tutorial.active_board.crown_requested.emit(step["cell"])
 			"skyscrapers":
 				tutorial.active_board.move_requested.emit(int(step["cell"]), int(step["value"]))
+			"sudoku":
+				tutorial.active_board.select_cell(int(step["cell"]))
+				tutorial._guides._on_sudoku_digit(int(step["digit"]))
+			"shikaku":
+				tutorial.active_board.rectangle_placed.emit(step["rect"])
+			"eclipse_grid":
+				var target_val := int(step["value"])
+				var cell_idx := int(step["cell"])
+				var eg_logic := tutorial.active_logic as EclipseGridLogic
+				for _t in 3:
+					if eg_logic.cells[cell_idx] == target_val:
+						break
+					tutorial.active_board.cell_tapped.emit(cell_idx)
+			"number_path":
+				for raw_pt in step["segment"]:
+					tutorial.active_board.path_cell_entered.emit(raw_pt)
+			"blockudoku":
+				tutorial._guides._try_blockudoku_place(int(step["slot"]), step["pos"])
 
 	return {
 		"meta": {
@@ -683,38 +710,52 @@ func _setup_nonograms_scenario(container: Control, opts: Dictionary) -> Dictiona
 	container.add_child(screen)
 
 	var preset := str(opts["preset"]).to_lower()
+	var is_reveal := preset in ["reveal", "reveal_dialog"]
 	var n := 10 if preset in ["challenge", "10", "10x10"] else (5 if preset in ["quick", "5", "5x5"] else 7)
 	var puzzle := NonogramsGenerator.fallback_puzzle(n)
 	var logic := NonogramsLogic.new(n, puzzle["row_clues"], puzzle["col_clues"], puzzle["solution"])
 	var sol: PackedByteArray = puzzle["solution"]
 
-	for c in n:
-		logic.cells[c] = NonogramsLogic.FILLED if sol[c] == 1 else NonogramsLogic.MARKED_X
-	for c in n:
-		var idx := n + c
-		if sol[idx] == 1:
-			logic.cells[idx] = NonogramsLogic.FILLED
-		elif c < 2:
-			logic.cells[idx] = NonogramsLogic.MARKED_X
-	var forced_conflict := false
-	for c in n:
-		var idx := 2 * n + c
-		if sol[idx] == 1:
-			logic.cells[idx] = NonogramsLogic.FILLED
-		elif not forced_conflict:
-			logic.cells[idx] = NonogramsLogic.FILLED
-			forced_conflict = true
-	for c in mini(4, n):
-		var idx := 3 * n + c
-		logic.cells[idx] = NonogramsLogic.FILLED if sol[idx] == 1 else NonogramsLogic.MARKED_X
-	logic._recompute_status()
+	if is_reveal:
+		for i in n * n:
+			logic.cells[i] = NonogramsLogic.FILLED if sol[i] == 1 else NonogramsLogic.MARKED_X
+		logic._recompute_status()
+		screen.logic = logic
+		screen.elapsed_time = 64.2
+		screen._setup_game({})
+		screen.timer_label.text = "01:04"
+		screen.board.start_picture_reveal(false)
+		screen._refresh_controls()
+		if preset == "reveal_dialog":
+			screen._show_win_dialog()
+	else:
+		for c in n:
+			logic.cells[c] = NonogramsLogic.FILLED if sol[c] == 1 else NonogramsLogic.MARKED_X
+		for c in n:
+			var idx := n + c
+			if sol[idx] == 1:
+				logic.cells[idx] = NonogramsLogic.FILLED
+			elif c < 2:
+				logic.cells[idx] = NonogramsLogic.MARKED_X
+		var forced_conflict := false
+		for c in n:
+			var idx := 2 * n + c
+			if sol[idx] == 1:
+				logic.cells[idx] = NonogramsLogic.FILLED
+			elif not forced_conflict:
+				logic.cells[idx] = NonogramsLogic.FILLED
+				forced_conflict = true
+		for c in mini(4, n):
+			var idx := 3 * n + c
+			logic.cells[idx] = NonogramsLogic.FILLED if sol[idx] == 1 else NonogramsLogic.MARKED_X
+		logic._recompute_status()
 
-	screen.logic = logic
-	screen._setup_game({})
-	screen.timer_label.text = "01:42"
-	var hint_cell := (n - 1) * n + (n / 2)
-	screen.board.show_hint(hint_cell)
-	screen._refresh_controls()
+		screen.logic = logic
+		screen._setup_game({})
+		screen.timer_label.text = "01:42"
+		var hint_cell := (n - 1) * n + (n / 2)
+		screen.board.show_hint(hint_cell)
+		screen._refresh_controls()
 
 	return {
 		"meta": {
@@ -731,6 +772,28 @@ func _collect_nonograms_rois(board: NonogramsBoard) -> Array:
 	var rois: Array = []
 	var xform := board.get_global_transform_with_canvas()
 	var n := board.logic.size
+	if board.is_picture_revealed():
+		var rev := board._compute_reveal_grid()
+		var cs := rev.size.x / float(n)
+		var radius := maxf(10.0, cs * 0.55)
+		# Sample boundary transitions between filled pixels and clean blank canvas.
+		for r in n:
+			for c in n - 1:
+				var a := board.logic.cells[r * n + c] == NonogramsLogic.FILLED
+				var b := board.logic.cells[r * n + c + 1] == NonogramsLogic.FILLED
+				if a != b:
+					var edge_pt := Vector2(rev.position.x + (c + 1) * cs, rev.position.y + (r + 0.5) * cs)
+					var pt := xform * edge_pt
+					rois.append({
+						"label": "reveal_edge_r%dc%d" % [r, c],
+						"cx": snappedf(pt.x, 0.01),
+						"cy": snappedf(pt.y, 0.01),
+						"radius": snappedf(radius, 0.01),
+					})
+					if rois.size() >= 10:
+						return rois
+		return rois
+
 	var cs := board.get_cell_size()
 	var radius := maxf(8.0, cs * 0.44)
 
@@ -837,10 +900,16 @@ func _setup_pipes_scenario(container: Control, opts: Dictionary) -> Dictionary:
 	screen._suppress_auto_resume = true
 	container.add_child(screen)
 
-	var puzzle := PipesGenerator.generate(6, 202)
+	var preset := str(opts["preset"]).to_lower()
+	var is_torus := preset == "torus"
+	var rule_set := PipesPuzzle.RULE_TORUS if is_torus else PipesPuzzle.RULE_CLASSIC
+	var puzzle := PipesGenerator.generate(6, 202, Callable(), rule_set)
 	var model := PipesLogic.new(puzzle)
 	var last_res: Dictionary = {}
-	for _step in 6:
+	var steps := 14 if is_torus else 6
+	for _step in steps:
+		if model.is_completed:
+			break
 		last_res = model.use_hint()
 
 	screen.logic = model
@@ -858,6 +927,7 @@ func _setup_pipes_scenario(container: Control, opts: Dictionary) -> Dictionary:
 			"scenario": "pipes",
 			"preset": str(opts["preset"]),
 			"size": puzzle.size,
+			"rule_set": rule_set,
 			"_board_ref": screen.board,
 		},
 		"rois": [],
@@ -879,6 +949,23 @@ func _collect_pipes_rois(board: PipesBoard) -> Array:
 		"cy": snappedf(src_center.y, 0.01),
 		"radius": snappedf(radius, 0.01),
 	})
+	if board.logic.puzzle.is_torus():
+		for i in board.logic.masks.size():
+			var m := board.logic.masks[i]
+			for d in PipesPuzzle.DIRS:
+				if (m & d) != 0 and PipesPuzzle.is_border_edge(i, d, n):
+					var dir_v := PipesBoard._dir_vector(d)
+					var portal_local := board.cell_rect(i).get_center() + dir_v * (side * 0.26)
+					var center := xform * portal_local
+					rois.append({
+						"label": "torus_portal_r%dc%d" % [i / n, i % n],
+						"cx": snappedf(center.x, 0.01),
+						"cy": snappedf(center.y, 0.01),
+						"radius": snappedf(side * 0.34, 0.01),
+					})
+					break
+			if rois.size() >= 6:
+				break
 	for i in board.logic.masks.size():
 		if i == src:
 			continue
@@ -1112,6 +1199,125 @@ func _collect_calcudoku_rois(board: CalcudokuBoard) -> Array:
 			"cx": snappedf(screen_k.x, 0.01),
 			"cy": snappedf(screen_k.y, 0.01),
 			"radius": snappedf(key_r, 0.01),
+		})
+	return rois
+
+
+class _VisualMockStatsStore:
+	var counters: Dictionary = {}
+	var histories: Dictionary = {}
+
+	func set_counter(game_id: String, key: String, value: int) -> void:
+		if not counters.has(game_id):
+			counters[game_id] = {}
+		counters[game_id][key] = value
+
+	func get_counter(game_id: String, key: String) -> int:
+		return int(counters.get(game_id, {}).get(key, 0))
+
+	func get_counters(game_id: String) -> Dictionary:
+		return (counters.get(game_id, {}) as Dictionary).duplicate()
+
+	func record(game_id: String, entry: Dictionary) -> void:
+		if not histories.has(game_id):
+			histories[game_id] = []
+		histories[game_id].append(entry)
+
+	func get_history(game_id: String) -> Array:
+		return (histories.get(game_id, []) as Array).duplicate()
+
+
+func _setup_collection_stats_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var preset := str(opts["preset"]).to_lower()
+	var store := _VisualMockStatsStore.new()
+	if preset != "empty":
+		store.set_counter("sudoku", "games_started", 14)
+		store.set_counter("sudoku", "games_won", 12)
+		store.set_counter("sudoku", "best_streak", 7)
+		store.set_counter("sudoku", "best_d0", 48200)
+		store.record("sudoku", {"type": "completion", "difficulty": 0, "rule_set": 0, "time": 48.2})
+		store.record("sudoku", {"type": "completion", "difficulty": 2, "rule_set": 0, "time": 134.8})
+		store.record("sudoku", {"type": "completion", "difficulty": 1, "rule_set": 0, "time": 92.4})
+
+		store.set_counter("minesweeper", "games_started", 11)
+		store.set_counter("minesweeper", "games_won", 9)
+		store.set_counter("minesweeper", "unassisted_wins", 7)
+		store.set_counter("minesweeper", "best_streak", 5)
+		store.set_counter("minesweeper", "best_s6", 29500)
+		store.record("minesweeper", {"type": "completion", "size": 6, "time": 29.5, "hints_used": 0})
+		store.record("minesweeper", {"type": "completion", "size": 9, "time": 64.1, "hints_used": 0})
+
+		store.set_counter("akari", "games_started", 7)
+		store.set_counter("akari", "games_won", 6)
+		store.set_counter("akari", "unassisted_wins", 5)
+		store.set_counter("akari", "best_streak", 4)
+		store.set_counter("akari", "best_s7", 41200)
+		store.record("akari", {"type": "completion", "size": 7, "time": 53.0, "hints_used": 1})
+		store.record("akari", {"type": "completion", "size": 7, "time": 41.2, "hints_used": 0})
+
+		store.set_counter("crown_grid", "games_started", 6)
+		store.set_counter("crown_grid", "games_won", 5)
+		store.set_counter("crown_grid", "best_streak", 3)
+		store.set_counter("crown_grid", "best_t1", 58000)
+		store.record("crown_grid", {"type": "completion", "tier": 1, "rule_set": 0, "time": 58.0})
+
+		store.set_counter("blockudoku", "games_played", 5)
+		store.set_counter("blockudoku", "games_completed", 5)
+		store.set_counter("blockudoku", "high_score", 480)
+		store.set_counter("blockudoku", "best_turns", 38)
+		store.record("blockudoku", {"type": "game_over", "score": 480, "turns": 38})
+
+	var screen := COLLECTION_STATS_SCENE.instantiate() as CollectionStatsScreen
+	screen._stats = store
+	container.add_child(screen)
+	return {
+		"meta": {
+			"scenario": "collection_stats",
+			"preset": preset,
+			"_screen_ref": screen,
+		},
+		"rois": [],
+	}
+
+
+func _collect_collection_stats_rois(screen: CollectionStatsScreen) -> Array:
+	var rois: Array = []
+	var vp_rect := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	var candidates: Array[Control] = []
+	if screen.title_label != null:
+		candidates.append(screen.title_label)
+	var hero := screen.find_child("HeroSolvedValue", true, false) as Control
+	if hero != null:
+		candidates.append(hero)
+	var hero_started := screen.find_child("HeroStartedValue", true, false) as Control
+	if hero_started != null:
+		candidates.append(hero_started)
+	var metrics := screen.find_child("HeadlineMetrics", true, false)
+	if metrics != null:
+		for tile in metrics.get_children():
+			var labels := tile.find_children("*", "Label", true, false)
+			if labels.size() >= 2:
+				candidates.append(labels[1] as Control)
+	for ctrl in candidates:
+		var r := ctrl.get_global_rect()
+		if r.size.x < 8.0 or r.size.y < 8.0 or not vp_rect.encloses(r):
+			continue
+		var lbl := ctrl as Label
+		var text_w := r.size.x
+		if lbl != null:
+			var font := lbl.get_theme_font("font")
+			var fsize := lbl.get_theme_font_size("font_size")
+			text_w = minf(r.size.x, font.get_string_size(lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x)
+		var cx := r.position.x + maxf(10.0, text_w * 0.5)
+		if lbl != null and lbl.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT:
+			cx = r.end.x - maxf(10.0, text_w * 0.5)
+		var cy := r.get_center().y
+		var radius := clampf(minf(r.size.y * 0.65, maxf(text_w * 0.5, 14.0)), 10.0, 26.0)
+		rois.append({
+			"label": (lbl.text if lbl != null else ctrl.name).replace(" ", "_"),
+			"cx": snappedf(cx, 0.01),
+			"cy": snappedf(cy, 0.01),
+			"radius": snappedf(radius, 0.01),
 		})
 	return rois
 

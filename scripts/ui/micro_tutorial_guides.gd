@@ -21,6 +21,11 @@ const SUPPORTED_GAMES: Array[String] = [
 	"bridges",
 	"crown_grid",
 	"skyscrapers",
+	"sudoku",
+	"shikaku",
+	"eclipse_grid",
+	"number_path",
+	"blockudoku",
 ]
 
 const DominoClue := DominoWeaveSolver.Clue
@@ -29,6 +34,13 @@ const FLAG_ICON := preload("res://assets/icons/minesweeper_flag.svg")
 
 var _host: MicroTutorial
 var _minesweeper_flag_mode: bool = false
+var _sudoku_buttons: Array[Button] = []
+var _blockudoku_slots: Array[Control] = []
+var _blockudoku_selected: int = -1
+var _blockudoku_dragging: bool = false
+var _blockudoku_drag_slot: int = -1
+var _blockudoku_drag_start: Vector2 = Vector2.ZERO
+var _blockudoku_drag_moved: bool = false
 
 
 func _init(host: MicroTutorial) -> void:
@@ -45,8 +57,10 @@ static func board_aspect_ratio(game_id: String) -> float:
 			return 0.78
 		"domino_weave":
 			return DominoWeaveBoard.BOARD_RATIO
-		"calcudoku":
+		"calcudoku", "sudoku":
 			return 1.18
+		"blockudoku":
+			return 1.24
 		_:
 			return 1.0
 
@@ -66,6 +80,13 @@ static func find_slitherlink_edge(model: SlitherlinkLogic, dot_a: int, dot_b: in
 
 func build(game_id: String) -> void:
 	_minesweeper_flag_mode = false
+	_sudoku_buttons.clear()
+	_blockudoku_slots.clear()
+	_blockudoku_selected = -1
+	_blockudoku_dragging = false
+	_blockudoku_drag_slot = -1
+	_blockudoku_drag_start = Vector2.ZERO
+	_blockudoku_drag_moved = false
 	match game_id:
 		"slitherlink":
 			_setup_slitherlink()
@@ -95,6 +116,37 @@ func build(game_id: String) -> void:
 			_setup_crown_grid()
 		"skyscrapers":
 			_setup_skyscrapers()
+		"sudoku":
+			_setup_sudoku()
+		"shikaku":
+			_setup_shikaku()
+		"eclipse_grid":
+			_setup_eclipse_grid()
+		"number_path":
+			_setup_number_path()
+		"blockudoku":
+			_setup_blockudoku()
+
+
+func apply_theme(game_id: String) -> void:
+	if game_id == "sudoku":
+		_style_sudoku_keypad()
+	elif game_id == "blockudoku":
+		_style_blockudoku_dock()
+
+
+func handle_key_input(game_id: String, event: InputEventKey) -> bool:
+	if game_id != "sudoku" or event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
+		return false
+	var digit := 0
+	if event.keycode >= KEY_1 and event.keycode <= KEY_6:
+		digit = event.keycode - KEY_0
+	elif event.keycode >= KEY_KP_1 and event.keycode <= KEY_KP_6:
+		digit = event.keycode - KEY_KP_0
+	if digit >= 1 and digit <= 6:
+		_on_sudoku_digit(digit)
+		return true
+	return false
 
 
 func handle_action_button(game_id: String) -> void:
@@ -258,6 +310,46 @@ func update_status_strip(game_id: String) -> void:
 			if model:
 				var p := model.progress()
 				_host.set_status_meters("Towers  %d / %d" % [p.x, p.y], p.x, p.y)
+		"sudoku":
+			var model := _host.active_logic as SudokuLogic
+			if model:
+				var filled := model.count_filled_cells()
+				_host.set_status_meters("Filled  %d / %d" % [filled, model.spec.cell_count], filled, model.spec.cell_count)
+		"shikaku":
+			var model := _host.active_logic as ShikakuLogic
+			if model:
+				var placed := model.placed_rects.size()
+				var total := model.solution.size()
+				_host.set_status_meters("Rectangles  %d / %d" % [placed, total], mini(placed, total), total)
+		"eclipse_grid":
+			var model := _host.active_logic as EclipseGridLogic
+			if model:
+				var filled := 0
+				for v in model.cells:
+					if v != EclipseGridLogic.EMPTY:
+						filled += 1
+				_host.set_status_meters("Filled  %d / %d" % [filled, model.cells.size()], filled, model.cells.size())
+		"number_path":
+			var model := _host.active_logic as NumberPathLogic
+			if model:
+				var total := model.grid_width * model.grid_height
+				var visited_cps := 0
+				for cp in model.checkpoints:
+					if model.is_cell_in_path(Vector2i(int(cp["x"]), int(cp["y"]))):
+						visited_cps += 1
+				_host.set_status_meters(
+					"Squares  %d / %d" % [model.current_path.size(), total],
+					model.current_path.size(),
+					total,
+					"Numbers  %d / %d" % [visited_cps, model.checkpoints.size()]
+				)
+		"blockudoku":
+			var model := _host.active_logic as BlockudokuLogic
+			if model:
+				var sec := "Score  %d" % model.score
+				if model.combo_count > 1:
+					sec += "  ·  Combo ×%d" % model.combo_count
+				_host.set_status_meters("Pieces  %d / 3" % model.turns, mini(model.turns, 3), 3, sec)
 
 
 static func _aquarium_matched_lines(model: AquariumLogic) -> int:
@@ -326,6 +418,16 @@ func draw_cue(game_id: String, step: Dictionary, pulse: float, cue_color: Color,
 				_draw_cell_target(board.get_cell_screen_rect(cell.x, cell.y), pulse, cue_color, backing)
 		"skyscrapers":
 			_draw_skyscrapers_cue(step, pulse, cue_color, backing)
+		"sudoku":
+			_draw_sudoku_cue(step, pulse, cue_color, backing)
+		"shikaku":
+			_draw_shikaku_cue(step, pulse, cue_color, backing)
+		"eclipse_grid":
+			_draw_eclipse_grid_cue(step, pulse, cue_color, backing)
+		"number_path":
+			_draw_number_path_cue(step, pulse, cue_color, backing)
+		"blockudoku":
+			_draw_blockudoku_cue(step, pulse, cue_color, backing)
 
 
 # ===========================================================================
@@ -663,7 +765,7 @@ func _setup_islands() -> void:
 	)
 
 
-func _on_islands_stroke(recorded: Array[Dictionary]) -> void:
+func _on_islands_stroke(recorded: Array) -> void:
 	if _host.is_completed or _host.step_index >= _host.steps.size():
 		return
 	var step := _host.steps[_host.step_index]
@@ -866,7 +968,7 @@ func _setup_tents() -> void:
 	_host.mount_board(board, model)
 	board.setup(model)
 	board.cell_tapped.connect(_on_tents_tap)
-	board.tent_toggled.connect(_on_tents_right_click)
+	board.tent_toggled.connect(_on_tents_tap)
 	board.grass_swiped.connect(func(_indices: PackedInt32Array, _state: int) -> void:
 		if not _host.is_completed and _host.step_index < _host.steps.size():
 			_host.show_nudge(str(_host.steps[_host.step_index]["nudge"]))
@@ -875,26 +977,26 @@ func _setup_tents() -> void:
 	_host.steps = [
 		{
 			"cell": 3,
-			"instruction": "Pitch a Tent beside the top-right Tree.",
-			"why": "Row 1 needs 2 tents, and Row 2 needs 0 — so this tree's tent must go to its left. Tap twice (or right-click).",
-			"nudge": "Tap the pulsing square left of the top-right Tree twice (or right-click) to pitch a Tent.",
+			"instruction": "Pitch a tent beside the top-right tree.",
+			"why": "Row 2 needs no tents, so this tree's tent must go to its left.",
+			"nudge": "Tap the highlighted square to the left of the top-right tree.",
 		},
 		{
 			"cell": 13,
-			"instruction": "Pitch a Tent to the right of the center Tree.",
-			"why": "Column 4 still needs its second tent, and tents can never touch each other — not even diagonally.",
-			"nudge": "Tap the pulsing square right of the middle Tree twice (or right-click) to pitch a Tent.",
+			"instruction": "Pitch a tent to the right of the center tree.",
+			"why": "Column 4 needs a second tent. Tents can't touch, even diagonally.",
+			"nudge": "Tap the highlighted square to the right of the center tree.",
 		},
 		{
 			"cell": 22,
-			"instruction": "Pitch the final Tent beside the bottom Tree.",
-			"why": "Every tree now has its own orthogonal tent, no tents touch, and every row & column badge is green!",
-			"nudge": "Tap the pulsing square right of the bottom Tree twice (or right-click) to finish.",
+			"instruction": "Pitch the last tent beside the bottom tree.",
+			"why": "Column 1 already has its tent. Column 3 still needs one.",
+			"nudge": "Tap the highlighted square to the right of the bottom tree.",
 		},
 	]
 	_host.set_copy(
-		"Every tree has a tent and zero tents touch! Use Grass mode to swipe-clear 0 rows and columns fast.",
-		"Tap cycles Empty → Grass → Tent; right-click places a Tent directly."
+		"Every tree has a tent! Grass is optional. Use it to rule out squares, like those in a row marked 0.",
+		"Tap the highlighted square to pitch a tent."
 	)
 
 
@@ -908,26 +1010,8 @@ func _on_tents_tap(index: int) -> void:
 	if index != target:
 		_host.show_nudge(str(step["nudge"]))
 		return
-	model.cycle_cell(index)
-	board.refresh(index)
-	if model.cells[index] == TentsLogic.TENT:
-		var n := model.puzzle.size
-		_host.advance_step(board.cell_rect(index % n, index / n).get_center())
-	else:
-		_host.show_nudge("Grass placed! Tap once more to pitch the Tent (or right-click to jump straight to Tent).")
-
-
-func _on_tents_right_click(index: int) -> void:
-	if _host.is_completed or _host.step_index >= _host.steps.size():
+	if model.toggle_tent(index).is_empty():
 		return
-	var step := _host.steps[_host.step_index]
-	var target := int(step["cell"])
-	var model := _host.active_logic as TentsLogic
-	var board := _host.active_board as TentsBoard
-	if index != target:
-		_host.show_nudge(str(step["nudge"]))
-		return
-	model.apply_stroke([{"index": index, "to": TentsLogic.TENT}])
 	board.refresh(index)
 	var n := model.puzzle.size
 	_host.advance_step(board.cell_rect(index % n, index / n).get_center())
@@ -1492,6 +1576,758 @@ func _on_deduction_notice() -> void:
 
 
 # ===========================================================================
+# 15. Sudoku (Mini 6×6)
+# ===========================================================================
+
+func _setup_sudoku() -> void:
+	var solution: Array[int] = [
+		1, 2, 3, 4, 5, 6,
+		4, 5, 6, 1, 2, 3,
+		2, 3, 1, 5, 6, 4,
+		5, 6, 4, 2, 3, 1,
+		3, 1, 2, 6, 4, 5,
+		6, 4, 5, 3, 1, 2,
+	]
+	var puzzle: Array[int] = solution.duplicate()
+	puzzle[2] = 0
+	puzzle[24] = 0
+	puzzle[26] = 0
+
+	var model := SudokuLogic.new(false, true)
+	model.init_from_save({
+		"grid_spec_id": SudokuGridSpec.MINI_6X6.id,
+		"puzzle": puzzle,
+		"solution": solution,
+		"current_grid": puzzle.duplicate(),
+		"difficulty": 0,
+	})
+
+	var board := SudokuBoard.new()
+	board.spec = SudokuGridSpec.MINI_6X6
+	board.show_row_col_box = true
+
+	var keypad := HBoxContainer.new()
+	keypad.name = "SudokuKeypad"
+	keypad.add_theme_constant_override("separation", 6)
+	var bold := MenuStyle.bold()
+	for d in range(1, 7):
+		var btn := Button.new()
+		btn.text = str(d)
+		btn.accessibility_name = "Enter %d" % d
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(36, 44)
+		btn.add_theme_font_override("font", bold)
+		btn.add_theme_font_size_override("font_size", 18)
+		btn.pressed.connect(_on_sudoku_digit.bind(d))
+		keypad.add_child(btn)
+		_sudoku_buttons.append(btn)
+
+	_host.mount_board_with_dock(board, keypad, model, 0.135, 46.0, 62.0, 8.0)
+	board.load_puzzle(puzzle)
+	board.select_cell(2)
+	board.cell_selected.connect(_on_sudoku_cell_selected)
+
+	_host.steps = [
+		{
+			"cell": 2,
+			"digit": 3,
+			"instruction": "Enter 3 in the open square on Row 1.",
+			"why": "Every row holds 1–6 once each. Row 1 already has 1, 2, 4, 5, and 6 — leaving 3 as the only fit!",
+			"nudge": "Select the pulsing square in Row 1 and tap 3 below (or press 3).",
+		},
+		{
+			"cell": 24,
+			"digit": 3,
+			"instruction": "Place 3 on the left side of the bottom-left box.",
+			"why": "That 3×2 box needs 2 and 3 — and the 3 you just placed in Column 3 rules out the right open square!",
+			"nudge": "Select the pulsing square on the left of Row 5 and enter 3.",
+		},
+		{
+			"cell": 26,
+			"digit": 2,
+			"instruction": "Enter 2 in the final square to complete the grid.",
+			"why": "2 finishes Row 5, Column 3, and the bottom-left box with zero repeats anywhere!",
+			"nudge": "Select the last empty square and enter 2 to solve the Sudoku.",
+		},
+	]
+	_host.set_copy(
+		"Every row, column, and box holds each digit once! Full 9×9 Sudoku uses the exact same logic with 1–9.",
+		"Tap a square, then tap a digit below (or press 1–6)."
+	)
+	_style_sudoku_keypad()
+
+
+func _style_sudoku_keypad() -> void:
+	if _sudoku_buttons.is_empty():
+		return
+	var dock := _host.board_dock
+	if dock != null and is_instance_valid(dock):
+		dock.modulate = MenuStyle.content_tint()
+	var bg := MenuStyle.background().clamp()
+	var ink := MicroTutorial._ensure_contrast(MenuStyle.ink(), bg, 4.5)
+	var accent := _host._readable_accent(bg)
+	var target_digit := 0
+	if not _host.is_completed and _host.step_index < _host.steps.size():
+		target_digit = int(_host.steps[_host.step_index]["digit"])
+	for i in _sudoku_buttons.size():
+		var btn := _sudoku_buttons[i]
+		if not is_instance_valid(btn):
+			continue
+		var d := i + 1
+		var highlight := d == target_digit and not _host.is_completed
+		var fill := Color(accent, 0.20) if highlight else Color(ink, 0.08)
+		var border := accent if highlight else Color(ink, 0.26)
+		var surface := bg.blend(fill)
+		var text_color := MicroTutorial._ensure_contrast(accent if highlight else ink, surface, 4.5)
+		MenuStyle.button(btn, text_color, fill, border, 12)
+		btn.disabled = _host.is_completed
+
+
+func _on_sudoku_cell_selected(index: int) -> void:
+	if _host.is_completed:
+		return
+	var board := _host.active_board as SudokuBoard
+	if board:
+		board.select_cell(index)
+	_host.redraw_cue()
+
+
+func _on_sudoku_digit(digit: int) -> void:
+	if _host.is_completed or _host.step_index >= _host.steps.size():
+		return
+	var step := _host.steps[_host.step_index]
+	var target := int(step["cell"])
+	var expected := int(step["digit"])
+	var model := _host.active_logic as SudokuLogic
+	var board := _host.active_board as SudokuBoard
+	if board == null or model == null:
+		return
+	if board.selected_index != target:
+		board.select_cell(target)
+		_host.redraw_cue()
+		_host.show_nudge("Focus on the pulsing empty square — I selected it for you. Now enter %d!" % expected)
+		return
+	if digit == expected:
+		var res := model.place_number(target, digit)
+		if res.placed:
+			board.cells[target].set_value(digit, false)
+			board._update_highlighting()
+			var center := board.get_cell_rect(target).get_center()
+			_host.advance_step(center)
+			if not _host.is_completed and _host.step_index < _host.steps.size():
+				board.select_cell(int(_host.steps[_host.step_index]["cell"]))
+			else:
+				board.select_cell(-1)
+			_style_sudoku_keypad()
+	else:
+		_host.show_nudge(_sudoku_conflict_nudge(model, target, digit, str(step["nudge"])))
+
+
+static func _sudoku_conflict_nudge(model: SudokuLogic, cell_index: int, digit: int, fallback: String) -> String:
+	var n := model.spec.size
+	var row := cell_index / n
+	var col := cell_index % n
+	for c in n:
+		if model.current_grid[row * n + c] == digit:
+			return "%d is already in Row %d — each digit can only appear once per row." % [digit, row + 1]
+	for r in n:
+		if model.current_grid[r * n + col] == digit:
+			return "%d is already in Column %d — scan up the column to rule it out!" % [digit, col + 1]
+	var box_r := (row / model.spec.region_h) * model.spec.region_h
+	var box_c := (col / model.spec.region_w) * model.spec.region_w
+	for r in range(box_r, box_r + model.spec.region_h):
+		for c in range(box_c, box_c + model.spec.region_w):
+			if model.current_grid[r * n + c] == digit:
+				return "%d is already in this 3×2 box — try the missing digit instead." % digit
+	return fallback
+
+
+# ===========================================================================
+# 16. Shikaku
+# ===========================================================================
+
+func _setup_shikaku() -> void:
+	var anchors := {
+		Vector2i(1, 0): {"area": 6, "shape": ShikakuLogic.SHAPE_ABSENT},
+		Vector2i(0, 3): {"area": 6, "shape": ShikakuLogic.SHAPE_ABSENT},
+		Vector2i(4, 0): {"area": 4, "shape": ShikakuLogic.SHAPE_ABSENT},
+		Vector2i(4, 2): {"area": 6, "shape": ShikakuLogic.SHAPE_ABSENT},
+		Vector2i(3, 4): {"area": 3, "shape": ShikakuLogic.SHAPE_ABSENT},
+	}
+	var solution: Array[Rect2i] = [
+		Rect2i(0, 0, 3, 2),
+		Rect2i(0, 2, 2, 3),
+		Rect2i(3, 0, 2, 2),
+		Rect2i(2, 2, 3, 2),
+		Rect2i(2, 4, 3, 1),
+	]
+	var model := ShikakuLogic.new()
+	model.init_from_generated({
+		"width": 5,
+		"height": 5,
+		"anchors": anchors,
+		"solution": solution,
+	}, 1, ShikakuLogic.RULE_SET_STANDARD)
+	model.place_rectangle(0, 0, 3, 2)
+	model.place_rectangle(0, 2, 2, 3)
+
+	var board := ShikakuBoard.new()
+	_host.mount_board(board, model)
+	board.setup(5, 5, anchors)
+	board.add_rect(Rect2i(0, 0, 3, 2))
+	board.add_rect(Rect2i(0, 2, 2, 3))
+	board.rectangle_placed.connect(_on_shikaku_rect)
+	board.rectangle_tapped.connect(_on_shikaku_rect_tapped)
+
+	_host.steps = [
+		{
+			"rect": Rect2i(3, 0, 2, 2),
+			"instruction": "Drag a 2×2 square over the 4 in the top-right.",
+			"why": "Every rectangle must contain one number matching its area. The 6 below blocks a 1×4 strip — forcing 2×2!",
+			"nudge": "Drag across the pulsing 2×2 top-right corner to cover 4 squares around the 4.",
+		},
+		{
+			"rect": Rect2i(2, 2, 3, 2),
+			"instruction": "Drag a 3×2 rectangle covering the 6 in the middle-right.",
+			"why": "Going vertically would swallow the 3 below — so this 6 must stretch 3 wide by 2 tall!",
+			"nudge": "Drag from the pulsing top-left to bottom-right of the 3×2 outline around the 6.",
+		},
+		{
+			"rect": Rect2i(2, 4, 3, 1),
+			"instruction": "Drag across the final 3 squares along the bottom-right.",
+			"why": "Every square on the grid is now covered once by a rectangle matching its number!",
+			"nudge": "Drag across the last 3 pulsing squares at the bottom-right to finish.",
+		},
+	]
+	_host.set_copy(
+		"Every number owns a rectangle matching its exact area with zero gaps or overlaps! Tap any rectangle to erase it.",
+		"Drag from one corner to the opposite corner to draw a rectangle."
+	)
+
+
+func _on_shikaku_rect(rect: Rect2i) -> void:
+	if _host.is_completed or _host.step_index >= _host.steps.size():
+		return
+	var step := _host.steps[_host.step_index]
+	var expected: Rect2i = step["rect"]
+	var model := _host.active_logic as ShikakuLogic
+	var board := _host.active_board as ShikakuBoard
+	if rect == expected:
+		var res := model.place_rectangle(rect.position.x, rect.position.y, rect.size.x, rect.size.y)
+		if res.valid:
+			board.add_rect(rect)
+			var a := board.get_cell_screen_rect(rect.position.x, rect.position.y)
+			var b := board.get_cell_screen_rect(rect.end.x - 1, rect.end.y - 1)
+			_host.advance_step(a.merge(b).get_center())
+			return
+	# Explain why the dragged rectangle doesn't fit this move
+	for existing in model.placed_rects:
+		if existing.intersects(rect):
+			_host.show_nudge("Rectangles can't overlap — drag inside the pulsing open squares.")
+			return
+	var expected_area := expected.size.x * expected.size.y
+	var drawn_area := rect.size.x * rect.size.y
+	if drawn_area != expected_area:
+		_host.show_nudge("That covers %d square%s, but the clue needs %d — match the pulsing outline." % [
+			drawn_area, "" if drawn_area == 1 else "s", expected_area
+		])
+	else:
+		_host.show_nudge(str(step["nudge"]))
+
+
+func _on_shikaku_rect_tapped(_index: int) -> void:
+	if _host.is_completed or _host.step_index >= _host.steps.size():
+		return
+	_host.show_nudge("Keep the placed rectangles in place — drag inside the pulsing outline instead.")
+
+
+# ===========================================================================
+# 17. Eclipse Grid
+# ===========================================================================
+
+func _setup_eclipse_grid() -> void:
+	const P := EclipseGridLogic.PLUS
+	const M := EclipseGridLogic.MINUS
+	const E := EclipseGridLogic.EMPTY
+	const EQ := EclipseGridLogic.EQ
+	const NEQ := EclipseGridLogic.NEQ
+	var solution: Array[int] = [
+		P, P, M, P, M, M,
+		M, M, P, M, P, P,
+		P, M, P, P, M, M,
+		M, P, M, M, P, P,
+		P, M, M, P, P, M,
+		M, P, P, M, M, P,
+	]
+	var givens: Array[int] = []
+	givens.resize(36)
+	givens.fill(E)
+	for idx in [0, 1, 4, 5, 9, 14, 18, 19, 23, 25, 29, 30, 31, 35]:
+		givens[idx] = solution[idx]
+	var h_relations := {
+		Vector2i(2, 2): EQ,
+		Vector2i(4, 0): EQ,
+		Vector2i(0, 3): NEQ,
+	}
+	var v_relations := {
+		Vector2i(3, 1): NEQ,
+		Vector2i(1, 4): NEQ,
+	}
+	var model := EclipseGridLogic.new()
+	model.assistance_mode = EclipseGridLogic.ASSIST_FREE
+	model.init_new_game(6, 1, {
+		"givens": givens,
+		"solution": solution,
+		"h_relations": h_relations,
+		"v_relations": v_relations,
+	})
+	for i in 36:
+		if i != 2 and i != 3 and i != 15:
+			model.set_cell_direct(i, solution[i])
+
+	var board := EclipseGridBoard.new()
+	_host.mount_board(board, model)
+	board.setup(6, givens, model.cells, h_relations, v_relations)
+	board.cell_tapped.connect(_on_eclipse_tap)
+
+	_host.steps = [
+		{
+			"cell": 2,
+			"value": M,
+			"instruction": "Place a Moon next to the two Suns in Row 1.",
+			"why": "Never place three identical symbols in a row! Tap twice to cycle Blank → Sun → Moon.",
+			"nudge": "Tap the pulsing square in Row 1 twice to place a Moon.",
+		},
+		{
+			"cell": 15,
+			"value": P,
+			"instruction": "Place a Sun beside the = and ≠ clues in Row 3.",
+			"why": "= means neighbors must match (Sun = Sun) and ≠ means they must differ (Moon ≠ Sun) — both force a Sun!",
+			"nudge": "Tap the pulsing square beside the = badge once to place a Sun.",
+		},
+		{
+			"cell": 3,
+			"value": P,
+			"instruction": "Place the final Sun in Row 1 to balance the board.",
+			"why": "Every row and column needs equal Suns and Moons (3 each). Row 1 already has 3 Moons — so the last spot must be Sun!",
+			"nudge": "Tap the last pulsing empty square in Row 1 once to place a Sun.",
+		},
+	]
+	_host.set_copy(
+		"Balanced Suns and Moons in every row and column, zero three-in-a-rows, and every = / ≠ clue satisfied!",
+		"Tap a square to cycle Blank → Sun → Moon."
+	)
+
+
+func _on_eclipse_tap(index: int) -> void:
+	if _host.is_completed or _host.step_index >= _host.steps.size():
+		return
+	var step := _host.steps[_host.step_index]
+	var target := int(step["cell"])
+	var expected := int(step["value"])
+	var model := _host.active_logic as EclipseGridLogic
+	var board := _host.active_board as EclipseGridBoard
+	if index != target:
+		_host.show_nudge(str(step["nudge"]))
+		return
+	var res := model.cycle_cell(index)
+	board.update_cells(model.cells)
+	board.update_errors(model.get_error_cells())
+	board.update_error_relations(model.get_broken_relations())
+	if res.new_value == expected:
+		var center := board.get_cell_rect(index % 6, index / 6).get_center()
+		_host.advance_step(center)
+	elif res.new_value == EclipseGridLogic.PLUS and expected == EclipseGridLogic.MINUS:
+		_host.show_nudge("Three suns in a row isn't allowed — tap once more to switch it to a Moon!")
+	else:
+		_host.show_nudge(str(step["nudge"]))
+
+
+# ===========================================================================
+# 18. Number Path
+# ===========================================================================
+
+func _setup_number_path() -> void:
+	var checkpoints: Array[Dictionary] = [
+		{"x": 0, "y": 0, "n": 1},
+		{"x": 0, "y": 4, "n": 2},
+		{"x": 4, "y": 4, "n": 3},
+		{"x": 2, "y": 0, "n": 4},
+	]
+	var barriers: Array[Dictionary] = [
+		{"r": 0, "c": 1, "dir": NumberPathLogic.DIR_RIGHT},
+		{"r": 0, "c": 2, "dir": NumberPathLogic.DIR_DOWN},
+		{"r": 1, "c": 3, "dir": NumberPathLogic.DIR_RIGHT},
+		{"r": 3, "c": 3, "dir": NumberPathLogic.DIR_RIGHT},
+	]
+	var sol_coords: Array[Vector2i] = [
+		Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1), Vector2i(0, 2),
+		Vector2i(1, 2), Vector2i(2, 2), Vector2i(2, 1), Vector2i(3, 1), Vector2i(3, 2),
+		Vector2i(3, 3), Vector2i(2, 3), Vector2i(1, 3), Vector2i(0, 3), Vector2i(0, 4),
+		Vector2i(1, 4), Vector2i(2, 4), Vector2i(3, 4), Vector2i(4, 4),
+		Vector2i(4, 3), Vector2i(4, 2), Vector2i(4, 1), Vector2i(4, 0),
+		Vector2i(3, 0), Vector2i(2, 0),
+	]
+	var sol_dicts: Array[Dictionary] = []
+	for pt in sol_coords:
+		sol_dicts.append({"x": pt.x, "y": pt.y})
+
+	var model := NumberPathLogic.new()
+	model.init_new_game(5, 5, NumberPathLogic.TIER_EASY, 1, {
+		"checkpoints": checkpoints,
+		"barriers": barriers,
+		"solution_path": sol_dicts,
+	})
+	for i in range(1, 15):
+		model.try_extend(sol_coords[i])
+
+	var board := NumberPathBoard.new()
+	_host.mount_board(board, model)
+	board.setup(5, 5, checkpoints, barriers)
+	board.set_path(model.current_path)
+	board.path_drag_started.connect(_on_number_path_drag_started)
+	board.path_cell_entered.connect(_on_number_path_cell_entered)
+
+	_host.steps = [
+		{
+			"segment": [Vector2i(1, 4), Vector2i(2, 4), Vector2i(3, 4), Vector2i(4, 4)],
+			"instruction": "Drag right from 2 across the bottom row to 3.",
+			"why": "Connect checkpoints in strict order (1 → 2 → 3 → 4) by dragging along adjacent squares.",
+			"nudge": "Drag from 2 all the way right into 3 along the bottom row.",
+		},
+		{
+			"segment": [Vector2i(4, 3), Vector2i(4, 2), Vector2i(4, 1), Vector2i(4, 0)],
+			"instruction": "Drag straight up the right column to the top corner.",
+			"why": "Barriers seal off the left wall, and every single empty square on the grid must be visited once!",
+			"nudge": "Drag from 3 straight up the right edge to the top-right corner.",
+		},
+		{
+			"segment": [Vector2i(3, 0), Vector2i(2, 0)],
+			"instruction": "Drag left into 4 to finish the path.",
+			"why": "Walls block every other entrance to 4 — landing here visits all 25 squares and solves the puzzle!",
+			"nudge": "Drag left from the top-right corner into 4 to complete the path.",
+		},
+	]
+	_host.set_copy(
+		"All 25 squares visited in one continuous trail from 1 to 4! Drag backward along your trail anytime to erase.",
+		"Drag up, down, left, or right from the glowing path head."
+	)
+
+
+func _on_number_path_drag_started(cell: Vector2i) -> void:
+	if _host.is_completed or _host.step_index >= _host.steps.size():
+		return
+	var model := _host.active_logic as NumberPathLogic
+	if model == null or cell == model.get_head():
+		return
+	var next_cell := _number_path_next_expected(model, _host.steps[_host.step_index])
+	if cell == next_cell:
+		_on_number_path_cell_entered(cell)
+
+
+func _on_number_path_cell_entered(cell: Vector2i) -> void:
+	if _host.is_completed or _host.step_index >= _host.steps.size():
+		return
+	var model := _host.active_logic as NumberPathLogic
+	var board := _host.active_board as NumberPathBoard
+	if model == null or board == null:
+		return
+	var step := _host.steps[_host.step_index]
+	var head := model.get_head()
+	if cell == head:
+		return
+	var next_cell := _number_path_next_expected(model, step)
+	if cell == next_cell:
+		var res := model.try_extend(cell)
+		if res.accepted:
+			board.set_path(model.current_path)
+			var seg: Array = step["segment"]
+			if model.get_head() == seg[seg.size() - 1]:
+				_host.advance_step(board.get_cell_center(cell.x, cell.y))
+			else:
+				_host._update_status_strip()
+				_host.redraw_cue()
+			return
+	if model.has_barrier_between(head, cell):
+		_host.show_nudge("A barrier blocks that edge — drag along the open arrow instead.")
+	elif model.is_cell_in_path(cell):
+		_host.show_nudge("Your path can't cross itself — keep dragging forward along the pulsing arrow.")
+	else:
+		_host.show_nudge(str(step["nudge"]))
+
+
+static func _number_path_next_expected(model: NumberPathLogic, step: Dictionary) -> Vector2i:
+	var seg: Array = step["segment"]
+	for raw in seg:
+		var pt: Vector2i = raw
+		if not model.is_cell_in_path(pt):
+			return pt
+	return Vector2i(-1, -1)
+
+
+# ===========================================================================
+# 19. Blockudoku
+# ===========================================================================
+
+func _setup_blockudoku() -> void:
+	var model := BlockudokuLogic.new(false)
+	var board := BlockudokuBoard.new()
+
+	var tray_wrap := PanelContainer.new()
+	tray_wrap.name = "BlockudokuTrayWrap"
+	var tray_row := HBoxContainer.new()
+	tray_row.name = "BlockudokuTray"
+	tray_row.add_theme_constant_override("separation", 8)
+	tray_wrap.add_child(tray_row)
+
+	for i in BlockudokuLogic.BLOCKS_PER_SET:
+		var slot := Control.new()
+		slot.name = "TraySlot%d" % i
+		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var glass := ShaderMaterial.new()
+		glass.shader = BlockudokuBoard.GLASS
+		glass.set_shader_parameter("tray", true)
+		slot.material = glass
+		slot.draw.connect(_draw_blockudoku_slot.bind(slot, i))
+		slot.gui_input.connect(_on_blockudoku_slot_input.bind(slot, i))
+		tray_row.add_child(slot)
+		_blockudoku_slots.append(slot)
+
+	_host.mount_board_with_dock(board, tray_wrap, model, 0.185, 66.0, 104.0, 8.0)
+
+	# Pre-fill Row 4 (leaving a 5-cell gap for Moves 1 & 2) and top-left 3×3 box cradle (for Move 3)
+	var row4_cells: Array[Vector2i] = [Vector2i(0, 4), Vector2i(1, 4), Vector2i(2, 4), Vector2i(8, 4)]
+	var box0_cells: Array[Vector2i] = [
+		Vector2i(2, 0), Vector2i(2, 1), Vector2i(0, 2), Vector2i(1, 2), Vector2i(2, 2),
+	]
+	for pt in row4_cells:
+		model.board_grid[pt.y * BlockudokuLogic.GRID_SIZE + pt.x] = 1
+		board.grid[pt.y * BlockudokuBoard.GRID_SIZE + pt.x] = 1
+		board.cell_colors[pt.y * BlockudokuBoard.GRID_SIZE + pt.x] = BlockudokuBoard.PALETTE[0]
+	for pt in box0_cells:
+		model.board_grid[pt.y * BlockudokuLogic.GRID_SIZE + pt.x] = 1
+		board.grid[pt.y * BlockudokuBoard.GRID_SIZE + pt.x] = 1
+		board.cell_colors[pt.y * BlockudokuBoard.GRID_SIZE + pt.x] = BlockudokuBoard.PALETTE[4]
+	board.queue_redraw()
+
+	var shapes: Array[Array] = [
+		[Vector2i(0, 0), Vector2i(1, 0)],
+		[Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0)],
+		[Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)],
+	]
+	model.deal_blocks(shapes)
+	board.gui_input.connect(_on_blockudoku_board_input)
+
+	_host.steps = [
+		{
+			"slot": 0,
+			"pos": Vector2i(3, 4),
+			"instruction": "Place the 2-block bar into the middle row.",
+			"why": "Drag any piece from the tray onto open squares (or tap a piece, then tap the board) to set up clears.",
+			"nudge": "Drag the highlighted 2-block bar onto the pulsing squares in Row 5.",
+		},
+		{
+			"slot": 1,
+			"pos": Vector2i(5, 4),
+			"instruction": "Drop the 3-block bar to clear the full row!",
+			"why": "Filling every square across a row, column, or 3×3 box sweeps it away and scores big points.",
+			"nudge": "Drag the highlighted 3-block bar into the remaining gap in Row 5 to clear the line.",
+		},
+		{
+			"slot": 2,
+			"pos": Vector2i(0, 0),
+			"instruction": "Fit the 2×2 square into the top-left 3×3 box for a Combo!",
+			"why": "Clearing on back-to-back turns builds a Combo bonus (+20 pts!) and clears room for the next tray of pieces.",
+			"nudge": "Drag the 2×2 square into the pulsing top-left 3×3 box to trigger a Combo ×2 clear.",
+		},
+	]
+	_host.set_copy(
+		"Line clear, 3×3 box clear, and a Combo ×2 bonus! Place all three tray pieces to deal a fresh set — keep space open!",
+		"Drag a piece onto the board, or tap a piece then tap the board."
+	)
+	_style_blockudoku_dock()
+
+
+func _style_blockudoku_dock() -> void:
+	var dock := _host.board_dock as PanelContainer
+	if dock == null or not is_instance_valid(dock):
+		return
+	var bg := MenuStyle.background().clamp()
+	var ink := MicroTutorial._ensure_contrast(MenuStyle.ink(), bg, 4.5)
+	var fill := Color(ink, 0.06) if AppTheme.is_dark else Color(bg.darkened(0.05), 1.0)
+	var box := MenuStyle.panel(fill, 14, Color(ink, 0.18))
+	box.content_margin_left = 8
+	box.content_margin_right = 8
+	box.content_margin_top = 4
+	box.content_margin_bottom = 4
+	dock.add_theme_stylebox_override("panel", box)
+	for slot in _blockudoku_slots:
+		if is_instance_valid(slot):
+			slot.queue_redraw()
+
+
+func _draw_blockudoku_slot(panel: Control, index: int) -> void:
+	var model := _host.active_logic as BlockudokuLogic
+	if model == null or index >= model.available_blocks.size() or model.available_blocks[index].is_empty():
+		return
+	var shape: Array = model.available_blocks[index]
+	var bounds := Vector2(BlockudokuShapes.get_bounds(shape))
+	var color := BlockudokuBoard.tile_color(BlockudokuShapes.get_shape_color(shape))
+	var available := (panel.size - Vector2.ONE * 10.0) / bounds
+	var side := minf(28.0, minf(available.x, available.y))
+	if side < 4.0:
+		return
+	var offset := (panel.size - bounds * side) * 0.5
+	var tiles := PackedColorArray()
+	tiles.resize(BlockudokuBoard.GRID_SIZE * BlockudokuBoard.GRID_SIZE)
+	tiles.fill(Color.TRANSPARENT)
+	for cell: Vector2i in shape:
+		tiles[cell.y * BlockudokuBoard.GRID_SIZE + cell.x] = color
+	var glass := panel.material as ShaderMaterial
+	glass.set_shader_parameter("dimensions", bounds)
+	glass.set_shader_parameter("tiles", tiles)
+	panel.draw_rect(Rect2(offset, bounds * side), Color.WHITE)
+
+
+func _on_blockudoku_slot_input(event: InputEvent, panel: Control, index: int) -> void:
+	if _host.is_completed or _host.step_index >= _host.steps.size():
+		return
+	var model := _host.active_logic as BlockudokuLogic
+	var board := _host.active_board as BlockudokuBoard
+	if model == null or board == null or index >= model.available_blocks.size() or model.available_blocks[index].is_empty():
+		return
+	if event is InputEventMouseButton and event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if (event is InputEventScreenTouch or event is InputEventScreenDrag) and event.index != 0:
+		return
+
+	if event is InputEventMouseButton or event is InputEventScreenTouch:
+		var screen_pos: Vector2 = panel.get_global_transform() * event.position
+		if event.pressed and not _blockudoku_dragging:
+			_blockudoku_dragging = true
+			_blockudoku_drag_slot = index
+			_blockudoku_drag_start = screen_pos
+			_blockudoku_drag_moved = false
+			DragEffect.suppress()
+			FeedbackManager.play_select()
+			panel.accept_event()
+		elif not event.pressed and _blockudoku_dragging and _blockudoku_drag_slot == index:
+			_blockudoku_dragging = false
+			_blockudoku_drag_slot = -1
+			DragEffect.unsuppress()
+			board.clear_preview()
+			if _blockudoku_drag_moved:
+				var shape: Array = model.available_blocks[index]
+				var grid_pos := _blockudoku_grid_pos(board, screen_pos, shape)
+				_try_blockudoku_place(index, grid_pos)
+			else:
+				var expected_slot := int(_host.steps[_host.step_index]["slot"])
+				if index == expected_slot:
+					_blockudoku_selected = -1 if _blockudoku_selected == index else index
+					_host.redraw_cue()
+				else:
+					_host.show_nudge("Use the highlighted piece in the tray for this move.")
+			panel.accept_event()
+	elif _blockudoku_dragging and _blockudoku_drag_slot == index \
+			and (event is InputEventMouseMotion or event is InputEventScreenDrag):
+		var screen_pos: Vector2 = panel.get_global_transform() * event.position
+		if not _blockudoku_drag_moved and screen_pos.distance_to(_blockudoku_drag_start) >= 10.0:
+			_blockudoku_drag_moved = true
+		var shape: Array = model.available_blocks[index]
+		var grid_pos := _blockudoku_grid_pos(board, screen_pos, shape)
+		board.show_preview(shape, grid_pos.x, grid_pos.y)
+		panel.accept_event()
+
+
+func _on_blockudoku_board_input(event: InputEvent) -> void:
+	if _host.is_completed or _host.step_index >= _host.steps.size() or _blockudoku_selected < 0:
+		return
+	var pos := Vector2.ZERO
+	var fired := false
+	if event is InputEventScreenTouch and event.pressed:
+		pos = event.position
+		fired = true
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		pos = event.position
+		fired = true
+	if not fired:
+		return
+	var board := _host.active_board as BlockudokuBoard
+	var model := _host.active_logic as BlockudokuLogic
+	if board == null or model == null or not board.grid_rect().has_point(pos):
+		return
+	var tapped_cell := board.screen_to_grid(pos)
+	var step := _host.steps[_host.step_index]
+	var expected_slot := int(step["slot"])
+	var expected_pos: Vector2i = step["pos"]
+	if _blockudoku_selected == expected_slot:
+		var shape: Array = model.available_blocks[expected_slot]
+		for offset: Vector2i in shape:
+			if expected_pos + offset == tapped_cell:
+				_try_blockudoku_place(expected_slot, expected_pos)
+				board.accept_event()
+				return
+	_try_blockudoku_place(_blockudoku_selected, tapped_cell)
+	board.accept_event()
+
+
+func _try_blockudoku_place(slot: int, grid_pos: Vector2i) -> void:
+	if _host.is_completed or _host.step_index >= _host.steps.size():
+		return
+	var model := _host.active_logic as BlockudokuLogic
+	var board := _host.active_board as BlockudokuBoard
+	if model == null or board == null:
+		return
+	var step := _host.steps[_host.step_index]
+	var expected_slot := int(step["slot"])
+	var expected_pos: Vector2i = step["pos"]
+	if slot != expected_slot:
+		_host.show_nudge("Use the highlighted piece in the tray for this move.")
+		return
+	var shape: Array = model.available_blocks[slot]
+	if shape.is_empty():
+		return
+	if grid_pos == expected_pos:
+		var block_color := BlockudokuShapes.get_shape_color(shape)
+		var res := model.try_place(slot, grid_pos, board.get_state())
+		if res.valid:
+			board.place_block(shape, grid_pos.x, grid_pos.y, block_color)
+			board.check_and_clear(not _host.animations_enabled())
+			_blockudoku_selected = -1
+			for s in _blockudoku_slots:
+				if is_instance_valid(s):
+					s.queue_redraw()
+			var footprint := _blockudoku_footprint_rect(board, shape, grid_pos)
+			_host.advance_step(footprint.get_center())
+			return
+	if not model.can_place(shape, grid_pos.x, grid_pos.y):
+		_host.show_nudge("Pieces can't overlap filled squares or hang off the edge — drop onto the pulsing squares.")
+	else:
+		_host.show_nudge(str(step["nudge"]))
+
+
+static func _blockudoku_grid_pos(board: BlockudokuBoard, screen_pos: Vector2, shape: Array) -> Vector2i:
+	var local_pos := board.get_global_transform().affine_inverse() * screen_pos
+	var side := board._get_cell_size()
+	if side <= 0.0:
+		return Vector2i(-1, -1)
+	var bounds := Vector2(BlockudokuShapes.get_bounds(shape))
+	var grid_f := (local_pos - board._get_grid_origin()) / side - bounds * 0.5
+	return Vector2i(roundi(grid_f.x), roundi(grid_f.y))
+
+
+static func _blockudoku_footprint_rect(board: BlockudokuBoard, shape: Array, grid_pos: Vector2i) -> Rect2:
+	var first: Vector2i = grid_pos + (shape[0] as Vector2i)
+	var merged := board.get_cell_screen_rect(first.x, first.y)
+	for raw in shape:
+		var pt := grid_pos + (raw as Vector2i)
+		merged = merged.merge(board.get_cell_screen_rect(pt.x, pt.y))
+	return merged
+
+
+# ===========================================================================
 # Shared & Game-Specific Target Cue Overlays
 # ===========================================================================
 
@@ -1692,3 +2528,123 @@ func _draw_domino_cue(step: Dictionary, pulse: float, cue_color: Color, backing:
 	else:
 		_host.draw_domino_target_frame(dst.grow(-1.0), side, cue_color, backing, 3.2 + 1.4 * pulse)
 		_host.draw_domino_target_frame(dst.grow(3.0 + 3.5 * pulse), side, Color(cue_color, 0.68 - 0.38 * pulse), Color.TRANSPARENT, 2.0)
+
+
+func _rect_in_overlay(ctrl: Control) -> Rect2:
+	var inv := _host.cue_overlay().get_global_transform().affine_inverse()
+	var g := ctrl.get_global_rect()
+	var p0 := inv * g.position
+	var p1 := inv * g.end
+	return Rect2(p0, p1 - p0)
+
+
+func _draw_sudoku_cue(step: Dictionary, pulse: float, cue_color: Color, backing: Color) -> void:
+	var board := _host.active_board as SudokuBoard
+	if board == null or board.grid_rect().size.x < 10.0:
+		return
+	var idx := int(step["cell"])
+	var digit := int(step["digit"])
+	_draw_cell_target(board.get_cell_rect(idx), pulse, cue_color, backing)
+	if digit >= 1 and digit <= _sudoku_buttons.size():
+		var btn := _sudoku_buttons[digit - 1]
+		if is_instance_valid(btn) and btn.size.x >= 10.0:
+			_host.draw_rounded_cue_box(_rect_in_overlay(btn).grow(-1.0), 12, cue_color, backing, 2.6 + 1.2 * pulse)
+
+
+func _draw_shikaku_cue(step: Dictionary, pulse: float, cue_color: Color, backing: Color) -> void:
+	var board := _host.active_board as ShikakuBoard
+	if board == null or board.grid_rect().size.x < 10.0:
+		return
+	var rect: Rect2i = step["rect"]
+	var a := board.get_cell_screen_rect(rect.position.x, rect.position.y)
+	var b := board.get_cell_screen_rect(rect.end.x - 1, rect.end.y - 1)
+	var bounds := a.merge(b)
+	var side := a.size.x
+	_host.draw_rounded_cue_box(bounds.grow(-side * 0.05), maxi(6, roundi(side * 0.16)), cue_color, backing, 2.8 + 1.4 * pulse)
+	if _host.animations_enabled():
+		_host.draw_rounded_cue_box(bounds.grow(2.0 + 4.0 * pulse), maxi(8, roundi(side * 0.18)),
+				Color(cue_color, 0.72 - 0.42 * pulse), Color.TRANSPARENT, 2.0)
+	var start := a.get_center()
+	var end := b.get_center()
+	var dir := (end - start).normalized()
+	if start.distance_to(end) > side * 0.5:
+		var arrow_start := start + dir * side * 0.18
+		var arrow_end := end - dir * side * 0.18
+		_host.draw_directional_arrow(arrow_start, arrow_end, cue_color, backing, maxf(2.8, side * 0.05), maxf(8.0, side * 0.14))
+
+
+func _draw_eclipse_grid_cue(step: Dictionary, pulse: float, cue_color: Color, backing: Color) -> void:
+	var board := _host.active_board as EclipseGridBoard
+	if board == null or board.grid_size <= 0 or board.grid_rect().size.x < 10.0:
+		return
+	var idx := int(step["cell"])
+	var rect := board.get_cell_rect(idx % board.grid_size, idx / board.grid_size)
+	var side := minf(rect.size.x, rect.size.y)
+	var center := rect.get_center()
+	# Keep clear of circular = / ≠ badges that extend 0.24 * side inward from cell edges.
+	var r := side * 0.24
+	var ov := _host.cue_overlay()
+	ov.draw_arc(center, r, 0.0, TAU, 36, backing, 5.2 + 1.0 * pulse, true)
+	ov.draw_arc(center, r, 0.0, TAU, 36, cue_color, 3.0 + 1.0 * pulse, true)
+	if _host.animations_enabled():
+		ov.draw_arc(center, r + 3.0 + 3.5 * pulse, 0.0, TAU, 36, Color(cue_color, 0.72 - 0.42 * pulse), 2.0, true)
+
+
+func _draw_number_path_cue(step: Dictionary, pulse: float, cue_color: Color, backing: Color) -> void:
+	var board := _host.active_board as NumberPathBoard
+	var model := _host.active_logic as NumberPathLogic
+	if board == null or model == null or board.grid_rect().size.x < 10.0:
+		return
+	var seg: Array = step["segment"]
+	if seg.is_empty():
+		return
+	var head := model.get_head()
+	var dest: Vector2i = seg[seg.size() - 1]
+	var side := board._get_cell_size()
+	var dest_center := board.get_cell_center(dest.x, dest.y)
+	var dest_rect := Rect2(dest_center - Vector2.ONE * side * 0.5, Vector2.ONE * side)
+	_draw_cell_target(dest_rect, pulse, cue_color, backing)
+	var start := board.get_cell_center(head.x, head.y)
+	var dir := (dest_center - start).normalized()
+	if start.distance_to(dest_center) > side * 0.45:
+		var arrow_start := start + dir * side * 0.34
+		var arrow_end := dest_center - dir * side * 0.34
+		_host.draw_directional_arrow(arrow_start, arrow_end, cue_color, backing, maxf(3.0, side * 0.055), maxf(8.5, side * 0.15))
+		if _host.animations_enabled():
+			var t := fmod(_host.pulse_phase() / TAU, 1.0)
+			var spark := arrow_start.lerp(arrow_end, t)
+			var ov := _host.cue_overlay()
+			ov.draw_circle(spark, maxf(4.0, side * 0.07), backing, true, -1, true)
+			ov.draw_circle(spark, maxf(2.8, side * 0.048), cue_color, true, -1, true)
+
+
+func _draw_blockudoku_cue(step: Dictionary, pulse: float, cue_color: Color, backing: Color) -> void:
+	var board := _host.active_board as BlockudokuBoard
+	var model := _host.active_logic as BlockudokuLogic
+	if board == null or model == null or board.grid_rect().size.x < 10.0:
+		return
+	var slot_idx := int(step["slot"])
+	var pos: Vector2i = step["pos"]
+	if slot_idx < 0 or slot_idx >= model.available_blocks.size():
+		return
+	var shape: Array = model.available_blocks[slot_idx]
+	if shape.is_empty():
+		return
+	var dst := _blockudoku_footprint_rect(board, shape, pos)
+	var side := board._get_cell_size()
+	var selected_here := _blockudoku_selected == slot_idx
+	if slot_idx < _blockudoku_slots.size() and is_instance_valid(_blockudoku_slots[slot_idx]):
+		var dock_rect := _rect_in_overlay(_blockudoku_slots[slot_idx])
+		if dock_rect.size.x >= 10.0:
+			var dock_width := 3.0 + 1.2 * pulse if not selected_here else 2.2
+			_host.draw_rounded_cue_box(dock_rect.grow(-2.0), 10, cue_color, backing, dock_width)
+			if not selected_here:
+				var start := Vector2(dock_rect.get_center().x, dock_rect.position.y - 2.0)
+				var end := Vector2(dst.get_center().x, dst.end.y + 4.0)
+				if start.distance_to(end) > 20.0:
+					_host.draw_directional_arrow(start, end, cue_color, backing, 2.8, 9.0)
+	_host.draw_rounded_cue_box(dst.grow(-side * 0.04), maxi(5, roundi(side * 0.18)), cue_color, backing,
+			3.0 + 1.4 * pulse if selected_here else 2.6 + 0.8 * pulse)
+	if _host.animations_enabled():
+		_host.draw_rounded_cue_box(dst.grow(2.0 + 3.5 * pulse), maxi(7, roundi(side * 0.2)),
+				Color(cue_color, 0.7 - 0.4 * pulse), Color.TRANSPARENT, 2.0)

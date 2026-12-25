@@ -59,11 +59,27 @@ func launch(params: LaunchParams) -> void:
 
 func start_new_game(count: int, preset_seed := -1) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
 	if count != 0 and not Logic.in_range(count, Logic.MIN_SAVED_TILES, Logic.MAX_TILES):
 		push_warning("Domino Weave: unknown tray size %d, using %d" % [count, Logic.MIN_TILES])
 	if not Logic.in_range(count, Logic.MIN_TILES, Logic.MAX_TILES):
 		count = Logic.MIN_TILES
-	var first_seed := preset_seed if preset_seed >= 0 else _create_session_seed()
+	logic = null
+	_refresh()
+
+	if preset_seed < 0:
+		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), count))
+		if not cached.is_empty() and cached.get("result") is Dictionary:
+			var data := cached["result"] as Dictionary
+			if data.get("model") is DominoWeaveLogic:
+				if not data.has("seed"):
+					data = {"model": data["model"], "seed": int(cached["seed"])}
+				_on_generated(data)
+				return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+
+	var first_seed := preset_seed if preset_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	_generator.animate_label(self, status, "Weaving tiles")
 	_generator.start(_build.bind(count, first_seed), _on_generated)
 
@@ -186,15 +202,17 @@ func _after_move(slot: int, event_type: String) -> void:
 		return
 	if hinted:
 		%Layout.set_status(logic.hint_text, "text_secondary")
+		_sound.play_cue(&"hint")
 		_haptic.vibrate_medium()
 	elif logic.has_conflict:
+		_sound.play_error()
 		_haptic.vibrate_error()
-	else:
-		_haptic.vibrate_light()
-	if pair == Logic.IN_TRAY:
+	elif pair == Logic.IN_TRAY:
 		_sound.play_erase()
+		_haptic.vibrate_light()
 	else:
 		_sound.play_place()
+		_haptic.vibrate_light()
 	_save_current_state()
 
 
@@ -268,7 +286,19 @@ func _handle_win() -> void:
 			"elapsed_time": elapsed_time, "hints_used": logic.hints_used})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, DominoWeaveBoard.MINT, grid.size.x)
+	_warm_next_puzzle(n)
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
+
+
+func _warm_next_puzzle(count: int) -> void:
+	if not Logic.in_range(count, Logic.MIN_TILES, Logic.MAX_TILES):
+		count = Logic.MIN_TILES
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), count),
+		next_seed,
+		_build.bind(count, next_seed)
+	)
 
 
 func _show_win_dialog() -> void:

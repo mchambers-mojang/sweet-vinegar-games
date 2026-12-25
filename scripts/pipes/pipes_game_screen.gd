@@ -4,6 +4,7 @@ var logic: PipesLogic
 var is_paused := false
 var _generator := AsyncPuzzleGenerator.new()
 var _generation_seed := 0
+var _rule_set := PipesPuzzle.RULE_CLASSIC
 var _last_hint_message := ""
 
 @onready var board: PipesBoard = %PipesBoard
@@ -22,6 +23,11 @@ func _get_game_id() -> String:
 
 func _get_scene_path() -> String:
 	return Scenes.PIPES_GAME
+
+
+func _get_help_topic() -> String:
+	var rs := logic.puzzle.rule_set if logic != null else _rule_set
+	return "pipes_torus" if rs == PipesPuzzle.RULE_TORUS else "pipes"
 
 
 func _is_initialized() -> bool:
@@ -55,19 +61,38 @@ func _on_game_screen_ready() -> void:
 
 
 func launch(params: LaunchParams) -> void:
-	start_new_game(params.option_value)
+	start_new_game(params.option_value, -1, params.rule_set)
 
 
-func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
+func start_new_game(
+	grid_size: int,
+	forced_seed: int = -1,
+	rule_set: int = PipesPuzzle.RULE_CLASSIC
+) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
 	_last_hint_message = ""
 	var n := grid_size if grid_size in PipesPuzzle.SIZES else 4
-	_generation_seed = forced_seed if forced_seed >= 0 else _create_session_seed()
+	var rs := PipesPuzzle.RULE_TORUS if rule_set == PipesPuzzle.RULE_TORUS else PipesPuzzle.RULE_CLASSIC
+	_rule_set = rs
+	logic = null
+	_refresh_controls()
+	if forced_seed < 0:
+		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), n, rs))
+		if not cached.is_empty() and cached.get("result") is PipesPuzzle:
+			var cached_puzzle := cached["result"] as PipesPuzzle
+			if cached_puzzle.size == n and cached_puzzle.rule_set == rs:
+				_generation_seed = int(cached["seed"])
+				_on_generated(cached_puzzle)
+				return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+	_generation_seed = forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	var puzzle_seed := _generation_seed
 	_generator.animate_label(self, status)
 	_generator.start(
 		func(cancelled: Callable) -> PipesPuzzle:
-			return PipesGenerator.generate(n, puzzle_seed, cancelled),
+			return PipesGenerator.generate(n, puzzle_seed, cancelled, rs),
 		_on_generated
 	)
 
@@ -76,6 +101,7 @@ func _on_generated(puzzle: PipesPuzzle) -> void:
 	if puzzle == null:
 		%Layout.set_status("Could not build this puzzle. Return to the menu to try again.", "text_error")
 		return
+	_rule_set = puzzle.rule_set
 	logic = PipesLogic.new(puzzle)
 	begin_session({}, _generation_seed)
 
@@ -85,6 +111,7 @@ func resume_game(data: Dictionary) -> void:
 	_last_hint_message = ""
 	logic = PipesLogic.from_save(data)
 	if logic != null:
+		_rule_set = logic.puzzle.rule_set
 		begin_session(data)
 
 
@@ -104,7 +131,8 @@ func _setup_game(saved_data: Dictionary) -> void:
 	if saved_data.is_empty():
 		random_seed = _generation_seed
 	var n := logic.puzzle.size
-	%Title.text = "Pipes  ·  %d×%d" % [n, n]
+	_rule_set = logic.puzzle.rule_set
+	%Title.text = ("Pipes Torus  ·  %d×%d" if logic.puzzle.is_torus() else "Pipes  ·  %d×%d") % [n, n]
 	board.setup(logic)
 	_refresh_controls()
 
@@ -118,15 +146,17 @@ func _get_settings_snapshot() -> Dictionary:
 
 
 func _get_analytics_params() -> Dictionary:
-	return {"game": "pipes", "size": logic.puzzle.size}
+	var rs := logic.puzzle.rule_set if logic != null else _rule_set
+	return {"game": "pipes", "size": logic.puzzle.size, "rule_set": rs}
 
 
 func _get_crash_state() -> Dictionary:
 	if logic == null:
-		return {"game": "pipes"}
+		return {"game": "pipes", "rule_set": _rule_set}
 	return {
 		"game": "pipes",
 		"size": logic.puzzle.size,
+		"rule_set": logic.puzzle.rule_set,
 		"elapsed_time": elapsed_time,
 		"powered": logic.powered_count,
 		"locked": logic.locked_count,
@@ -137,7 +167,8 @@ func _get_crash_state() -> Dictionary:
 
 func _increment_stats() -> void:
 	_stats.increment_counter("pipes", "games_started")
-	_stats.increment_counter("pipes", "started_s%d" % logic.puzzle.size)
+	var stat_key := ("started_torus_s%d" if logic.puzzle.is_torus() else "started_s%d") % logic.puzzle.size
+	_stats.increment_counter("pipes", stat_key)
 
 
 func _on_tool_changed() -> void:
@@ -225,7 +256,7 @@ func _after_move(res: Dictionary, event_type: String) -> void:
 		match str(res.get("action", "")):
 			"lock": _sound.play_pencil()
 			"unlock", "undo": _sound.play_erase()
-			_: _sound.play_place()
+			_: _sound.play_cue(&"electric")
 	_save_current_state()
 
 
@@ -258,6 +289,8 @@ func _refresh_controls() -> void:
 		%Layout.set_status("Closed loop detected — rotate a marked conduit to break it.", "text_error")
 	elif lock_button.button_pressed:
 		%Layout.set_status("Tap any tile to lock or unlock its orientation.")
+	elif logic.puzzle.is_torus():
+		%Layout.set_status("Tap a conduit to rotate 90° clockwise. Edges wrap around — no leaks or loops.")
 	else:
 		%Layout.set_status("Tap a conduit to rotate 90° clockwise. Connect all tiles without loops.")
 
@@ -286,38 +319,64 @@ func _exit_tree() -> void:
 
 func _handle_win() -> void:
 	var n := logic.puzzle.size
-	var result := {"size": n, "hints_used": logic.hints_used}
-	complete_session("win", logic.powered_count, result, str(n), elapsed_time)
+	var rs := logic.puzzle.rule_set
+	var is_torus := logic.puzzle.is_torus()
+	var lb_mode := ("torus_%d" if is_torus else "%d") % n
+	var stat_suffix := ("torus_s%d" if is_torus else "s%d") % n
+	var result := {"size": n, "rule_set": rs, "hints_used": logic.hints_used}
+	complete_session("win", logic.powered_count, result, lb_mode, elapsed_time)
 	var extra: Array[String] = []
 	if logic.hints_used == 0:
 		extra.append("unassisted_wins")
 	var best := record_timed_win(
-		"best_s%d" % n,
-		"completed_s%d" % n,
-		{"type": "completion", "size": n, "time": elapsed_time, "hints_used": logic.hints_used},
+		"best_" + stat_suffix,
+		"completed_" + stat_suffix,
+		{
+			"type": "completion",
+			"size": n,
+			"rule_set": rs,
+			"time": elapsed_time,
+			"hints_used": logic.hints_used,
+		},
 		extra
 	)
 	_analytics.log_event("game_over", {
 		"game": "pipes",
 		"won": true,
 		"size": n,
+		"rule_set": rs,
 		"elapsed_time": elapsed_time,
 		"hints_used": logic.hints_used,
 	})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, PipesBoard.WIN_ACCENT, grid.size.x * 0.65)
+	_warm_next_puzzle(n, rs)
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
+
+
+func _warm_next_puzzle(n: int, rs: int) -> void:
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), n, rs),
+		next_seed,
+		func(cancelled: Callable) -> PipesPuzzle:
+			return PipesGenerator.generate(n, next_seed, cancelled, rs)
+	)
 
 
 func _show_win_dialog() -> void:
 	if not is_inside_tree():
 		return
 	var n := logic.puzzle.size
-	var body := "%d×%d powered in %s\nHints used: %d" % [
+	var rs := logic.puzzle.rule_set
+	var is_torus := logic.puzzle.is_torus()
+	var title_text := "Torus Circuit Complete!" if is_torus else "Circuit Complete!"
+	var body := "%s%d×%d powered in %s\nHints used: %d" % [
+		"Torus " if is_torus else "",
 		n, n, TimeFormat.format_time(elapsed_time, true), logic.hints_used,
 	]
-	show_completion_dialog("Circuit Complete!", body, Scenes.PIPES_MENU, func() -> void:
+	show_completion_dialog(title_text, body, Scenes.PIPES_MENU, func() -> void:
 		SceneTransition.navigate(Scenes.PIPES_GAME, func(scene: Node) -> void:
-			scene.start_new_game(n)
+			scene.start_new_game(n, -1, rs)
 		)
 	)

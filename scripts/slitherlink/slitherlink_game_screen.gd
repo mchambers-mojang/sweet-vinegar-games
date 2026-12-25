@@ -9,3 +9,7 @@ func _init() -> void:
 
 func _generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> DeductionPuzzle:
 	return SlitherlinkGenerator.generate(tier, puzzle_seed, cancel_check)
+
+
+func _get_prefetch_generator() -> Callable:
+	return SlitherlinkGenerator.generate

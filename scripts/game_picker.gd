@@ -9,11 +9,15 @@ const HubResumeDrawerScript := preload("res://scripts/menu/resume_drawer.gd")
 const THREE_COLUMN_WIDTH := 520
 const FOUR_COLUMN_WIDTH := 840
 
+static var _last_surprise_id: String = ""
+
 @onready var title_label: Label = %TitleLabel
 @onready var subtitle_label: Label = %SubtitleLabel
 @onready var game_buttons_container: GridContainer = %GameButtonsContainer
 @onready var game_scroll: ScrollContainer = %GameScroll
 @onready var games_button: Button = %Footer/GamesButton
+@onready var stats_button: Button = %Footer/StatsButton
+@onready var surprise_button: Button = %SurpriseButton
 @onready var settings_button: Button = %SettingsButton
 @onready var replays_button: Button = %Footer/ReplaysButton
 @onready var achievements_button: Button = %Footer/AchievementsButton
@@ -60,6 +64,7 @@ func _ready() -> void:
 	_layout_gallery()
 	_size_cards()
 
+	surprise_button.pressed.connect(_on_surprise_pressed)
 	settings_button.pressed.connect(func() -> void:
 		var SettingsScreen := load("res://scripts/settings_screen.gd")
 		SettingsScreen.return_scene = Scenes.GAME_PICKER
@@ -308,12 +313,57 @@ func _apply_theme() -> void:
 	%ScrollCue.modulate = style.bg_color
 	title_label.add_theme_color_override("font_color", MenuStyle.ink())
 	subtitle_label.add_theme_color_override("font_color", MenuStyle.accent())
+	MenuStyle.circle(surprise_button)
 	MenuStyle.circle(settings_button)
 	if resume_drawer:
 		resume_drawer.apply_theme()
 	for card in _game_buttons.values():
 		if card is GameCard and (card as GameCard).in_progress:
 			(card as GameCard).queue_redraw()
+
+
+func _eligible_surprise_entries() -> Array[GameEntry]:
+	var eligible: Array[GameEntry] = []
+	for entry: GameEntry in GameRegistry.ENTRIES:
+		if entry == null:
+			continue
+		var btn := _game_buttons.get(entry.id) as Button
+		if btn == null or not btn.visible:
+			continue
+		if entry.menu_scene_path.is_empty() or not ResourceLoader.exists(entry.menu_scene_path):
+			continue
+		eligible.append(entry)
+	return eligible
+
+
+func pick_surprise_entry(rng: RandomNumberGenerator = null) -> GameEntry:
+	var eligible := _eligible_surprise_entries()
+	if eligible.is_empty():
+		return null
+	var pool: Array[GameEntry] = eligible
+	if eligible.size() >= 2 and not _last_surprise_id.is_empty():
+		var filtered: Array[GameEntry] = []
+		for entry: GameEntry in eligible:
+			if entry.id != _last_surprise_id:
+				filtered.append(entry)
+		if not filtered.is_empty():
+			pool = filtered
+	var picker_rng := rng
+	if picker_rng == null:
+		picker_rng = RandomNumberGenerator.new()
+		picker_rng.randomize()
+	var picked := pool[picker_rng.randi_range(0, pool.size() - 1)]
+	_last_surprise_id = picked.id
+	return picked
+
+
+func _on_surprise_pressed() -> void:
+	if SceneTransition.is_transitioning:
+		return
+	var entry := pick_surprise_entry()
+	if entry == null:
+		return
+	SceneTransition.navigate(entry.menu_scene_path)
 
 
 func _on_title_gui_input(event: InputEvent) -> void:

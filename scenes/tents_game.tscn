@@ -26,7 +26,7 @@ layout_mode = 2
 script = ExtResource("3")
 
 [node name="FirstTool" parent="MarginContainer/Layout/Deck/Tools" index=0]
-text = "Play"
+text = "Tent"
 icon = ExtResource("5")
 
 [node name="SecondTool" parent="MarginContainer/Layout/Deck/Tools" index=1]

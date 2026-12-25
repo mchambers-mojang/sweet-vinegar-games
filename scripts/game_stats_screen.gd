@@ -14,6 +14,7 @@ const _TimeHistoryGraph := preload("res://scripts/ui/time_history_graph.gd")
 
 var _stats: Object
 var _section: VBoxContainer
+var return_scene: String = ""
 
 
 func _init(p_stats: Object = null) -> void:
@@ -195,7 +196,7 @@ func _get_filtered_time_history(filter_fn: Callable) -> Array:
 # --- Actions ---
 
 func _on_back_pressed() -> void:
-	SceneTransition.navigate(_get_menu_scene_path())
+	SceneTransition.navigate(return_scene if not return_scene.is_empty() else _get_menu_scene_path())
 
 
 func _on_reset_pressed() -> void:

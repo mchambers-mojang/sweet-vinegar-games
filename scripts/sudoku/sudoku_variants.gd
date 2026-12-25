@@ -17,6 +17,38 @@ const EXTRA_MASK := X | THERMO | KROPKI
 const LABELS := {ANTI_KNIGHT: "Anti-Knight", ANTI_KING: "Anti-King", X: "X", THERMO: "Thermo", KROPKI: "Kropki"}
 
 
+static func prefetch_key(difficulty: int, rule_set: int) -> String:
+	var eff_diff := 0 if rule_set == MINI else difficulty
+	return PuzzlePrefetchCache.make_key("sudoku", eff_diff, rule_set)
+
+
+static func generate_for_mode(
+		difficulty: int,
+		rule_set: int,
+		gen_seed: int,
+		cancel_check: Callable = Callable()
+) -> Dictionary:
+	if rule_set == KILLER:
+		var result: Dictionary = KillerSudokuGenerator.new().generate(difficulty, gen_seed, cancel_check)
+		if result.is_empty():
+			return {}
+		return {
+			"puzzle": result.get("puzzle", []),
+			"solution": result.get("solution", []),
+			"cages": result.get("cages", []),
+			"difficulty": result.get("difficulty", difficulty),
+			"random_seed": gen_seed,
+		}
+	if rule_set >= X:
+		return SudokuVariantGenerator.new().generate_variant(difficulty, gen_seed, rule_set, cancel_check)
+	var mode_spec := SudokuGridSpec.MINI_6X6 if rule_set == MINI else SudokuGridSpec.STANDARD_9X9
+	var mode_diff := 0 if rule_set == MINI else difficulty
+	var mode_constraints: Array[SudokuConstraint] = []
+	if rule_set in [ANTI_KNIGHT, ANTI_KING]:
+		mode_constraints = constraints(rule_set, {})
+	return SudokuGenerator.new().generate(mode_diff, gen_seed, mode_constraints, mode_spec, cancel_check)
+
+
 static func supported(rules: int) -> bool:
 	if rules >= STANDARD and rules <= MINI:
 		return true

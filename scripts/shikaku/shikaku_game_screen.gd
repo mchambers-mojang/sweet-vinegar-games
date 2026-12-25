@@ -20,6 +20,7 @@ const CHEAT_INTERVAL := 0.3
 # Background generation state
 ## Pre-generated puzzle data stored by the generation callback, consumed by _setup_game().
 var _pending_shikaku_data: Dictionary = {}
+var _pending_seed: int = -1
 ## Background puzzle generator for Shikaku puzzles.
 var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 
@@ -97,13 +98,36 @@ func _on_game_screen_ready() -> void:
 	_update_button_states()
 
 
-func start_new_game(w: int, h: int, p_mode: int = ShikakuLogic.RULE_SET_STANDARD) -> void:
+func start_new_game(
+		w: int,
+		h: int,
+		p_mode: int = ShikakuLogic.RULE_SET_STANDARD,
+		forced_seed: int = -1) -> void:
 	_suppress_auto_resume = true
+	_async_gen.cancel()
 	grid_width = w
 	grid_height = h
 	mode = p_mode
+	logic = ShikakuLogic.new()
+	_pending_shikaku_data = {}
+	_pending_seed = -1
+	_update_button_states()
+
+	if forced_seed < 0:
+		if w == h:
+			var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), w, mode))
+			if not cached.is_empty() and cached.get("result") is Dictionary:
+				var data := cached["result"] as Dictionary
+				if int(data.get("width", 0)) == w and int(data.get("height", 0)) == h and data.has("anchors"):
+					_pending_shikaku_data = data
+					_pending_seed = int(cached["seed"])
+					begin_session({}, _pending_seed)
+					return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+
 	_async_gen.show_overlay(self, "Generating puzzle")
-	var gen_seed := _create_session_seed()
+	var gen_seed := forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	var gen_w := grid_width
 	var gen_h := grid_height
 	var gen_mode := mode
@@ -121,6 +145,8 @@ func launch(params: LaunchParams) -> void:
 
 
 func resume_game(data: Dictionary) -> void:
+	_suppress_auto_resume = true
+	_async_gen.cancel()
 	grid_width = data.get("width", 10)
 	grid_height = data.get("height", 10)
 	mode = int(data.get("mode", ShikakuLogic.RULE_SET_STANDARD))
@@ -143,6 +169,7 @@ func _on_generation_complete(result: Dictionary, gen_seed: int) -> void:
 		AsyncPuzzleGenerator.run_after_transition(_abort_generation_failure)
 		return
 	_pending_shikaku_data = result
+	_pending_seed = gen_seed
 	begin_session({}, gen_seed)
 
 
@@ -181,6 +208,9 @@ func _get_settings_snapshot() -> Dictionary:
 
 func _setup_game(saved_data: Dictionary) -> void:
 	if saved_data.is_empty():
+		if _pending_seed >= 0:
+			random_seed = _pending_seed
+			_pending_seed = -1
 		# New game — use pre-generated puzzle data produced by background generation.
 		logic.init_from_generated(_pending_shikaku_data, random_seed, mode)
 		_pending_shikaku_data = {}
@@ -449,8 +479,23 @@ func _handle_win() -> void:
 		(board.grid_height / 2.0) * cell_size
 	)
 	play_board_win_celebration(board, center, is_new_best, Color(0.0, 2.0, 1.5), cell_size * 6.0)
+	_warm_next_puzzle()
 	var timer := get_tree().create_timer(0.5)
 	timer.timeout.connect(_show_win_dialog)
+
+
+func _warm_next_puzzle() -> void:
+	if grid_width != grid_height:
+		return
+	var sz := grid_width
+	var m := mode
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), sz, m),
+		next_seed,
+		func(is_cancelled: Callable) -> Dictionary:
+			return ShikakuGenerator.generate(sz, sz, next_seed, m, is_cancelled)
+	)
 
 
 func _show_win_dialog() -> void:

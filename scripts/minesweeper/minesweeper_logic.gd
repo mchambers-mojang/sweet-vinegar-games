@@ -7,6 +7,8 @@ var puzzle: MinesweeperPuzzle
 var cells := PackedByteArray()
 var history := UndoStack.new()
 var hints_used := 0
+var auto_flag_numbers := false
+var no_flag_mode := false
 
 var revealed_count := 0
 var flag_count := 0
@@ -108,14 +110,38 @@ func _chord(index: int) -> Dictionary:
 			hidden_nbs.append(nb)
 	if hidden_nbs.is_empty():
 		return {"changed": false}
-	if f_cnt != puzzle.counts[index]:
-		return {
-			"changed": false,
-			"action": "chord_incomplete",
-			"index": index,
-			"needed": puzzle.counts[index] - f_cnt,
-		}
-	return _reveal_targets(hidden_nbs, "chord", index)
+	var remaining := puzzle.counts[index] - f_cnt
+	if remaining == 0:
+		return _reveal_targets(hidden_nbs, "chord", index)
+	if auto_flag_numbers and not no_flag_mode and remaining > 0 and hidden_nbs.size() == remaining:
+		return _flag_targets(hidden_nbs, "auto_flag", index)
+	return {
+		"changed": false,
+		"action": "chord_incomplete",
+		"index": index,
+		"needed": remaining,
+	}
+
+
+func _flag_targets(targets: PackedInt32Array, action: String, origin_index: int) -> Dictionary:
+	var changes: Array = []
+	var changed_indices := PackedInt32Array()
+	for idx in targets:
+		if cells[idx] == HIDDEN:
+			changes.append([idx, HIDDEN, FLAGGED])
+			cells[idx] = FLAGGED
+			changed_indices.append(idx)
+	if changes.is_empty():
+		return {"changed": false}
+	history.push({"changes": changes, "origin": origin_index})
+	_refresh()
+	return {
+		"changed": true,
+		"action": action,
+		"index": origin_index,
+		"changed_indices": changed_indices,
+		"changes": changes,
+	}
 
 
 func _reveal_targets(targets: PackedInt32Array, action: String, origin_index: int) -> Dictionary:
@@ -168,7 +194,7 @@ func _reveal_targets(targets: PackedInt32Array, action: String, origin_index: in
 
 
 func toggle_flag(index: int) -> Dictionary:
-	if is_game_over() or index < 0 or index >= cells.size():
+	if no_flag_mode or is_game_over() or index < 0 or index >= cells.size():
 		return {"changed": false}
 	var before := cells[index]
 	if before == REVEALED:
@@ -190,7 +216,7 @@ func toggle_flag(index: int) -> Dictionary:
 func use_hint() -> Dictionary:
 	if is_game_over():
 		return {"changed": false}
-	var hint := MinesweeperSolver.find_hint(puzzle, cells)
+	var hint := MinesweeperSolver.find_hint(puzzle, cells, not no_flag_mode)
 	if not hint.get("found", false):
 		return {"changed": false}
 	hints_used += 1

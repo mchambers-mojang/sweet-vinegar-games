@@ -174,8 +174,9 @@ func _increment_stats() -> void:
 
 
 func _on_cell_tapped(index: int) -> void:
-	if _can_play():
-		_after_move(logic.tap(index))
+	if _can_play() and index >= 0 and index < logic.tanks.size():
+		var prev_level := logic.levels[logic.tanks[index]]
+		_after_move(logic.tap(index), prev_level)
 
 
 func _on_undo() -> void:
@@ -208,7 +209,7 @@ func _on_hint() -> void:
 		_save_current_state()
 
 
-func _after_move(tank: int) -> void:
+func _after_move(tank: int, prev_level := -1) -> void:
 	if tank < 0:
 		return
 	start_timer()
@@ -218,10 +219,23 @@ func _after_move(tank: int) -> void:
 	_refresh()
 	if logic.is_completed:
 		_handle_win()
+	elif prev_level >= 0 and logic.levels[tank] < prev_level and _tank_overflows(tank):
+		_haptic.vibrate_error()
+		_sound.play_error()
+		_save_current_state()
 	else:
 		_haptic.vibrate_light()
 		_sound.play_cue(&"water")
 		_save_current_state()
+
+
+func _tank_overflows(tank: int) -> bool:
+	for i in logic.tanks.size():
+		if logic.tanks[i] == tank and logic.is_wet(i):
+			if logic.row_counts[i / _size] > logic.row_targets[i / _size] \
+					or logic.column_counts[i % _size] > logic.column_targets[i % _size]:
+				return true
+	return false
 
 
 func _process(delta: float) -> void:

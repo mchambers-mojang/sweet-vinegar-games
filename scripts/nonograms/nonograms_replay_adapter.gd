@@ -53,3 +53,5 @@ func apply_frame(frame: Dictionary, visual: Control, suppress_effects: bool = fa
 	else:
 		board.clear_hint()
 		board.refresh(-1 if suppress_effects else touched[-1])
+	if board.logic.is_completed:
+		board.start_picture_reveal(not suppress_effects)
