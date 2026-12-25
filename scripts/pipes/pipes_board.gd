@@ -3,7 +3,10 @@ extends GlassBoard
 
 signal tile_tapped(index: int, lock_action: bool)
 
+const CIRCUIT_SHADER := preload("res://scripts/pipes/pipes_circuit.gdshader")
 const WIN_ACCENT := Color("4df0ff")
+const MAX_CELLS := 64
+const SHIMMER_DURATION := 0.45
 
 var logic: PipesLogic
 var _bold := MenuStyle.bold()
@@ -13,6 +16,106 @@ var _hint_index := -1
 var _highlight := -1
 var _pulse := 0.0
 var _pulse_tween: Tween
+var _focus_cell := Vector2i.ZERO
+
+var _prev_powered := PackedByteArray()
+var _shimmer_tiles: Dictionary = {}
+var _shimmer_progress := 0.0
+var _shimmer_tween: Tween
+
+var _powered_mask := PackedInt32Array()
+var _locked_mask := PackedInt32Array()
+var _cycle_mask := PackedInt32Array()
+
+
+func _init() -> void:
+	super(CIRCUIT_SHADER)
+	_powered_mask.resize(MAX_CELLS)
+	_locked_mask.resize(MAX_CELLS)
+	_cycle_mask.resize(MAX_CELLS)
+	set_process(false)
+
+
+func _ready() -> void:
+	super._ready()
+	focus_entered.connect(queue_redraw)
+	focus_exited.connect(queue_redraw)
+	if not PlatformSettings.settings_changed.is_connected(_sync_settings):
+		PlatformSettings.settings_changed.connect(_sync_settings)
+	_sync_settings()
+
+
+func _apply_glass_theme() -> void:
+	super._apply_glass_theme()
+	var dark := _is_dark_surface()
+	var frame: StyleBoxFlat
+	if AppTheme.palette.is_custom():
+		var bg := AppTheme.get_color("background").clamp()
+		var rim := AppTheme.get_color("grid_line_thick").clamp() if dark else AppTheme.get_color("text_primary").clamp().lerp(bg, 0.45)
+		frame = MenuStyle.panel(bg, 14, rim)
+		frame.shadow_color = Color(rim, 0.18) if AppTheme.uses_glow() else Color("08101c38")
+		frame.shadow_size = 12 if dark else 9
+		frame.shadow_offset = Vector2.ZERO if AppTheme.uses_glow() else Vector2(0, 4)
+	elif AppTheme.is_neon:
+		var rim := AppTheme.get_color("grid_line_thick")
+		frame = MenuStyle.panel(Color("070f1d"), 14, rim)
+		frame.shadow_color = Color(rim.clamp(), 0.18)
+		frame.shadow_size = 12
+		frame.shadow_offset = Vector2.ZERO
+	elif dark:
+		frame = MenuStyle.panel(Color("0c1421"), 14, Color("3c526e"))
+		frame.shadow_color = Color("040a1478")
+		frame.shadow_size = 12
+		frame.shadow_offset = Vector2(0, 5)
+	else:
+		frame = MenuStyle.panel(Color("d6e0ec"), 14, Color("7b90a8"))
+		frame.shadow_color = Color("1022382c")
+		frame.shadow_size = 9
+		frame.shadow_offset = Vector2(0, 4)
+	frame.set_expand_margin_all(5)
+	_tray.add_theme_stylebox_override("panel", frame)
+	_sync_shader_uniforms()
+
+
+func _sync_settings() -> void:
+	if PlatformSettings.reduce_motion:
+		_clear_animations()
+		_visual_angles.fill(0.0)
+	_sync_shader_uniforms()
+	queue_redraw()
+
+
+func _sync_shader_uniforms() -> void:
+	var dark := _is_dark_surface()
+	_surface.set_shader_parameter("dark_mode", dark)
+	_surface.set_shader_parameter("uses_glow", AppTheme.uses_glow())
+	if AppTheme.palette.is_custom():
+		_surface.set_shader_parameter("paper", AppTheme.get_color("cell_background").clamp())
+		_surface.set_shader_parameter("primary", AppTheme.get_color("text_primary").clamp())
+		_surface.set_shader_parameter("secondary", AppTheme.get_color("text_secondary").clamp())
+		_surface.set_shader_parameter("error_color", AppTheme.get_color("text_error").clamp())
+	else:
+		_surface.set_shader_parameter("error_color", Color("ff5c72") if dark else Color("c4162d"))
+
+
+func _sync_shader_state() -> void:
+	_powered_mask.fill(0)
+	_locked_mask.fill(0)
+	_cycle_mask.fill(0)
+	if logic == null:
+		_surface.set_shader_parameter("source_cell", Vector2(-1.0, -1.0))
+	else:
+		var n := logic.puzzle.size
+		var src := logic.puzzle.source_index
+		_surface.set_shader_parameter("source_cell", Vector2(float(src % n), float(src / n)))
+		var count := mini(logic.masks.size(), MAX_CELLS)
+		for i in count:
+			_powered_mask[i] = 1 if logic.powered[i] != 0 else 0
+			_locked_mask[i] = 1 if logic.locked[i] != 0 else 0
+			_cycle_mask[i] = 1 if logic.in_cycle[i] != 0 else 0
+	_surface.set_shader_parameter("powered_mask", _powered_mask)
+	_surface.set_shader_parameter("locked_mask", _locked_mask)
+	_surface.set_shader_parameter("cycle_mask", _cycle_mask)
 
 
 func setup(model: PipesLogic) -> void:
@@ -20,13 +123,19 @@ func setup(model: PipesLogic) -> void:
 	logic = model
 	_hint_index = -1
 	_highlight = -1
+	_focus_cell = Vector2i.ZERO
+	focus_mode = FOCUS_ALL if logic != null and mouse_filter != MOUSE_FILTER_IGNORE else FOCUS_NONE
 	if logic != null:
 		_visual_angles.resize(logic.puzzle.cell_count())
 		_visual_angles.fill(0.0)
+		_prev_powered = logic.powered.duplicate()
 		_setup_tiles(logic.puzzle.size, logic.puzzle.size, Color("0c1e34"))
 	else:
 		_visual_angles.clear()
+		_prev_powered.clear()
 		_tray.hide()
+	_sync_shader_uniforms()
+	_sync_shader_state()
 	queue_redraw()
 
 
@@ -39,6 +148,11 @@ func _clear_animations() -> void:
 		_pulse_tween.kill()
 		_pulse_tween = null
 	_pulse = 0.0
+	if _shimmer_tween != null:
+		_shimmer_tween.kill()
+		_shimmer_tween = null
+	_shimmer_progress = 0.0
+	_shimmer_tiles.clear()
 
 
 func set_hint_highlight(index: int) -> void:
@@ -54,17 +168,37 @@ func clear_hint_highlight() -> void:
 
 func animate_tile(index: int, steps: int = 0, animate := true) -> void:
 	if logic == null or index < 0 or index >= _visual_angles.size():
+		_sync_shader_state()
 		queue_redraw()
 		return
+	var newly_powered: Dictionary = {}
+	for i in logic.powered.size():
+		if logic.powered[i] != 0 and (i >= _prev_powered.size() or _prev_powered[i] == 0):
+			newly_powered[i] = true
+	_prev_powered = logic.powered.duplicate()
+	_sync_shader_state()
+
 	if _pulse_tween != null:
 		_pulse_tween.kill()
 		_pulse_tween = null
 	_highlight = index
 	_pulse = 0.0
-	if not animate or not is_inside_tree():
+
+	var allow_motion := animate and not PlatformSettings.reduce_motion \
+			and mouse_filter != MOUSE_FILTER_IGNORE and is_inside_tree()
+	if not allow_motion:
+		if _tweens.has(index) and _tweens[index] != null:
+			(_tweens[index] as Tween).kill()
+			_tweens.erase(index)
 		_visual_angles[index] = 0.0
+		if _shimmer_tween != null:
+			_shimmer_tween.kill()
+			_shimmer_tween = null
+		_shimmer_progress = 0.0
+		_shimmer_tiles.clear()
 		queue_redraw()
 		return
+
 	if steps != 0:
 		var delta := -float(steps) * (PI * 0.5)
 		while delta > PI:
@@ -85,11 +219,32 @@ func animate_tile(index: int, steps: int = 0, animate := true) -> void:
 		tw.tween_callback(func() -> void:
 			_tweens.erase(index)
 		)
+
 	_pulse_tween = create_tween()
 	_pulse_tween.tween_method(func(v: float) -> void:
 		_pulse = v
 		queue_redraw()
-	, 1.0, 0.0, 0.36).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	, 1.0, 0.0, 0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_pulse_tween.tween_callback(func() -> void:
+		_pulse_tween = null
+	)
+
+	if not newly_powered.is_empty():
+		if _shimmer_tween != null:
+			_shimmer_tween.kill()
+		_shimmer_tiles = newly_powered
+		_shimmer_progress = 1.0
+		_shimmer_tween = create_tween()
+		_shimmer_tween.tween_method(func(v: float) -> void:
+			_shimmer_progress = v
+			queue_redraw()
+		, 1.0, 0.0, SHIMMER_DURATION).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_shimmer_tween.tween_callback(func() -> void:
+			_shimmer_tiles.clear()
+			_shimmer_progress = 0.0
+			_shimmer_tween = null
+			queue_redraw()
+		)
 	queue_redraw()
 
 
@@ -101,8 +256,34 @@ func cell_rect(index: int) -> Rect2:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if logic == null or logic.is_completed or event.device == InputEvent.DEVICE_ID_EMULATION:
+	if logic == null or logic.is_completed or mouse_filter == MOUSE_FILTER_IGNORE \
+			or event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
+	if event is InputEventKey:
+		if not has_focus() or not event.pressed or event.alt_pressed \
+				or event.ctrl_pressed or event.meta_pressed:
+			return
+		var n := logic.puzzle.size
+		var wrap := logic.puzzle.is_torus()
+		match event.keycode:
+			KEY_LEFT, KEY_A:
+				_focus_cell.x = (_focus_cell.x - 1 + n) % n if wrap else maxi(0, _focus_cell.x - 1)
+			KEY_RIGHT, KEY_D:
+				_focus_cell.x = (_focus_cell.x + 1) % n if wrap else mini(n - 1, _focus_cell.x + 1)
+			KEY_UP, KEY_W:
+				_focus_cell.y = (_focus_cell.y - 1 + n) % n if wrap else maxi(0, _focus_cell.y - 1)
+			KEY_DOWN, KEY_S:
+				_focus_cell.y = (_focus_cell.y + 1) % n if wrap else mini(n - 1, _focus_cell.y + 1)
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+				tile_tapped.emit(_focus_cell.y * n + _focus_cell.x, event.shift_pressed)
+			KEY_L:
+				tile_tapped.emit(_focus_cell.y * n + _focus_cell.x, true)
+			_:
+				return
+		queue_redraw()
+		accept_event()
+		return
+
 	var lock_action := false
 	if event is InputEventScreenTouch:
 		if not event.pressed or event.index != 0:
@@ -120,6 +301,7 @@ func _gui_input(event: InputEvent) -> void:
 	var local: Vector2 = (event.position - grid.position) * n / grid.size.x
 	var x := clampi(int(local.x), 0, n - 1)
 	var y := clampi(int(local.y), 0, n - 1)
+	_focus_cell = Vector2i(x, y)
 	tile_tapped.emit(y * n + x, lock_action)
 	accept_event()
 
@@ -132,12 +314,14 @@ func _is_dark_surface() -> bool:
 
 func _tile_fill() -> Color:
 	if AppTheme.palette.is_custom():
-		var bg := AppTheme.get_color("background").clamp()
-		var cell_bg := AppTheme.get_color("cell_background").clamp()
+		var paper := AppTheme.get_color("cell_background").clamp()
 		if AppTheme.is_dark:
-			return bg.lerp(cell_bg, 0.3).darkened(0.25)
-		return bg.lerp(Color.WHITE, 0.55)
-	return Color("0a1426") if _is_dark_surface() else Color("eef4fb")
+			var clamped := Color(minf(paper.r, 0.20), minf(paper.g, 0.20), minf(paper.b, 0.20))
+			return Color(clamped.r * 0.86 + 0.020, clamped.g * 0.86 + 0.028, clamped.b * 0.86 + 0.044)
+		return paper.lerp(Color.WHITE, 0.49)
+	if AppTheme.is_neon:
+		return Color(0.046, 0.082, 0.140)
+	return Color(0.072, 0.112, 0.176) if _is_dark_surface() else Color(0.935, 0.955, 0.980)
 
 
 func _ensure_contrast(color: Color, surface: Color, min_ratio := 5.0) -> Color:
@@ -156,6 +340,61 @@ func _ensure_contrast(color: Color, surface: Color, min_ratio := 5.0) -> Color:
 	return target
 
 
+func _palette() -> Dictionary:
+	var dark := _is_dark_surface()
+	var tile_bg := _tile_fill()
+	var lock_col := _ensure_contrast(
+		Color("c6dbf4") if dark else Color("283b54"),
+		tile_bg,
+		5.5
+	)
+	var locked_bg_ref := tile_bg.lerp(lock_col, 0.11 if dark else 0.08)
+	var powered_col := _ensure_contrast(
+		AppTheme.custom_color("text_primary", Color("45dceb") if dark else Color("005ca6")),
+		locked_bg_ref,
+		5.5
+	)
+	var core_col := Color("e6fcff") if dark else Color("e6f6ff")
+	if not dark and ThemePalette.contrast_ratio(core_col, powered_col) < 3.0:
+		core_col = Color.WHITE
+	var error_col := _ensure_contrast(
+		AppTheme.custom_color("text_error", Color("ff5c72") if dark else Color("c4162d")),
+		locked_bg_ref,
+		5.5
+	)
+	var sec_col := _ensure_contrast(
+		AppTheme.custom_color("text_secondary", Color("f5d26a") if dark else Color("9e4f00")),
+		locked_bg_ref,
+		5.5
+	)
+	var sleeve_col := Color("162438") if dark else Color("1c2d42")
+	var sleeve_rim := Color("36506e") if dark else Color("435b77")
+	var unlit_sleeve := Color("1c2c40") if dark else Color("77899f")
+	var unlit_core := Color("3d5572") if dark else Color("bac7d6")
+	var shadow_col := Color(0.0, 0.01, 0.04, 0.36 if dark else 0.18)
+	var focus_col := _ensure_contrast(
+		AppTheme.custom_color("text_secondary", Color("ffe066") if dark else Color("005ea8")),
+		tile_bg,
+		5.5
+	)
+	return {
+		"dark": dark,
+		"glow": AppTheme.uses_glow(),
+		"tile_bg": tile_bg,
+		"lock_col": lock_col,
+		"powered_col": powered_col,
+		"core_col": core_col,
+		"error_col": error_col,
+		"sec_col": sec_col,
+		"sleeve_col": sleeve_col,
+		"sleeve_rim": sleeve_rim,
+		"unlit_sleeve": unlit_sleeve,
+		"unlit_core": unlit_core,
+		"shadow_col": shadow_col,
+		"focus_col": focus_col,
+	}
+
+
 func _draw() -> void:
 	if logic == null:
 		return
@@ -165,41 +404,23 @@ func _draw() -> void:
 	if side < 1.0:
 		return
 
-	var dark := _is_dark_surface()
-	var glow := AppTheme.uses_glow()
-	var tile_bg := _tile_fill()
-	var seam := Color(1, 1, 1, 0.14) if dark else Color(0.08, 0.16, 0.28, 0.20)
-	var pad := maxf(1.2, side * 0.038)
+	var pal := _palette()
+	var dark: bool = pal["dark"]
+	var glow: bool = pal["glow"]
+	var tile_bg: Color = pal["tile_bg"]
+	var lock_col: Color = pal["lock_col"]
+	var powered_col: Color = pal["powered_col"]
+	var core_col: Color = pal["core_col"]
+	var error_col: Color = pal["error_col"]
+	var sec_col: Color = pal["sec_col"]
+	var sleeve_col: Color = pal["sleeve_col"]
+	var sleeve_rim: Color = pal["sleeve_rim"]
+	var unlit_sleeve: Color = pal["unlit_sleeve"]
+	var unlit_core: Color = pal["unlit_core"]
+	var shadow_col: Color = pal["shadow_col"]
+	var focus_col: Color = pal["focus_col"]
 
-	var lock_col := _ensure_contrast(
-		Color("c8dbf5") if dark else Color("2b3e58"),
-		tile_bg,
-		5.5
-	)
-	var locked_bg_ref := tile_bg.lerp(lock_col, 0.11 if dark else 0.08)
-	var powered_col := _ensure_contrast(
-		AppTheme.custom_color("text_primary", Color("4df0ff") if dark else Color("005ea8")),
-		locked_bg_ref,
-		5.5
-	)
-	var core_col := Color("f4ffff") if dark else Color("e8f6ff")
-	if not dark and ThemePalette.contrast_ratio(core_col, powered_col) < 3.2:
-		core_col = Color.WHITE
-	var unpowered_col := _ensure_contrast(
-		Color("8da6c8") if dark else Color("4a5d75"),
-		locked_bg_ref,
-		5.2
-	)
-	var error_col := _ensure_contrast(
-		AppTheme.custom_color("text_error", Color("ff5c72") if dark else Color("c4162d")),
-		locked_bg_ref,
-		5.5
-	)
-	var sec_col := _ensure_contrast(
-		AppTheme.custom_color("text_secondary", Color("ffe066") if dark else Color("9e4f00")),
-		locked_bg_ref,
-		5.5
-	)
+	var pad := maxf(1.4, side * 0.044)
 	var is_torus := logic.puzzle.is_torus()
 
 	for i in logic.masks.size():
@@ -212,44 +433,67 @@ func _draw() -> void:
 		var is_cycle := logic.in_cycle[i] != 0
 		var is_source := i == logic.puzzle.source_index
 
-		# Tile base
+		var shimmer := 0.0
+		if _shimmer_progress > 0.0 and _shimmer_tiles.has(i):
+			shimmer = sin(_shimmer_progress * PI)
+
 		var bg := tile_bg
 		if is_locked:
-			bg = tile_bg.lerp(lock_col, 0.11 if dark else 0.08)
+			bg = tile_bg.lerp(lock_col, 0.10 if dark else 0.07)
 		elif is_cycle:
 			bg = tile_bg.lerp(error_col, 0.14 if dark else 0.10)
-		draw_rect(inner, bg, true)
-		draw_rect(inner, seam, false, maxf(1.0, side * 0.025))
 
-		# Conduit geometry (rotated smoothly around center).
+		# Sculpted metallic conduit geometry (rotated smoothly around center).
 		var angle := _visual_angles[i] if i < _visual_angles.size() else 0.0
 		var mask := logic.masks[i]
-		_draw_conduit(center, side, mask, angle, is_powered, is_cycle, is_source, glow, bg, powered_col, core_col, unpowered_col, error_col, sec_col)
+		_draw_conduit(
+			center, side, mask, angle, is_powered, is_cycle, is_source, glow, dark, shimmer,
+			bg, sleeve_col, sleeve_rim, unlit_sleeve, unlit_core, shadow_col,
+			powered_col, core_col, error_col, sec_col
+		)
 
 		# Torus wrap-around portal ticks & chevrons along outer boundary conduits.
 		if is_torus:
-			_draw_torus_portals(i, n, center, side, mask, angle, is_powered, is_cycle, bg, powered_col, core_col, unpowered_col, error_col, sec_col, lock_col)
+			_draw_torus_portals(
+				i, n, center, side, mask, angle, is_powered, is_cycle, bg,
+				powered_col, core_col, unlit_sleeve, error_col, sec_col, lock_col
+			)
 
-		# Locked tile corner clamps (non-color cue visible in monochrome).
+		# Crisp metallic corner lock clasps (non-color cue visible in monochrome).
 		if is_locked:
-			_draw_lock_clamps(inner, side, lock_col)
+			_draw_lock_clamps(inner, side, lock_col, sleeve_col)
 
 		# Cycle conflict warning frame + "!" marker (non-color cue).
 		if is_cycle:
-			draw_rect(inner.grow(-1.0), error_col, false, maxf(2.0, side * 0.06))
-			var badge_sz := maxi(9, roundi(side * 0.25))
+			var err_box := MenuStyle.panel(Color.TRANSPARENT, maxi(3, roundi(side * 0.10)), error_col)
+			err_box.set_border_width_all(maxi(2, roundi(side * 0.052)))
+			draw_style_box(err_box, inner.grow(-0.5))
+			var badge_sz := maxi(9, roundi(side * 0.24))
 			draw_string(_bold, rect.position + Vector2(side * 0.72, side * 0.88), "!",
 					HORIZONTAL_ALIGNMENT_LEFT, -1, badge_sz, error_col)
 
-		# Hint double frame.
+		# Hint double rounded frame hugging the recessed tile pocket.
 		if i == _hint_index:
-			draw_rect(inner.grow(-1.0), sec_col, false, maxf(2.2, side * 0.07))
-			draw_rect(inner.grow(-side * 0.11), Color(sec_col, 0.7), false, maxf(1.2, side * 0.035))
+			var hint_r := maxi(3, roundi(side * 0.10))
+			var outer_hint := MenuStyle.panel(Color.TRANSPARENT, hint_r, sec_col)
+			outer_hint.set_border_width_all(maxi(2, roundi(side * 0.054)))
+			draw_style_box(outer_hint, inner.grow(-0.5))
+			var inner_hint := MenuStyle.panel(Color.TRANSPARENT, maxi(2, hint_r - 2), Color(sec_col, 0.65))
+			inner_hint.set_border_width_all(maxi(1, roundi(side * 0.026)))
+			draw_style_box(inner_hint, inner.grow(-side * 0.095))
 
-		# Recent interaction pulse.
+		# Subtle tap feedback ring.
 		if i == _highlight and _pulse > 0.0:
 			var pcol := Color.WHITE if dark else Color("0d1c33")
-			draw_rect(inner.grow(-2.0), Color(pcol, _pulse * 0.75), false, maxf(1.8, side * 0.055))
+			var pulse_box := MenuStyle.panel(Color.TRANSPARENT, maxi(3, roundi(side * 0.10)), Color(pcol, _pulse * 0.55))
+			pulse_box.set_border_width_all(maxi(1, roundi(side * 0.042)))
+			draw_style_box(pulse_box, inner.grow(-1.5))
+
+	# Keyboard focus ring when navigated via keyboard.
+	if has_focus() and mouse_filter != MOUSE_FILTER_IGNORE and not logic.is_completed:
+		var fc := Vector2i(clampi(_focus_cell.x, 0, n - 1), clampi(_focus_cell.y, 0, n - 1))
+		var focus_rect := cell_rect(fc.y * n + fc.x).grow(-pad * 0.7)
+		_draw_focus_ring(focus_rect, side, focus_col, tile_bg)
 
 
 func _draw_conduit(
@@ -261,10 +505,16 @@ func _draw_conduit(
 	is_cycle: bool,
 	is_source: bool,
 	glow: bool,
+	dark: bool,
+	shimmer: float,
 	tile_bg: Color,
+	sleeve_col: Color,
+	sleeve_rim: Color,
+	unlit_sleeve: Color,
+	unlit_core: Color,
+	shadow_col: Color,
 	powered_col: Color,
 	core_col: Color,
-	unpowered_col: Color,
 	error_col: Color,
 	source_col: Color
 ) -> void:
@@ -277,58 +527,106 @@ func _draw_conduit(
 		endpoints.append(center + dir_vec * arm_len)
 
 	var deg := endpoints.size()
-	var main_col := error_col if is_cycle else (powered_col if is_powered else unpowered_col)
+	var main_col := error_col if is_cycle else powered_col
+	var drop := Vector2(0.0, maxf(1.0, side * 0.030))
 
 	if is_powered or is_cycle:
-		# Thick double-core energized conduit (>2x thickness of unpowered + bright inner core for monochrome clarity).
-		var outer_w := side * 0.27
-		var core_w := side * 0.095
-		if glow:
-			var halo_w := side * 0.37
-			for ep in endpoints:
-				draw_line(center, ep, Color(main_col, 0.22), halo_w, true)
-			draw_circle(center, halo_w * 0.52, Color(main_col, 0.22))
+		var casing_w := side * 0.305
+		var rim_w := casing_w + maxf(1.2, side * 0.026)
+		var chan_w := side * 0.172
+		var core_w := side * 0.068
+
+		# Calm grounded drop shadow underneath the metallic conduit casing.
 		for ep in endpoints:
-			draw_line(center, ep, main_col, outer_w, true)
-		draw_circle(center, outer_w * 0.50, main_col)
-		# Crisp inner core line (dashed when in a cycle for non-color error differentiation).
+			draw_line(center + drop, ep + drop, shadow_col, casing_w, true)
+		draw_circle(center + drop, casing_w * 0.50, shadow_col)
+
+		# Subtle outer soft halo ONLY when glow is active (kept very calm for 8x8 clarity).
+		if glow:
+			var halo_w := side * 0.38
+			var halo_alpha := 0.13 + shimmer * 0.16
+			for ep in endpoints:
+				draw_line(center, ep, Color(main_col, halo_alpha), halo_w, true)
+			draw_circle(center, halo_w * 0.50, Color(main_col, halo_alpha))
+
+		# Sculpted dark metallic conduit sleeve + quiet brushed bezel rim.
+		if dark:
+			for ep in endpoints:
+				draw_line(center, ep, Color(sleeve_rim, 0.55), rim_w, true)
+			draw_circle(center, rim_w * 0.50, Color(sleeve_rim, 0.55))
+		for ep in endpoints:
+			draw_line(center, ep, sleeve_col, casing_w, true)
+		draw_circle(center, casing_w * 0.52, sleeve_col)
+
+		# Steady soft-lit energized channel seated inside the metallic sleeve.
+		for ep in endpoints:
+			draw_line(center, ep, main_col, chan_w, true)
+		draw_circle(center, chan_w * 0.52, main_col)
+
+		# Crisp steady inner core filament (dashed when in a cycle for non-color differentiation).
 		if is_cycle:
 			for ep in endpoints:
 				draw_dashed_line(center, ep, core_col, core_w, side * 0.11)
 		else:
 			for ep in endpoints:
 				draw_line(center, ep, core_col, core_w, true)
-			draw_circle(center, core_w * 0.55, core_col)
-	else:
-		# Thin single-stroke unpowered conduit (immediately distinguishable from double-core powered pipes in monochrome).
-		var thin_w := side * 0.125
-		for ep in endpoints:
-			draw_line(center, ep, unpowered_col, thin_w, true)
-		draw_circle(center, thin_w * 0.55, unpowered_col)
+			draw_circle(center, core_w * 0.58, core_col)
 
-	# Degree-1 terminal node cap: solid glowing disc when powered vs hollow ring when unpowered.
+		# One-shot gentle connection shimmer ONLY on newly energized tiles after a rotation.
+		if shimmer > 0.001 and not is_cycle:
+			var sh_col := Color(core_col, shimmer * 0.44)
+			var sh_w := chan_w * (0.95 + shimmer * 0.25)
+			for ep in endpoints:
+				draw_line(center, ep, sh_col, sh_w, true)
+			draw_circle(center, chan_w * 0.62, sh_col)
+	else:
+		# Clearly recessed, narrower, dimmer unpowered conduit sleeve (unambiguous in monochrome).
+		var sleeve_w := side * 0.178
+		var groove_w := side * 0.072
+		for ep in endpoints:
+			draw_line(center + drop * 0.6, ep + drop * 0.6, Color(shadow_col, shadow_col.a * 0.65), sleeve_w, true)
+		for ep in endpoints:
+			draw_line(center, ep, unlit_sleeve, sleeve_w, true)
+		draw_circle(center, sleeve_w * 0.52, unlit_sleeve)
+		for ep in endpoints:
+			draw_line(center, ep, unlit_core, groove_w, true)
+		draw_circle(center, groove_w * 0.52, unlit_core)
+
+	# Degree-1 terminal node cap: sculpted metallic lamp lens when powered vs hollow socket when unlit.
 	if deg == 1 and not is_source:
 		if is_powered or is_cycle:
-			draw_circle(center, side * 0.21, main_col)
-			draw_circle(center, side * 0.09, core_col)
+			draw_circle(center + drop, side * 0.225, shadow_col)
+			draw_circle(center, side * 0.225, sleeve_col)
+			draw_circle(center, side * 0.165, main_col)
+			draw_circle(center, side * 0.080, core_col)
+			if shimmer > 0.001 and not is_cycle:
+				draw_circle(center, side * 0.20, Color(core_col, shimmer * 0.36))
 		else:
-			draw_circle(center, side * 0.18, unpowered_col)
-			draw_circle(center, side * 0.105, tile_bg)
+			draw_circle(center, side * 0.175, unlit_sleeve)
+			draw_circle(center, side * 0.100, tile_bg)
+			draw_circle(center, side * 0.042, unlit_core)
 
-	# Central power source reactor core (distinctive octagon + diamond).
+	# Central power source reactor hub: sculpted metallic octagon casing + steady luminous diamond core.
 	if is_source:
-		var r := side * 0.30
+		var r := side * 0.305
 		if glow:
-			draw_circle(center, r * 1.25, Color(source_col, 0.26))
+			draw_circle(center, r * 1.24, Color(source_col, 0.18))
 		var oct := PackedVector2Array()
+		var oct_shadow := PackedVector2Array()
 		for k in 8:
 			var a := PI * 0.125 + k * PI * 0.25
-			oct.append(center + Vector2(cos(a), sin(a)) * r)
-		draw_colored_polygon(oct, tile_bg)
+			var pt := center + Vector2(cos(a), sin(a)) * r
+			oct.append(pt)
+			oct_shadow.append(pt + drop)
+		draw_colored_polygon(oct_shadow, shadow_col)
+		var hub_chamber := sleeve_col if dark else Color("fbfdff")
+		draw_colored_polygon(oct, hub_chamber)
 		var ring := oct.duplicate()
 		ring.append(oct[0])
-		draw_polyline(ring, source_col, maxf(2.4, side * 0.085), true)
-		var d_r := side * 0.16
+		if not dark:
+			draw_polyline(ring, sleeve_col, maxf(3.4, side * 0.105), true)
+		draw_polyline(ring, source_col, maxf(2.2, side * 0.072), true)
+		var d_r := side * (0.155 if dark else 0.168)
 		var diamond := PackedVector2Array([
 			center + Vector2(0, -d_r),
 			center + Vector2(d_r, 0),
@@ -343,7 +641,7 @@ func _draw_conduit(
 			center + Vector2(0, inner_r),
 			center + Vector2(-inner_r, 0),
 		])
-		draw_colored_polygon(inner_diamond, core_col)
+		draw_colored_polygon(inner_diamond, core_col if dark else Color.WHITE)
 
 
 func _draw_torus_portals(
@@ -397,7 +695,6 @@ func _draw_torus_portals(
 			var outer_pt: Vector2 = edge_mid + perp_v * (sign_v * jamb_offset)
 			var inner_pt: Vector2 = outer_pt - dir_v * jamb_len
 			draw_line(outer_pt, inner_pt, jamb_col, jamb_w, true)
-			# Small inward lip turns each jamb into a crisp portal gate bracket.
 			if matched:
 				draw_line(outer_pt, outer_pt - perp_v * (sign_v * side * 0.055), jamb_col, jamb_w, true)
 
@@ -419,20 +716,38 @@ func _draw_torus_portals(
 			draw_polyline(pts, chev_col, chev_w, true)
 
 
-func _draw_lock_clamps(inner: Rect2, side: float, color: Color) -> void:
-	var r := inner.grow(-side * 0.05)
-	var leg := side * 0.15
-	var w := maxf(1.8, side * 0.052)
+func _draw_lock_clamps(inner: Rect2, side: float, color: Color, backing: Color) -> void:
+	var r := inner.grow(-side * 0.045)
+	var leg := side * 0.155
+	var w := maxf(1.8, side * 0.050)
+	var back_w := w + maxf(1.6, side * 0.038)
 	var tl := r.position
 	var tr := Vector2(r.end.x, r.position.y)
 	var bl := Vector2(r.position.x, r.end.y)
 	var br := r.end
-	draw_polyline(PackedVector2Array([tl + Vector2(0, leg), tl, tl + Vector2(leg, 0)]), color, w, true)
-	draw_polyline(PackedVector2Array([tr + Vector2(-leg, 0), tr, tr + Vector2(0, leg)]), color, w, true)
-	draw_polyline(PackedVector2Array([bl + Vector2(0, -leg), bl, bl + Vector2(leg, 0)]), color, w, true)
-	draw_polyline(PackedVector2Array([br + Vector2(-leg, 0), br, br + Vector2(0, -leg)]), color, w, true)
-	# Small solid rivet dot in top-left corner reinforces lock state clearly.
-	draw_circle(tl + Vector2(side * 0.07, side * 0.07), maxf(1.8, side * 0.042), color)
+	var corners: Array[PackedVector2Array] = [
+		PackedVector2Array([tl + Vector2(0, leg), tl, tl + Vector2(leg, 0)]),
+		PackedVector2Array([tr + Vector2(-leg, 0), tr, tr + Vector2(0, leg)]),
+		PackedVector2Array([bl + Vector2(0, -leg), bl, bl + Vector2(leg, 0)]),
+		PackedVector2Array([br + Vector2(-leg, 0), br, br + Vector2(0, -leg)]),
+	]
+	for pts in corners:
+		draw_polyline(pts, Color(backing, 0.72), back_w, true)
+		draw_polyline(pts, color, w, true)
+	# Crisp metallic lock pin in top-left clasp reinforces locked state in monochrome.
+	var pin := tl + Vector2(side * 0.072, side * 0.072)
+	draw_circle(pin, maxf(2.2, side * 0.050), Color(backing, 0.85))
+	draw_circle(pin, maxf(1.5, side * 0.034), color)
+
+
+func _draw_focus_ring(tile: Rect2, side: float, focus_col: Color, backing: Color) -> void:
+	var radius := maxi(3, roundi(side * 0.11))
+	var back_box := MenuStyle.panel(Color.TRANSPARENT, radius, Color(backing, 0.85))
+	back_box.set_border_width_all(maxi(3, roundi(side * 0.08)))
+	draw_style_box(back_box, tile)
+	var ring_box := MenuStyle.panel(Color.TRANSPARENT, radius, focus_col)
+	ring_box.set_border_width_all(maxi(2, roundi(side * 0.045)))
+	draw_style_box(ring_box, tile)
 
 
 static func _dir_vector(dir: int) -> Vector2:
