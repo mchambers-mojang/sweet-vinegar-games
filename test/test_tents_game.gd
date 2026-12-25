@@ -6,10 +6,14 @@ const TEST_ROOT := "user://test_tents/"
 var _save_path: String
 var _stats_path: String
 var _submission_enabled: bool
+var _orig_auto_grass: bool
 var _replay: Node
 
 
 func before_each() -> void:
+	PuzzlePrefetchCache.clear()
+	_orig_auto_grass = bool(GameRulesRegistry.get_rule("tents", "auto_grass", false))
+	GameRulesRegistry.set_rule("tents", "auto_grass", false)
 	_save_path = GameSaveManager.save_path
 	_stats_path = GameStatsManager.save_path
 	_submission_enabled = PlayerIdentity.leaderboard_data_enabled
@@ -26,6 +30,8 @@ func before_each() -> void:
 
 
 func after_each() -> void:
+	PuzzlePrefetchCache.clear()
+	GameRulesRegistry.set_rule("tents", "auto_grass", _orig_auto_grass)
 	PlayerIdentity.leaderboard_data_enabled = _submission_enabled
 	GameStatsManager.clear_all()
 	GameSaveManager.save_path = _save_path
@@ -253,3 +259,57 @@ func test_save_resume_completion_leaderboard_and_replay_scrub() -> void:
 	assert_false(visual.logic.is_completed)
 	await wait_seconds(0.6)
 	assert_eq(screen.find_children("*", "AcceptDialog", true, false).size(), 1)
+
+
+func test_auto_grass_rule_applies_on_start_resume_and_live_toggle_with_atomic_undo() -> void:
+	# 5x5 with 0-clue rows (1, 2, 3) and 0-clue cols (0, 2, 4)
+	var trees := PackedByteArray()
+	trees.resize(25)
+	trees[0] = 1
+	trees[24] = 1
+	var puzzle := TentsPuzzle.new(5, trees, PackedInt32Array([1, 0, 0, 0, 1]), PackedInt32Array([0, 1, 0, 1, 0]))
+
+	# 1. Start with auto_grass = true -> 0-clue lines auto-marked immediately without enabling Undo.
+	GameRulesRegistry.set_rule("tents", "auto_grass", true)
+	var screen = _screen()
+	screen.logic = TentsLogic.new(puzzle)
+	screen.begin_session({}, 77)
+	assert_true(screen.logic.auto_grass)
+	assert_eq(screen.logic.cells[1 * 5 + 1], TentsLogic.GRASS)
+	assert_eq(screen.logic.cells[0 * 5 + 2], TentsLogic.GRASS)
+	assert_true(screen.undo_button.disabled)
+
+	# Placing a tent at (0,1)=1 satisfies row 0 & col 1 and marks (0,3)=3 and (4,1)=21 as Grass atomically.
+	screen._on_tent_toggled(1)
+	assert_eq(screen.logic.cells[1], TentsLogic.TENT)
+	assert_eq(screen.logic.cells[3], TentsLogic.GRASS)
+	assert_eq(screen.logic.cells[4 * 5 + 1], TentsLogic.GRASS)
+	assert_false(screen.undo_button.disabled)
+
+	# Pressing Undo reverts both the tent and auto-marked grass in one step.
+	screen.undo_button.pressed.emit()
+	assert_eq(screen.logic.cells[1], TentsLogic.EMPTY)
+	assert_eq(screen.logic.cells[3], TentsLogic.EMPTY)
+	assert_eq(screen.logic.cells[4 * 5 + 1], TentsLogic.EMPTY)
+	screen.queue_free()
+	await wait_process_frames(1)
+
+	# 2. Save with auto_grass = false, then resume with auto_grass = true -> auto-grass runs on resume and is undoable!
+	GameRulesRegistry.set_rule("tents", "auto_grass", false)
+	var screen2 = _screen()
+	screen2.logic = TentsLogic.new(puzzle)
+	screen2.begin_session({}, 78)
+	screen2._on_tent_toggled(1)
+	assert_eq(screen2.logic.cells[3], TentsLogic.EMPTY)
+	var saved := TentsSaveAdapter.new().restore_if_resumable()
+	assert_false(saved.is_empty())
+	screen2.queue_free()
+	await wait_process_frames(1)
+
+	GameRulesRegistry.set_rule("tents", "auto_grass", true)
+	var resumed = _screen()
+	resumed.resume_game(saved)
+	assert_eq(resumed.logic.cells[3], TentsLogic.GRASS, "Resuming with auto_grass=true must mark satisfied row")
+	assert_eq(resumed.logic.cells[1 * 5 + 1], TentsLogic.GRASS, "Resuming with auto_grass=true must mark 0-clue rows")
+	resumed.undo_button.pressed.emit()
+	assert_eq(resumed.logic.cells[3], TentsLogic.EMPTY, "Undo after resume auto-grass must cleanly revert it")

@@ -505,3 +505,200 @@ func test_game_menu_prefetch_is_opt_in_and_tracks_mode_switches() -> void:
 		await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(expected_key), 5.0)
 		assert_true(PuzzlePrefetchCache.has_ready(expected_key),
 				"Menu %s must warm prefetch key %s" % [scene_path, expected_key])
+
+
+# ---------------------------------------------------------------------------
+# 2b Prefetch: Tents, Minesweeper, and Sudoku (modes/sizes/variants + win warm)
+# ---------------------------------------------------------------------------
+
+func test_tents_prefetch_menu_hit_forced_seed_bypass_and_win_warm() -> void:
+	# 1. Menu warms default size and updates key on size switch.
+	var menu := (load(Scenes.TENTS_MENU) as PackedScene).instantiate() as GameMenu
+	add_child_autofree(menu)
+	var default_key := PuzzlePrefetchCache.make_key("tents", menu._get_current_option_value())
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(default_key), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(default_key))
+
+	var sizes := menu.get_node("%SizeButton") as MenuChoices
+	sizes.get_child(1).pressed.emit()
+	var key_7 := PuzzlePrefetchCache.make_key("tents", 7)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key_7), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(key_7))
+	assert_false(PuzzlePrefetchCache.has_ready(default_key))
+	menu.queue_free()
+	await wait_process_frames(1)
+
+	# 2. Forced seed bypasses warmed cache; normal launch consumes synchronously.
+	PuzzlePrefetchCache.clear()
+	var screen := _mount_screen(Scenes.TENTS_GAME)
+	var key_5 := PuzzlePrefetchCache.make_key("tents", 5)
+	var cached_seed := 88901
+	var cached_puzzle := TentsGenerator.generate(5, cached_seed)
+	PuzzlePrefetchCache.prefetch(key_5, cached_seed, func(_c: Callable) -> TentsPuzzle:
+		return cached_puzzle
+	)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key_5), 3.0)
+
+	screen.start_new_game(5, 0)
+	await wait_until(func() -> bool: return screen._is_initialized(), 5.0)
+	assert_eq(screen.random_seed, 0, "Tents forced_seed=0 must bypass prefetch")
+	assert_true(PuzzlePrefetchCache.has_ready(key_5), "Forced seed must leave cached entry intact")
+
+	screen.start_new_game(5)
+	assert_true(screen._is_initialized(), "Tents cache hit must initialize immediately")
+	assert_false(screen._generator.is_running())
+	assert_eq(screen.random_seed, cached_seed)
+	assert_eq(screen.logic.puzzle.trees, cached_puzzle.trees)
+	assert_false(PuzzlePrefetchCache.has_ready(key_5))
+
+	# 3. Winning warms prefetch for the same size.
+	var sol: PackedByteArray = screen.logic.puzzle.solve()
+	for i in sol.size():
+		if sol[i] == 1:
+			screen._on_tent_toggled(i)
+	assert_true(screen.logic.is_completed)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key_5), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(key_5),
+			"Winning Tents must warm PuzzlePrefetchCache for the same size")
+
+
+func test_minesweeper_prefetch_menu_hit_forced_seed_bypass_and_win_warm() -> void:
+	# 1. Menu warms default size and updates key on size switch.
+	var menu := (load(Scenes.MINESWEEPER_MENU) as PackedScene).instantiate() as GameMenu
+	add_child_autofree(menu)
+	var default_key := PuzzlePrefetchCache.make_key("minesweeper", menu._get_current_option_value())
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(default_key), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(default_key))
+
+	var sizes := menu.get_node("%SizeButton") as MenuChoices
+	sizes.get_child(1).pressed.emit()
+	var key_9 := PuzzlePrefetchCache.make_key("minesweeper", 9)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key_9), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(key_9))
+	assert_false(PuzzlePrefetchCache.has_ready(default_key))
+	menu.queue_free()
+	await wait_process_frames(1)
+
+	# 2. Forced seed bypasses warmed cache; normal launch consumes synchronously.
+	PuzzlePrefetchCache.clear()
+	var screen := _mount_screen(Scenes.MINESWEEPER_GAME)
+	var key_6 := PuzzlePrefetchCache.make_key("minesweeper", 6)
+	var cached_seed := 88902
+	var cached_puzzle := MinesweeperGenerator.generate(6, cached_seed)
+	PuzzlePrefetchCache.prefetch(key_6, cached_seed, func(_c: Callable) -> MinesweeperPuzzle:
+		return cached_puzzle
+	)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key_6), 3.0)
+
+	screen.start_new_game(6, 0)
+	await wait_until(func() -> bool: return screen._is_initialized(), 5.0)
+	assert_eq(screen.random_seed, 0, "Minesweeper forced_seed=0 must bypass prefetch")
+	assert_true(PuzzlePrefetchCache.has_ready(key_6))
+
+	screen.start_new_game(6)
+	assert_true(screen._is_initialized(), "Minesweeper cache hit must initialize immediately")
+	assert_false(screen._generator.is_running())
+	assert_eq(screen.random_seed, cached_seed)
+	assert_eq(screen.logic.puzzle.mines, cached_puzzle.mines)
+	assert_false(PuzzlePrefetchCache.has_ready(key_6))
+
+	# 3. Winning warms prefetch for the same size.
+	for i in screen.logic.puzzle.cell_count():
+		if screen.logic.puzzle.mines[i] == 0 and screen.logic.cells[i] == MinesweeperLogic.HIDDEN:
+			screen._on_cell_tapped(i, false)
+		if screen.logic.is_completed:
+			break
+	assert_true(screen.logic.is_completed)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key_6), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(key_6),
+			"Winning Minesweeper must warm PuzzlePrefetchCache for the same size")
+
+
+func test_sudoku_prefetch_menu_variants_hit_forced_seed_bypass_and_win_warm() -> void:
+	# 1. Cooperative cancellation in SudokuGenerator preserves multi-arg API.
+	var cancelled := SudokuGenerator.new().generate(SudokuSolver.Difficulty.HARD, 42, [], null, func() -> bool: return true)
+	assert_true(cancelled.is_empty(), "Pre-cancelled SudokuGenerator.generate must return {}")
+
+	# 2. SudokuMenu warms default difficulty and re-keys across Mini and Extra variant switches.
+	var menu := (load(Scenes.SUDOKU_MENU) as PackedScene).instantiate() as GameMenu
+	add_child_autofree(menu)
+	var default_key := SudokuVariants.prefetch_key(menu._get_current_option_value(), SudokuVariants.STANDARD)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(default_key), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(default_key))
+
+	# Switch board to Mini 6x6 -> key must always use difficulty 0 + RULE_SET_MINI.
+	var mini_btn: Button = menu._board_rules.get_child(2)
+	mini_btn.button_pressed = true
+	var mini_key := SudokuVariants.prefetch_key(0, SudokuVariants.MINI)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(mini_key), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(mini_key))
+	assert_false(PuzzlePrefetchCache.has_ready(default_key))
+
+	# Switch back to Standard and toggle X diagonal extra rule -> key includes SudokuVariants.X.
+	(menu._board_rules.get_child(0) as Button).button_pressed = true
+	(menu._extra_rules.get_child(0) as Button).button_pressed = true
+	var x_diff := mini(menu._get_current_option_value(), SudokuSolver.Difficulty.EXPERT)
+	var x_key := SudokuVariants.prefetch_key(x_diff, SudokuVariants.X)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(x_key), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(x_key))
+	menu.queue_free()
+	await wait_process_frames(1)
+
+	# 3. Screen cache hit, forced-seed bypass, variant isolation, and post-win warming.
+	PuzzlePrefetchCache.clear()
+	var screen := _mount_screen(Scenes.SUDOKU_GAME)
+	var std_key := SudokuVariants.prefetch_key(0, SudokuVariants.STANDARD)
+	var cached_seed := 88903
+	var cached_std := SudokuVariants.generate_for_mode(0, SudokuVariants.STANDARD, cached_seed)
+	PuzzlePrefetchCache.prefetch(std_key, cached_seed, func(_c: Callable) -> Dictionary:
+		return cached_std
+	)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(std_key), 3.0)
+
+	# Explicit forced_seed=0 bypasses cache without consuming it.
+	screen.rule_set = SudokuVariants.STANDARD
+	screen.start_new_game(0, 0)
+	assert_eq(screen.random_seed, 0, "Sudoku forced_seed=0 must bypass prefetch")
+	assert_true(PuzzlePrefetchCache.has_ready(std_key))
+
+	# Normal launch consumes cached Standard puzzle synchronously.
+	screen.rule_set = SudokuVariants.STANDARD
+	screen.start_new_game(0)
+	assert_true(screen._is_initialized())
+	assert_eq(screen.random_seed, cached_seed)
+	assert_eq(screen.logic.puzzle, cached_std["puzzle"])
+	assert_false(PuzzlePrefetchCache.has_ready(std_key))
+
+	# Variant (X) cache hit skips async spinner and initializes immediately.
+	var x_seed := 88904
+	var x_easy_key := SudokuVariants.prefetch_key(0, SudokuVariants.X)
+	var cached_x := SudokuVariants.generate_for_mode(0, SudokuVariants.X, x_seed)
+	PuzzlePrefetchCache.prefetch(x_easy_key, x_seed, func(_c: Callable) -> Dictionary:
+		return cached_x
+	)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(x_easy_key), 3.0)
+	screen.rule_set = SudokuVariants.X
+	screen.start_new_game(0)
+	assert_true(screen._is_initialized(), "Sudoku X cache hit must initialize immediately")
+	assert_false(screen._async_gen.is_running())
+	assert_eq(screen.random_seed, x_seed)
+	assert_eq(screen.logic.puzzle, cached_x["puzzle"])
+	assert_false(PuzzlePrefetchCache.has_ready(x_easy_key))
+
+	# Winning warms prefetch for the same difficulty + rule_set (Mini 6x6 for speed).
+	PuzzlePrefetchCache.clear()
+	screen.rule_set = SudokuVariants.MINI
+	screen.start_new_game(0, 42)
+	var last_empty := -1
+	for i in screen.logic.grid_cells:
+		if screen.logic.current_grid[i] == 0:
+			last_empty = i
+	for i in screen.logic.grid_cells:
+		if i != last_empty and screen.logic.current_grid[i] == 0:
+			screen.logic.current_grid[i] = screen.logic.solution[i]
+	screen.interaction.set_selected_index(last_empty)
+	screen._on_number_pressed(screen.logic.solution[last_empty])
+	assert_true(screen.logic.is_completed)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(mini_key), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(mini_key),
+			"Winning Sudoku Mini must warm PuzzlePrefetchCache for Mini 6x6")

@@ -171,9 +171,44 @@ func test_sudoku_scenes_render_expected_header_and_controls() -> void:
 		assert_not_null(highlight)
 		assert_true(highlight.button_pressed)
 
-		var pencil := _find_row_control(screen, "Auto-Remove Pencil Marks") as CheckButton
+		var pencil := _find_row_control(screen, "Auto-Prune Notes") as CheckButton
 		assert_not_null(pencil)
-		assert_true(pencil.button_pressed)
+		assert_false(pencil.button_pressed)
+
+
+func test_tents_and_minesweeper_scenes_render_opt_in_smart_assist_controls_off_by_default() -> void:
+	for scene_path in [Scenes.TENTS_MENU, Scenes.TENTS_GAME]:
+		var screen := _open_settings(scene_path)
+		assert_eq(_get_headers(screen), ["APPEARANCE", "TENTS & TREES", "GENERAL", "EFFECTS", "LEADERBOARDS"])
+		var auto_grass := _find_row_control(screen, "Auto-Mark Grass") as CheckButton
+		assert_not_null(auto_grass)
+		assert_false(auto_grass.button_pressed)
+
+	var tents_screen := _open_settings(Scenes.TENTS_GAME)
+	var auto_grass_toggle := _find_row_control(tents_screen, "Auto-Mark Grass") as CheckButton
+	auto_grass_toggle.button_pressed = true
+	assert_true(GameRulesRegistry.get_rule("tents", "auto_grass"))
+	assert_true(_read_persisted_value("tents", "auto_grass", false))
+
+	for scene_path in [Scenes.MINESWEEPER_MENU, Scenes.MINESWEEPER_GAME]:
+		var screen := _open_settings(scene_path)
+		assert_eq(_get_headers(screen), ["APPEARANCE", "MINESWEEPER", "GENERAL", "EFFECTS", "LEADERBOARDS"])
+		var auto_flag := _find_row_control(screen, "Auto-Flag Saturated Numbers") as CheckButton
+		assert_not_null(auto_flag)
+		assert_false(auto_flag.button_pressed)
+		var no_flag := _find_row_control(screen, "No-Flag Mode") as CheckButton
+		assert_not_null(no_flag)
+		assert_false(no_flag.button_pressed)
+
+	var ms_screen := _open_settings(Scenes.MINESWEEPER_GAME)
+	var auto_flag_toggle := _find_row_control(ms_screen, "Auto-Flag Saturated Numbers") as CheckButton
+	var no_flag_toggle := _find_row_control(ms_screen, "No-Flag Mode") as CheckButton
+	auto_flag_toggle.button_pressed = true
+	no_flag_toggle.button_pressed = true
+	assert_true(GameRulesRegistry.get_rule("minesweeper", "auto_flag_numbers"))
+	assert_true(GameRulesRegistry.get_rule("minesweeper", "no_flag_mode"))
+	assert_true(_read_persisted_value("minesweeper", "auto_flag_numbers", false))
+	assert_true(_read_persisted_value("minesweeper", "no_flag_mode", false))
 
 
 func test_blockudoku_scenes_render_expected_header_and_controls() -> void:

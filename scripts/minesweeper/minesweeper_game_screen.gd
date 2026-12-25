@@ -44,6 +44,7 @@ func _apply_game_theme() -> void:
 
 func _on_game_screen_ready() -> void:
 	board.cell_tapped.connect(_on_cell_tapped)
+	GameRulesRegistry.rule_changed.connect(_on_rule_changed)
 	%BackButton.pressed.connect(_on_back)
 	pause_button.pressed.connect(_on_pause)
 	reveal_button.pressed.connect(_on_tool_changed)
@@ -60,9 +61,19 @@ func launch(params: LaunchParams) -> void:
 
 func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
 	_last_hint_message = ""
 	var n := grid_size if grid_size in MinesweeperPuzzle.SIZES else 6
-	_generation_seed = forced_seed if forced_seed >= 0 else _create_session_seed()
+	if forced_seed < 0:
+		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), n))
+		if not cached.is_empty() and cached.get("result") is MinesweeperPuzzle:
+			_generation_seed = int(cached["seed"])
+			_on_generated(cached["result"] as MinesweeperPuzzle)
+			return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+
+	_generation_seed = forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	var puzzle_seed := _generation_seed
 	_generator.animate_label(self, status)
 	_generator.start(
@@ -103,9 +114,30 @@ func _serialize_state() -> Dictionary:
 func _setup_game(saved_data: Dictionary) -> void:
 	if saved_data.is_empty():
 		random_seed = _generation_seed
+	_sync_rules_from_registry()
 	var n := logic.puzzle.size
 	%Title.text = "Minesweeper  ·  %d×%d" % [n, n]
 	board.setup(logic)
+	_refresh_controls()
+
+
+func _sync_rules_from_registry() -> void:
+	var auto_flag := bool(GameRulesRegistry.get_rule("minesweeper", "auto_flag_numbers", false))
+	var no_flag := bool(GameRulesRegistry.get_rule("minesweeper", "no_flag_mode", false))
+	if logic != null:
+		logic.auto_flag_numbers = auto_flag
+		logic.no_flag_mode = no_flag
+	if no_flag:
+		reveal_button.set_pressed_no_signal(true)
+		flag_button.set_pressed_no_signal(false)
+
+
+func _on_rule_changed(game_id: String, key: String) -> void:
+	if game_id != _get_game_id():
+		return
+	if key != "auto_flag_numbers" and key != "no_flag_mode":
+		return
+	_sync_rules_from_registry()
 	_refresh_controls()
 
 
@@ -159,8 +191,13 @@ func _on_cell_tapped(index: int, flag_action: bool) -> void:
 		if flag_action:
 			return
 		res = logic.reveal(index)
-		event_type = "chord_applied"
+		if res.get("action", "") == "auto_flag":
+			event_type = "flag_toggled"
+		else:
+			event_type = "chord_applied"
 		if not res.get("changed", false) and res.get("action", "") == "chord_incomplete":
+			if logic.no_flag_mode:
+				return
 			_sound.play_select()
 			var needed: int = int(res.get("needed", 0))
 			if needed > 0:
@@ -169,6 +206,11 @@ func _on_cell_tapped(index: int, flag_action: bool) -> void:
 			else:
 				%Layout.set_status("Too many flags around %d." % logic.puzzle.counts[index], "text_error")
 			return
+	elif logic.no_flag_mode:
+		if flag_action:
+			return
+		res = logic.reveal(index)
+		event_type = "reveal_applied"
 	elif flag_action or flag_button.button_pressed:
 		res = logic.toggle_flag(index)
 		event_type = "flag_toggled"
@@ -238,7 +280,7 @@ func _after_move(res: Dictionary, event_type: String) -> void:
 	else:
 		_haptic.vibrate_light()
 		match str(res.get("action", "")):
-			"flag": _sound.play_pencil()
+			"flag", "auto_flag": _sound.play_pencil()
 			"unflag", "undo": _sound.play_erase()
 			_: _sound.play_place()
 	_save_current_state()
@@ -246,13 +288,19 @@ func _after_move(res: Dictionary, event_type: String) -> void:
 
 func _refresh_controls() -> void:
 	var active := _should_tick_timer()
+	var no_flag := logic.no_flag_mode if logic != null else bool(GameRulesRegistry.get_rule("minesweeper", "no_flag_mode", false))
 	%SettingsButton.disabled = logic == null or logic.is_game_over()
 	pause_button.disabled = logic == null or logic.is_game_over()
 	hint_button.disabled = not active
 	undo_button.disabled = not active or not logic.history.can_undo()
 	redo_button.disabled = not active or not logic.history.can_redo()
 	reveal_button.disabled = not active
-	flag_button.disabled = not active
+	flag_button.disabled = not active or no_flag
+	flag_button.visible = not no_flag
+	%Tools.visible = not no_flag
+	if no_flag:
+		reveal_button.set_pressed_no_signal(true)
+		flag_button.set_pressed_no_signal(false)
 	if logic == null:
 		return
 	%Layout.set_progress(
@@ -272,10 +320,17 @@ func _refresh_controls() -> void:
 	elif logic.has_conflict:
 		var c := logic.puzzle.counts[logic.conflict_index]
 		%Layout.set_status("Too many flags around %d." % c, "text_error")
+	elif no_flag:
+		if logic.revealed_count == 0:
+			%Layout.set_status("Tap the ✦ square to open safely.")
+		else:
+			%Layout.set_status("No-Flag mode: tap safe squares to clear the field.")
 	elif flag_button.button_pressed:
 		%Layout.set_status("Tap to place or remove a flag.")
 	elif logic.revealed_count == 0:
 		%Layout.set_status("Tap the ✦ square to open safely.")
+	elif logic.auto_flag_numbers:
+		%Layout.set_status("Tap to reveal, or tap a number to chord or auto-flag.")
 	else:
 		%Layout.set_status("Tap to reveal, or tap a satisfied number to chord.")
 
@@ -299,6 +354,8 @@ func _on_back() -> void:
 
 func _exit_tree() -> void:
 	_generator.cancel()
+	if is_instance_valid(GameRulesRegistry) and GameRulesRegistry.rule_changed.is_connected(_on_rule_changed):
+		GameRulesRegistry.rule_changed.disconnect(_on_rule_changed)
 	super._exit_tree()
 
 
@@ -324,7 +381,19 @@ func _handle_win() -> void:
 	})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, MinesweeperBoard.WIN_ACCENT, grid.size.x * 0.65)
+	_warm_next_puzzle()
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
+
+
+func _warm_next_puzzle() -> void:
+	var n := logic.puzzle.size
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), n),
+		next_seed,
+		func(is_cancelled: Callable) -> MinesweeperPuzzle:
+			return MinesweeperGenerator.generate(n, next_seed, is_cancelled)
+	)
 
 
 func _show_win_dialog() -> void:

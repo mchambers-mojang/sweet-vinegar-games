@@ -108,6 +108,20 @@ func _build_launch_params(option_value: int) -> LaunchParams:
 	return params
 
 
+func _get_prefetch_spec() -> Dictionary:
+	var rules := _rule_set_index
+	var diff := 0 if rules == RULE_SET_MINI else _get_current_option_value()
+	if rules == RULE_SET_KILLER or rules >= SudokuVariants.X:
+		diff = mini(diff, SudokuSolver.Difficulty.EXPERT)
+	var puzzle_seed := PuzzlePrefetchCache.create_seed()
+	return {
+		"key": SudokuVariants.prefetch_key(diff, rules),
+		"seed": puzzle_seed,
+		"work": func(is_cancelled: Callable) -> Dictionary:
+			return SudokuVariants.generate_for_mode(diff, rules, puzzle_seed, is_cancelled),
+	}
+
+
 func _get_leaderboard_entries() -> Dictionary:
 	var entries := super._get_leaderboard_entries()
 	var modes: PackedStringArray = entries["modes"]
@@ -175,6 +189,8 @@ func _update_rules(changed_rule: int = RULE_SET_STANDARD) -> void:
 	%RuleHint.text = "Mix one chess rule with any extra rules." if explain == RULE_SET_STANDARD \
 			else SudokuHelp.content(explain).body
 	_update_difficulty_options(_rule_set_index)
+	if is_node_ready():
+		_warm_prefetch()
 
 
 ## Mini uses a fixed level without changing the player's 9x9 selection.

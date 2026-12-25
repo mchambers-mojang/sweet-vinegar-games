@@ -50,7 +50,7 @@ const MAX_RELABEL_ATTEMPTS := 8
 ## Pass a non-empty constraints array for variant-aware generation; an empty
 ## array produces standard Sudoku behaviour.
 ## Pass spec to use a non-9×9 grid; defaults to standard_9×9 when null.
-func generate(difficulty: SudokuSolver.Difficulty, seed: int = -1, constraints: Array = [], spec: SudokuGridSpec = null) -> Dictionary:
+func generate(difficulty: SudokuSolver.Difficulty, seed: int = -1, constraints: Array = [], spec: SudokuGridSpec = null, cancel_check: Callable = Callable()) -> Dictionary:
 	var s := spec if spec != null else SudokuGridSpec.STANDARD_9X9
 	var rng := RandomNumberGenerator.new()
 	if seed >= 0:
@@ -58,11 +58,15 @@ func generate(difficulty: SudokuSolver.Difficulty, seed: int = -1, constraints: 
 	else:
 		rng.randomize()
 	for attempt in MAX_ATTEMPTS:
-		var full_grid := _generate_full_grid(rng, constraints, s)
-		if full_grid.is_empty():
-			# Constraints are unsatisfiable — no valid grid exists, fail fast.
+		if cancel_check.is_valid() and cancel_check.call():
 			return {}
-		var puzzle := _remove_cells(full_grid, difficulty, rng, constraints, Callable(), s)
+		var full_grid := _generate_full_grid(rng, constraints, s, cancel_check)
+		if full_grid.is_empty():
+			# Constraints are unsatisfiable or cancelled — fail fast.
+			return {}
+		var puzzle := _remove_cells(full_grid, difficulty, rng, constraints, cancel_check, s)
+		if cancel_check.is_valid() and cancel_check.call():
+			return {}
 		if puzzle.is_empty():
 			continue
 
@@ -90,16 +94,23 @@ func generate(difficulty: SudokuSolver.Difficulty, seed: int = -1, constraints: 
 				"difficulty": difficulty,
 			}
 
-	# Fallback: return whatever we get closest to
-	var fallback_full_grid := _generate_full_grid(rng, constraints, s)
-	if fallback_full_grid.is_empty():
-		# Constraints are unsatisfiable — signal failure to caller.
+	if cancel_check.is_valid() and cancel_check.call():
 		return {}
-	var fallback_puzzle := _remove_cells(fallback_full_grid, difficulty, rng, constraints, Callable(), s)
+
+	# Fallback: return whatever we get closest to
+	var fallback_full_grid := _generate_full_grid(rng, constraints, s, cancel_check)
+	if fallback_full_grid.is_empty():
+		# Constraints are unsatisfiable or cancelled — signal failure to caller.
+		return {}
+	var fallback_puzzle := _remove_cells(fallback_full_grid, difficulty, rng, constraints, cancel_check, s)
+	if cancel_check.is_valid() and cancel_check.call():
+		return {}
 	if fallback_puzzle.is_empty():
 		var clue_targets := CLUE_TARGETS_6X6 if s.id == "mini_6x6" else CLUE_TARGETS
 		var simple_target: int = clue_targets.get(difficulty, clue_targets[SudokuSolver.Difficulty.EASY]) + (3 if not constraints.is_empty() else 0)
-		fallback_puzzle = _simple_remove(fallback_full_grid, simple_target, rng, constraints, s)
+		fallback_puzzle = _simple_remove(fallback_full_grid, simple_target, rng, constraints, s, cancel_check)
+		if cancel_check.is_valid() and cancel_check.call():
+			return {}
 	var fallback_solver := SudokuSolver.new()
 	fallback_solver.analyze(fallback_puzzle, constraints, s)
 	# Mini requires uniqueness + human-logic solvability even in the fallback path.
@@ -117,7 +128,7 @@ func generate(difficulty: SudokuSolver.Difficulty, seed: int = -1, constraints: 
 ## When constraints are active, the transformation-based grid is validated
 ## against them. Spatial constraints may be violated by row/column shuffles;
 ## if so, brute-force fills an empty grid instead.
-func _generate_full_grid(rng: RandomNumberGenerator, constraints: Array = [], spec: SudokuGridSpec = null) -> Array[int]:
+func _generate_full_grid(rng: RandomNumberGenerator, constraints: Array = [], spec: SudokuGridSpec = null, cancel_check: Callable = Callable()) -> Array[int]:
 	var s := spec if spec != null else SudokuGridSpec.STANDARD_9X9
 	var seed_src: Array[int] = SEED_GRID_6X6 if s.id == "mini_6x6" else SEED_GRID
 	var grid: Array[int] = []
@@ -167,7 +178,7 @@ func _generate_full_grid(rng: RandomNumberGenerator, constraints: Array = [], sp
 		var empty: Array[int] = []
 		empty.resize(s.cell_count)
 		empty.fill(0)
-		var solutions := SudokuSolver.solve_brute_force(empty, 1, constraints, Callable(), s)
+		var solutions := SudokuSolver.solve_brute_force(empty, 1, constraints, cancel_check, s)
 		if solutions.is_empty():
 			# Constraints are unsatisfiable — propagate failure as empty array.
 			var failure: Array[int] = []
@@ -321,7 +332,7 @@ func _remove_cells(full_grid: Array[int], target_difficulty: SudokuSolver.Diffic
 
 ## Simple fallback: just remove random cells without difficulty targeting.
 ## Pass spec to use a non-9×9 grid; defaults to standard_9×9 when null.
-func _simple_remove(full_grid: Array[int], target_clues: int, rng: RandomNumberGenerator, constraints: Array = [], spec: SudokuGridSpec = null) -> Array[int]:
+func _simple_remove(full_grid: Array[int], target_clues: int, rng: RandomNumberGenerator, constraints: Array = [], spec: SudokuGridSpec = null, cancel_check: Callable = Callable()) -> Array[int]:
 	var s := spec if spec != null else SudokuGridSpec.STANDARD_9X9
 	var puzzle: Array[int] = []
 	puzzle.assign(full_grid.duplicate())
@@ -330,12 +341,16 @@ func _simple_remove(full_grid: Array[int], target_clues: int, rng: RandomNumberG
 
 	var removed := 0
 	for idx in indices:
+		if cancel_check.is_valid() and cancel_check.call():
+			return []
 		if puzzle[idx] == 0:
 			continue
 		var backup: int = puzzle[idx]
 		puzzle[idx] = 0
 		removed += 1
-		var solutions := SudokuSolver.solve_brute_force(puzzle, 2, constraints, Callable(), s)
+		var solutions := SudokuSolver.solve_brute_force(puzzle, 2, constraints, cancel_check, s)
+		if cancel_check.is_valid() and cancel_check.call():
+			return []
 		if solutions.size() != 1:
 			puzzle[idx] = backup
 			removed -= 1

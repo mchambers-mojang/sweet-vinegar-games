@@ -707,6 +707,8 @@ func _update_score_display() -> void:
 
 
 func _on_undo_pressed() -> void:
+	if _dragging or (board != null and board.is_clear_animating):
+		return
 	var result := logic.undo()
 	if not result.success:
 		return
@@ -722,6 +724,8 @@ func _on_undo_pressed() -> void:
 
 
 func _on_redo_pressed() -> void:
+	if _dragging or (board != null and board.is_clear_animating):
+		return
 	var result := logic.redo()
 	if not result.success:
 		return
