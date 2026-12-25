@@ -161,12 +161,13 @@ func _on_cell_tapped(index: int, flag_action: bool) -> void:
 		res = logic.reveal(index)
 		event_type = "chord_applied"
 		if not res.get("changed", false) and res.get("action", "") == "chord_incomplete":
-			_sound.play_select()
 			var needed: int = int(res.get("needed", 0))
 			if needed > 0:
+				_sound.play_select()
 				var word := "mine" if needed == 1 else "mines"
 				%Layout.set_status("Flag %d more %s around %d to chord." % [needed, word, logic.puzzle.counts[index]])
 			else:
+				_sound.play_error()
 				%Layout.set_status("Too many flags around %d." % logic.puzzle.counts[index], "text_error")
 			return
 	elif flag_action or flag_button.button_pressed:
@@ -240,7 +241,7 @@ func _after_move(res: Dictionary, event_type: String) -> void:
 		match str(res.get("action", "")):
 			"flag": _sound.play_pencil()
 			"unflag", "undo": _sound.play_erase()
-			_: _sound.play_place()
+			_: _sound.play_cue(&"pop")
 	_save_current_state()
 
 

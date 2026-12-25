@@ -389,7 +389,7 @@ func _end_drag(screen_pos: Vector2) -> void:
 		})
 		var block_color := BlockudokuShapes.get_shape_color(_drag_shape)
 		board.place_block(_drag_shape, grid_pos.x, grid_pos.y, block_color)
-		_sound.play_place()
+		_sound.play_cue(&"stone")
 		_haptic.vibrate_light()
 
 		# Neon placement effects
@@ -725,7 +725,7 @@ func _on_redo_pressed() -> void:
 	var result := logic.redo()
 	if not result.success:
 		return
-	_sound.play_place()
+	_sound.play_cue(&"stone")
 	if not result.board_visual.is_empty():
 		board.set_state(result.board_visual)
 	if result.orchestrator_state.has("rng_state"):

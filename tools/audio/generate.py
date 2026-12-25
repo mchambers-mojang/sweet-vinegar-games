@@ -23,8 +23,12 @@ DURATIONS = {
     "error": 0.32, "unit_complete": 0.48, "hint": 0.55, "win": 1.65,
     "shot": 0.14, "impact": 0.18, "wall": 0.10, "reload": 0.24,
     "goal": 0.85, "loss": 0.95, "water": 0.28,
+    "electric": 0.15, "wood": 0.15, "pop": 0.11, "stone": 0.14,
 }
-VARIED = {"select", "place", "pencil", "erase", "shot", "impact", "wall", "water"}
+VARIED = {
+    "select", "place", "pencil", "erase", "shot", "impact", "wall", "water",
+    "electric", "wood", "pop", "stone",
+}
 
 
 def bell(t, frequency, decay):
@@ -91,6 +95,34 @@ def render(name, variant):
             value = math.sin(math.tau * (380 * t + 1250 * t * t) * color) * math.exp(-t * 19)
             value += 0.4 * bell(t - 0.055, 880 * color, 30)
             value += low_noise * math.exp(-t * 24) * 0.3
+        elif name == "electric":
+            value = 0.65 * bell(t, 760 * color, 42)
+            value += 0.35 * math.sin(
+                math.tau * (1180 * t + 320 * t * t) * color + 0.6 * math.sin(math.tau * 185 * t)
+            ) * math.exp(-t * 36)
+            value += 0.24 * brush * math.exp(-t * 75) + 0.16 * low_noise * math.exp(-t * 110)
+        elif name == "wood":
+            attack = 1.0 - math.exp(-t * 1800)
+            f = 340 * color
+            value = attack * (
+                math.sin(math.tau * f * t) * math.exp(-t * 34)
+                + 0.42 * math.sin(math.tau * f * 2.76 * t) * math.exp(-t * 58)
+                + 0.14 * math.sin(math.tau * f * 5.12 * t) * math.exp(-t * 95)
+            )
+            value += 0.30 * low_noise * math.exp(-t * 90)
+        elif name == "pop":
+            attack = 1.0 - math.exp(-t * 1600)
+            value = attack * math.sin(math.tau * (290 * t + 1650 * t * t) * color) * math.exp(-t * 48)
+            value += 0.30 * bell(t, 780 * color, 62)
+            value += 0.16 * brush * math.exp(-t * 130)
+        elif name == "stone":
+            attack = 1.0 - math.exp(-t * 2200)
+            value = 0.72 * bell(t, 410 * color, 42)
+            value += attack * (
+                0.36 * math.sin(math.tau * 1680 * color * t) * math.exp(-t * 82)
+                + 0.22 * math.sin(math.tau * 2740 * color * t) * math.exp(-t * 105)
+            )
+            value += 0.26 * low_noise * math.exp(-t * 95) + 0.18 * brush * math.exp(-t * 125)
         else:
             raise ValueError(name)
         # Smooth both boundaries, including noisy transients and delayed chime tails.

@@ -220,7 +220,7 @@ func _paint_stroke_cell(index: int) -> void:
 		_haptic.vibrate_light()
 		match _stroke_target:
 			NonogramsLogic.FILLED:
-				_sound.play_place()
+				_sound.play_cue(&"pop")
 			NonogramsLogic.MARKED_X:
 				_sound.play_pencil()
 			NonogramsLogic.EMPTY:
@@ -284,7 +284,7 @@ func _on_redo() -> void:
 	})
 	board.refresh(int(changes[-1]["index"]))
 	_refresh_controls()
-	_sound.play_place()
+	_sound.play_cue(&"pop")
 	_haptic.vibrate_light()
 	if logic.is_completed:
 		_handle_win()

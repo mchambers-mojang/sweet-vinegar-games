@@ -192,6 +192,8 @@ func _on_digit_entered(index: int, digit: int) -> void:
 		return
 	if notes_button.button_pressed:
 		if logic.values[index] != 0:
+			_sound.play_error()
+			_haptic.vibrate_error()
 			%Layout.set_status("Erase this square before adding pencil notes.")
 			return
 		var note_res := logic.toggle_note(index, digit)
@@ -260,7 +262,7 @@ func _after_move(result: Dictionary, event_type: String, prev_satisfied: int, wa
 			_sound.play_cue(&"unit_complete")
 			_haptic.vibrate_light()
 		else:
-			_sound.play_place()
+			_sound.play_cue(&"stone")
 			_haptic.vibrate_light()
 
 	_save_current_state()

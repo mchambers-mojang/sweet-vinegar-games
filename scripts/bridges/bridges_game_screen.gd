@@ -7,6 +7,10 @@ func _init() -> void:
 	progress_unit = "islands"
 
 
+func _get_place_cue() -> StringName:
+	return &"wood"
+
+
 func _generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> DeductionPuzzle:
 	return BridgesGenerator.generate(tier, puzzle_seed, cancel_check)
 

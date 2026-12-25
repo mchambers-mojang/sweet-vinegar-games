@@ -153,9 +153,9 @@ func _cycle(index: int) -> void:
 	elif count > 0:
 		move_requested.emit(index, 0)
 	elif logic.blocked(index):
-		set_notice("Bridges can’t cross. Remove the other route first.")
+		set_notice("Bridges can’t cross. Remove the other route first.", "text_error")
 	else:
-		set_notice("An island is full. Tap an existing bridge to change it.")
+		set_notice("An island is full. Tap an existing bridge to change it.", "text_error")
 
 
 func _draw() -> void:

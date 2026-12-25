@@ -256,9 +256,13 @@ func _on_cell_tapped(index: int) -> void:
 	_refresh_board()
 	if result.new_value == EclipseGridLogic.EMPTY:
 		_sound.play_erase()
+		_haptic.vibrate_light()
+	elif logic.assistance_mode == EclipseGridLogic.ASSIST_FREE and index in board.error_cells:
+		_sound.play_error()
+		_haptic.vibrate_error()
 	else:
 		_sound.play_place()
-	_haptic.vibrate_light()
+		_haptic.vibrate_light()
 	_update_button_states()
 	if result.game_won:
 		_handle_win()

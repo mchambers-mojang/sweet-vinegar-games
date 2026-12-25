@@ -202,15 +202,17 @@ func _after_move(slot: int, event_type: String) -> void:
 		return
 	if hinted:
 		%Layout.set_status(logic.hint_text, "text_secondary")
+		_sound.play_cue(&"hint")
 		_haptic.vibrate_medium()
 	elif logic.has_conflict:
+		_sound.play_error()
 		_haptic.vibrate_error()
-	else:
-		_haptic.vibrate_light()
-	if pair == Logic.IN_TRAY:
+	elif pair == Logic.IN_TRAY:
 		_sound.play_erase()
+		_haptic.vibrate_light()
 	else:
 		_sound.play_place()
+		_haptic.vibrate_light()
 	_save_current_state()
 
 

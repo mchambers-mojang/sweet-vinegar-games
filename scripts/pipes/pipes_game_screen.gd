@@ -225,7 +225,7 @@ func _after_move(res: Dictionary, event_type: String) -> void:
 		match str(res.get("action", "")):
 			"lock": _sound.play_pencil()
 			"unlock", "undo": _sound.play_erase()
-			_: _sound.play_place()
+			_: _sound.play_cue(&"electric")
 	_save_current_state()
 
 

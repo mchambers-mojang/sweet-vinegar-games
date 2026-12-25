@@ -27,9 +27,14 @@ For a read-only audit, report gaps with file references instead of building anyt
    closest existing Game. Reuse Platform services; don't copy a second
    registry. For every new Game, include a 3-move real-board interactive guide
    in `scripts/ui/micro_tutorial_guides.gd` (`GameMenu` and `HowToPlay` wire
-   first-play launch and replay automatically). If the task explicitly defers
-   shared wiring, identify what remains for integration rather than treating
-   the feature as shipped.
+   first-play launch and replay automatically), and wire mandatory sound
+   feedback through `FeedbackManager` (`_sound` helpers / `play_cue(&"...")`
+   for placement/action, hint, error/conflict, and win/loss — reusing or adding
+   thematic procedural cues in `tools/audio/generate.py` while respecting
+   `PlatformSettings.sound_enabled` and `sfx_volume`; verified by
+   `test/test_audio_coverage.gd`). If the task explicitly defers shared wiring,
+   identify what remains for integration rather than treating the feature as
+   shipped.
 5. **Exercise the actual addition.** Run the [relevant tests](../../../docs/architecture.md#running-tests)
    and the [accessibility checks](../../../docs/architecture.md#accessibility-and-player-settings).
    Check a populated board, including a hint or conflict, after returning
