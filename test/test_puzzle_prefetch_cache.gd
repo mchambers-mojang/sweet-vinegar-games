@@ -1,0 +1,507 @@
+extends GutTest
+
+## Tests for PuzzlePrefetchCache, async Aquarium & Charge Grid generation,
+## menu prefetch hooks, forced-seed bypass, and post-win cache warming.
+
+const ROOT := "user://test_prefetch/"
+const ReplayStore := preload("res://scripts/autoload/replay_system.gd")
+const SaveStore := preload("res://scripts/autoload/game_save_manager.gd")
+const StatsStore := preload("res://scripts/autoload/game_stats_manager.gd")
+
+var _orig_save_path: String
+var _orig_stats_path: String
+var _orig_settings_path: String
+var _orig_leaderboard: bool
+var _replay: Node
+
+
+func before_each() -> void:
+	PuzzlePrefetchCache.clear()
+	_orig_save_path = GameSaveManager.save_path
+	_orig_stats_path = GameStatsManager.save_path
+	_orig_settings_path = PlatformSettings.save_path
+	_orig_leaderboard = PlayerIdentity.leaderboard_data_enabled
+	PlayerIdentity.leaderboard_data_enabled = false
+	GameSaveManager.save_path = ROOT + "saves.cfg"
+	GameStatsManager.save_path = ROOT + "stats.cfg"
+	PlatformSettings.save_path = ROOT + "settings.cfg"
+	GameSaveManager.clear_all()
+	GameStatsManager.clear_all()
+	_replay = ReplayStore.new()
+	_replay.active_replay_path = ROOT + "active.json"
+	_replay.replays_dir = ROOT
+	_replay.index_path = ROOT + "index.json"
+	_replay.legacy_replays_path = ROOT + "legacy.json"
+	add_child_autofree(_replay)
+
+
+func after_each() -> void:
+	PuzzlePrefetchCache.clear()
+	SceneTransition.cancel_transition()
+	PlayerIdentity.leaderboard_data_enabled = _orig_leaderboard
+	GameSaveManager.clear_all()
+	GameStatsManager.clear_all()
+	GameSaveManager.save_path = _orig_save_path
+	GameStatsManager.save_path = _orig_stats_path
+	PlatformSettings.save_path = _orig_settings_path
+	GameStatsManager._load_all()
+	var dir := DirAccess.open(ROOT)
+	if dir:
+		for filename in dir.get_files():
+			DirAccess.remove_absolute(ROOT + filename)
+		DirAccess.remove_absolute(ROOT)
+
+
+func _mount_screen(scene_path: String) -> GameScreen:
+	var screen := (load(scene_path) as PackedScene).instantiate() as GameScreen
+	screen._recorder = _replay
+	screen._storage = _replay
+	screen._suppress_auto_resume = true
+	add_child_autofree(screen)
+	return screen
+
+
+# ---------------------------------------------------------------------------
+# PuzzlePrefetchCache unit tests
+# ---------------------------------------------------------------------------
+
+func test_prefetch_hit_and_single_use_consumption() -> void:
+	var key := PuzzlePrefetchCache.make_key("demo", 5)
+	assert_eq(key, "demo:5:0")
+
+	PuzzlePrefetchCache.prefetch(key, 777, func(_is_cancelled: Callable) -> Dictionary:
+		return {"board": [1, 2, 3]}
+	)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key), 3.0)
+	assert_true(PuzzlePrefetchCache.has_ready(key))
+	assert_eq(PuzzlePrefetchCache.active_key(), key)
+
+	# Mismatched key misses without consuming the cached entry.
+	assert_eq(PuzzlePrefetchCache.take("demo:7:0"), {})
+	assert_true(PuzzlePrefetchCache.has_ready(key))
+
+	# Matching key pops and returns seed + result.
+	var entry := PuzzlePrefetchCache.take(key)
+	assert_eq(entry.get("seed", 0), 777)
+	assert_eq(entry.get("result", {}), {"board": [1, 2, 3]})
+
+	# Entry is consumed — a second take() returns {}.
+	assert_eq(PuzzlePrefetchCache.take(key), {})
+	assert_false(PuzzlePrefetchCache.has_ready(key))
+	assert_eq(PuzzlePrefetchCache.active_key(), "")
+
+
+func test_prefetch_ignores_duplicate_for_cached_or_running_key() -> void:
+	var key := "demo:5:0"
+	var calls := {"first": 0, "second": 0}
+	var mutex := Mutex.new()
+
+	PuzzlePrefetchCache.prefetch(key, 101, func(_c: Callable) -> Dictionary:
+		mutex.lock()
+		calls["first"] += 1
+		mutex.unlock()
+		return {"v": 1}
+	)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key), 3.0)
+
+	# Already cached for key -> no-op.
+	PuzzlePrefetchCache.prefetch(key, 202, func(_c: Callable) -> Dictionary:
+		mutex.lock()
+		calls["second"] += 1
+		mutex.unlock()
+		return {"v": 2}
+	)
+	await wait_process_frames(2)
+	var hit := PuzzlePrefetchCache.take(key)
+	assert_eq(hit.get("seed", 0), 101)
+	assert_eq(hit.get("result", {}), {"v": 1})
+	assert_eq(calls["first"], 1)
+	assert_eq(calls["second"], 0)
+
+	# Still generating for key -> duplicate prefetch is a no-op and take() returns {} without cancelling.
+	var slow_key := "demo:slow:0"
+	var gate := {"started": false, "release": false}
+	PuzzlePrefetchCache.prefetch(slow_key, 303, func(is_cancelled: Callable) -> Dictionary:
+		mutex.lock()
+		gate["started"] = true
+		mutex.unlock()
+		var stop_at := Time.get_ticks_msec() + 3000
+		while Time.get_ticks_msec() < stop_at and not is_cancelled.call():
+			mutex.lock()
+			var done: bool = gate["release"]
+			mutex.unlock()
+			if done:
+				return {"slow": true}
+			OS.delay_msec(1)
+		return {}
+	)
+	await wait_until(func() -> bool:
+		mutex.lock()
+		var started: bool = gate["started"]
+		mutex.unlock()
+		return started
+	, 2.0)
+	assert_true(PuzzlePrefetchCache.is_generating(slow_key))
+	assert_eq(PuzzlePrefetchCache.take(slow_key), {},
+			"take() must return {} while generation is still in progress")
+	assert_true(PuzzlePrefetchCache.is_generating(slow_key),
+			"take() on an in-flight key must not cancel it")
+
+	PuzzlePrefetchCache.prefetch(slow_key, 404, func(_c: Callable) -> Dictionary:
+		mutex.lock()
+		calls["second"] += 1
+		mutex.unlock()
+		return {"v": 99}
+	)
+	mutex.lock()
+	gate["release"] = true
+	mutex.unlock()
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(slow_key), 3.0)
+	var slow_hit := PuzzlePrefetchCache.take(slow_key)
+	assert_eq(slow_hit.get("seed", 0), 303)
+	assert_eq(slow_hit.get("result", {}), {"slow": true})
+	assert_eq(calls["second"], 0)
+
+
+func test_switching_keys_cancels_prior_worker_and_invalidates_old_entry() -> void:
+	var worker_started := {"value": false}
+	var observed_cancel := {"value": false}
+	var mutex := Mutex.new()
+
+	PuzzlePrefetchCache.prefetch("mode:a:0", 111, func(is_cancelled: Callable) -> Dictionary:
+		mutex.lock()
+		worker_started["value"] = true
+		mutex.unlock()
+		var stop_at := Time.get_ticks_msec() + 4000
+		while Time.get_ticks_msec() < stop_at:
+			if is_cancelled.call():
+				mutex.lock()
+				observed_cancel["value"] = true
+				mutex.unlock()
+				return {}
+			OS.delay_msec(1)
+		return {"stale": true}
+	)
+	await wait_until(func() -> bool:
+		mutex.lock()
+		var started: bool = worker_started["value"]
+		mutex.unlock()
+		return started
+	, 2.0)
+
+	var start_ms := Time.get_ticks_msec()
+	PuzzlePrefetchCache.prefetch("mode:b:0", 222, func(_c: Callable) -> Dictionary:
+		return {"fresh": "b"}
+	)
+	var switch_ms := Time.get_ticks_msec() - start_ms
+	assert_lt(switch_ms, 500, "switching prefetch key must cancel prior worker promptly")
+	mutex.lock()
+	var cancelled: bool = observed_cancel["value"]
+	mutex.unlock()
+	assert_true(cancelled, "prior worker must observe cooperative cancellation")
+
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready("mode:b:0"), 3.0)
+	assert_eq(PuzzlePrefetchCache.take("mode:a:0"), {})
+
+	# Switching again while mode:b:0 is ready invalidates mode:b:0.
+	PuzzlePrefetchCache.prefetch("mode:c:0", 333, func(_c: Callable) -> Dictionary:
+		return {"fresh": "c"}
+	)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready("mode:c:0"), 3.0)
+	assert_eq(PuzzlePrefetchCache.take("mode:b:0"), {})
+	assert_eq(PuzzlePrefetchCache.take("mode:c:0"), {"seed": 333, "result": {"fresh": "c"}})
+
+
+func test_empty_or_null_results_are_not_cached_and_cancel_clears_slot() -> void:
+	PuzzlePrefetchCache.prefetch("fail:dict:0", 10, func(_c: Callable) -> Dictionary:
+		return {}
+	)
+	await wait_until(func() -> bool: return not PuzzlePrefetchCache.is_generating(), 3.0)
+	assert_false(PuzzlePrefetchCache.has_ready("fail:dict:0"))
+	assert_eq(PuzzlePrefetchCache.take("fail:dict:0"), {})
+
+	PuzzlePrefetchCache.prefetch("fail:null:0", 11, func(_c: Callable) -> Variant:
+		return null
+	)
+	await wait_until(func() -> bool: return not PuzzlePrefetchCache.is_generating(), 3.0)
+	assert_false(PuzzlePrefetchCache.has_ready("fail:null:0"))
+	assert_eq(PuzzlePrefetchCache.take("fail:null:0"), {})
+
+	PuzzlePrefetchCache.prefetch("ready:clear:0", 12, func(_c: Callable) -> Dictionary:
+		return {"ok": true}
+	)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready("ready:clear:0"), 3.0)
+	PuzzlePrefetchCache.clear()
+	assert_false(PuzzlePrefetchCache.has_ready("ready:clear:0"))
+	assert_eq(PuzzlePrefetchCache.take("ready:clear:0"), {})
+
+
+# ---------------------------------------------------------------------------
+# Aquarium async generation, cancellation, prefetch, and post-win warming
+# ---------------------------------------------------------------------------
+
+func test_aquarium_generator_cancels_cooperatively_and_preserves_two_arg_api() -> void:
+	var cancelled := AquariumGenerator.generate(9, 42, func() -> bool: return true)
+	assert_true(cancelled.is_empty(), "pre-cancelled AquariumGenerator.generate must return {}")
+
+	var puzzle := AquariumGenerator.generate(5, 42)
+	assert_eq(int(puzzle.get("size", 0)), 5)
+	assert_eq(puzzle, AquariumGenerator.generate(5, 42))
+
+
+func test_aquarium_screen_async_miss_prefetch_hit_forced_seed_bypass_and_cancel() -> void:
+	var screen := _mount_screen(Scenes.AQUARIUM_GAME)
+
+	# 1. Cache miss runs asynchronously on _async_gen.
+	screen.start_new_game(5)
+	assert_true(screen._async_gen.is_running() or screen._is_initialized())
+	await wait_until(func() -> bool: return screen._is_initialized(), 5.0)
+	assert_true(screen._is_initialized())
+	assert_false(screen._async_gen.is_running())
+	assert_eq(screen.logic.size, 5)
+
+	# 2. Warmed cache entry is bypassed when explicit preset_seed is provided.
+	var key := PuzzlePrefetchCache.make_key("aquarium", 5)
+	var cached_seed := 88801
+	var cached_board := AquariumGenerator.generate(5, cached_seed)
+	PuzzlePrefetchCache.prefetch(key, cached_seed, func(_c: Callable) -> Dictionary:
+		return cached_board
+	)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key), 3.0)
+
+	screen.start_new_game(5, 42)
+	await wait_until(func() -> bool: return screen._is_initialized(), 5.0)
+	assert_eq(screen.random_seed, 42, "explicit preset_seed must bypass prefetch cache")
+	assert_eq(screen.logic.board_state(), AquariumGenerator.generate(5, 42))
+	assert_true(PuzzlePrefetchCache.has_ready(key), "forced seed must leave cached entry untouched")
+
+	# 3. Normal start_new_game consumes the cached puzzle synchronously without spawning _async_gen.
+	screen.start_new_game(5)
+	assert_true(screen._is_initialized(), "cache hit must initialize Aquarium immediately")
+	assert_false(screen._async_gen.is_running(), "cache hit must skip async worker")
+	assert_eq(screen.random_seed, cached_seed)
+	assert_eq(screen.logic.board_state(), cached_board)
+	assert_false(PuzzlePrefetchCache.has_ready(key), "cache entry must be consumed")
+
+	# 4. Back navigation cancels in-flight async generation cleanly.
+	screen.start_new_game(11)
+	screen._on_back()
+	SceneTransition.cancel_transition()
+	assert_false(screen._async_gen.is_running(), "_on_back must cancel and join Aquarium worker")
+
+
+func test_aquarium_win_warms_prefetch_for_play_again() -> void:
+	var screen := _mount_screen(Scenes.AQUARIUM_GAME)
+	screen.start_new_game(5, 42)
+	await wait_until(func() -> bool: return screen._is_initialized(), 5.0)
+	assert_false(PuzzlePrefetchCache.has_ready())
+
+	var solution := AquariumSolver.solve(screen.logic)[0]
+	for tank in solution.size():
+		if solution[tank] < screen.logic.levels[tank]:
+			screen.board.cell_tapped.emit(screen.logic.tanks.find(tank, solution[tank] * 5))
+	assert_true(screen.logic.is_completed)
+
+	var key := PuzzlePrefetchCache.make_key("aquarium", 5)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(key),
+			"winning Aquarium must warm PuzzlePrefetchCache for the same size")
+
+
+# ---------------------------------------------------------------------------
+# Charge Grid async generation, cancellation, prefetch, and post-win warming
+# ---------------------------------------------------------------------------
+
+func test_charge_grid_generator_cancels_cooperatively_and_preserves_two_arg_api() -> void:
+	var cancelled := ChargeGridGenerator.generate(2, 42, func() -> bool: return true)
+	assert_null(cancelled, "pre-cancelled ChargeGridGenerator.generate must return null")
+
+	var model := ChargeGridGenerator.generate(0, 42)
+	assert_not_null(model)
+	assert_eq(model.initial, ChargeGridGenerator.generate(0, 42).initial)
+
+
+func test_charge_grid_screen_async_miss_prefetch_hit_forced_seed_bypass_and_win_warm() -> void:
+	var screen := _mount_screen(Scenes.CHARGE_GRID_GAME)
+
+	# 1. Cache miss generates asynchronously.
+	screen.start_new_game(0)
+	await wait_until(func() -> bool: return screen._is_initialized(), 5.0)
+	assert_true(screen._is_initialized())
+	assert_false(screen._async_gen.is_running())
+
+	# 2. Explicit preset_seed bypasses warmed cache entry (including seed 0).
+	var key := PuzzlePrefetchCache.make_key("charge_grid", 0)
+	var cached_seed := 88802
+	var cached_logic := ChargeGridGenerator.generate(0, cached_seed)
+	PuzzlePrefetchCache.prefetch(key, cached_seed, func(_c: Callable) -> ChargeGridLogic:
+		return cached_logic
+	)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key), 3.0)
+
+	screen.start_new_game(0, 0)
+	await wait_until(func() -> bool: return screen._is_initialized(), 5.0)
+	assert_eq(screen.random_seed, 0, "explicit preset_seed=0 must bypass prefetch cache")
+	assert_eq(screen.logic.initial, ChargeGridGenerator.generate(0, 0).initial)
+	assert_true(PuzzlePrefetchCache.has_ready(key), "forced seed must not consume cache")
+
+	# 3. Normal start_new_game consumes warmed entry immediately.
+	screen.start_new_game(0)
+	assert_true(screen._is_initialized(), "cache hit must initialize Charge Grid immediately")
+	assert_false(screen._async_gen.is_running())
+	assert_eq(screen.random_seed, cached_seed)
+	assert_eq(screen.logic.initial, cached_logic.initial)
+	assert_false(PuzzlePrefetchCache.has_ready(key))
+
+	# 4. Winning warms prefetch for the same tier.
+	for step in screen.logic.route:
+		screen._on_move(step.x, step.y)
+	assert_true(screen.logic.is_completed)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(key),
+			"winning Charge Grid must warm PuzzlePrefetchCache for the same tier")
+
+
+# ---------------------------------------------------------------------------
+# Flagship async games: Akari, Crown Grid (Classic + Double), Eclipse, Number Path
+# ---------------------------------------------------------------------------
+
+func test_akari_crown_eclipse_and_number_path_consume_prefetch_and_bypass_forced_seed() -> void:
+	# --- Akari ---
+	var akari := _mount_screen(Scenes.AKARI_GAME)
+	var akari_key := PuzzlePrefetchCache.make_key("akari", 5)
+	var akari_seed := 88811
+	var akari_puzzle := AkariGenerator.generate(5, akari_seed)
+	PuzzlePrefetchCache.prefetch(akari_key, akari_seed, func(_c: Callable) -> AkariPuzzle:
+		return akari_puzzle
+	)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(akari_key), 3.0)
+	akari.start_new_game(5, 0)
+	await wait_until(func() -> bool: return akari._is_initialized(), 5.0)
+	assert_eq(akari.random_seed, 0, "Akari forced_seed=0 must bypass prefetch")
+	assert_true(PuzzlePrefetchCache.has_ready(akari_key))
+	akari.start_new_game(5)
+	assert_true(akari._is_initialized(), "Akari cache hit must initialize immediately")
+	assert_eq(akari.random_seed, akari_seed)
+	assert_false(PuzzlePrefetchCache.has_ready(akari_key))
+
+	# --- Crown Grid (Classic & Double keyed separately) ---
+	var crown := _mount_screen(Scenes.CROWN_GRID_GAME)
+	var double_key := PuzzlePrefetchCache.make_key("crown_grid", 0, CrownGridLogic.RULE_DOUBLE)
+	var double_seed := 88812
+	var double_puzzle := DoubleCrownGenerator.generate(0, double_seed)
+	PuzzlePrefetchCache.prefetch(double_key, double_seed, func(_c: Callable) -> Dictionary:
+		return double_puzzle
+	)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(double_key), 3.0)
+	# Launching Classic Easy with forced_seed bypasses cache; Double cache stays intact.
+	crown.start_new_game(0, CrownGridLogic.RULE_CLASSIC, 42)
+	await wait_until(func() -> bool: return crown._is_initialized(), 5.0)
+	assert_eq(crown.random_seed, 42)
+	assert_true(PuzzlePrefetchCache.has_ready(double_key),
+			"Classic forced_seed must not consume Double Crown prefetch")
+	# Launching Double Easy without forced_seed consumes Double Crown cache immediately.
+	crown.start_new_game(0, CrownGridLogic.RULE_DOUBLE)
+	assert_true(crown._is_initialized(), "Double Crown cache hit must initialize immediately")
+	assert_false(crown._async_gen.is_running())
+	assert_eq(crown.random_seed, double_seed)
+	assert_eq(crown.logic.regions, double_puzzle["regions"])
+	assert_false(PuzzlePrefetchCache.has_ready(double_key))
+
+	# --- Eclipse Grid ---
+	var eclipse := _mount_screen(Scenes.ECLIPSE_GRID_GAME)
+	var eclipse_key := PuzzlePrefetchCache.make_key("eclipse_grid", 4)
+	var eclipse_seed := 88813
+	var eclipse_puzzle := EclipseGridGenerator.generate(4, eclipse_seed)
+	PuzzlePrefetchCache.prefetch(eclipse_key, eclipse_seed, func(_c: Callable) -> Dictionary:
+		return eclipse_puzzle
+	)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(eclipse_key), 3.0)
+	eclipse.launch_new_game(4, 7)
+	await wait_until(func() -> bool: return eclipse._is_initialized(), 5.0)
+	assert_eq(eclipse.random_seed, 7, "Eclipse forced_seed must bypass prefetch")
+	assert_true(PuzzlePrefetchCache.has_ready(eclipse_key))
+	var eclipse_params := LaunchParams.new()
+	eclipse_params.option_value = 4
+	eclipse.launch(eclipse_params)
+	assert_true(eclipse._is_initialized(), "Eclipse cache hit must initialize immediately")
+	assert_false(eclipse._async_gen.is_running())
+	assert_eq(eclipse.random_seed, eclipse_seed)
+	assert_false(PuzzlePrefetchCache.has_ready(eclipse_key))
+
+	# --- Number Path ---
+	var np := _mount_screen(Scenes.NUMBER_PATH_GAME)
+	var np_key := PuzzlePrefetchCache.make_key("number_path", NumberPathLogic.TIER_EASY)
+	var np_seed := 100
+	var np_puzzle := NumberPathGenerator.generate(NumberPathLogic.TIER_EASY, np_seed)
+	np_puzzle["_used_seed"] = np_seed
+	PuzzlePrefetchCache.prefetch(np_key, np_seed, func(_c: Callable) -> Dictionary:
+		return np_puzzle
+	)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(np_key), 3.0)
+	np.start_new_game(NumberPathLogic.TIER_EASY, 42)
+	await wait_until(func() -> bool: return np._is_initialized(), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(np_key),
+			"Number Path forced_seed must leave cached entry untouched")
+	np.start_new_game(NumberPathLogic.TIER_EASY)
+	assert_true(np._is_initialized(), "Number Path cache hit must initialize immediately")
+	assert_false(np._async_gen.is_running())
+	assert_eq(np.random_seed, np_seed)
+	assert_false(PuzzlePrefetchCache.has_ready(np_key))
+
+
+# ---------------------------------------------------------------------------
+# Menu opt-in prefetch hook & mode switching
+# ---------------------------------------------------------------------------
+
+func test_game_menu_prefetch_is_opt_in_and_tracks_mode_switches() -> void:
+	# Base GameMenu / non-opted-in menus must never spawn stray prefetch threads.
+	var bare_menu := GameMenu.new()
+	add_child_autofree(bare_menu)
+	await wait_process_frames(1)
+	assert_eq(PuzzlePrefetchCache.active_key(), "")
+	assert_false(PuzzlePrefetchCache.is_generating())
+
+	# AquariumMenu warms default size on ready and switches on option change.
+	var aq_menu := (load(Scenes.AQUARIUM_MENU) as PackedScene).instantiate() as GameMenu
+	add_child_autofree(aq_menu)
+	var default_key := PuzzlePrefetchCache.make_key("aquarium", aq_menu._get_current_option_value())
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(default_key), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(default_key))
+
+	var sizes := aq_menu.get_node("%SizeButton") as MenuChoices
+	sizes.get_child(1).pressed.emit()
+	var second_key := PuzzlePrefetchCache.make_key("aquarium", 7)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(second_key), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(second_key))
+	assert_false(PuzzlePrefetchCache.has_ready(default_key))
+
+	# CrownGridMenu keys Classic and Double Crown separately.
+	var cg_menu := (load(Scenes.CROWN_GRID_MENU) as PackedScene).instantiate() as CrownGridMenu
+	add_child_autofree(cg_menu)
+	var classic_key := PuzzlePrefetchCache.make_key("crown_grid", 0, CrownGridLogic.RULE_CLASSIC)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(classic_key), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(classic_key))
+
+	var mode_choices := cg_menu.get_node("%ModeButton") as MenuChoices
+	mode_choices.get_child(1).pressed.emit()
+	var double_key := PuzzlePrefetchCache.make_key("crown_grid", 0, CrownGridLogic.RULE_DOUBLE)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(double_key), 5.0)
+	assert_true(PuzzlePrefetchCache.has_ready(double_key))
+	assert_false(PuzzlePrefetchCache.has_ready(classic_key))
+
+	# Verify Charge Grid, Akari, Eclipse Grid, and Number Path menus also opt in with matching keys.
+	var expected_menus := {
+		Scenes.CHARGE_GRID_MENU: PuzzlePrefetchCache.make_key("charge_grid", 0),
+		Scenes.AKARI_MENU: PuzzlePrefetchCache.make_key("akari", 5),
+		Scenes.ECLIPSE_GRID_MENU: PuzzlePrefetchCache.make_key("eclipse_grid", 4),
+		Scenes.NUMBER_PATH_MENU: PuzzlePrefetchCache.make_key("number_path", NumberPathLogic.TIER_EASY),
+	}
+	for scene_path: String in expected_menus:
+		PuzzlePrefetchCache.clear()
+		var menu := (load(scene_path) as PackedScene).instantiate() as GameMenu
+		add_child_autofree(menu)
+		var expected_key: String = expected_menus[scene_path]
+		await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(expected_key), 5.0)
+		assert_true(PuzzlePrefetchCache.has_ready(expected_key),
+				"Menu %s must warm prefetch key %s" % [scene_path, expected_key])

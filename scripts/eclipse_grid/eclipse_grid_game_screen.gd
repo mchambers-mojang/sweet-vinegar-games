@@ -16,6 +16,7 @@ var is_paused: bool = false
 # Background generation
 var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 var _pending_data: Dictionary = {}
+var _pending_seed: int = -1
 
 # Node references
 @onready var board: EclipseGridBoard = %EclipseGridBoard
@@ -113,6 +114,9 @@ func _get_settings_snapshot() -> Dictionary:
 
 func _setup_game(saved_data: Dictionary) -> void:
 	if saved_data.is_empty():
+		if _pending_seed >= 0:
+			random_seed = _pending_seed
+			_pending_seed = -1
 		logic.init_new_game(grid_size, random_seed, _pending_data)
 		_pending_data = {}
 	else:
@@ -144,7 +148,11 @@ func _exit_tree() -> void:
 # ---------------------------------------------------------------------------
 
 func launch(params: LaunchParams) -> void:
-	grid_size = params.option_value
+	launch_new_game(params.option_value)
+
+
+func launch_new_game(sz_param: int, forced_seed: int = -1) -> void:
+	grid_size = sz_param
 	if grid_size not in [4, 6, 8, 10]:
 		grid_size = 4
 	# Suppress the deferred _try_auto_resume() that fires after _ready().
@@ -152,11 +160,31 @@ func launch(params: LaunchParams) -> void:
 	# background and then be overwritten when begin_session() is called from
 	# _on_generation_complete().
 	_suppress_auto_resume = true
+	_async_gen.cancel()
+	logic = EclipseGridLogic.new()
+	_pending_data = {}
+	_update_button_states()
+
+	if forced_seed < 0:
+		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), grid_size))
+		if not cached.is_empty() and cached.get("result") is Dictionary:
+			var data := cached["result"] as Dictionary
+			if data.has("givens"):
+				if settings_button:
+					settings_button.disabled = false
+				var cached_seed := int(cached["seed"])
+				_pending_data = data
+				_pending_seed = cached_seed
+				begin_session({}, cached_seed)
+				return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+
 	if settings_button:
 		settings_button.disabled = true
 	_async_gen.animate_label(self, status, "Generating")
 	var sz := grid_size
-	var gen_seed := _create_session_seed()
+	var gen_seed := forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	_async_gen.start(
 		func(is_cancelled: Callable) -> Dictionary:
 			return _generate_puzzle(sz, gen_seed, is_cancelled),
@@ -194,6 +222,7 @@ func _on_generation_complete(result: Dictionary, gen_seed: int) -> void:
 		_suppress_auto_resume = true
 		return
 	_pending_data = result
+	_pending_seed = gen_seed
 	begin_session({}, gen_seed)
 
 
@@ -335,8 +364,20 @@ func _handle_win() -> void:
 	var orig := board._get_grid_origin()
 	var center := orig + Vector2(cs * grid_size * 0.5, cs * grid_size * 0.5)
 	play_board_win_celebration(board, center, is_new_best, Color(0.0, 2.0, 1.5), cs * 6.0, false)
+	_warm_next_puzzle()
 	var t := get_tree().create_timer(0.5)
 	t.timeout.connect(_show_win_dialog)
+
+
+func _warm_next_puzzle() -> void:
+	var sz := grid_size
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), sz),
+		next_seed,
+		func(is_cancelled: Callable) -> Dictionary:
+			return EclipseGridGenerator.generate(sz, next_seed, is_cancelled)
+	)
 
 
 func _show_win_dialog() -> void:
@@ -373,6 +414,8 @@ func _refresh_board() -> void:
 
 
 func _update_button_states() -> void:
+	if pause_button == null:
+		return
 	var active := _is_initialized() and _should_tick_timer()
 	pause_button.disabled = not _is_initialized() or logic.is_completed
 	undo_button.disabled = not active or not logic.can_undo()

@@ -51,6 +51,10 @@ func _ready() -> void:
 	, CONNECT_ONE_SHOT)
 
 
+func _exit_tree() -> void:
+	PuzzlePrefetchCache.clear()
+
+
 ## Navigate to target_path, fully replacing the current scene.
 ## SceneTransition always owns instantiation and scene lifecycle.
 ## The optional setup Callable receives the new scene after its _ready() runs.

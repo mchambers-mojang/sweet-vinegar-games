@@ -21,10 +21,30 @@ func _on_menu_ready() -> void:
 	%ModeButton.item_selected.connect(func(index: int) -> void:
 		_on_mode_changed(index)
 		PlatformSettings.set_section_value("last_rule_set", config.game_id, index)
+		_warm_prefetch()
 	)
 	%DoubleTierButton.item_selected.connect(func(index: int) -> void:
 		PlatformSettings.set_section_value("last_mode", "crown_grid_double", index)
+		_warm_prefetch()
 	)
+
+
+func _get_prefetch_spec() -> Dictionary:
+	var tier := _get_current_option_value()
+	var rule_set := _rule_set_index
+	var is_double := rule_set == CrownGridLogic.RULE_DOUBLE
+	var sizes := DoubleCrownGenerator.TIER_SIZES if is_double else CrownGridGenerator.TIER_SIZES
+	if not sizes.has(tier):
+		return {}
+	var puzzle_seed := PuzzlePrefetchCache.create_seed()
+	return {
+		"key": PuzzlePrefetchCache.make_key(_get_game_id(), tier, rule_set),
+		"seed": puzzle_seed,
+		"work": func(is_cancelled: Callable) -> Dictionary:
+			if is_double:
+				return DoubleCrownGenerator.generate(tier, puzzle_seed, is_cancelled)
+			return CrownGridGenerator.generate(tier, puzzle_seed, is_cancelled),
+	}
 
 
 func _on_mode_changed(index: int) -> void:

@@ -23,6 +23,7 @@ const GameCard := preload("res://scripts/menu/game_card.gd")
 var _save_adapter: GameSaveAdapter = null
 var _choices: MenuChoices
 var _accent: Color
+var _prefetch_key: String = ""
 
 # --- Virtual methods (config-driven defaults; override in legacy subclasses) ---
 
@@ -220,6 +221,7 @@ func _ready() -> void:
 
 	if back_btn:
 		back_btn.pressed.connect(func() -> void:
+			_cancel_owned_prefetch()
 			SceneTransition.navigate(Scenes.GAME_PICKER)
 		)
 
@@ -255,6 +257,7 @@ func _ready() -> void:
 		start_btn.pressed.connect(_on_new_game_pressed)
 
 	_on_menu_ready()
+	_warm_prefetch()
 	if has_node("%MenuScroll"):
 		%LeaderboardButton.visible = not _get_leaderboard_entries().modes.is_empty()
 		%LeaderboardButton.pressed.connect(_open_leaderboard)
@@ -263,6 +266,10 @@ func _ready() -> void:
 		%MenuScroll.resized.connect(_fit_menu)
 		_fit_menu()
 	AppTheme.bind_theme_changed(self, _apply_theme_internal)
+
+
+func _exit_tree() -> void:
+	_cancel_owned_prefetch()
 
 
 func _show_save(saved: Dictionary) -> void:
@@ -480,12 +487,43 @@ func _get_button(property_name: String) -> Button:
 	return null
 
 
+# --- Background puzzle prefetch (opt-in per game menu) ---
+
+## Override to opt into background pre-generation for the selected mode.
+## Return {} (default) to keep prefetch disabled, or return:
+##   { "key": String, "seed": int, "work": Callable }
+## where work is func(cancel_check: Callable) -> Variant.
+func _get_prefetch_spec() -> Dictionary:
+	return {}
+
+
+func _warm_prefetch() -> void:
+	var spec := _get_prefetch_spec()
+	if spec.is_empty():
+		return
+	var key: String = str(spec.get("key", ""))
+	var work: Callable = spec.get("work", Callable())
+	if key.is_empty() or not work.is_valid():
+		return
+	var puzzle_seed: int = int(spec.get("seed", 0))
+	if puzzle_seed == 0:
+		puzzle_seed = PuzzlePrefetchCache.create_seed()
+	_prefetch_key = key
+	PuzzlePrefetchCache.prefetch(key, puzzle_seed, work)
+
+
+func _cancel_owned_prefetch() -> void:
+	if not _prefetch_key.is_empty() and PuzzlePrefetchCache.is_generating(_prefetch_key):
+		PuzzlePrefetchCache.cancel()
+
+
 # --- Last-used option persistence ---
 
 func _on_option_changed(index: int) -> void:
 	if not config:
 		return
 	PlatformSettings.set_section_value("last_mode", config.game_id, index)
+	_warm_prefetch()
 
 
 func _load_last_option_index() -> int:

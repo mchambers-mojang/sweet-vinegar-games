@@ -5,6 +5,10 @@ const ReplayStore := preload("res://scripts/autoload/replay_system.gd")
 const StatsStore := preload("res://scripts/autoload/game_stats_manager.gd")
 
 
+func after_each() -> void:
+	PuzzlePrefetchCache.clear()
+
+
 func test_save_rejects_inconsistent_history_invalid_tanks_and_solved_boards() -> void:
 	var adapter := AquariumSaveAdapter.new()
 	var logic := AquariumLogic.new()
@@ -118,6 +122,10 @@ func test_hub_menu_launch_resume_win_stats_and_replay_scrubbing(n = use_paramete
 	var scene := load(menu._get_game_scene_path()) as PackedScene
 	var screen := _make_screen(scene, replays, adapter, stats)
 	screen.launch(menu._build_launch_params(menu._get_current_option_value()))
+	await wait_until(func() -> bool: return screen._is_initialized(), 5.0)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized():
+		return
 	var board := screen.get_node("%AquariumBoard") as AquariumBoard
 	assert_eq(board.logic.size, n)
 	var ids: PackedInt32Array = board._surface.get_shader_parameter("tank_ids")
