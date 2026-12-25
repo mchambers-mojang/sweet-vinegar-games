@@ -898,6 +898,75 @@ func test_responsive_layout_portrait_and_wide_plus_theme_contrast() -> void:
 					"Why text contrast >= 4.5:1 in %s" % str(mode_cfg))
 
 
+func test_wrong_moves_keep_board_and_controls_in_viewport_for_all_19_games() -> void:
+	# Regression test: previously showing the hidden NudgeCard caused autowrap_mode=3
+	# NudgeLabel to report width-0 (~1,400px tall) height, pushing the entire board
+	# off the bottom of the viewport and forcing the player to Skip.
+	for vp_size: Vector2i in [Vector2i(390, 844), Vector2i(1280, 720)]:
+		var bounds := Rect2(Vector2.ZERO, Vector2(vp_size))
+		for gid in MicroTutorial.SUPPORTED_GAMES:
+			var tutorial := _mount_tutorial(gid, vp_size)
+			await wait_process_frames(3)
+			_trigger_wrong_move_for_regression(tutorial, gid)
+			await wait_process_frames(3)
+			assert_true(tutorial.get_node("%NudgeCard").visible,
+					"%s wrong move should display nudge card at %s" % [gid, str(vp_size)])
+			assert_false(tutorial.last_nudge.is_empty(),
+					"%s wrong move should record nudge message" % gid)
+			assert_lt(tutorial.get_node("%CoachPanel").size.y, 320.0,
+					"%s CoachPanel must not blow up when NudgeCard appears at %s (got %s)" % [
+						gid, str(vp_size), str(tutorial.get_node("%CoachPanel").size)
+					])
+			for node_path in ["%TopBar", "%CoachPanel", "%StatusStrip", "%BoardFrame", "%FooterBar"]:
+				var ctrl := tutorial.get_node(node_path) as Control
+				assert_true(bounds.encloses(ctrl.get_global_rect()),
+						"%s %s must stay inside %s after wrong move (got %s)" % [
+							gid, node_path, str(vp_size), str(ctrl.get_global_rect())
+						])
+			var board_rect: Rect2 = tutorial.get_node("%BoardFrame").get_global_rect()
+			var coach_rect: Rect2 = tutorial.get_node("%CoachPanel").get_global_rect()
+			var status_rect: Rect2 = tutorial.get_node("%StatusStrip").get_global_rect()
+			var footer_rect: Rect2 = tutorial.get_node("%FooterBar").get_global_rect()
+			assert_false(board_rect.intersects(coach_rect),
+					"%s board must not overlap CoachPanel after wrong move at %s" % [gid, str(vp_size)])
+			assert_false(board_rect.intersects(status_rect),
+					"%s board must not overlap StatusStrip after wrong move at %s" % [gid, str(vp_size)])
+			assert_false(board_rect.intersects(footer_rect),
+					"%s board must not overlap FooterBar after wrong move at %s" % [gid, str(vp_size)])
+			assert_gt(board_rect.size.x, 160.0,
+					"%s board must remain large and playable after wrong move at %s" % [gid, str(vp_size)])
+			assert_gt(board_rect.size.y, 160.0,
+					"%s board height must remain playable after wrong move at %s" % [gid, str(vp_size)])
+			if tutorial.board_dock != null:
+				assert_true(board_rect.encloses(tutorial.board_dock.get_global_rect()),
+						"%s dock must stay inside BoardFrame after wrong move at %s" % [gid, str(vp_size)])
+
+
+func _trigger_wrong_move_for_regression(tut: MicroTutorial, gid: String) -> void:
+	match gid:
+		"slitherlink": tut.active_board.move_requested.emit(0, SlitherlinkLogic.LINE)
+		"charge_grid": tut.active_board.move_requested.emit(1, 0)
+		"domino_weave": tut.active_board.placement_requested.emit(1, Vector2i(1, 2))
+		"islands":
+			var bad: Array[Dictionary] = [{"index": 2, "from": IslandsLogic.EMPTY, "to": IslandsLogic.SEA}]
+			tut.active_board.stroke_finished.emit(bad)
+		"minesweeper": tut.active_board.cell_tapped.emit(0, false)
+		"pipes": tut.active_board.tile_tapped.emit(0, false)
+		"tents": tut.active_board.cell_tapped.emit(2)
+		"calcudoku": tut.active_board.digit_entered.emit(0, 3)
+		"nonograms": tut.active_board.stroke_started.emit(0, false)
+		"aquarium": tut.active_board.cell_tapped.emit(0)
+		"akari": tut.active_board.cell_tapped.emit(1, false)
+		"bridges": tut.active_board.move_requested.emit(3, 1)
+		"crown_grid": tut.active_board.cell_tapped.emit(Vector2i(0, 0))
+		"skyscrapers": tut.active_board.move_requested.emit(0, 2)
+		"sudoku": tut._guides._on_sudoku_digit(5)
+		"shikaku": tut.active_board.rectangle_placed.emit(Rect2i(3, 0, 1, 1))
+		"eclipse_grid": tut.active_board.cell_tapped.emit(10)
+		"number_path": tut.active_board.path_cell_entered.emit(Vector2i(0, 3))
+		"blockudoku": tut._guides._try_blockudoku_place(0, Vector2i(0, 0))
+
+
 func _drag_viewport(vp: Viewport, from_pt: Vector2, to_pt: Vector2) -> void:
 	vp.push_input(GutInputFactory.mouse_left_button_down(from_pt), true)
 	var motion := GutInputFactory.mouse_motion(to_pt)

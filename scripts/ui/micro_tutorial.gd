@@ -30,12 +30,14 @@ var last_nudge: String = ""
 
 var _guides: MicroTutorialGuides = null
 var _accent: Color = Color("83e9ee")
+var _scenery: Texture2D = null
 var _step_pills: Array[Panel] = []
 var _pulse_phase: float = 0.0
 var _nudge_pulse: float = 0.0
 var _water_accum: float = 0.0
 var _bold := MenuStyle.bold()
 var _closing := false
+var _layout_queued := false
 var _last_layout_size := Vector2.ZERO
 var _board_dock_ratio: float = 0.0
 var _board_dock_min_h: float = 48.0
@@ -128,7 +130,11 @@ func _ready() -> void:
 	%StartPlayingButton.pressed.connect(finish_tutorial)
 	%RotateButton.pressed.connect(_on_rotate_pressed)
 	%CueOverlay.draw.connect(_draw_cue_overlay)
+	%Backdrop.draw.connect(_draw_backdrop)
 	%LayoutRoot.resized.connect(_schedule_layout)
+	%CoachPanel.minimum_size_changed.connect(_on_chrome_min_size_changed)
+	%StatusStrip.minimum_size_changed.connect(_on_chrome_min_size_changed)
+	%FooterBar.minimum_size_changed.connect(_on_chrome_min_size_changed)
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	_apply_safe_margins()
 	AppTheme.bind_theme_changed(self, _apply_theme)
@@ -189,11 +195,12 @@ func setup(p_game_id: String) -> bool:
 	var entry := GameRegistry.get_entry(game_id)
 	var title_name := entry.title if entry else game_id.capitalize()
 	%HeaderTitle.text = "%s · Quick Guide" % title_name
+	_scenery = entry.banner if entry and entry.banner else null
 	if entry and entry.cover:
 		%GameIcon.texture = entry.cover
-		%GameIcon.visible = true
+		%GameIconFrame.visible = true
 	else:
-		%GameIcon.visible = false
+		%GameIconFrame.visible = false
 	_build_tutorial()
 	_apply_theme()
 	_schedule_layout()
@@ -578,13 +585,59 @@ func _apply_safe_margins() -> void:
 	%SafeMargin.add_theme_constant_override("margin_bottom", maxi(14, int(insets["bottom"])))
 
 
+func _on_chrome_min_size_changed() -> void:
+	if _layout_queued or not is_node_ready():
+		return
+	_layout_queued = true
+	_run_deferred_layout.call_deferred()
+
+
+func _run_deferred_layout() -> void:
+	_layout_queued = false
+	_layout_children()
+
+
 func _schedule_layout() -> void:
 	_layout_children()
-	_layout_children.call_deferred()
+	if not _layout_queued:
+		_layout_queued = true
+		_run_deferred_layout.call_deferred()
 
 
 func _board_aspect_ratio() -> float:
 	return MicroTutorialGuides.board_aspect_ratio(game_id)
+
+
+func _draw_backdrop() -> void:
+	var backdrop: Control = %Backdrop
+	var page := Rect2(Vector2.ZERO, backdrop.size)
+	var bg := Color("0e0b24") if MenuStyle.neon() else MenuStyle.background().clamp()
+	backdrop.draw_rect(page, bg)
+	if _scenery == null or page.size.x < 20.0 or page.size.y < 20.0:
+		return
+	var sky := Rect2(Vector2.ZERO, Vector2(page.size.x, page.size.y * 0.46))
+	var source := _scenery.get_size()
+	if source.x <= 0.0 or source.y <= 0.0:
+		return
+	var crop := sky.size / maxf(sky.size.x / source.x, sky.size.y / source.y)
+	backdrop.draw_texture_rect_region(_scenery, sky, Rect2((source - crop) * 0.5, crop), MenuStyle.content_tint())
+	var top := Color("100b28c4")
+	var middle := Color("100b2868")
+	if not AppTheme.is_dark:
+		top = Color(bg, 0.88)
+		middle = Color(bg, 0.62)
+	elif AppTheme.palette.is_custom():
+		top = Color(bg, 0.84)
+		middle = Color(bg, 0.56)
+	backdrop.draw_polygon(
+		[sky.position, sky.position + Vector2(sky.size.x, 0.0), sky.end, sky.position + Vector2(0.0, sky.size.y)],
+		[top, top, middle, middle]
+	)
+	var fade := sky.position + Vector2(0.0, sky.size.y * 0.34)
+	backdrop.draw_polygon(
+		[fade, fade + Vector2(sky.size.x, 0.0), sky.end, sky.position + Vector2(0.0, sky.size.y)],
+		[Color(bg, 0.0), Color(bg, 0.0), bg, bg]
+	)
 
 
 func _layout_children() -> void:
@@ -601,8 +654,8 @@ func _layout_children() -> void:
 		var total_w := minf(area.x, 1080.0)
 		var col_gap := 32.0
 		var side_w := clampf(total_w * 0.39, 340.0, 430.0)
-		var max_board_w := total_w - side_w - col_gap
-		var max_board_h := maxf(240.0, area.y - 16.0)
+		var max_board_w := maxf(200.0, total_w - side_w - col_gap)
+		var max_board_h := maxf(200.0, area.y - 16.0)
 		var board_w := minf(max_board_w, max_board_h / ratio)
 		var board_h := board_w * ratio
 		var block_w := board_w + col_gap + side_w
@@ -612,12 +665,17 @@ func _layout_children() -> void:
 		%BoardFrame.position = Vector2(left_x, (area.y - board_h) * 0.5)
 		%BoardFrame.size = Vector2(board_w, board_h)
 
-		var gap := 12.0
+		var gap := 10.0
 		var top_h := _measure_height(%TopBar, side_w)
 		var status_h := _measure_height(%StatusStrip, side_w)
 		var coach_h := _measure_height(%CoachPanel, side_w)
 		var footer_h := _measure_height(%FooterBar, side_w)
 		var side_total := top_h + status_h + coach_h + footer_h + gap * 3.0
+		if side_total > area.y:
+			gap = 6.0
+			var budget := maxf(80.0, area.y - top_h - status_h - footer_h - gap * 3.0)
+			coach_h = minf(coach_h, budget)
+			side_total = top_h + status_h + coach_h + footer_h + gap * 3.0
 		var y := maxf(0.0, (area.y - side_total) * 0.5)
 
 		_place(%TopBar, right_x, y, side_w, top_h)
@@ -636,6 +694,14 @@ func _layout_children() -> void:
 		var status_h := _measure_height(%StatusStrip, col_w)
 		var footer_h := _measure_height(%FooterBar, col_w)
 
+		# Guarantee generous board room and strict viewport containment even when NudgeCard appears.
+		var min_board_h := minf(col_w * ratio, maxf(220.0, area.y * 0.44))
+		var max_coach_h := maxf(92.0, area.y - top_h - status_h - footer_h - min_board_h - gap * 4.0)
+		if coach_h > max_coach_h:
+			gap = 6.0
+			max_coach_h = maxf(92.0, area.y - top_h - status_h - footer_h - min_board_h - gap * 4.0)
+			coach_h = minf(coach_h, max_coach_h)
+
 		var avail_board_h := maxf(180.0, area.y - top_h - coach_h - status_h - footer_h - gap * 4.0)
 		var board_w := minf(col_w, avail_board_h / ratio)
 		var board_h := board_w * ratio
@@ -653,17 +719,137 @@ func _layout_children() -> void:
 		_place(%FooterBar, col_x, y, col_w, footer_h)
 
 	_layout_board_mount()
+	%Backdrop.queue_redraw()
 	%CueOverlay.queue_redraw()
 
 
 func _measure_height(ctrl: Control, width: float) -> float:
+	if ctrl == null or not ctrl.visible:
+		return 0.0
 	ctrl.size.x = width
+	return ceilf(_measure_control_height(ctrl, width))
+
+
+func _measure_control_height(ctrl: Control, width: float) -> float:
+	if ctrl == null or not ctrl.visible:
+		return 0.0
+	var safe_w := maxf(40.0, width)
+	if ctrl is Label:
+		var lbl := ctrl as Label
+		if lbl.autowrap_mode != TextServer.AUTOWRAP_OFF:
+			var font := lbl.get_theme_font("font")
+			var font_size := lbl.get_theme_font_size("font_size")
+			var line_spacing := float(lbl.get_theme_constant("line_spacing"))
+			if font != null and not lbl.text.is_empty():
+				var sz := font.get_multiline_string_size(lbl.text, lbl.horizontal_alignment, safe_w, font_size)
+				var line_h := font.get_height(font_size)
+				var est_lines := maxi(1, roundi(sz.y / maxf(1.0, line_h)))
+				return maxf(lbl.custom_minimum_size.y, sz.y + float(est_lines - 1) * maxf(0.0, line_spacing) + 2.0)
+			return maxf(lbl.custom_minimum_size.y, float(font_size) + 4.0)
+		return lbl.get_combined_minimum_size().y
+	if ctrl is PanelContainer:
+		var box := ctrl.get_theme_stylebox("panel")
+		var pad_x := 0.0
+		var pad_y := 0.0
+		if box != null:
+			pad_x = maxf(0.0, box.content_margin_left) + maxf(0.0, box.content_margin_right)
+			pad_y = maxf(0.0, box.content_margin_top) + maxf(0.0, box.content_margin_bottom)
+		var inner_w := maxf(40.0, safe_w - pad_x)
+		var max_child_h := 0.0
+		for child in ctrl.get_children():
+			if child is Control and (child as Control).visible:
+				max_child_h = maxf(max_child_h, _measure_control_height(child as Control, inner_w))
+		return maxf(ctrl.custom_minimum_size.y, max_child_h + pad_y)
+	if ctrl is VBoxContainer:
+		var sep := float(ctrl.get_theme_constant("separation"))
+		var total := 0.0
+		var vis_count := 0
+		for child in ctrl.get_children():
+			if child is Control and (child as Control).visible:
+				total += _measure_control_height(child as Control, safe_w)
+				vis_count += 1
+		if vis_count > 1:
+			total += sep * float(vis_count - 1)
+		return maxf(ctrl.custom_minimum_size.y, total)
+	if ctrl is HBoxContainer:
+		var sep := float(ctrl.get_theme_constant("separation"))
+		var fixed_w := 0.0
+		var expand_children: Array[Control] = []
+		var vis_count := 0
+		var max_h := ctrl.custom_minimum_size.y
+		for child in ctrl.get_children():
+			if not (child is Control) or not (child as Control).visible:
+				continue
+			var c := child as Control
+			vis_count += 1
+			if (c.size_flags_horizontal & Control.SIZE_EXPAND) != 0:
+				expand_children.append(c)
+			else:
+				var min_sz := c.get_combined_minimum_size()
+				fixed_w += min_sz.x
+				max_h = maxf(max_h, min_sz.y)
+		if vis_count > 1:
+			fixed_w += sep * float(vis_count - 1)
+		if not expand_children.is_empty():
+			var each_w := maxf(40.0, (safe_w - fixed_w) / float(expand_children.size()))
+			for c in expand_children:
+				max_h = maxf(max_h, _measure_control_height(c, each_w))
+		return max_h
 	return ctrl.get_combined_minimum_size().y
 
 
+func _fit_width_recursive(ctrl: Control, width: float) -> void:
+	if ctrl == null or not ctrl.visible:
+		return
+	var safe_w := maxf(40.0, width)
+	if ctrl is Label:
+		var lbl := ctrl as Label
+		if lbl.autowrap_mode != TextServer.AUTOWRAP_OFF and absf(lbl.size.x - safe_w) > 0.5:
+			lbl.size.x = safe_w
+		return
+	if ctrl is PanelContainer:
+		var box := ctrl.get_theme_stylebox("panel")
+		var pad_x := 0.0
+		if box != null:
+			pad_x = maxf(0.0, box.content_margin_left) + maxf(0.0, box.content_margin_right)
+		var inner_w := maxf(40.0, safe_w - pad_x)
+		for child in ctrl.get_children():
+			if child is Control and (child as Control).visible:
+				_fit_width_recursive(child as Control, inner_w)
+		return
+	if ctrl is VBoxContainer:
+		for child in ctrl.get_children():
+			if child is Control and (child as Control).visible:
+				_fit_width_recursive(child as Control, safe_w)
+		return
+	if ctrl is HBoxContainer:
+		var sep := float(ctrl.get_theme_constant("separation"))
+		var fixed_w := 0.0
+		var expand_children: Array[Control] = []
+		var vis_count := 0
+		for child in ctrl.get_children():
+			if not (child is Control) or not (child as Control).visible:
+				continue
+			var c := child as Control
+			vis_count += 1
+			if (c.size_flags_horizontal & Control.SIZE_EXPAND) != 0:
+				expand_children.append(c)
+			else:
+				fixed_w += c.get_combined_minimum_size().x
+		if vis_count > 1:
+			fixed_w += sep * float(vis_count - 1)
+		if not expand_children.is_empty():
+			var each_w := maxf(40.0, (safe_w - fixed_w) / float(expand_children.size()))
+			for c in expand_children:
+				_fit_width_recursive(c, each_w)
+
+
 func _place(ctrl: Control, x: float, y: float, w: float, h: float) -> void:
+	_fit_width_recursive(ctrl, w)
 	ctrl.position = Vector2(x, y)
 	ctrl.size = Vector2(w, h)
+	if ctrl is Container:
+		(ctrl as Container).queue_sort()
 
 
 # ---------------------------------------------------------------------------
@@ -700,7 +886,9 @@ func _apply_theme() -> void:
 		return
 	var entry := GameRegistry.get_entry(game_id)
 	_accent = MenuStyle.game_accent(entry)
-	var bg := MenuStyle.background().clamp()
+	var neon := MenuStyle.neon()
+	var custom := AppTheme.palette.is_custom()
+	var bg := (Color("0e0b24") if neon else MenuStyle.background()).clamp()
 	var tint := MenuStyle.content_tint()
 
 	# Tint chrome containers (never the real GlassBoard, which tints itself).
@@ -711,22 +899,32 @@ func _apply_theme() -> void:
 	%CueOverlay.modulate = tint
 
 	%Backdrop.color = bg
+	%Backdrop.queue_redraw()
 	var ink := _ensure_contrast(MenuStyle.ink(), bg, 4.5)
 	var muted := _ensure_contrast(MenuStyle.muted(), bg, 4.5)
 	var accent := _readable_accent(bg)
+	var rim := ink.clamp()
+	var shade := Color(AppTheme.get_color("background"), 0.86)
 
-	# Top bar
+	# Top bar — matches PuzzleLayout header over game scenery
+	var icon_box := MenuStyle.panel(Color(bg, 0.45), 11, Color(accent, 0.45))
+	%GameIconFrame.add_theme_stylebox_override("panel", icon_box)
 	%HeaderTitle.add_theme_color_override("font_color", ink)
+	%HeaderTitle.add_theme_color_override("font_outline_color", Color(bg, 0.78) if not AppTheme.is_dark else Color("0d0a25bb"))
+	%HeaderTitle.add_theme_constant_override("outline_size", 4)
 	%StepCounter.add_theme_color_override("font_color", accent)
-	var skip_fill := Color(ink, 0.08)
+
+	var skip_fill := Color("140d29a8") if not custom and AppTheme.is_dark else (shade if custom else Color(ink, 0.08))
+	var skip_border := Color(rim, 0.52) if neon else (Color(rim, 0.32) if custom else Color(ink, 0.24))
 	var skip_surface := bg.blend(skip_fill)
 	var skip_text := _ensure_contrast(ink, skip_surface, 4.5)
-	MenuStyle.button(%SkipButton, skip_text, skip_fill, Color(ink, 0.24), 14)
+	MenuStyle.button(%SkipButton, skip_text, skip_fill, skip_border, 22)
 
-	# Coach card
-	var card_fill := Color(ink, 0.07) if AppTheme.is_dark else Color(bg.darkened(0.05), 1.0)
+	# Coach card — unified native glass card matching PuzzleLayout & GameDialog
+	var card_fill := Color("110e27d9") if neon else (shade if custom else (Color("141a2ad9") if AppTheme.is_dark else Color.WHITE))
 	var card_surface := bg.blend(card_fill)
-	var coach_box := MenuStyle.panel(card_fill, 16, Color(accent, 0.48))
+	var card_border := Color(accent, 0.45) if neon or custom else Color(ink, 0.16)
+	var coach_box := MenuStyle.panel(card_fill, 18, card_border)
 	coach_box.set_content_margin_all(12)
 	coach_box.content_margin_left = 14
 	coach_box.content_margin_right = 14
@@ -735,33 +933,33 @@ func _apply_theme() -> void:
 	%CoachInstruction.add_theme_color_override("font_color", _ensure_contrast(ink, card_surface, 4.5))
 	%CoachWhy.add_theme_color_override("font_color", _ensure_contrast(muted, card_surface, 4.5))
 
-	# Nudge card
+	# Nudge card — compact native feedback banner
 	var warn := AppTheme.custom_color("text_error", Color("ff848d")).clamp()
-	var nudge_fill := Color(warn, 0.14)
+	var nudge_fill := Color(warn, 0.16) if AppTheme.is_dark else Color(warn, 0.11)
 	var nudge_surface := bg.blend(nudge_fill)
-	var nudge_box := MenuStyle.panel(nudge_fill, 12, Color(warn, 0.55))
-	nudge_box.content_margin_left = 12
-	nudge_box.content_margin_right = 12
+	var nudge_box := MenuStyle.panel(nudge_fill, 14, Color(warn, 0.58))
+	nudge_box.content_margin_left = 14
+	nudge_box.content_margin_right = 14
 	nudge_box.content_margin_top = 8
 	nudge_box.content_margin_bottom = 8
 	%NudgeCard.add_theme_stylebox_override("panel", nudge_box)
 	%NudgeLabel.add_theme_color_override("font_color", _ensure_contrast(ink, nudge_surface, 4.5))
 
-	# Completion card
-	var done_fill := Color(accent, 0.13)
+	# Completion card — matches GameDialog modal styling
+	var done_fill := card_fill
 	var done_surface := bg.blend(done_fill)
-	var done_box := MenuStyle.panel(done_fill, 18, Color(accent, 0.65))
+	var done_box := MenuStyle.panel(done_fill, 20, Color(accent, 0.6))
 	done_box.set_content_margin_all(14)
 	%CompleteCard.add_theme_stylebox_override("panel", done_box)
 	%CompleteTitle.add_theme_color_override("font_color", _ensure_contrast(ink, done_surface, 4.5))
 	%CompleteBody.add_theme_color_override("font_color", _ensure_contrast(muted, done_surface, 4.5))
 
 	var primary_fill := _accent.clamp()
-	if AppTheme.palette.is_custom():
+	if custom:
 		primary_fill = AppTheme.get_color("text_primary").clamp()
 	var primary_ink := _ensure_contrast(MenuStyle.on_accent(primary_fill), primary_fill, 4.5)
 	MenuStyle.button(%StartPlayingButton, primary_ink, primary_fill, Color.TRANSPARENT, 14)
-	%StartPlayingButton.self_modulate = Color(0.84, 0.84, 0.84) if MenuStyle.neon() else Color.WHITE
+	%StartPlayingButton.self_modulate = Color(0.84, 0.84, 0.84) if neon else Color.WHITE
 	%StartPlayingButton.add_theme_font_override("font", _bold)
 
 	var replay_fill := Color(ink, 0.08)
@@ -769,17 +967,18 @@ func _apply_theme() -> void:
 	var replay_ink := _ensure_contrast(ink, replay_surface, 4.5)
 	MenuStyle.button(%ReplayButton, replay_ink, replay_fill, Color(ink, 0.28), 14)
 
-	# Status strip
-	var strip_fill := Color(ink, 0.06) if AppTheme.is_dark else Color(bg.darkened(0.04), 1.0)
+	# Status strip — matches PuzzleLayout's ProgressPanel
+	var strip_fill := Color("110e27d9") if neon else (shade if custom else (Color("141a2ad9") if AppTheme.is_dark else Color(bg.darkened(0.05), 1.0)))
 	var strip_surface := bg.blend(strip_fill)
-	var strip_box := MenuStyle.panel(strip_fill, 12, Color(ink, 0.16))
-	strip_box.content_margin_left = 12
-	strip_box.content_margin_right = 12
-	strip_box.content_margin_top = 7
-	strip_box.content_margin_bottom = 7
+	var strip_border := Color("ffffff36") if neon else (Color(rim, 0.22) if custom else Color(ink, 0.16))
+	var strip_box := MenuStyle.panel(strip_fill, 15, strip_border)
+	strip_box.content_margin_left = 14
+	strip_box.content_margin_right = 14
+	strip_box.content_margin_top = 8
+	strip_box.content_margin_bottom = 8
 	%StatusStrip.add_theme_stylebox_override("panel", strip_box)
 
-	var track_color := Color(ink, 0.2)
+	var track_color := Color("ffffff38") if neon else Color(ink, 0.2)
 	var meter_a_color := accent
 	var meter_b_color := accent
 	if game_id == "charge_grid":
@@ -805,18 +1004,19 @@ func _apply_theme() -> void:
 
 
 func style_action_button(emphasize: bool) -> void:
-	var bg := MenuStyle.background().clamp()
+	var neon := MenuStyle.neon()
+	var bg := (Color("0e0b24") if neon else MenuStyle.background()).clamp()
 	var ink := _ensure_contrast(MenuStyle.ink(), bg, 4.5)
 	var accent := _readable_accent(bg)
-	var fill := Color(accent, 0.22) if emphasize else Color(ink, 0.08)
-	var border := accent if emphasize else Color(ink, 0.24)
+	var fill := Color(accent, 0.22) if emphasize else (AppTheme.get_color("button_bg") if neon else Color(ink, 0.06))
+	var border := accent if emphasize else Color(ink, 0.52 if neon else 0.22)
 	var surface := bg.blend(fill)
 	var label_color := _ensure_contrast(accent if emphasize else ink, surface, 4.5)
 	%RotateButton.expand_icon = true
 	%RotateButton.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	%RotateButton.add_theme_constant_override("icon_max_width", 20)
+	%RotateButton.add_theme_constant_override("icon_max_width", 21)
 	%RotateButton.add_theme_constant_override("h_separation", 8)
-	MenuStyle.button(%RotateButton, label_color, fill, border, 14)
+	MenuStyle.button(%RotateButton, label_color, fill, border, 16)
 	if emphasize:
 		var box := %RotateButton.get_theme_stylebox("normal") as StyleBoxFlat
 		if box:

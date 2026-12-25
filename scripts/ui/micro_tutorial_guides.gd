@@ -765,7 +765,7 @@ func _setup_islands() -> void:
 	)
 
 
-func _on_islands_stroke(recorded: Array[Dictionary]) -> void:
+func _on_islands_stroke(recorded: Array) -> void:
 	if _host.is_completed or _host.step_index >= _host.steps.size():
 		return
 	var step := _host.steps[_host.step_index]

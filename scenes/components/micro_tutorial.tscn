@@ -48,14 +48,20 @@ unique_name_in_owner = true
 layout_mode = 0
 theme_override_constants/separation = 10
 
-[node name="GameIcon" type="TextureRect" parent="SafeMargin/LayoutRoot/TopBar"]
+[node name="GameIconFrame" type="PanelContainer" parent="SafeMargin/LayoutRoot/TopBar"]
 unique_name_in_owner = true
+clip_children = 1
 layout_mode = 2
-custom_minimum_size = Vector2(36, 36)
+custom_minimum_size = Vector2(42, 42)
 size_flags_vertical = 4
 mouse_filter = 2
+
+[node name="GameIcon" type="TextureRect" parent="SafeMargin/LayoutRoot/TopBar/GameIconFrame"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
 expand_mode = 1
-stretch_mode = 5
+stretch_mode = 6
 
 [node name="TitleBlock" type="VBoxContainer" parent="SafeMargin/LayoutRoot/TopBar"]
 layout_mode = 2
