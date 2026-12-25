@@ -93,8 +93,9 @@ func test_fresh_overview_offers_visible_starters_and_categories_in_hub_order() -
 	var categories: Array[String] = []
 	for button: Button in list.find_children("*", "Button", true, false):
 		categories.append(button.accessibility_name.get_slice(",", 0))
-	assert_eq(categories, ["General", "Bridges", "Slitherlink", "Skyscrapers", "Charge Grid", "Domino Weave",
-			"Aquarium", "Akari", "Sudoku", "Shikaku", "Crown Grid", "Eclipse Grid", "Number Path", "Blockudoku"])
+	assert_eq(categories, ["General", "Minesweeper", "Pipes", "Bridges", "Slitherlink", "Skyscrapers",
+			"Charge Grid", "Domino Weave", "Aquarium", "Akari", "Sudoku", "Shikaku", "Crown Grid",
+			"Eclipse Grid", "Number Path", "Blockudoku"])
 	var aquarium := _button(list, "Aquarium").get_parent()
 	var thumb := aquarium.find_children("*", "TextureRect", true, false).front() as TextureRect
 	assert_eq(thumb.texture, GameRegistry.get_entry("aquarium").cover)

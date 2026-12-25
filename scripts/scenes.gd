@@ -75,6 +75,16 @@ const SKYSCRAPERS_MENU := "res://scenes/skyscrapers_menu.tscn"
 const SKYSCRAPERS_GAME := "res://scenes/skyscrapers_game.tscn"
 const SKYSCRAPERS_STATS := "res://scenes/skyscrapers_stats.tscn"
 
+# Minesweeper
+const MINESWEEPER_MENU := "res://scenes/minesweeper_menu.tscn"
+const MINESWEEPER_GAME := "res://scenes/minesweeper_game.tscn"
+const MINESWEEPER_STATS := "res://scenes/minesweeper_stats.tscn"
+
+# Pipes
+const PIPES_MENU := "res://scenes/pipes_menu.tscn"
+const PIPES_GAME := "res://scenes/pipes_game.tscn"
+const PIPES_STATS := "res://scenes/pipes_stats.tscn"
+
 # Carom
 const CAROM_MENU := "res://scenes/carom_menu.tscn"
 const CAROM_ONLINE_MENU := "res://carom/scenes/carom_online_menu.tscn"

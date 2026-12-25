@@ -15,6 +15,8 @@ extends Control
 
 const VisualMetrics := preload("res://tools/visual_verify/visual_metrics.gd")
 const NUMBER_PATH_SCENE := preload("res://scenes/number_path_game.tscn")
+const MINESWEEPER_SCENE := preload("res://scenes/minesweeper_game.tscn")
+const PIPES_SCENE := preload("res://scenes/pipes_game.tscn")
 const SETTINGS_PATH := "user://settings.cfg"
 
 var _settings_existed: bool = false
@@ -169,6 +171,17 @@ func _apply_theme_for_capture(theme_name: String) -> void:
 		)
 		AppTheme.palette.active_custom_palette_index = idx
 		AppTheme.set_theme_mode("custom")
+	elif theme_name == "custom_light":
+		# Deterministic light-background custom palette (no bloom)
+		var idx := AppTheme.palette.add_custom_palette(
+			"VerifyPaper",
+			Color("f6f3ec"),
+			Color("133b7c"),
+			Color("7c1d6f"),
+			Color("b8142c")
+		)
+		AppTheme.palette.active_custom_palette_index = idx
+		AppTheme.set_theme_mode("custom")
 	else:
 		AppTheme.set_theme_mode(theme_name)
 
@@ -195,6 +208,14 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		var setup := _setup_number_path_scenario(container, opts)
 		meta = setup["meta"]
 		rois = setup["rois"]
+	elif str(opts["scenario"]) == "minesweeper":
+		var setup := _setup_minesweeper_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
+	elif str(opts["scenario"]) == "pipes":
+		var setup := _setup_pipes_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
 	else:
 		push_error("VisualVerify: unknown scenario '%s'" % str(opts["scenario"]))
 
@@ -217,6 +238,32 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 			"w": cs * board_node.grid_width,
 			"h": cs * board_node.grid_height,
 			"cell_size": cs,
+		}
+	elif str(opts["scenario"]) == "minesweeper" and meta.has("_board_ref"):
+		var board_node: MinesweeperBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		rois = _collect_minesweeper_rois(board_node)
+		var gpos := board_node.get_global_transform_with_canvas().origin
+		var grid := board_node.grid_rect()
+		meta["board_rect"] = {
+			"x": gpos.x + grid.position.x,
+			"y": gpos.y + grid.position.y,
+			"w": grid.size.x,
+			"h": grid.size.y,
+			"cell_size": grid.size.x / board_node.logic.puzzle.size,
+		}
+	elif str(opts["scenario"]) == "pipes" and meta.has("_board_ref"):
+		var board_node: PipesBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		rois = _collect_pipes_rois(board_node)
+		var gpos := board_node.get_global_transform_with_canvas().origin
+		var grid := board_node.grid_rect()
+		meta["board_rect"] = {
+			"x": gpos.x + grid.position.x,
+			"y": gpos.y + grid.position.y,
+			"w": grid.size.x,
+			"h": grid.size.y,
+			"cell_size": grid.size.x / board_node.logic.puzzle.size,
 		}
 
 	var img := get_viewport().get_texture().get_image()
@@ -252,6 +299,8 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 
 	# Analyze all ROIs
 	var thresholds := {"min_contrast": float(opts["min_contrast"])}
+	if str(opts["scenario"]) in ["minesweeper", "pipes"]:
+		thresholds["min_badge_cell_contrast"] = 1.0
 	var roi_reports: Array = []
 	var min_contrast := 999.0
 	var max_washout := 0.0
@@ -474,6 +523,139 @@ func _collect_number_path_rois(board: NumberPathBoard) -> Array:
 			"cy": snappedf(screen_center.y, 0.01),
 			"radius": snappedf(radius, 0.01),
 		})
+	return rois
+
+
+func _setup_minesweeper_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var screen := MINESWEEPER_SCENE.instantiate()
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+
+	var puzzle := MinesweeperGenerator.generate(9, 101)
+	var model := MinesweeperLogic.new(puzzle)
+	# Open safe start and perform a few deterministic logical hints so numbers, flags, and hint highlight appear together.
+	model.reveal(puzzle.start_index)
+	var last_hint: Dictionary = {}
+	for _step in 6:
+		var res := model.use_hint()
+		if res.has("hint"):
+			last_hint = res["hint"]
+
+	screen.logic = model
+	screen.elapsed_time = 47.0
+	screen._setup_game({})
+	if not last_hint.is_empty():
+		screen._last_hint_message = str(last_hint.get("message", ""))
+		screen.board.set_hint_highlight(int(last_hint.get("index", -1)), last_hint.get("clues", PackedInt32Array()))
+		screen._refresh_controls()
+	screen.timer_label.text = "00:47"
+	screen.board.queue_redraw()
+
+	return {
+		"meta": {
+			"scenario": "minesweeper",
+			"preset": str(opts["preset"]),
+			"size": puzzle.size,
+			"_board_ref": screen.board,
+		},
+		"rois": [],
+	}
+
+
+func _collect_minesweeper_rois(board: MinesweeperBoard) -> Array:
+	var rois: Array = []
+	var xform := board.get_global_transform_with_canvas()
+	var n := board.logic.puzzle.size
+	var grid := board.grid_rect()
+	var side := grid.size.x / n
+	var radius := side * 0.42
+	for i in board.logic.cells.size():
+		var st := board.logic.cells[i]
+		var num := board.logic.puzzle.counts[i]
+		if st == MinesweeperLogic.REVEALED and num > 0:
+			var center := xform * board.cell_rect(i).get_center()
+			rois.append({
+				"label": "num_%d_r%dc%d" % [num, i / n, i % n],
+				"number": num,
+				"cx": snappedf(center.x, 0.01),
+				"cy": snappedf(center.y, 0.01),
+				"radius": snappedf(radius, 0.01),
+			})
+		elif st == MinesweeperLogic.FLAGGED:
+			var center := xform * board.cell_rect(i).get_center()
+			rois.append({
+				"label": "flag_r%dc%d" % [i / n, i % n],
+				"number": 0,
+				"cx": snappedf(center.x, 0.01),
+				"cy": snappedf(center.y, 0.01),
+				"radius": snappedf(radius, 0.01),
+			})
+		if rois.size() >= 14:
+			break
+	return rois
+
+
+func _setup_pipes_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var screen := PIPES_SCENE.instantiate()
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+
+	var puzzle := PipesGenerator.generate(6, 202)
+	var model := PipesLogic.new(puzzle)
+	# Apply several hints to show energized double-core conduits, locked corner clamps, unpowered conduits, and hint framing.
+	var last_res: Dictionary = {}
+	for _step in 6:
+		last_res = model.use_hint()
+
+	screen.logic = model
+	screen.elapsed_time = 38.0
+	screen._setup_game({})
+	if last_res.get("changed", false):
+		screen._last_hint_message = str(last_res.get("message", ""))
+		screen.board.set_hint_highlight(int(last_res.get("index", -1)))
+		screen._refresh_controls()
+	screen.timer_label.text = "00:38"
+	screen.board.queue_redraw()
+
+	return {
+		"meta": {
+			"scenario": "pipes",
+			"preset": str(opts["preset"]),
+			"size": puzzle.size,
+			"_board_ref": screen.board,
+		},
+		"rois": [],
+	}
+
+
+func _collect_pipes_rois(board: PipesBoard) -> Array:
+	var rois: Array = []
+	var xform := board.get_global_transform_with_canvas()
+	var n := board.logic.puzzle.size
+	var grid := board.grid_rect()
+	var side := grid.size.x / n
+	var radius := side * 0.44
+	var src := board.logic.puzzle.source_index
+	var src_center := xform * board.cell_rect(src).get_center()
+	rois.append({
+		"label": "source_r%dc%d" % [src / n, src % n],
+		"cx": snappedf(src_center.x, 0.01),
+		"cy": snappedf(src_center.y, 0.01),
+		"radius": snappedf(radius, 0.01),
+	})
+	for i in board.logic.masks.size():
+		if i == src:
+			continue
+		if board.logic.powered[i] != 0:
+			var center := xform * board.cell_rect(i).get_center()
+			rois.append({
+				"label": "powered_r%dc%d" % [i / n, i % n],
+				"cx": snappedf(center.x, 0.01),
+				"cy": snappedf(center.y, 0.01),
+				"radius": snappedf(radius, 0.01),
+			})
+		if rois.size() >= 10:
+			break
 	return rois
 
 

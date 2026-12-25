@@ -20,6 +20,8 @@ const GAMES: Array[String] = [
 	"bridges",
 	"slitherlink",
 	"skyscrapers",
+	"minesweeper",
+	"pipes",
 	"crown_grid",
 	"crown_grid_double",
 	"shikaku",

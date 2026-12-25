@@ -607,6 +607,8 @@ func test_all_game_screen_scripts_compile() -> void:
 		"res://scripts/bridges/bridges_game_screen.gd",
 		"res://scripts/slitherlink/slitherlink_game_screen.gd",
 		"res://scripts/skyscrapers/skyscrapers_game_screen.gd",
+		"res://scripts/minesweeper/minesweeper_game_screen.gd",
+		"res://scripts/pipes/pipes_game_screen.gd",
 		"res://scripts/shikaku/shikaku_game_screen.gd",
 		"res://scripts/sudoku/sudoku_game_screen.gd",
 		"res://carom/scripts/carom_arena.gd",
