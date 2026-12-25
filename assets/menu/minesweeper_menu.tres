@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="MenuConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/menu/menu_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+game_id = "minesweeper"
+display_name = "Minesweeper"
+help_topic = "minesweeper"
+menu_scene_path = "res://scenes/minesweeper_menu.tscn"
+game_scene_path = "res://scenes/minesweeper_game.tscn"
+stats_scene_path = "res://scenes/minesweeper_stats.tscn"
+option_button_unique_name = "SizeButton"
+option_values = PackedInt32Array(6, 9, 12)
+abandon_stat_save_key = "size"
+abandon_stat_prefix = "abandoned_s"
+abandon_stat_default = 6
+leaderboard_modes = PackedStringArray("6", "9", "12")
+leaderboard_is_time_based = true

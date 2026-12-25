@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Pipes · Power Grid"
+body = "Rotate conduits 90° clockwise to connect every tile on the grid to the central glowing power source.\n\nEnergized pipes light up with a thick double core as soon as they link back to the source. Every open pipe end must connect cleanly to a neighbor — no leaks and no closed loops.\n\nSwitch to Lock (or right-click on desktop) to pin tiles you know are finished so you don't accidentally rotate them.\n\nTap Hint to rotate and lock a misaligned conduit with an explanation of why it belongs there."

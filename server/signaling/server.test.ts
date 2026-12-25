@@ -1108,6 +1108,8 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'aquarium:5', 'aquarium:7', 'aquarium:9', 'aquarium:11',
     'domino_weave:6', 'domino_weave:7', 'domino_weave:8',
     'domino_weave:9', 'domino_weave:10', 'domino_weave:11', 'domino_weave:12',
+    'minesweeper:6', 'minesweeper:9', 'minesweeper:12',
+    'pipes:4', 'pipes:6', 'pipes:8',
     'sudoku:mini',
     'shikaku:shapes_5', 'shikaku:shapes_7', 'shikaku:shapes_8',
     'shikaku:shapes_10', 'shikaku:shapes_12', 'shikaku:shapes_15',
@@ -1176,6 +1178,12 @@ describe('Logic Games Integration — score submission', () => {
       { game: 'domino_weave', mode: '10', value: 130 },
       { game: 'domino_weave', mode: '11', value: 155 },
       { game: 'domino_weave', mode: '12', value: 180 },
+      { game: 'minesweeper', mode: '6', value: 25 },
+      { game: 'minesweeper', mode: '9', value: 75 },
+      { game: 'minesweeper', mode: '12', value: 190 },
+      { game: 'pipes', mode: '4', value: 18 },
+      { game: 'pipes', mode: '6', value: 52 },
+      { game: 'pipes', mode: '8', value: 140 },
     ];
     for (const c of cases) {
       const res = await httpRequest({ method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, ...c } });
@@ -1203,6 +1211,23 @@ describe('Logic Games Integration — score submission', () => {
     }
     expect((await submit('starter', 3601)).status).toBe(400);
     expect((await submit(invalid, 120)).status).toBe(400);
+  });
+
+  test.each([
+    { game: 'minesweeper', modes: ['6', '9', '12'] },
+    { game: 'pipes', modes: ['4', '6', '8'] },
+  ])('separates $game sizes and checks their time bounds', async ({ game, modes }) => {
+    const submit = (mode: string, value: number) => httpRequest({
+      method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game, mode, value },
+    });
+    expect((await submit(modes[0], 20)).body).toMatchObject({ accepted: true });
+    expect((await submit(modes[1], 60)).body).toMatchObject({ accepted: true });
+    expect((await submit(modes[2], 120)).body).toMatchObject({ accepted: true });
+    expect((await submit(modes[0], 30)).body).toMatchObject({ accepted: false, personal_best: 20 });
+    expect((await submit(modes[0], 1)).status).toBe(400);
+    expect((await submit(modes[2], 5)).status).toBe(400);
+    expect((await submit(modes[2], 3601)).status).toBe(400);
+    expect((await submit('99', 60)).status).toBe(400);
   });
 
   test('keeps Double Crown times separate from Classic for the same player and tier', async () => {

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="392" viewBox="0 0 768 392">
+  <defs>
+    <radialGradient id="pBanBg" cx=".75" cy=".48" r=".62">
+      <stop stop-color="#13537a"/><stop offset=".48" stop-color="#0a2645"/><stop offset="1" stop-color="#060f20"/>
+    </radialGradient>
+    <linearGradient id="pFade" x1="0" y1="0" x2=".56" y2="0">
+      <stop stop-color="#060d1c"/><stop offset=".68" stop-color="#060d1c" stop-opacity=".92"/><stop offset="1" stop-color="#060d1c" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="768" height="392" rx="32" fill="url(#pBanBg)"/>
+  <g stroke="#4df0ff" stroke-opacity=".16" stroke-width="2" fill="none">
+    <path d="M400 56v280M488 56v280M576 56v280M664 56v280"/>
+    <path d="M400 108h320M400 196h320M400 284h320"/>
+  </g>
+  <!-- Unpowered conduit -->
+  <path d="M664 284h56m-56 0v48" fill="none" stroke="#4d688a" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="664" cy="284" r="16" fill="#091d36" stroke="#4d688a" stroke-width="7"/>
+  <!-- Powered conduit glow + double-core -->
+  <g fill="none" stroke="#3be8ff" stroke-opacity=".28" stroke-width="38" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M576 196V108h108"/>
+    <path d="M576 196H456v88h120"/>
+  </g>
+  <g fill="none" stroke="#3fe8ff" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M576 196V108h108"/>
+    <path d="M576 196H456v88h120"/>
+  </g>
+  <g fill="none" stroke="#ebffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M576 196V108h108"/>
+    <path d="M576 196H456v88h120"/>
+  </g>
+  <circle cx="684" cy="108" r="22" fill="#3fe8ff"/>
+  <circle cx="684" cy="108" r="9" fill="#f2ffff"/>
+  <circle cx="576" cy="284" r="22" fill="#3fe8ff"/>
+  <circle cx="576" cy="284" r="9" fill="#f2ffff"/>
+  <!-- Central reactor -->
+  <g transform="translate(576, 196)">
+    <polygon points="-19,-42 19,-42 42,-19 42,19 19,42 -19,42 -42,19 -42,-19" fill="#091d36" stroke="#ffe066" stroke-width="7" stroke-linejoin="round"/>
+    <polygon points="0,-21 21,0 0,21 -21,0" fill="#ffe066"/>
+    <polygon points="0,-10 10,0 0,10 -10,0" fill="#fffbe6"/>
+  </g>
+  <rect width="768" height="392" rx="32" fill="url(#pFade)"/>
+</svg>

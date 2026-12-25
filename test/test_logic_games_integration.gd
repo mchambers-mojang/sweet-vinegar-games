@@ -11,7 +11,7 @@ const SudokuStatsScreenScript := preload("res://scripts/sudoku/sudoku_stats_scre
 const HUB_SETTINGS := "user://test_hub_settings.cfg"
 
 const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave",
-		"charge_grid", "bridges", "slitherlink", "skyscrapers"]
+		"charge_grid", "bridges", "slitherlink", "skyscrapers", "minesweeper", "pipes"]
 
 const EXPECTED_LEADERBOARD_MODES := {
 	"crown_grid": ["easy", "medium", "hard", "expert"],
@@ -24,6 +24,8 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"bridges": ["starter", "challenge", "hard", "expert"],
 	"slitherlink": ["starter", "challenge", "hard", "expert"],
 	"skyscrapers": ["starter", "challenge", "hard"],
+	"minesweeper": ["6", "9", "12"],
+	"pipes": ["4", "6", "8"],
 }
 
 var _settings_path: String
@@ -461,6 +463,8 @@ func test_registry_save_adapter_types_for_all_puzzle_games() -> void:
 	assert_true(GameRegistry.create_save_adapter("slitherlink") is SlitherlinkSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("skyscrapers") is SkyscrapersSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("nonograms") is NonogramsSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("minesweeper") is MinesweeperSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("pipes") is PipesSaveAdapter)
 	assert_null(GameRegistry.create_save_adapter("carom"))
 
 
@@ -480,6 +484,8 @@ func test_all_puzzle_game_screens_resolve_matching_save_adapter() -> void:
 		"slitherlink": "res://scripts/slitherlink/slitherlink_game_screen.gd",
 		"skyscrapers": "res://scripts/skyscrapers/skyscrapers_game_screen.gd",
 		"nonograms": "res://scripts/nonograms/nonograms_game_screen.gd",
+		"minesweeper": "res://scripts/minesweeper/minesweeper_game_screen.gd",
+		"pipes": "res://scripts/pipes/pipes_game_screen.gd",
 	}
 	for expected_id: String in game_screens.keys():
 		var screen: GameScreen = load(game_screens[expected_id]).new()
@@ -510,6 +516,8 @@ func test_scene_constants_point_to_existing_scenes() -> void:
 		Scenes.SLITHERLINK_MENU, Scenes.SLITHERLINK_GAME, Scenes.SLITHERLINK_STATS,
 		Scenes.SKYSCRAPERS_MENU, Scenes.SKYSCRAPERS_GAME, Scenes.SKYSCRAPERS_STATS,
 		Scenes.NONOGRAMS_MENU, Scenes.NONOGRAMS_GAME, Scenes.NONOGRAMS_STATS,
+		Scenes.MINESWEEPER_MENU, Scenes.MINESWEEPER_GAME, Scenes.MINESWEEPER_STATS,
+		Scenes.PIPES_MENU, Scenes.PIPES_GAME, Scenes.PIPES_STATS,
 	]
 	for path: String in paths:
 		assert_true(ResourceLoader.exists(path), "Scene constant path must exist: %s" % path)
@@ -652,6 +660,8 @@ func test_replay_factory_returns_correct_adapter_types() -> void:
 	assert_true(player._create_adapter("slitherlink") is SlitherlinkReplayAdapter)
 	assert_true(player._create_adapter("skyscrapers") is SkyscrapersReplayAdapter)
 	assert_true(player._create_adapter("nonograms") is NonogramsReplayAdapter)
+	assert_true(player._create_adapter("minesweeper") is MinesweeperReplayAdapter)
+	assert_true(player._create_adapter("pipes") is PipesReplayAdapter)
 	player.free()
 
 
@@ -670,7 +680,7 @@ func test_replay_factory_rejects_unknown_mode() -> void:
 func test_help_resources_load_for_all_hub_games() -> void:
 	var topics := ["sudoku", "shikaku", "blockudoku", "carom",
 		"crown_grid", "crown_grid_double", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid",
-		"bridges", "slitherlink", "skyscrapers", "nonograms",
+		"bridges", "slitherlink", "skyscrapers", "nonograms", "minesweeper", "pipes",
 		"sudoku_mini", "sudoku_variants", "shikaku_shapes"]
 	for topic: String in topics:
 		var path := "res://assets/help/%s_help.tres" % topic
@@ -700,6 +710,8 @@ func test_save_adapters_have_distinct_game_ids() -> void:
 		"slitherlink": SlitherlinkSaveAdapter.new(),
 		"skyscrapers": SkyscrapersSaveAdapter.new(),
 		"nonograms": NonogramsSaveAdapter.new(),
+		"minesweeper": MinesweeperSaveAdapter.new(),
+		"pipes": PipesSaveAdapter.new(),
 	}
 	var seen: Dictionary = {}
 	for expected_id in adapters.keys():
@@ -730,6 +742,8 @@ func test_saves_coexist_in_distinct_sections() -> void:
 		"slitherlink": SlitherlinkSaveAdapter.new(),
 		"skyscrapers": SkyscrapersSaveAdapter.new(),
 		"nonograms": NonogramsSaveAdapter.new(),
+		"minesweeper": MinesweeperSaveAdapter.new(),
+		"pipes": PipesSaveAdapter.new(),
 	}
 	var sentinel := 1
 	for game_id in adapters:
@@ -771,7 +785,7 @@ func test_achievement_ids_unique_and_match_dict_key() -> void:
 
 func test_new_game_achievement_categories_registered() -> void:
 	for category in ["Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave",
-			"Charge Grid", "Bridges", "Slitherlink", "Skyscrapers", "Nonograms"]:
+			"Charge Grid", "Bridges", "Slitherlink", "Skyscrapers", "Nonograms", "Minesweeper", "Pipes"]:
 		assert_true(AchievementCatalog.CATEGORY_ORDER.has(category),
 			"CATEGORY_ORDER must include %s" % category)
 
@@ -828,6 +842,14 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"nonograms_unassisted": "nonograms.unassisted_wins",
 		"nonograms_challenge_win": "nonograms.completed_s10",
 		"nonograms_streak_5": "nonograms.current_streak",
+		"minesweeper_first_win": "minesweeper.games_won",
+		"minesweeper_unassisted": "minesweeper.unassisted_wins",
+		"minesweeper_challenge_win": "minesweeper.completed_s12",
+		"minesweeper_streak_5": "minesweeper.current_streak",
+		"pipes_first_win": "pipes.games_won",
+		"pipes_unassisted": "pipes.unassisted_wins",
+		"pipes_challenge_win": "pipes.completed_s8",
+		"pipes_streak_5": "pipes.current_streak",
 		"sudoku_mini_win": "sudoku.completed_mini",
 		"shikaku_shapes_win": "shikaku.completed_shapes_s5",
 		"shikaku_shapes_15_win": "shikaku.completed_shapes_s15",

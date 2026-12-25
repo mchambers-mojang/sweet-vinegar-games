@@ -115,6 +115,12 @@ export const BOARD_CONFIG: Record<string, BoardConfigEntry> = {
   'domino_weave:10':      { sort: 'asc',  min: 10,  max: 3600   },
   'domino_weave:11':      { sort: 'asc',  min: 12,  max: 3600   },
   'domino_weave:12':      { sort: 'asc',  min: 14,  max: 3600   },
+  'minesweeper:6':        { sort: 'asc',  min: 2,   max: 3600   },
+  'minesweeper:9':        { sort: 'asc',  min: 4,   max: 3600   },
+  'minesweeper:12':       { sort: 'asc',  min: 8,   max: 3600   },
+  'pipes:4':              { sort: 'asc',  min: 2,   max: 3600   },
+  'pipes:6':              { sort: 'asc',  min: 4,   max: 3600   },
+  'pipes:8':              { sort: 'asc',  min: 8,   max: 3600   },
   'blockudoku:standard':  { sort: 'desc', min: 0,   max: 999999 },
 };
 
