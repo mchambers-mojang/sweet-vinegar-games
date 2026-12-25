@@ -664,6 +664,24 @@ func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dic
 				tutorial.active_board.crown_requested.emit(step["cell"])
 			"skyscrapers":
 				tutorial.active_board.move_requested.emit(int(step["cell"]), int(step["value"]))
+			"sudoku":
+				tutorial.active_board.select_cell(int(step["cell"]))
+				tutorial._guides._on_sudoku_digit(int(step["digit"]))
+			"shikaku":
+				tutorial.active_board.rectangle_placed.emit(step["rect"])
+			"eclipse_grid":
+				var target_val := int(step["value"])
+				var cell_idx := int(step["cell"])
+				var eg_logic := tutorial.active_logic as EclipseGridLogic
+				for _t in 3:
+					if eg_logic.cells[cell_idx] == target_val:
+						break
+					tutorial.active_board.cell_tapped.emit(cell_idx)
+			"number_path":
+				for raw_pt in step["segment"]:
+					tutorial.active_board.path_cell_entered.emit(raw_pt)
+			"blockudoku":
+				tutorial._guides._try_blockudoku_place(int(step["slot"]), step["pos"])
 
 	return {
 		"meta": {

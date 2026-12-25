@@ -24,6 +24,7 @@ var reduce_motion: bool = false
 
 var active_board: Control = null
 var active_logic: RefCounted = null
+var board_dock: Control = null
 var steps: Array[Dictionary] = []
 var last_nudge: String = ""
 
@@ -36,6 +37,10 @@ var _water_accum: float = 0.0
 var _bold := MenuStyle.bold()
 var _closing := false
 var _last_layout_size := Vector2.ZERO
+var _board_dock_ratio: float = 0.0
+var _board_dock_min_h: float = 48.0
+var _board_dock_max_h: float = 88.0
+var _board_dock_gap: float = 8.0
 
 
 static func is_supported(p_game_id: String) -> bool:
@@ -169,6 +174,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			if dboard and dboard.can_turn():
 				get_viewport().set_input_as_handled()
 				dboard.turn()
+				return
+		if _guides != null and not is_completed and _guides.handle_key_input(game_id, event):
+			get_viewport().set_input_as_handled()
+			return
 
 
 func setup(p_game_id: String) -> bool:
@@ -251,8 +260,50 @@ func redraw_cue() -> void:
 func mount_board(board: Control, model: RefCounted) -> void:
 	active_logic = model
 	active_board = board
+	board_dock = null
 	board.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	%BoardMount.add_child(board)
+
+
+func mount_board_with_dock(
+	board: Control,
+	dock: Control,
+	model: RefCounted,
+	dock_ratio: float,
+	min_h: float = 48.0,
+	max_h: float = 88.0,
+	gap: float = 8.0
+) -> void:
+	active_logic = model
+	active_board = board
+	board_dock = dock
+	_board_dock_ratio = dock_ratio
+	_board_dock_min_h = min_h
+	_board_dock_max_h = max_h
+	_board_dock_gap = gap
+	%BoardMount.add_child(board)
+	%BoardMount.add_child(dock)
+	_layout_board_mount()
+
+
+func _layout_board_mount() -> void:
+	if active_board == null or not is_instance_valid(active_board):
+		return
+	if board_dock == null or not is_instance_valid(board_dock):
+		return
+	var mount_size: Vector2 = %BoardFrame.size
+	if mount_size.x < 20.0 or mount_size.y < 20.0:
+		return
+	var fw := floorf(mount_size.x)
+	var fh := floorf(mount_size.y)
+	var dock_h := floorf(clampf(fh * _board_dock_ratio, _board_dock_min_h, _board_dock_max_h))
+	var board_h := floorf(maxf(120.0, fh - dock_h - _board_dock_gap))
+	var dock_y := board_h + _board_dock_gap
+	dock_h = maxf(0.0, fh - dock_y)
+	active_board.position = Vector2.ZERO
+	active_board.size = Vector2(fw, board_h)
+	board_dock.position = Vector2(0.0, dock_y)
+	board_dock.size = Vector2(fw, dock_h)
 
 
 func set_copy(complete_body: String, footer_hint: String) -> void:
@@ -295,7 +346,10 @@ func set_dual_meters(
 func _clear_board() -> void:
 	if active_board != null and is_instance_valid(active_board):
 		active_board.queue_free()
+	if board_dock != null and is_instance_valid(board_dock):
+		board_dock.queue_free()
 	active_board = null
+	board_dock = null
 	active_logic = null
 
 
@@ -598,6 +652,7 @@ func _layout_children() -> void:
 		y += board_h + gap
 		_place(%FooterBar, col_x, y, col_w, footer_h)
 
+	_layout_board_mount()
 	%CueOverlay.queue_redraw()
 
 
@@ -744,6 +799,8 @@ func _apply_theme() -> void:
 	%FooterHint.add_theme_color_override("font_color", muted)
 	_update_rotate_button()
 	_update_step_pills()
+	if _guides != null:
+		_guides.apply_theme(game_id)
 	%CueOverlay.queue_redraw()
 
 
