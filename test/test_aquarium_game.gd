@@ -207,6 +207,10 @@ func test_hint_button_explains_highlights_persists_replays_and_follows_palette()
 	var scene := load(Scenes.AQUARIUM_GAME) as PackedScene
 	var screen := _make_screen(scene, replays, adapter, stats)
 	screen.start_new_game(5, 42)
+	await wait_until(func() -> bool: return screen._is_initialized(), 5.0)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized():
+		return
 	var board := screen.get_node("%AquariumBoard") as AquariumBoard
 	var hint_btn := screen.get_node("%HintButton") as Button
 	var status := screen.get_node("%Status") as Label

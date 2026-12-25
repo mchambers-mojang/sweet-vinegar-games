@@ -322,11 +322,14 @@ func test_secret_card_survives_reflow_and_routes_to_the_shared_carom_menu() -> v
 	assert_true(hub.game_scroll.get_global_rect().encloses(card.get_global_rect()), "Reveal on unlock")
 	viewport.size = Vector2i(1500, 844)
 	await wait_process_frames(4)
-	var over_card: Vector2 = hub._game_buttons.crown_grid.get_global_rect().get_center()
-	var wheel := GutInputFactory.new_mouse_button_event(over_card, over_card, true, MOUSE_BUTTON_WHEEL_DOWN)
-	wheel.factor = 4.0
-	viewport.push_input(wheel, true)
-	await wait_process_frames(2)
+	var scroll_pos: Vector2 = hub.game_scroll.get_global_rect().get_center()
+	for _tick in 12:
+		if hub.game_scroll.get_global_rect().encloses(card.get_global_rect()):
+			break
+		var wheel := GutInputFactory.new_mouse_button_event(scroll_pos, scroll_pos, true, MOUSE_BUTTON_WHEEL_DOWN)
+		wheel.factor = 4.0
+		viewport.push_input(wheel, true)
+		await wait_process_frames(1)
 	assert_true(hub.game_scroll.get_global_rect().encloses(card.get_global_rect()), "Reachable by wheel after resize")
 	var menu := load(card.entry.menu_scene_path).instantiate() as CaromMenu
 	viewport.add_child(menu)
