@@ -39,6 +39,7 @@ func _init(
 func _refresh() -> void:
 	var n := puzzle.size
 	var total := puzzle.cell_count()
+	var wrap := puzzle.is_torus()
 	powered.fill(0)
 	in_cycle.fill(0)
 	cycle_edges.clear()
@@ -60,7 +61,7 @@ func _refresh() -> void:
 		for d in PipesPuzzle.DIRS:
 			if (m & d) == 0:
 				continue
-			var nb := PipesPuzzle.neighbor_index(i, d, n)
+			var nb := PipesPuzzle.neighbor_index(i, d, n, wrap)
 			if nb >= 0 and (masks[nb] & PipesPuzzle.opposite(d)) != 0:
 				nbs.append(nb)
 				if nb > i:
@@ -216,6 +217,7 @@ func use_hint() -> Dictionary:
 func _pick_hint_target() -> int:
 	var n := puzzle.size
 	var total := puzzle.cell_count()
+	var wrap := puzzle.is_torus()
 
 	# 1. Fix any wrongly locked tile first.
 	for i in total:
@@ -228,14 +230,15 @@ func _pick_hint_target() -> int:
 			if in_cycle[i] != 0 and masks[i] != puzzle.solution_masks[i]:
 				return i
 
-	# 3. Prefer a misaligned tile leaking off the outer border (easiest deduction for players).
-	for i in total:
-		if masks[i] == puzzle.solution_masks[i]:
-			continue
-		var m := masks[i]
-		for d in PipesPuzzle.DIRS:
-			if (m & d) != 0 and PipesPuzzle.neighbor_index(i, d, n) < 0:
-				return i
+	# 3. Classic mode: prefer a misaligned tile leaking off the outer border.
+	if not wrap:
+		for i in total:
+			if masks[i] == puzzle.solution_masks[i]:
+				continue
+			var m := masks[i]
+			for d in PipesPuzzle.DIRS:
+				if (m & d) != 0 and PipesPuzzle.neighbor_index(i, d, n) < 0:
+					return i
 
 	# 4. Prefer the source tile if misaligned.
 	if masks[puzzle.source_index] != puzzle.solution_masks[puzzle.source_index]:
@@ -246,7 +249,7 @@ func _pick_hint_target() -> int:
 		if masks[i] == puzzle.solution_masks[i]:
 			continue
 		for d in PipesPuzzle.DIRS:
-			var nb := PipesPuzzle.neighbor_index(i, d, n)
+			var nb := PipesPuzzle.neighbor_index(i, d, n, wrap)
 			if nb >= 0 and (powered[nb] != 0 or locked[nb] != 0):
 				return i
 
@@ -260,6 +263,7 @@ func _pick_hint_target() -> int:
 
 func _explain_hint(index: int, before_mask: int, after_mask: int, before_lock: int) -> String:
 	var n := puzzle.size
+	var wrap := puzzle.is_torus()
 	var x := index % n
 	var y := index / n
 	var is_corner := (x == 0 or x == n - 1) and (y == 0 or y == n - 1)
@@ -272,21 +276,27 @@ func _explain_hint(index: int, before_mask: int, after_mask: int, before_lock: i
 	if index == puzzle.source_index:
 		return "Hint: Aligned and locked the central power source."
 
-	var leaked_wall := false
-	for d in PipesPuzzle.DIRS:
-		if (before_mask & d) != 0 and PipesPuzzle.neighbor_index(index, d, n) < 0:
-			leaked_wall = true
-			break
-	if leaked_wall:
-		if is_corner:
-			return "Hint: Locked corner conduit — open ends cannot face the outer walls."
-		return "Hint: Locked edge conduit — pipes cannot point off the board."
+	if wrap:
+		for d in PipesPuzzle.DIRS:
+			if (after_mask & d) != 0 and PipesPuzzle.is_border_edge(index, d, n):
+				return "Hint: Aligned and locked wrap-around conduit — it connects across the opposite board edge."
+	else:
+		var leaked_wall := false
+		for d in PipesPuzzle.DIRS:
+			if (before_mask & d) != 0 and PipesPuzzle.neighbor_index(index, d, n) < 0:
+				leaked_wall = true
+				break
+		if leaked_wall:
+			if is_corner:
+				return "Hint: Locked corner conduit — open ends cannot face the outer walls."
+			return "Hint: Locked edge conduit — pipes cannot point off the board."
 
 	var deg := PipesPuzzle.bit_count(after_mask)
-	if is_corner and deg == 2:
-		return "Hint: Locked corner bend to turn cleanly along the board edges."
-	if is_edge and deg == 3:
-		return "Hint: Locked edge T-junction — its flat side must sit along the wall."
+	if not wrap:
+		if is_corner and deg == 2:
+			return "Hint: Locked corner bend to turn cleanly along the board edges."
+		if is_edge and deg == 3:
+			return "Hint: Locked edge T-junction — its flat side must sit along the wall."
 	if PipesPuzzle.is_straight(after_mask):
 		return "Hint: Aligned and locked straight conduit to carry power cleanly."
 	if deg == 3:
@@ -353,6 +363,7 @@ func board_state() -> Dictionary:
 	return {
 		"size": puzzle.size,
 		"source_index": puzzle.source_index,
+		"rule_set": puzzle.rule_set,
 		"solution_masks": Array(puzzle.solution_masks),
 		"initial_masks": Array(puzzle.initial_masks),
 		"masks": Array(masks),
@@ -380,6 +391,12 @@ static func from_board_state(data: Dictionary) -> PipesLogic:
 	var total := n * n
 	var src: Variant = data.get("source_index")
 	if not _is_integer(src) or int(src) < 0 or int(src) >= total:
+		return null
+	var rs_raw: Variant = data.get("rule_set", PipesPuzzle.RULE_CLASSIC)
+	if not _is_integer(rs_raw):
+		return null
+	var rs := int(rs_raw)
+	if not (rs in [PipesPuzzle.RULE_CLASSIC, PipesPuzzle.RULE_TORUS]):
 		return null
 	var sol_raw: Variant = data.get("solution_masks")
 	var init_raw: Variant = data.get("initial_masks")
@@ -417,7 +434,7 @@ static func from_board_state(data: Dictionary) -> PipesLogic:
 		cur_arr[i] = c
 		lock_arr[i] = l
 
-	var p := PipesPuzzle.new(n, int(src), sol_arr, init_arr)
+	var p := PipesPuzzle.new(n, int(src), sol_arr, init_arr, rs)
 	if not p.is_valid():
 		return null
 	return PipesLogic.new(p, cur_arr, lock_arr)

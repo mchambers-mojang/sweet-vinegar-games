@@ -65,10 +65,23 @@ func launch(params: LaunchParams) -> void:
 
 func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
 	_stroke_active = false
 	var n := grid_size if grid_size in NonogramsLogic.SIZES else 5
 	_size = n
-	_generation_seed = forced_seed if forced_seed >= 0 else _create_session_seed()
+	logic = null
+	_refresh_controls()
+	if forced_seed < 0:
+		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), n))
+		if not cached.is_empty() and cached.get("result") is Dictionary:
+			var cached_puzzle: Dictionary = cached["result"]
+			if not cached_puzzle.is_empty() and int(cached_puzzle.get("size", 0)) == n:
+				_generation_seed = int(cached["seed"])
+				_on_generated(cached_puzzle)
+				return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+	_generation_seed = forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	var puzzle_seed := _generation_seed
 	_generator.animate_label(self, status)
 	_generator.start(
@@ -403,18 +416,37 @@ func _handle_win() -> void:
 	})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, NonogramsBoard.FILL_NEON, grid.size.x * 0.65)
+	board.start_picture_reveal(true)
+	_warm_next_puzzle(n)
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
 
 
+func _warm_next_puzzle(n: int) -> void:
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), n),
+		next_seed,
+		func(cancelled: Callable) -> Dictionary:
+			return NonogramsGenerator.generate(n, next_seed, cancelled)
+	)
+
+
 func _show_win_dialog() -> void:
+	if not is_inside_tree():
+		return
 	var n := logic.size
 	var body := "%s solved in %s\nHints used: %d" % [
 		NonogramsLogic.SIZE_NAMES.get(n, "%d×%d" % [n, n]),
 		TimeFormat.format_time(elapsed_time, true),
 		logic.hints_used,
 	]
-	show_completion_dialog("Picture complete!", body, Scenes.NONOGRAMS_MENU, func() -> void:
+	var dialog := show_completion_dialog("Picture complete!", body, Scenes.NONOGRAMS_MENU, func() -> void:
 		SceneTransition.navigate(Scenes.NONOGRAMS_GAME, func(scene: Node) -> void:
 			scene.start_new_game(n)
 		)
-	)
+	) as GameDialog
+	if dialog != null and logic != null:
+		var artwork := NonogramsBoard.create_artwork_preview(logic, 136.0)
+		artwork.name = "RevealedArtwork"
+		dialog.add_custom_content(artwork, true)
+		dialog._fit.call_deferred()

@@ -1113,6 +1113,7 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'domino_weave:9', 'domino_weave:10', 'domino_weave:11', 'domino_weave:12',
     'minesweeper:6', 'minesweeper:9', 'minesweeper:12',
     'pipes:4', 'pipes:6', 'pipes:8',
+    'pipes:torus_4', 'pipes:torus_6', 'pipes:torus_8',
     'sudoku:mini',
     'shikaku:shapes_5', 'shikaku:shapes_7', 'shikaku:shapes_8',
     'shikaku:shapes_10', 'shikaku:shapes_12', 'shikaku:shapes_15',
@@ -1144,6 +1145,8 @@ describe('Logic Games Integration — leaderboard registry', () => {
     expect(BOARD_CONFIG['blockudoku:standard'].sort).toBe('desc');
     // Standard Shikaku sizes must stay distinct from Shapes variants.
     expect(BOARD_CONFIG['shikaku:5']).not.toBe(BOARD_CONFIG['shikaku:shapes_5']);
+    // Classic Pipes sizes must stay distinct from Torus variants.
+    expect(BOARD_CONFIG['pipes:4']).not.toBe(BOARD_CONFIG['pipes:torus_4']);
   });
 });
 
@@ -1187,6 +1190,9 @@ describe('Logic Games Integration — score submission', () => {
       { game: 'pipes', mode: '4', value: 18 },
       { game: 'pipes', mode: '6', value: 52 },
       { game: 'pipes', mode: '8', value: 140 },
+      { game: 'pipes', mode: 'torus_4', value: 22 },
+      { game: 'pipes', mode: 'torus_6', value: 64 },
+      { game: 'pipes', mode: 'torus_8', value: 165 },
     ];
     for (const c of cases) {
       const res = await httpRequest({ method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, ...c } });
@@ -1234,6 +1240,7 @@ describe('Logic Games Integration — score submission', () => {
   test.each([
     { game: 'minesweeper', modes: ['6', '9', '12'] },
     { game: 'pipes', modes: ['4', '6', '8'] },
+    { game: 'pipes', modes: ['torus_4', 'torus_6', 'torus_8'] },
   ])('separates $game sizes and checks their time bounds', async ({ game, modes }) => {
     const submit = (mode: string, value: number) => httpRequest({
       method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game, mode, value },

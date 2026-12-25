@@ -11,6 +11,7 @@ var _replay: Node
 
 
 func before_each() -> void:
+	PuzzlePrefetchCache.clear()
 	_save_path = GameSaveManager.save_path
 	_stats_path = GameStatsManager.save_path
 	_settings_path = PlatformSettings.save_path
@@ -29,6 +30,7 @@ func before_each() -> void:
 
 
 func after_each() -> void:
+	PuzzlePrefetchCache.clear()
 	PlayerIdentity.leaderboard_data_enabled = _submission_enabled
 	GameStatsManager.clear_all()
 	GameSaveManager.save_path = _save_path
@@ -371,4 +373,110 @@ func test_resume_unranked_win_stats_and_replay_stroke_playback_and_seek() -> voi
 	assert_eq(visual.logic.cells[sol_fills[1]], NonogramsLogic.FILLED)
 
 	await wait_seconds(0.6)
-	assert_eq(screen.find_children("*", "AcceptDialog", true, false).size(), 1)
+	var dialogs := screen.find_children("*", "AcceptDialog", true, false)
+	assert_eq(dialogs.size(), 1)
+	if not dialogs.is_empty():
+		var artwork := dialogs[0].find_child("RevealedArtwork", true, false)
+		assert_not_null(artwork, "Win dialog must display the clean revealed mini-artwork")
+
+
+func test_picture_reveal_fades_board_and_respects_reduce_motion() -> void:
+	var orig_reduce := PlatformSettings.reduce_motion
+	var puzzle := NonogramsGenerator.fallback_puzzle(5)
+	var sol: PackedByteArray = puzzle["solution"]
+
+	# 1. With reduce_motion enabled, win triggers an instant clean reveal (progress = 1.0, tray faded out).
+	PlatformSettings.set_reduce_motion(true)
+	var screen = _screen()
+	screen.logic = NonogramsLogic.new(5, puzzle["row_clues"], puzzle["col_clues"], sol)
+	screen.begin_session({}, 55)
+	await wait_process_frames(2)
+	assert_eq(screen.board.get_reveal_progress(), 0.0)
+	assert_almost_eq(screen.board._tray.modulate.a, 1.0, 0.01)
+
+	# Mark an empty cell with X and fill every solution cell via real strokes so replay records all moves.
+	var first_empty := -1
+	var sol_fills: Array[int] = []
+	for i in sol.size():
+		if sol[i] == 0 and first_empty < 0:
+			first_empty = i
+		elif sol[i] == 1:
+			sol_fills.append(i)
+	if first_empty >= 0:
+		screen._on_stroke_started(first_empty, true)
+		screen._on_stroke_ended()
+	for idx in sol_fills:
+		if not screen.logic.is_completed:
+			screen._on_stroke_started(idx, false)
+			screen._on_stroke_ended()
+
+	assert_true(screen.logic.is_completed)
+	assert_eq(screen.board.get_reveal_progress(), 1.0,
+		"reduce_motion must snap picture reveal straight to 1.0")
+	assert_true(screen.board.is_picture_revealed())
+	assert_almost_eq(screen.board._tray.modulate.a, 0.0, 0.01,
+		"Glass tile gridlines must fade out completely on reveal")
+
+	# Reset restores gameplay board chrome cleanly.
+	screen.board.reset_picture_reveal()
+	assert_eq(screen.board.get_reveal_progress(), 0.0)
+	assert_almost_eq(screen.board._tray.modulate.a, 1.0, 0.01)
+
+	# 2. With reduce_motion disabled, reveal starts smoothly (< 1.0) and finishes to 1.0.
+	PlatformSettings.set_reduce_motion(false)
+	screen.board.start_picture_reveal(true)
+	assert_lt(screen.board.get_reveal_progress(), 1.0,
+		"Animated picture reveal should tween smoothly rather than snapping immediately")
+	await wait_seconds(0.55)
+	assert_true(screen.board.is_picture_revealed(),
+		"Animated picture reveal must complete to 1.0")
+	assert_almost_eq(screen.board._tray.modulate.a, 0.0, 0.01)
+
+	# 3. Replay adapter reveals on final frame and resets on backward seek.
+	var replay: Dictionary = _replay.get_replay_by_id(screen.replay_id)
+	var replay_adapter := NonogramsReplayAdapter.new()
+	var initial := replay_adapter.get_initial_state(replay)
+	var visual := replay_adapter.setup_playback(initial) as NonogramsBoard
+	add_child_autofree(visual)
+	replay_adapter.reset_to_state(initial, visual)
+	assert_eq(visual.get_reveal_progress(), 0.0)
+	for frame in replay["frames"]:
+		replay_adapter.apply_frame(frame, visual, true)
+	assert_true(visual.is_picture_revealed(), "Replay reaching completion should showcase picture reveal")
+	replay_adapter.reset_to_state(initial, visual)
+	assert_eq(visual.get_reveal_progress(), 0.0, "Backward seek must restore gameplay gridlines & clues")
+
+	PlatformSettings.set_reduce_motion(orig_reduce)
+
+
+func test_nonograms_prefetch_warms_by_size_and_bypasses_explicit_seed() -> void:
+	# Menu warms prefetch for selected size.
+	var menu := load(Scenes.NONOGRAMS_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	await wait_process_frames(2)
+	var key5 := PuzzlePrefetchCache.make_key("nonograms", 5)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key5), 4.0)
+	assert_true(PuzzlePrefetchCache.has_ready(key5), "NonogramsMenu must warm prefetch cache for active size")
+	menu.queue_free()
+	await wait_process_frames(1)
+
+	# Seed a deterministic cache entry and verify explicit seed bypasses it while normal launch consumes it.
+	PuzzlePrefetchCache.clear()
+	var fallback := NonogramsGenerator.fallback_puzzle(5)
+	PuzzlePrefetchCache.prefetch(key5, 4242, func(_c: Callable) -> Dictionary: return fallback)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key5), 3.0)
+
+	var seeded = _screen()
+	seeded.start_new_game(5, 77)
+	await wait_until(func() -> bool: return seeded._is_initialized(), 4.0)
+	assert_eq(seeded.random_seed, 77, "Explicit seed must bypass prefetch cache")
+	assert_true(PuzzlePrefetchCache.has_ready(key5), "Explicit seed must not consume cached puzzle")
+	seeded.queue_free()
+	await wait_process_frames(1)
+
+	var params := LaunchParams.new()
+	params.option_value = 5
+	var screen = _screen()
+	screen.launch(params)
+	assert_true(screen._is_initialized(), "Launch without explicit seed must consume prefetched Nonograms puzzle")
+	assert_eq(screen.random_seed, 4242)
