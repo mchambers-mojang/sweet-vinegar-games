@@ -63,9 +63,10 @@ events cannot overload the output.
 | Carom, offline and online | Shots, projectile and puck collisions, reload start/ready, goals, win/loss and opponent-forfeit win |
 | Achievements | Completion chime when the toast appears |
 
-Blockudoku uses the crack of breaking ice and the falling shards of a smashed
-window instead of the completion chime. It plays once when the first tile breaks, even for a
-multi-line clear or a whole-board game-over sweep. Particle settings only affect visuals.
+Blockudoku plays the stone click only on drops that don't clear tiles.
+Clearing drops play just the recorded ice and glass shatter when the first
+tile breaks, with no placement click or completion chime. Multi-line clears
+and game-over sweeps each trigger one shatter. Particle settings only affect visuals.
 
 Generic UI feedback is deferred until gameplay handlers run; if that input
 already produced a semantic cue, the extra button tick is suppressed. Setting

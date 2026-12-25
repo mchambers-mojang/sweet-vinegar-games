@@ -59,6 +59,7 @@ func test_portrait_drop_keeps_other_slots_in_place_through_undo_and_redo() -> vo
 	viewport.push_input(GutInputFactory.mouse_left_button_up(target), true)
 	await wait_process_frames(2)
 	assert_eq(board.get_filled_count(), 2)
+	assert_eq(screen._sound.calls.count("play_cue:stone"), 1)
 	assert_eq(screen.logic.score, 2)
 	assert_eq(tray.get_child(2).get_global_rect(), last)
 	screen.undo_button.pressed.emit()
@@ -132,14 +133,13 @@ func test_cross_clear_plays_one_shatter_after_the_flash() -> void:
 			board.place_block([Vector2i.ZERO], 4, i)
 	screen.logic.board_grid.assign(board.grid)
 	screen._start_drag(0, screen.block_tray.get_child(0).get_global_rect().get_center())
+	screen._sound.calls.clear()
 	screen._end_drag(board.global_position + board.get_cell_center(4, 5))
-	assert_eq(screen._sound.calls.count("play_cue:stone"), 1)
-	assert_false(screen._sound.calls.has("play_cue:shatter"))
+	assert_true(screen._sound.calls.is_empty(), "A clearing drop stays silent until the first tile breaks")
 	board._clear_anim_tween.custom_step(board.CLEAR_FLASH_DURATION + 0.01)
-	assert_eq(screen._sound.calls.count("play_cue:shatter"), 1)
+	assert_eq(screen._sound.calls, ["play_cue:shatter"])
 	board._clear_anim_tween.custom_step(board.CLEAR_SWEEP_DURATION)
-	assert_eq(screen._sound.calls.count("play_cue:shatter"), 1)
-	assert_false(screen._sound.calls.has("play_unit_complete"), "The shatter replaces the clear chime")
+	assert_eq(screen._sound.calls, ["play_cue:shatter"])
 
 
 func test_box_shatter_waits_for_the_first_tile_and_skips_suppressed_clears() -> void:

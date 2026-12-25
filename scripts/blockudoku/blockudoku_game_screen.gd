@@ -390,7 +390,9 @@ func _end_drag(screen_pos: Vector2) -> void:
 		})
 		var block_color := BlockudokuShapes.get_shape_color(_drag_shape)
 		board.place_block(_drag_shape, grid_pos.x, grid_pos.y, block_color)
-		_sound.play_cue(&"stone")
+		var clears_tiles := place_result.total_cells_cleared > 0
+		if not clears_tiles:
+			_sound.play_cue(&"stone")
 		_haptic.vibrate_light()
 
 		# Neon placement effects
@@ -413,7 +415,7 @@ func _end_drag(screen_pos: Vector2) -> void:
 			)
 			EffectFactory.neon_ring(board, shape_center, block_color, cell_size * 2.0, 0.25, 0.3)
 
-			if place_result.total_cells_cleared == 0:
+			if not clears_tiles:
 				board.flash_placed_cells(_drag_shape, grid_pos.x, grid_pos.y, block_color)
 
 			# Light screen shake
@@ -432,7 +434,7 @@ func _end_drag(screen_pos: Vector2) -> void:
 		# Visual clear animation (board.check_and_clear handles its own neon fx)
 		board.check_and_clear()
 
-		if place_result.total_cells_cleared > 0:
+		if clears_tiles:
 			if place_result.combo > 1:
 				if place_result.lines_cleared + place_result.boxes_cleared >= 2:
 					_pulse_board_for_combo(place_result.combo)
