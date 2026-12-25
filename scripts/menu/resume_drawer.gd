@@ -130,6 +130,8 @@ func set_entries(items: Array[Dictionary]) -> void:
 		_rows_list.add_child(row_info["row"])
 		_rows.append(row_info)
 
+	if is_expanded:
+		_ensure_row_previews()
 	_update_toggle_copy()
 	apply_theme()
 	layout_changed.emit()
@@ -141,6 +143,8 @@ func set_expanded(expanded: bool, animate: bool = true) -> void:
 	if is_expanded == expanded and drawer_panel.visible == expanded:
 		return
 	is_expanded = expanded
+	if is_expanded:
+		_ensure_row_previews()
 	toggle_button.set_pressed_no_signal(is_expanded)
 	_toggle_chevron.expanded = is_expanded
 	_toggle_chevron.queue_redraw()
@@ -315,12 +319,6 @@ func _create_row(entry: GameEntry, data: Dictionary) -> Dictionary:
 	preview_slot.mouse_filter = MOUSE_FILTER_IGNORE
 	content.add_child(preview_slot)
 
-	var preview := GameCard.add_preview(preview_slot, entry, data)
-	if preview:
-		preview.scale = Vector2.ONE * (48.0 / GameCard.PREVIEW_SIZE)
-	else:
-		preview_slot.add_child(MenuStyle.game_cover(entry, 48))
-
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal = SIZE_EXPAND_FILL
 	info.size_flags_vertical = SIZE_SHRINK_CENTER
@@ -393,7 +391,8 @@ func _create_row(entry: GameEntry, data: Dictionary) -> Dictionary:
 		"resume_button": resume_btn,
 		"quit_button": quit_btn,
 		"preview_slot": preview_slot,
-		"preview": preview,
+		"preview": null,
+		"preview_built": false,
 		"title_label": title_lbl,
 		"details_label": details_lbl,
 		"chip": chip,
@@ -403,6 +402,22 @@ func _create_row(entry: GameEntry, data: Dictionary) -> Dictionary:
 	}
 	_update_row_details(row_info)
 	return row_info
+
+
+func _ensure_row_previews() -> void:
+	for row_info in _rows:
+		if bool(row_info.get("preview_built", false)):
+			continue
+		row_info["preview_built"] = true
+		var preview_slot := row_info["preview_slot"] as Control
+		var entry := row_info["entry"] as GameEntry
+		var data := row_info["data"] as Dictionary
+		var preview := GameCard.add_preview(preview_slot, entry, data)
+		if preview:
+			preview.scale = Vector2.ONE * (48.0 / GameCard.PREVIEW_SIZE)
+			row_info["preview"] = preview
+		else:
+			preview_slot.add_child(MenuStyle.game_cover(entry, 48))
 
 
 func _refresh_all_details() -> void:

@@ -593,3 +593,33 @@ func test_multi_resume_adapts_cleanly_across_all_palettes() -> void:
 		assert_ne(chip_box.bg_color, Color.MAGENTA)
 		assert_gte(ThemePalette.contrast_ratio(chip_fg, chip_box.bg_color), 4.5,
 			"Resume chip contrast must be >= 4.5 in %s" % str(cfg))
+
+
+func test_secondary_sudoku_drawer_preview_mounts_lazily_in_tree_without_oob_errors() -> void:
+	var sudoku := SudokuLogic.new()
+	assert_true(sudoku.init_new_game(0, 42))
+	var sudoku_save := sudoku.serialize()
+	sudoku_save["random_seed"] = 42
+	sudoku_save["elapsed_time"] = 55.0
+	sudoku_save["replay_id"] = "r_sudoku"
+	SudokuSaveAdapter.new().save(sudoku_save, true)
+	GameSaveManager.save_game("aquarium", _make_aquarium(148.0), true)
+
+	var hub := _spawn_hub()
+	await wait_process_frames(4)
+
+	var drawer: HubResumeDrawer = hub.resume_drawer
+	assert_not_null(drawer)
+	assert_false(drawer.is_expanded)
+	var sudoku_row: Dictionary = drawer.get_row("sudoku")
+	assert_false(sudoku_row.is_empty())
+	assert_null(sudoku_row["preview"], "Collapsed drawer must not build hidden previews during Hub startup")
+
+	drawer.toggle_button.pressed.emit()
+	await wait_process_frames(3)
+	sudoku_row = drawer.get_row("sudoku")
+	assert_not_null(sudoku_row["preview"], "Expanding drawer must build live Sudoku preview cleanly")
+	var preview := sudoku_row["preview"] as Panel
+	assert_true(preview.get_child(0) is SudokuBoard)
+	var board := preview.get_child(0) as SudokuBoard
+	assert_eq(board.cells.size(), 81, "Sudoku preview must have all 81 cells populated in-tree")

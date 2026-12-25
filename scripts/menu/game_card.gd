@@ -47,6 +47,8 @@ static func add_preview(parent: Control, game: GameEntry, data: Dictionary) -> P
 	if not adapter:
 		return null
 	var board := adapter.setup_playback(data)
+	if board == null:
+		return null
 	var preview := Panel.new()
 	preview.mouse_behavior_recursive = MOUSE_BEHAVIOR_DISABLED
 	preview.focus_behavior_recursive = FOCUS_BEHAVIOR_DISABLED
