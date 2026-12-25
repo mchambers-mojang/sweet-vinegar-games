@@ -1,12 +1,12 @@
 # Collection audio
 
-The Collection uses an original, reusable tactile palette rather than runtime
+The Collection uses a reusable tactile palette rather than runtime
 beeps: felt/glass taps, brushed pencil/erase textures, liquid Aquarium/Islands
 drops, electric conduit snaps (`Pipes`, `Charge Grid`), hollow wood knocks
 (`Tents & Trees`, `Bridges`), crisp tile pops (`Minesweeper`, `Nonograms`),
 grounded stone clicks (`Calcudoku`, `Skyscrapers`, `Sudoku`, `Blockudoku`),
 muted mechanical Carom transients, and layered musical milestone chimes.
-There are no third-party recordings or asset-pack license requirements.
+The sounds are generated procedurally except for Blockudoku's recorded glass and ice.
 
 ## Loudness and repetition
 
@@ -63,8 +63,8 @@ events cannot overload the output.
 | Carom, offline and online | Shots, projectile and puck collisions, reload start/ready, goals, win/loss and opponent-forfeit win |
 | Achievements | Completion chime when the toast appears |
 
-Blockudoku uses a dry crack and a scatter of short glass impacts instead of
-the completion chime. It plays once when the first tile breaks, even for a
+Blockudoku uses the crack of breaking ice and the falling shards of a smashed
+window instead of the completion chime. It plays once when the first tile breaks, even for a
 multi-line clear or a whole-board game-over sweep. Particle settings only affect visuals.
 
 Generic UI feedback is deferred until gameplay handlers run; if that input
@@ -94,3 +94,14 @@ C:\Godot\Godot_v4.6.3-stable_win64_console.exe --headless -s res://addons/gut/gu
 ```
 
 Use an isolated `APPDATA` for Godot runs as described in `architecture.md`.
+
+### Blockudoku recording sources
+
+Both sources are dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+The 640 ms excerpts in `tools/audio/recordings/` are mono 44.1 kHz, 16-bit PCM.
+They are build inputs only (`.gdignore`); only the two mixed shatter cues ship.
+
+| Excerpts | Source | Start times | Processing before trimming |
+|---|---|---|---|
+| `ice_1.wav`, `ice_2.wav` | Nox_Sound, [Foley_Natural_Ice_Breaking_Sequence_Stereo.wav](https://freesound.org/people/Nox_Sound/sounds/625740/) (Freesound HQ MP3 preview) | 0.115 s, 38.056 s | 65 Hz high-pass, downmix and resample |
+| `window_1.wav`, `window_2.wav` | USC Cinema, digitized by Craig Smith, [Red Library: Crashes](https://archive.org/details/Red_Library_Crashes), `R28-13-Glass Windows Smashed` (FLAC) | 8.535 s, 12.614 s | 90 Hz high-pass and resample |

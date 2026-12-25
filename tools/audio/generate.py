@@ -1,8 +1,8 @@
-"""Rebuild the Collection's original sound palette using Python's standard library.
+"""Rebuild the Collection's sound palette using Python's standard library.
 
 Run from any directory: python tools/audio/generate.py
 Use --check to verify committed PCM, source loudness, headroom and click-free ends.
-No recordings, external samples, packages or third-party licenses are required.
+The CC0 shatter recordings are bundled locally. See docs/audio-design.md.
 """
 
 import argparse
@@ -23,7 +23,7 @@ DURATIONS = {
     "error": 0.32, "unit_complete": 0.48, "hint": 0.55, "win": 1.65,
     "shot": 0.14, "impact": 0.18, "wall": 0.10, "reload": 0.24,
     "goal": 0.85, "loss": 0.95, "water": 0.28,
-    "electric": 0.15, "wood": 0.15, "pop": 0.11, "stone": 0.14, "shatter": 0.56,
+    "electric": 0.15, "wood": 0.15, "pop": 0.11, "stone": 0.14, "shatter": 0.64,
 }
 VARIED = {
     "select", "place", "pencil", "erase", "shot", "impact", "wall", "water",
@@ -44,31 +44,16 @@ def bell(t, frequency, decay):
     )
 
 
-def glass_fragments(rng, count):
-    samples = [0.0] * count
-    for _ in range(72):
-        # Most fragments hit together; a few scatter farther and land later.
-        start = 0.004 + 0.35 * rng.random() ** 2.2
-        strength = rng.uniform(0.09, 0.27) * math.exp(-start * 5)
-        gap = rng.uniform(0.018, 0.085)
-        # The pane cracks lower than the small chips that bounce away.
-        scale = 0.55 if start < 0.025 else 1.0
-        modes = (rng.uniform(1100, 3400), rng.uniform(3400, 6100), rng.uniform(6100, 9800))
-        decay = rng.uniform(0.002, 0.006)
-        click = []
-        for i in range(round(5 * decay * RATE)):
-            t = i / RATE
-            phase = math.tau * t * scale
-            value = math.sin(modes[0] * phase) + 0.85 * math.sin(modes[1] * phase)
-            value += 0.5 * math.sin(modes[2] * phase) + 0.25 * rng.uniform(-1, 1)
-            click.append(value * math.exp(-t / decay))
-        for _ in range(3):
-            offset = round(start * RATE)
-            for i, value in zip(range(offset, count), click):
-                samples[i] += value * strength
-            start += gap
-            gap *= 0.55
-            strength *= 0.42
+def recording(name, variant, count):
+    path = Path(__file__).parent / "recordings" / f"{name}_{variant + 1}.wav"
+    with wave.open(str(path), "rb") as wav:
+        if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, RATE):
+            raise ValueError(f"{path}: expected mono 16-bit PCM at {RATE} Hz")
+        samples = array.array("h", wav.readframes(count))
+    if len(samples) != count:
+        raise ValueError(f"{path}: expected at least {count} samples")
+    if sys.byteorder != "little":
+        samples.byteswap()
     return samples
 
 
@@ -76,7 +61,8 @@ def render(name, variant):
     rng = random.Random(4200 + variant)
     count = round(DURATIONS[name] * RATE)
     if name == "shatter":
-        fragments = glass_fragments(rng, count)
+        ice = recording("ice", variant, count)
+        window = recording("window", variant, count)
     samples = []
     low_noise = 0.0
     color = (0.97, 1.035)[variant]
@@ -154,8 +140,8 @@ def render(name, variant):
             )
             value += 0.26 * low_noise * math.exp(-t * 95) + 0.18 * brush * math.exp(-t * 125)
         elif name == "shatter":
-            crack = math.exp(-t * 70) + 0.7 * math.exp(-abs(t - 0.011) * 350)
-            value = crack * (1.5 * low_noise + 0.14 * brush) + fragments[i]
+            # The ice cracks first; taper the longer cascade of falling glass.
+            value = (0.65 * ice[i] + window[i] * (1.0 - i / count) ** 1.4) / 32768
         else:
             raise ValueError(name)
         # Smooth both boundaries, including noisy transients and delayed chime tails.
