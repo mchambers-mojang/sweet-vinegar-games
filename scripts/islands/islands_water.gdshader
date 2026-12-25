@@ -66,21 +66,21 @@ vec3 render_ocean(vec2 uv, vec2 p, float shore_depth, float t, bool is_pool) {
 
 	// glass_edge samples the nearest half-cell. Fade to deep water before
 	// the neighbor lookup changes so no square patches outline the coast.
-	float shallow_mix = 0.42 * (1.0 - smoothstep(0.0, 0.5, shore_depth));
+	float shallow_mix = 0.62 * (1.0 - smoothstep(0.0, 0.5, shore_depth));
 	vec3 body = mix(deep_col, shallow_col, shallow_mix);
 	body += vec3(0.0, 0.040, 0.068) * rays;
 
 	float caustic = organic_water_caustics(uv, t * 0.78, vec2(22.0, 26.0));
-	body += caustic_tint * caustic * (0.8 + 0.2 * shallow_mix);
+	body += caustic_tint * caustic * (0.5 + 0.14 * shallow_mix);
 
 	if (bubbles) {
-		body += organic_water_bubbles(uv, t, 6.2, -0.14) * vec3(0.62, 0.95, 1.0) * smoothstep(0.03, 0.22, shore_depth);
+		body += organic_water_bubbles(uv, t, 5.3, -0.14) * vec3(0.62, 0.95, 1.0) * smoothstep(0.03, 0.22, shore_depth);
 	}
 
 	// A single broken wash of foam, strongest where a ripple meets the sand.
 	float tide = 0.015 * sin(t * 1.8 + uv.x * 11.0 - uv.y * 9.0) + 0.007 * cos(t * 1.2 - uv.x * 17.0 + uv.y * 13.0);
-	float surf = 1.0 - smoothstep(0.0, 0.05, abs(shore_depth - (0.045 + tide)));
-	body = mix(body, foam_col, surf * (0.045 + 0.14 * caustic));
+	float surf = 1.0 - smoothstep(0.0, 0.055, abs(shore_depth - (0.04 + tide)));
+	body = mix(body, foam_col, surf * (0.42 + 0.12 * caustic));
 
 	if (is_pool) {
 		float swirl = 0.5 + 0.5 * sin(p.x * 11.0 + p.y * 11.0 - t * 3.2);
@@ -167,7 +167,7 @@ vec3 render_island(vec2 p, float land_edge, float t) {
 	}
 
 	// Transition from damp shore -> sunlit golden beach -> lush tropical hills & canopy.
-	vec3 sand = mix(wet_sand, beach_sand, smoothstep(0.065, 0.19, inland));
+	vec3 sand = mix(wet_sand, beach_sand, smoothstep(0.065, 0.165, inland));
 	sand += vec3(0.032) * fine_sand;
 
 	float elevation = smoothstep(0.22, 0.55, inland) * 0.55 + hill * 0.35 + canopy * 0.22;
@@ -175,7 +175,7 @@ vec3 render_island(vec2 p, float land_edge, float t) {
 	// Soft sunlit ridge highlight on elevated inland pockets.
 	foliage += vec3(0.03, 0.055, 0.025) * smoothstep(0.62, 0.88, hill) * smoothstep(0.22, 0.42, inland);
 
-	float flora_mask = smoothstep(0.145, 0.23, inland);
+	float flora_mask = smoothstep(0.16, 0.23, inland);
 	vec3 land = mix(sand, foliage, flora_mask);
 
 	float ridge = 1.0 - smoothstep(0.0, 0.024, abs(inland - 0.205));
@@ -198,14 +198,14 @@ void fragment() {
 
 	vec3 color;
 	float is_water_pixel = 0.0;
-	float water_grid_strength = 0.0;
+	float water_grid_strength = 0.11;
 
 	if (region == 1) {
 		// Sea square: smooth shore distance to any adjacent Island cell.
 		float shore = glass_edge(cell, 1, local, 0.14, 0.08) + coast_inset;
 		vec3 water_col = render_ocean(UV, p, shore, t, is_pool);
-		// The shoreline already separates land from water; don't trace it again.
-		water_grid_strength = 0.22 * smoothstep(coast_inset, coast_inset + 0.08, shore);
+		// Fade the grid near the beach so it doesn't double the foam highlight.
+		water_grid_strength = mix(water_grid_strength, 0.25, smoothstep(coast_inset, coast_inset + 0.08, shore));
 
 		// Soft warm drop-shadow cast by adjacent islands into the shallow water.
 		float cast_shadow = 1.0 - smoothstep(coast_inset, coast_inset + 0.12, shore);

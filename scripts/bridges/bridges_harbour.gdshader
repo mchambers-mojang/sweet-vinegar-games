@@ -16,20 +16,52 @@ uniform vec4 secondary : source_color = vec4(1.0, 0.2, 0.9, 1.0);
 
 #include "res://shaders/organic_water.gdshaderinc"
 
-// Cross two softer, rotated wave patterns in the open water between piers.
-float harbour_caustics(vec2 uv, float phase) {
-	vec2 p = uv * 5.0;
-	vec2 warp = 0.42 * vec2(
-		sin(p.y * 1.45 + phase * 0.44) + 0.5 * cos(p.x * 1.15 - phase * 0.31),
-		cos(p.x * 1.38 - phase * 0.39) + 0.5 * sin(p.y * 1.22 + phase * 0.35)
-	);
-	vec2 p1 = p * 1.35 + warp;
-	float w1 = abs(sin(p1.x + phase * 0.34) + sin(p1.y - phase * 0.38));
-	mat2 rot = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
-	vec2 p2 = (rot * p) * 1.75 - warp * 0.75;
-	float w2 = abs(sin(p2.x - phase * 0.29) + sin(p2.y + phase * 0.33));
-	return 0.62 * pow(1.0 - smoothstep(0.0, 0.85, w1), 2.3)
-			+ 0.48 * pow(1.0 - smoothstep(0.0, 0.82, w2), 2.5);
+// Broad pools of light keep the dotted routes distinct from the water.
+float harbour_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	float a = _water_hash2(i).x;
+	float b = _water_hash2(i + vec2(1.0, 0.0)).x;
+	float c = _water_hash2(i + vec2(0.0, 1.0)).x;
+	float d = _water_hash2(i + vec2(1.0, 1.0)).x;
+	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float harbour_layer(vec2 p, float t) {
+	vec2 n = floor(p);
+	vec2 f = fract(p);
+	float nearest = 8.0;
+	for (int j = -1; j <= 1; j++) {
+		for (int i = -1; i <= 1; i++) {
+			vec2 g = vec2(float(i), float(j));
+			vec2 rnd = _water_hash2(n + g);
+			vec2 pt = g + 0.5 + 0.34 * sin(t * 0.55 + 6.28318 * rnd);
+			nearest = min(nearest, length(pt - f));
+		}
+	}
+	return pow(clamp(nearest * 1.18, 0.0, 1.0), 3.0);
+}
+
+float harbour_caustics(vec2 uv, float t) {
+	vec2 drift = vec2(t * 0.045, -t * 0.032);
+	vec2 warp = vec2(
+		harbour_noise(uv * 2.1 + drift + vec2(3.7, 1.2)) - 0.5,
+		harbour_noise(uv * 2.1 - drift * 0.8 + vec2(8.3, 5.9)) - 0.5
+	) * 0.55;
+	vec2 p1 = uv * 2.9 + warp + drift * 1.4;
+	float c1 = harbour_layer(p1, t * 0.85);
+	mat2 rot = mat2(vec2(0.737, -0.675), vec2(0.675, 0.737));
+	vec2 p2 = rot * (uv * (2.9 * 1.42) - warp * 0.7) + vec2(4.1, 7.3) - drift * 1.1;
+	float c2 = harbour_layer(p2, t * 0.72 + 2.1);
+	return clamp(c1 * 0.68 + c2 * 0.48, 0.0, 1.0);
+}
+
+float harbour_rays(vec2 uv, float t) {
+	float x = uv.x - uv.y * 0.34 + 0.08 * sin(uv.y * 3.8 + t * 0.42);
+	float slow_a = sin(x * 8.5 + sin(x * 4.2 + t * 0.34) * 1.1);
+	float slow_b = sin(x * 15.0 - t * 0.26 + harbour_noise(uv * 3.0) * 1.4);
+	return 0.5 + 0.32 * slow_a + 0.18 * slow_b;
 }
 
 void fragment() {
@@ -49,8 +81,8 @@ void fragment() {
 	float radial = length((UV - vec2(0.28, 0.20)) * vec2(0.95, 1.10));
 	float sunlit = clamp(1.0 - radial * 0.85, 0.0, 1.0);
 
-	float ray_glow = organic_water_rays(UV, phase * 0.7) * (0.30 + 0.70 * sunlit);
-	float caustics = harbour_caustics(UV, phase);
+	float ray_glow = harbour_rays(UV, phase * 0.7) * (0.30 + 0.70 * sunlit);
+	float caustics = harbour_caustics(UV, phase * 0.65);
 	float sparkle = organic_water_bubbles(UV, phase * 0.8, 3.8, -0.10);
 
 	vec3 deep_col;
