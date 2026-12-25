@@ -54,6 +54,16 @@ func test_snapshot_includes_categories_with_general_first() -> void:
 			"Bridges", "Slitherlink", "Skyscrapers", "Nonograms", "Minesweeper", "Pipes", "Islands", "Tents & Trees", "Calcudoku"])
 
 
+func test_hidden_game_unlock_is_saved_without_showing_a_toast() -> void:
+	GameRegistry.begin_hub_visit()
+	GameStatsManager.increment_counter("nonograms", "games_won")
+	achievements.check_stats()
+	var saved := AchievementStore.new(_TEST_ACHIEVEMENTS_PATH).load_progress()
+	assert_true(saved.nonograms_first_win.unlocked)
+	var presenter := achievements.get_node("UnlockPresenter") as UnlockPresenter
+	assert_null(presenter._toast_layer)
+
+
 func test_sudoku_win_tracking_unlocks_difficulty_and_time_achievements() -> void:
 	GameStatsManager.increment_counter("general", "games_played")
 	GameStatsManager.increment_counter("general", "games_won")

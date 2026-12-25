@@ -34,7 +34,8 @@ func _build_ui() -> void:
 	_refresh_pending = false
 	if not is_inside_tree():
 		return
-	var awards := AchievementEngine.get_achievement_snapshot()
+	var awards := AchievementEngine.get_achievement_snapshot().filter(
+			func(award: Dictionary) -> bool: return AchievementCatalog.is_available(award.id))
 	_clear(columns)
 	if _category.is_empty():
 		back_button.accessibility_name = "Back to games"

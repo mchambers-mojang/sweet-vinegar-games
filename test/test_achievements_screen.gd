@@ -48,11 +48,13 @@ func after_all() -> void:
 
 
 func before_each() -> void:
+	GameRegistry.begin_hub_visit()
 	GameStatsManager.clear_all()
 	AchievementEngine.reset_all_progress()
 
 
 func after_each() -> void:
+	GameRegistry.begin_hub_visit()
 	AchievementEngine.reset_all_progress()
 	GameStatsManager.clear_all()
 
@@ -95,7 +97,7 @@ func test_fresh_overview_offers_visible_starters_and_categories_in_hub_order() -
 		categories.append(button.accessibility_name.get_slice(",", 0))
 	assert_eq(categories, ["General", "Minesweeper", "Pipes", "Islands", "Tents & Trees", "Calcudoku", "Bridges", "Slitherlink", "Skyscrapers",
 			"Charge Grid", "Domino Weave", "Aquarium", "Akari", "Sudoku", "Shikaku", "Crown Grid",
-			"Eclipse Grid", "Number Path", "Blockudoku", "Nonograms"])
+			"Eclipse Grid", "Number Path", "Blockudoku"])
 	var aquarium := _button(list, "Aquarium").get_parent()
 	var thumb := aquarium.find_children("*", "TextureRect", true, false).front() as TextureRect
 	assert_eq(thumb.texture, GameRegistry.get_entry("aquarium").cover)
@@ -107,7 +109,30 @@ func test_fresh_overview_offers_visible_starters_and_categories_in_hub_order() -
 		assert_has(_labels(screen.columns), category)
 		screen.back_button.pressed.emit()
 		await wait_process_frames(1)
-	assert_eq(total, AchievementCatalog.DEFINITIONS.size())
+	assert_eq(total, _public_award_count())
+
+
+func _public_award_count() -> int:
+	return AchievementCatalog.DEFINITIONS.values().filter(
+			func(award: Dictionary) -> bool: return award.category != "Nonograms").size()
+
+
+func test_beta_progress_appears_in_suggestions_and_totals_only_when_revealed() -> void:
+	GameStatsManager.set_counter("nonograms", "games_won", 1)
+	GameStatsManager.set_counter("nonograms", "current_streak", 4)
+	AchievementEngine.check_stats()
+	var screen := _instantiate_screen()
+	assert_does_not_have(_labels(screen.columns), "Pixel Perfect")
+	assert_has(_labels(screen.columns), "START HERE")
+	var banner := screen.find_child("TrophyBanner", true, false) as Control
+	assert_eq(banner.accessibility_name, "0 of %d unlocked, 0 Gold, 0 Silver, 0 Bronze" % _public_award_count())
+
+	GameRegistry.reveal_for_visit(GameRegistry.get_entry("nonograms"))
+	var revealed := _instantiate_screen()
+	assert_has(_labels(revealed.columns), "Pixel Perfect")
+	assert_eq(_button(revealed.columns, "Nonograms,").accessibility_name, "Nonograms, 1 of 4 unlocked")
+	var full_banner := revealed.find_child("TrophyBanner", true, false) as Control
+	assert_eq(full_banner.accessibility_name, "1 of %d unlocked, 0 Gold, 0 Silver, 1 Bronze" % AchievementCatalog.DEFINITIONS.size())
 
 
 func test_almost_there_ranks_fractional_progress_and_opens_details() -> void:
@@ -202,7 +227,7 @@ func test_hidden_detail_reveals_after_prerequisite_and_tracks_live_unlocks() -> 
 	await wait_process_frames(3)
 	assert_eq(screen.scroll.scroll_vertical, previous_position)
 	var banner := screen.find_child("TrophyBanner", true, false) as Control
-	assert_eq(banner.accessibility_name, "3 of %d unlocked, 1 Gold, 1 Silver, 1 Bronze" % AchievementCatalog.DEFINITIONS.size())
+	assert_eq(banner.accessibility_name, "3 of %d unlocked, 1 Gold, 1 Silver, 1 Bronze" % _public_award_count())
 	assert_eq(_button(screen.columns, "Aquarium,").accessibility_name, "Aquarium, 3 of 3 unlocked")
 
 

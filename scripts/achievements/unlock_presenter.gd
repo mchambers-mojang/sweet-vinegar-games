@@ -20,6 +20,8 @@ func present_unlock(definition: Dictionary) -> void:
 
 
 func _show_next_toast() -> void:
+	while not _toast_queue.is_empty() and not AchievementCatalog.is_available(_toast_queue.front().id):
+		_toast_queue.pop_front()
 	if _toast_queue.is_empty():
 		_toast_showing = false
 		return
