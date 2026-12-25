@@ -27,6 +27,7 @@ const SAVE_VERSION := 1
 const VERSION_KEY := "_version"
 const HUB_SECTION := "_hub"
 const LAST_PLAYED := "last_played"
+const RECENT_PLAYED := "recent_played"
 
 # Legacy file paths from the per-game save managers
 const _LEGACY_PATHS := {
@@ -76,6 +77,40 @@ func get_last_played() -> String:
 	return str(config.get_value(HUB_SECTION, LAST_PLAYED, ""))
 
 
+## Returns saved game IDs ordered most-recently-played first.
+## Falls back cleanly to [last_played] when recent_played is absent (older save files),
+## followed by any other saved game sections present in the config file.
+func get_recent_played() -> Array[String]:
+	var config := ConfigFile.new()
+	var err := config.load(save_path)
+	if err != OK:
+		if err != ERR_FILE_NOT_FOUND:
+			push_warning("GameSaveManager: could not read save file (error %d)" % err)
+		return []
+	var ordered: Array[String] = []
+	for id: String in _stored_recent_played(config):
+		if id != HUB_SECTION and config.has_section(id) and not ordered.has(id):
+			ordered.append(id)
+	var last := str(config.get_value(HUB_SECTION, LAST_PLAYED, ""))
+	if not last.is_empty() and last != HUB_SECTION and config.has_section(last) and not ordered.has(last):
+		ordered.push_front(last)
+	for section: String in config.get_sections():
+		if section != HUB_SECTION and not ordered.has(section):
+			ordered.append(section)
+	return ordered
+
+
+func _stored_recent_played(config: ConfigFile) -> Array[String]:
+	var result: Array[String] = []
+	var raw: Variant = config.get_value(HUB_SECTION, RECENT_PLAYED, [])
+	if raw is Array or raw is PackedStringArray:
+		for item in raw:
+			var id := str(item)
+			if not id.is_empty() and not result.has(id):
+				result.append(id)
+	return result
+
+
 ## Starting a game without saves must not promote any earlier puzzle.
 func clear_last_played() -> void:
 	var config := ConfigFile.new()
@@ -107,6 +142,14 @@ func write_raw_section(game_id: String, data: Dictionary, version: int = SAVE_VE
 			continue
 		config.set_value(game_id, key_str, data[key])
 	if mark_played:
+		var recent := _stored_recent_played(config)
+		if not config.has_section_key(HUB_SECTION, RECENT_PLAYED):
+			var prev_last := str(config.get_value(HUB_SECTION, LAST_PLAYED, ""))
+			if not prev_last.is_empty() and prev_last != game_id and config.has_section(prev_last):
+				recent.append(prev_last)
+		recent.erase(game_id)
+		recent.push_front(game_id)
+		config.set_value(HUB_SECTION, RECENT_PLAYED, recent)
 		config.set_value(HUB_SECTION, LAST_PLAYED, game_id)
 	if _persist(config):
 		game_saved.emit(game_id)
@@ -160,12 +203,24 @@ func clear_save(game_id: String) -> void:
 	if config.load(save_path) != OK:
 		game_cleared.emit(game_id)
 		return
+	var changed := false
 	if config.has_section(game_id):
 		config.erase_section(game_id)
-		if config.get_value(HUB_SECTION, LAST_PLAYED, "") == game_id:
-			config.erase_section_key(HUB_SECTION, LAST_PLAYED)
-		if not _persist(config):
-			return
+		changed = true
+	if config.get_value(HUB_SECTION, LAST_PLAYED, "") == game_id:
+		config.erase_section_key(HUB_SECTION, LAST_PLAYED)
+		changed = true
+	if config.has_section_key(HUB_SECTION, RECENT_PLAYED):
+		var recent := _stored_recent_played(config)
+		if recent.has(game_id):
+			recent.erase(game_id)
+			if recent.is_empty():
+				config.erase_section_key(HUB_SECTION, RECENT_PLAYED)
+			else:
+				config.set_value(HUB_SECTION, RECENT_PLAYED, recent)
+			changed = true
+	if changed and not _persist(config):
+		return
 	game_cleared.emit(game_id)
 
 
