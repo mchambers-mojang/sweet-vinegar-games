@@ -9,13 +9,28 @@ extends "res://scripts/menu/settings_page.gd"
 const Swatch := preload("res://scripts/menu/settings_swatch.gd")
 const GameOrderDialog := preload("res://scripts/menu/game_order_dialog.gd")
 const ICONS := preload("res://assets/icons/settings_rows.svg")
-enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE, SEND, DELETE, RULE, RIPPLE, ORDER }
+const SLIDER_THUMB := preload("res://assets/icons/replays/thumb.svg")
+enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE, SEND, DELETE, RULE, RIPPLE, ORDER, REDUCE_MOTION }
 
 static var return_scene: String = Scenes.SUDOKU_MENU
 
 var _submission: CheckButton
 var _game_section: VBoxContainer
 var _game_id: String
+var _volume_slider: HSlider
+var _volume_value_label: Label
+var _dragging_volume := false
+var _reduce_motion_toggle: CheckButton
+var _screen_shake_toggle: CheckButton
+var _shockwave_toggle: CheckButton
+var _particles_toggle: CheckButton
+var _touch_ripples_toggle: CheckButton
+
+
+func _exit_tree() -> void:
+	if _dragging_volume:
+		_dragging_volume = false
+		PlatformSettings.save_settings()
 
 
 func _ready() -> void:
@@ -87,8 +102,10 @@ func _build_general(stack: VBoxContainer) -> void:
 	_add_toggle(card, "Sound effects", Icon.SOUND, PlatformSettings.sound_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.sound_enabled = value
+			_style_volume_row()
 			PlatformSettings.save_settings()
 	)
+	_add_volume_row(card)
 	_add_toggle(card, "Haptic feedback", Icon.HAPTIC, PlatformSettings.haptic_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.haptic_enabled = value
@@ -96,28 +113,130 @@ func _build_general(stack: VBoxContainer) -> void:
 	)
 
 
+func _add_volume_row(card: VBoxContainer) -> void:
+	var padding := MarginContainer.new()
+	padding.mouse_filter = MOUSE_FILTER_PASS
+	padding.add_theme_constant_override("margin_left", 15)
+	padding.add_theme_constant_override("margin_right", 15)
+	padding.add_theme_constant_override("margin_top", 8)
+	padding.add_theme_constant_override("margin_bottom", 8)
+	_add_row(card, padding)
+
+	var layout := VBoxContainer.new()
+	layout.mouse_filter = MOUSE_FILTER_PASS
+	layout.add_theme_constant_override("separation", 4)
+	padding.add_child(layout)
+
+	var header := HBoxContainer.new()
+	header.mouse_filter = MOUSE_FILTER_PASS
+	header.add_theme_constant_override("separation", 8)
+	layout.add_child(header)
+
+	var label := Label.new()
+	label.text = "Sound volume"
+	label.size_flags_horizontal = SIZE_EXPAND_FILL
+	header.add_child(label)
+
+	var pct := roundi(PlatformSettings.sfx_volume * 100.0)
+	_volume_value_label = Label.new()
+	_volume_value_label.name = "SoundVolumeValue"
+	_volume_value_label.text = "%d%%" % pct
+	_volume_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_volume_value_label.custom_minimum_size.x = 40
+	header.add_child(_volume_value_label)
+
+	_volume_slider = HSlider.new()
+	_volume_slider.min_value = 0.0
+	_volume_slider.max_value = 100.0
+	_volume_slider.step = 1.0
+	_volume_slider.rounded = true
+	_volume_slider.scrollable = false
+	_volume_slider.mouse_filter = MOUSE_FILTER_PASS
+	_volume_slider.accessibility_name = "Sound volume"
+	_volume_slider.custom_minimum_size.y = 28
+	_volume_slider.size_flags_horizontal = SIZE_EXPAND_FILL
+	_volume_slider.add_theme_constant_override("center_grabber", 1)
+	for icon_name in ["grabber", "grabber_highlight", "grabber_disabled"]:
+		_volume_slider.add_theme_icon_override(icon_name, SLIDER_THUMB)
+	_volume_slider.set_value_no_signal(float(pct))
+	_volume_slider.drag_started.connect(func() -> void: _dragging_volume = true)
+	_volume_slider.drag_ended.connect(_on_volume_drag_ended)
+	_volume_slider.value_changed.connect(_on_volume_changed)
+	layout.add_child(_volume_slider)
+
+	AppTheme.bind_theme_changed(_volume_slider, _style_volume_row)
+
+
+func _on_volume_changed(value: float) -> void:
+	var pct := clampi(roundi(value), 0, 100)
+	_volume_value_label.text = "%d%%" % pct
+	PlatformSettings.sfx_volume = float(pct) / 100.0
+	_style_volume_row()
+	if _dragging_volume:
+		FeedbackManager.apply_sfx_bus_volume()
+	else:
+		PlatformSettings.save_settings()
+
+
+func _on_volume_drag_ended(_changed: bool) -> void:
+	_dragging_volume = false
+	PlatformSettings.save_settings()
+
+
+func _style_volume_row() -> void:
+	if not is_instance_valid(_volume_slider) or not is_instance_valid(_volume_value_label):
+		return
+	var active := PlatformSettings.sound_enabled and _volume_slider.value > 0.0
+	var tint := MenuStyle.accent() if active else MenuStyle.muted()
+	_volume_value_label.add_theme_color_override("font_color",
+			MenuStyle.ink() if PlatformSettings.sound_enabled else MenuStyle.muted())
+	_volume_slider.self_modulate = tint
+	for state in ["slider", "grabber_area", "grabber_area_highlight"]:
+		var track := MenuStyle.panel(Color.WHITE if state != "slider" else Color(1, 1, 1, 0.24), 3)
+		track.content_margin_top = 5
+		_volume_slider.add_theme_stylebox_override(state, track)
+
+
 func _build_effects(stack: VBoxContainer) -> void:
 	var card := _add_section(stack, "Effects")
-	_add_toggle(card, "Screen shake", Icon.SHAKE, PlatformSettings.screen_shake_enabled,
+	_reduce_motion_toggle = _add_toggle(card, "Reduce motion", Icon.REDUCE_MOTION, PlatformSettings.reduce_motion,
+		func(value: bool) -> void:
+			PlatformSettings.reduce_motion = value
+			_sync_effect_toggles()
+			PlatformSettings.save_settings()
+	)
+	_screen_shake_toggle = _add_toggle(card, "Screen shake", Icon.SHAKE, PlatformSettings.screen_shake_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.screen_shake_enabled = value
+			_sync_effect_toggles()
 			PlatformSettings.save_settings()
 	)
-	_add_toggle(card, "Shockwave distortion", Icon.PULSE, PlatformSettings.shockwave_enabled,
+	_shockwave_toggle = _add_toggle(card, "Shockwave distortion", Icon.PULSE, PlatformSettings.shockwave_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.shockwave_enabled = value
+			_sync_effect_toggles()
 			PlatformSettings.save_settings()
 	)
-	_add_toggle(card, "Particle effects", Icon.PARTICLES, PlatformSettings.particle_effects_enabled,
+	_particles_toggle = _add_toggle(card, "Particle effects", Icon.PARTICLES, PlatformSettings.particle_effects_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.particle_effects_enabled = value
+			_sync_effect_toggles()
 			PlatformSettings.save_settings()
 	)
-	_add_toggle(card, "Touch ripples", Icon.RIPPLE, PlatformSettings.touch_ripples_enabled,
+	_touch_ripples_toggle = _add_toggle(card, "Touch ripples", Icon.RIPPLE, PlatformSettings.touch_ripples_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.touch_ripples_enabled = value
+			_sync_effect_toggles()
 			PlatformSettings.save_settings()
 	)
+
+
+func _sync_effect_toggles() -> void:
+	_reduce_motion_toggle.set_pressed_no_signal(PlatformSettings.reduce_motion)
+	_screen_shake_toggle.set_pressed_no_signal(PlatformSettings.screen_shake_enabled)
+	_shockwave_toggle.set_pressed_no_signal(PlatformSettings.shockwave_enabled)
+	_particles_toggle.set_pressed_no_signal(PlatformSettings.particle_effects_enabled)
+	_touch_ripples_toggle.set_pressed_no_signal(PlatformSettings.touch_ripples_enabled)
 
 
 func _build_leaderboards(stack: VBoxContainer) -> void:
@@ -233,6 +352,7 @@ func _icon(region: Rect2) -> AtlasTexture:
 
 func _add_toggle(card: VBoxContainer, label: String, icon: Icon, initial: bool, callback: Callable) -> CheckButton:
 	var toggle := CheckButton.new()
+	toggle.accessibility_name = label
 	toggle.button_pressed = initial
 	toggle.toggled.connect(callback)
 	_add_action(card, toggle, label, icon)

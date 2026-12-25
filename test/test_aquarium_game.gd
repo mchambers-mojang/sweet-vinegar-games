@@ -5,6 +5,10 @@ const ReplayStore := preload("res://scripts/autoload/replay_system.gd")
 const StatsStore := preload("res://scripts/autoload/game_stats_manager.gd")
 
 
+func after_each() -> void:
+	PuzzlePrefetchCache.clear()
+
+
 func test_save_rejects_inconsistent_history_invalid_tanks_and_solved_boards() -> void:
 	var adapter := AquariumSaveAdapter.new()
 	var logic := AquariumLogic.new()
@@ -118,6 +122,10 @@ func test_hub_menu_launch_resume_win_stats_and_replay_scrubbing(n = use_paramete
 	var scene := load(menu._get_game_scene_path()) as PackedScene
 	var screen := _make_screen(scene, replays, adapter, stats)
 	screen.launch(menu._build_launch_params(menu._get_current_option_value()))
+	await wait_until(func() -> bool: return screen._is_initialized(), 5.0)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized():
+		return
 	var board := screen.get_node("%AquariumBoard") as AquariumBoard
 	assert_eq(board.logic.size, n)
 	var ids: PackedInt32Array = board._surface.get_shader_parameter("tank_ids")
@@ -177,6 +185,97 @@ func test_hub_menu_launch_resume_win_stats_and_replay_scrubbing(n = use_paramete
 	assert_eq(visual.logic.board_state(), initial)
 
 	replays.delete_replay(resumed.replay_id)
+	DirAccess.remove_absolute(replays.index_path)
+	DirAccess.remove_absolute(replays.replays_dir)
+	saves.clear_all()
+	stats.clear_all()
+
+
+func test_hint_button_explains_highlights_persists_replays_and_follows_palette() -> void:
+	var saves := SaveStore.new()
+	var replays := ReplayStore.new()
+	var stats := StatsStore.new()
+	autofree(saves)
+	autofree(replays)
+	autofree(stats)
+	saves.save_path = "user://test_aquarium_hint_saves.cfg"
+	replays.active_replay_path = "user://test_aquarium_hint_active.json"
+	replays.replays_dir = "user://test_aquarium_hint_replays"
+	replays.index_path = "user://test_aquarium_hint_index.json"
+	stats.save_path = "user://test_aquarium_hint_stats.cfg"
+	var adapter := AquariumSaveAdapter.new(saves)
+	var scene := load(Scenes.AQUARIUM_GAME) as PackedScene
+	var screen := _make_screen(scene, replays, adapter, stats)
+	screen.start_new_game(5, 42)
+	await wait_until(func() -> bool: return screen._is_initialized(), 5.0)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized():
+		return
+	var board := screen.get_node("%AquariumBoard") as AquariumBoard
+	var hint_btn := screen.get_node("%HintButton") as Button
+	var status := screen.get_node("%Status") as Label
+	assert_true(hint_btn.visible)
+	assert_false(hint_btn.disabled)
+
+	hint_btn.pressed.emit()
+	assert_eq(board.logic.hints_used, 1)
+	assert_false(board.logic.last_hint_reason.is_empty())
+	assert_eq(status.text, board.logic.last_hint_reason)
+	assert_gte(board.highlight_tank, 0)
+
+	# Pause disables hint button and ignores hint requests.
+	screen.get_node("%PauseButton").pressed.emit()
+	assert_true(hint_btn.disabled)
+	screen._on_hint()
+	assert_eq(board.logic.hints_used, 1)
+	screen.get_node("%PauseButton").pressed.emit()
+	assert_false(hint_btn.disabled)
+
+	# Re-fire hint so status shows hint reason, then switch custom palette.
+	hint_btn.pressed.emit()
+	var expected_reason: String = board.logic.last_hint_reason
+	assert_eq(status.text, expected_reason)
+	var palette := AppTheme.palette
+	var original_mode := palette.get_mode()
+	var original_index := palette.active_custom_palette_index
+	var secondary := Color(0.25, 1.3, 0.8)
+	var idx := palette.add_custom_palette("Aquarium hint test", Color("101828"), Color(1.2, 1.0, 0.3), secondary, Color.RED)
+	palette.active_custom_palette_index = idx
+	AppTheme.set_theme_mode("custom")
+	assert_eq(status.text, expected_reason)
+	assert_eq(status.get_theme_color("font_color"), secondary.clamp())
+	palette.remove_custom_palette(idx)
+	palette.active_custom_palette_index = original_index
+	AppTheme.set_theme_mode(original_mode)
+
+	# Save validates hints_used (accepts missing legacy field, rejects negative).
+	var saved := adapter.restore_if_resumable()
+	assert_eq(saved.get("hints_used"), 2)
+	var legacy := saved.duplicate(true)
+	legacy.erase("hints_used")
+	assert_true(adapter._can_resume_from(legacy))
+	var bad_hints := saved.duplicate(true)
+	bad_hints["hints_used"] = -1
+	assert_false(adapter._can_resume_from(bad_hints))
+
+	# Undo clears hint highlight and resets status text; replay reproduces levels cleanly.
+	var hinted_levels := board.logic.levels.duplicate()
+	screen.get_node("%UndoButton").pressed.emit()
+	assert_eq(board.highlight_tank, -1)
+	assert_ne(status.text, expected_reason)
+	screen.get_node("%RedoButton").pressed.emit()
+	assert_eq(board.logic.levels, hinted_levels)
+
+	var replay := replays.finish_session("abandoned", board.logic.history.undo_size(), 10.0, {})
+	var playback := AquariumReplayAdapter.new()
+	var visual := playback.setup_playback(replay["header"]["initial_state"]) as AquariumBoard
+	add_child_autofree(visual)
+	playback.reset_to_state(replay["header"]["initial_state"], visual)
+	for frame in replay["frames"]:
+		playback.apply_frame(frame, visual, true)
+	assert_eq(visual.logic.levels, hinted_levels)
+
+	DirAccess.remove_absolute(replays.active_replay_path)
 	DirAccess.remove_absolute(replays.index_path)
 	DirAccess.remove_absolute(replays.replays_dir)
 	saves.clear_all()

@@ -106,7 +106,7 @@ func _pair_step(k: int, cells: PackedByteArray, blocked: PackedByteArray,
 			continue
 		var cell := Vector2i(i % _size, i / _size)
 		if occurrences[i] == pairs:
-			return CrownGridSolver.SolveStep.new("Every pair in %s needs this crown." % label, [cell], CROWN)
+			return CrownGridSolver.SolveStep.new("Every valid pair in %s needs this crown." % label, [cell], CROWN)
 		if occurrences[i] == 0:
 			excluded.append(cell)
 	if not excluded.is_empty():

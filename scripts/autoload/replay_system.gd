@@ -9,7 +9,8 @@ extends Node
 # ============================================================
 
 const ACTIVE_REPLAY_PATH := "user://active_replay.json"
-const SAVE_INTERVAL := 2.0
+const SAVE_INTERVAL := 15.0
+const MAX_UNFLUSHED_MOVES := 20
 const SECONDS_TO_MS := 1000.0
 
 var active_replay_path: String = ACTIVE_REPLAY_PATH
@@ -17,7 +18,9 @@ var _active_replay: Dictionary = {}
 var _id_rng := RandomNumberGenerator.new()
 var _active_sequence: int = 0
 var _save_timer: float = 0.0
+var _unflushed_moves: int = 0
 var _dirty: bool = false
+var _active_save_count: int = 0
 
 
 func _init() -> void:
@@ -25,6 +28,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	set_process(false)
 	_id_rng.randomize()
 	_load_active_replay()
 	_ensure_replays_dir()
@@ -43,14 +47,22 @@ func _exit_tree() -> void:
 		GameEvents.move_made.disconnect(_on_game_events_move_made)
 
 
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED, \
+		NOTIFICATION_APPLICATION_FOCUS_OUT, \
+		NOTIFICATION_WM_CLOSE_REQUEST:
+			if _dirty and not _active_replay.is_empty():
+				flush_active_replay()
+
+
 func _process(delta: float) -> void:
 	if not _dirty:
+		set_process(false)
 		return
 	_save_timer += delta
 	if _save_timer >= SAVE_INTERVAL:
-		_save_timer = 0.0
-		_dirty = false
-		_save_active_replay()
+		_flush_dirty_active_replay()
 
 
 func start_session(game_mode: String, session_seed: int, initial_state: Dictionary, settings_snapshot: Dictionary = {}) -> String:
@@ -69,7 +81,8 @@ func start_session(game_mode: String, session_seed: int, initial_state: Dictiona
 	}
 	_active_sequence = 0
 	_save_timer = 0.0
-	_dirty = false
+	_unflushed_moves = 0
+	_set_dirty(false)
 	_save_active_replay()
 	return str(_active_replay.get("id", ""))
 
@@ -90,9 +103,17 @@ func abandon_saved_session(data: Dictionary) -> void:
 
 
 func flush_active_replay() -> void:
-	if not _active_replay.is_empty():
-		_dirty = false
-		_save_active_replay()
+	if _active_replay.is_empty():
+		_save_timer = 0.0
+		_unflushed_moves = 0
+		_set_dirty(false)
+		return
+	if not _dirty and FileAccess.file_exists(active_replay_path):
+		_save_timer = 0.0
+		_unflushed_moves = 0
+		set_process(false)
+		return
+	_flush_dirty_active_replay()
 
 
 func record_input(elapsed_time: float, event_type: String, payload: Dictionary) -> void:
@@ -109,7 +130,11 @@ func record_input(elapsed_time: float, event_type: String, payload: Dictionary) 
 	})
 	_active_sequence += 1
 	_active_replay["frames"] = frames
-	_dirty = true
+	_unflushed_moves += 1
+	if _unflushed_moves >= MAX_UNFLUSHED_MOVES:
+		_flush_dirty_active_replay()
+	else:
+		_set_dirty(true)
 
 
 ## Finalizes the active session and returns the completed replay Dictionary.
@@ -127,7 +152,9 @@ func finish_session(outcome: String, final_score: int, duration: float, final_st
 	var completed: Dictionary = _active_replay.duplicate(true)
 	_active_replay = {}
 	_active_sequence = 0
-	_dirty = false
+	_save_timer = 0.0
+	_unflushed_moves = 0
+	_set_dirty(false)
 	_clear_active_replay_file()
 	return completed
 
@@ -146,6 +173,18 @@ func _recorder_crash_payload() -> Dictionary:
 	}
 
 
+func _set_dirty(dirty: bool) -> void:
+	_dirty = dirty
+	set_process(_dirty)
+
+
+func _flush_dirty_active_replay() -> void:
+	_save_timer = 0.0
+	_unflushed_moves = 0
+	_set_dirty(false)
+	_save_active_replay()
+
+
 func _save_active_replay() -> void:
 	if _active_replay.is_empty():
 		_clear_active_replay_file()
@@ -155,6 +194,7 @@ func _save_active_replay() -> void:
 	if file == null:
 		return
 	file.store_string(JSON.stringify(_active_replay))
+	_active_save_count += 1
 
 
 func _load_active_replay() -> void:

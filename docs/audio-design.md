@@ -17,16 +17,19 @@ the existing restrained overall level: selections, notes, wall ticks and
 rapid shots are very quiet; placements and errors are intermediate; goals,
 completion and wins are fuller. Errors are soft, low-register corrections,
 not harsh buzzers. Longer events feel bigger through layering and duration,
-not just gain. There is no new volume setting or change to the saved Sound
-effects toggle (including its default).
+not just gain. **Settings → General → Sound volume** (`PlatformSettings.sfx_volume`,
+persisted in `[feedback] sfx_volume`, default `1.0`) scales overall playback at
+the `SFX` audio bus fader (`AudioServer.set_bus_volume_db` / `set_bus_mute`) on
+startup and whenever settings change, keeping individual player gains fixed to
+`PROFILES` and preserving the saved **Sound effects** toggle (muted by default).
 
 Repeated textures alternate between two source takes and use bounded pitch
 variation with no immediately repeated pitch. Musical wins/losses retain their
 tuning; smaller musical cues vary only slightly. A dedicated RNG never touches
 gameplay randomness. Per-cue minimum intervals coalesce rapid strokes/collisions
 without delaying input. Twelve pooled voices reuse cached streams, and quiet
-input cannot steal a goal or completion voice. Muting stops active sounds on
-the next process frame, including an in-flight celebration.
+input cannot steal a goal or completion voice. Muting stops active sounds
+immediately when settings change, including an in-flight celebration.
 All voices feed the SFX bus through a -1 dB hard safety limiter so overlapping
 events cannot overload the output.
 

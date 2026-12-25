@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="MenuConfig" format=3]
+
+[ext_resource type="Script" path="res://scripts/menu/menu_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+game_id = "nonograms"
+display_name = "Nonograms"
+help_topic = "nonograms"
+menu_scene_path = "res://scenes/nonograms_menu.tscn"
+game_scene_path = "res://scenes/nonograms_game.tscn"
+stats_scene_path = "res://scenes/nonograms_stats.tscn"
+option_button_unique_name = "SizeButton"
+option_values = PackedInt32Array(5, 7, 10)
+abandon_stat_save_key = "size"
+abandon_stat_prefix = "abandoned_s"
+abandon_stat_default = 5
+leaderboard_modes = PackedStringArray()
+leaderboard_is_time_based = true

@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="MenuConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/menu/menu_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+game_id = "calcudoku"
+display_name = "Calcudoku"
+help_topic = "calcudoku"
+menu_scene_path = "res://scenes/calcudoku_menu.tscn"
+game_scene_path = "res://scenes/calcudoku_game.tscn"
+stats_scene_path = "res://scenes/calcudoku_stats.tscn"
+option_button_unique_name = "SizeButton"
+option_values = PackedInt32Array(4, 5, 6, 7)
+abandon_stat_save_key = "size"
+abandon_stat_prefix = "abandoned_s"
+abandon_stat_default = 4
+leaderboard_modes = PackedStringArray("4", "5", "6", "7")
+leaderboard_is_time_based = true

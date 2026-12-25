@@ -27,6 +27,7 @@ var logic: NumberPathLogic = NumberPathLogic.new()
 # Background puzzle generator (new games only)
 var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 var _pending_gen_data: Dictionary = {}
+var _pending_seed: int = -1
 # Optional fixed generation seed (>= 0). Used by tests to launch a deterministic,
 # fast-to-generate puzzle; production always uses a random seed (-1).
 var _forced_gen_seed: int = -1
@@ -108,21 +109,39 @@ func start_new_game(
 		forced_seed: int = -1,
 		forced_budget_msec: int = -1) -> void:
 	_suppress_auto_resume = true
+	_async_gen.cancel()
 	_tier = tier
 	_forced_gen_seed = forced_seed
 	_forced_gen_budget_msec = forced_budget_msec
+	_pending_gen_data = {}
+	logic = NumberPathLogic.new()
+	_update_button_states()
+
+	if forced_seed < 0 and forced_budget_msec < 0:
+		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), tier))
+		if not cached.is_empty() and cached.get("result") is Dictionary:
+			var data := cached["result"] as Dictionary
+			if data.has("width"):
+				_set_spinner_visible(false)
+				var used_seed := int(data.get("_used_seed", cached["seed"]))
+				_pending_gen_data = data
+				_pending_seed = used_seed
+				begin_session({}, used_seed)
+				return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+
 	# Generation runs in a background thread.
 	# Show spinner and start worker; begin_session() is called from _on_generation_done().
-	_pending_gen_data = {}
 	_set_spinner_visible(true)
 
 	var tier_val := _tier
-	var seed_val := _forced_gen_seed if _forced_gen_seed >= 0 else _create_session_seed()
+	var seed_val := _forced_gen_seed if _forced_gen_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	var primary_budget := GENERATION_BUDGET_MSEC \
 			if _forced_gen_budget_msec < 0 else _forced_gen_budget_msec
 	_async_gen.start(
 		func(is_cancelled: Callable) -> Dictionary:
-			return _generate_puzzle(tier_val, seed_val, primary_budget, is_cancelled),
+			return generate_puzzle_for_tier(tier_val, seed_val, primary_budget, is_cancelled),
 		_on_generation_done
 	)
 
@@ -138,7 +157,7 @@ func resume_game(data: Dictionary) -> void:
 
 # --- Generation thread ---
 
-func _generate_puzzle(
+static func generate_puzzle_for_tier(
 		tier_val: int,
 		seed_val: int,
 		primary_budget: int,
@@ -154,7 +173,7 @@ func _generate_puzzle(
 	return result
 
 
-func _generate_with_budget(
+static func _generate_with_budget(
 		tier_val: int,
 		seed_val: int,
 		budget_msec: int,
@@ -163,6 +182,14 @@ func _generate_with_budget(
 	return NumberPathGenerator.generate(tier_val, seed_val, func() -> bool:
 		return is_cancelled.call() or Time.get_ticks_msec() >= deadline
 	)
+
+
+func _generate_puzzle(
+		tier_val: int,
+		seed_val: int,
+		primary_budget: int,
+		is_cancelled: Callable) -> Dictionary:
+	return generate_puzzle_for_tier(tier_val, seed_val, primary_budget, is_cancelled)
 
 
 func _on_generation_done(result: Variant) -> void:
@@ -178,6 +205,7 @@ func _on_generation_done(result: Variant) -> void:
 		return
 	var used_seed := int(data.get("_used_seed", 0))
 	_pending_gen_data = data
+	_pending_seed = used_seed
 	begin_session({}, used_seed)
 
 
@@ -211,6 +239,9 @@ func _setup_game(saved_data: Dictionary) -> void:
 			random_seed = logic.random_seed
 	else:
 		# New game from generation thread data
+		if _pending_seed >= 0:
+			random_seed = _pending_seed
+			_pending_seed = -1
 		var data := _pending_gen_data
 		_pending_gen_data = {}
 		if data.is_empty() or not data.has("width"):
@@ -430,8 +461,20 @@ func _handle_win() -> void:
 		(board.grid_height / 2.0) * cell_size
 	)
 	play_board_win_celebration(board, center, is_new_best, Color(0.0, 2.0, 1.5), cell_size * 6.0)
+	_warm_next_puzzle()
 	var t := get_tree().create_timer(0.5)
 	t.timeout.connect(_show_win_dialog)
+
+
+func _warm_next_puzzle() -> void:
+	var tier_val := _tier
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), tier_val),
+		next_seed,
+		func(is_cancelled: Callable) -> Dictionary:
+			return generate_puzzle_for_tier(tier_val, next_seed, GENERATION_BUDGET_MSEC, is_cancelled)
+	)
 
 
 func _show_win_dialog() -> void:
@@ -452,6 +495,8 @@ func _restart_same_game() -> void:
 # --- Helpers ---
 
 func _update_button_states() -> void:
+	if pause_button == null:
+		return
 	var active := _should_tick_timer()
 	pause_button.disabled = not _is_initialized() or logic.is_completed
 	undo_button.disabled = not active or not logic.can_undo()

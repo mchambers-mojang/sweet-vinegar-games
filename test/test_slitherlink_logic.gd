@@ -9,16 +9,21 @@ const STARTER := [
 
 
 func test_seeded_loops_are_distinct_and_rebuilt_from_json_clues_alone() -> void:
-	for tier in 2:
+	for tier in SlitherlinkLogic.SIZES.size():
+		var reserve := SlitherlinkLogic.from_puzzle({"clues": SlitherlinkGenerator.FALLBACK[tier]}, tier)
+		assert_not_null(reserve, "Slitherlink fallback tier %d must solve uniquely" % tier)
 		var layouts := []
 		for puzzle_seed in [1, 42, 982451653]:
 			var model := SlitherlinkGenerator.generate(tier, puzzle_seed)
+			assert_not_null(model)
+			assert_eq(model.size, SlitherlinkLogic.SIZES[tier])
 			assert_eq(model.clues, SlitherlinkGenerator.generate(tier, puzzle_seed).clues)
 			assert_false(layouts.has(model.clues))
 			layouts.append(model.clues)
 			var data: Dictionary = JSON.parse_string(JSON.stringify(model.puzzle_data()))
 			assert_eq(data.keys(), ["clues"])
 			var restored := SlitherlinkLogic.from_puzzle(data, tier)
+			assert_not_null(restored)
 			assert_eq(restored.solution, model.solution)
 			# Independently check that the answer is one connected 2-regular graph.
 			var neighbors := {}
@@ -36,6 +41,8 @@ func test_seeded_loops_are_distinct_and_rebuilt_from_json_clues_alone() -> void:
 					pending.append_array(neighbors[dot])
 					neighbors.erase(dot)
 			assert_true(neighbors.is_empty())
+	assert_null(SlitherlinkGenerator.generate(SlitherlinkLogic.SIZES.size(), 1))
+	assert_null(SlitherlinkLogic.from_puzzle({"clues": STARTER}, SlitherlinkLogic.SIZES.size()))
 
 
 func test_invalid_ambiguous_empty_and_disconnected_loops_are_rejected() -> void:
@@ -124,3 +131,119 @@ func test_edge_taps_cycle_once_per_touch_and_right_click_toggles_notes() -> void
 	assert_eq(model.values[0], SlitherlinkLogic.CROSS)
 	board._gui_input(right)
 	assert_eq(model.values[0], SlitherlinkLogic.EMPTY)
+
+
+func test_explainable_hints_cover_conflicts_clues_and_dot_rules() -> void:
+	var model := SlitherlinkLogic.from_puzzle({"clues": STARTER}, 0)
+
+	# 1. Clue conflict when placing a line next to clue 0 (cell 13).
+	var zero_edge: int = model.sides[13][0]
+	model.move(zero_edge, SlitherlinkLogic.LINE)
+	var conflict_hint := model.hint_with_reason()
+	assert_eq(Vector2i(conflict_hint.index, conflict_hint.value), Vector2i(zero_edge, SlitherlinkLogic.EMPTY))
+	assert_string_contains(conflict_hint.reason.to_lower(), "clue 0")
+	assert_eq(model.status_role(), "text_error")
+	model.move(zero_edge, SlitherlinkLogic.EMPTY)
+
+	# 2. Misplaced X on a needed edge of a clue 3.
+	var top_left_line := -1
+	for e in model.sides[0]:
+		if model.solution[e] == SlitherlinkLogic.LINE:
+			top_left_line = e
+			break
+	assert_gte(top_left_line, 0)
+	model.move(top_left_line, SlitherlinkLogic.CROSS)
+	var cross_hint := model.hint_with_reason()
+	assert_eq(Vector2i(cross_hint.index, cross_hint.value), Vector2i(top_left_line, SlitherlinkLogic.LINE))
+	assert_string_contains(cross_hint.reason.to_lower(), "x")
+	model.move(top_left_line, SlitherlinkLogic.EMPTY)
+
+	# 3. Clue 3 with 1 X already marked has 3 open edges left -> forces lines.
+	var empty_edge_of_cell0 := -1
+	for e in model.sides[0]:
+		if model.solution[e] == SlitherlinkLogic.EMPTY:
+			empty_edge_of_cell0 = e
+			break
+	model.move(empty_edge_of_cell0, SlitherlinkLogic.CROSS)
+	var three_hint := model.hint_with_reason()
+	assert_eq(three_hint.value, SlitherlinkLogic.LINE)
+	assert_string_contains(three_hint.reason.to_lower(), "clue 3")
+	model.move(empty_edge_of_cell0, SlitherlinkLogic.EMPTY)
+
+	# 4. Dot with 1 line and 1 open exit continues the loop.
+	# Corner dot 0 has degree 2: edges 0 (right) and 1 (down), both LINE in STARTER.
+	var dot0_edges := model.dots[0]
+	model.move(dot0_edges[0], SlitherlinkLogic.LINE)
+	var cont_hint := model.hint_with_reason()
+	assert_eq(Vector2i(cont_hint.index, cont_hint.value), Vector2i(dot0_edges[1], SlitherlinkLogic.LINE))
+	assert_string_contains(cont_hint.reason.to_lower(), "continue")
+	model.reset()
+
+	# 5. Clue 0 bans its edges with X when no line-forcing clues apply first.
+	var zero_board := SlitherlinkLogic.from_puzzle({"clues": [
+		0, 1, 1, 0,
+		1, 2, 2, 1,
+		1, 2, 2, 1,
+		0, 1, 1, 0,
+	]}, 0)
+	assert_not_null(zero_board)
+	var z_hint := zero_board.hint_with_reason()
+	assert_eq(z_hint.value, SlitherlinkLogic.CROSS)
+	assert_string_contains(z_hint.reason.to_lower(), "clue 0")
+
+	# 6. Dot with 2 lines bans its remaining open edge with X.
+	# Start from STARTER with every clue-0 and met-clue edge already marked X except an edge at a 2-line dot.
+	var dot2 := SlitherlinkLogic.from_puzzle({"clues": STARTER}, 0)
+	# Place two solution lines meeting at interior dot 6 (row 1, col 1) and fill all clues/0s so dot-2 fires.
+	for cell in dot2.clues.size():
+		if dot2.clues[cell] == 0:
+			for e in dot2.sides[cell]:
+				dot2.move(e, SlitherlinkLogic.CROSS)
+	for e in dot2.solution.size():
+		if dot2.solution[e] == SlitherlinkLogic.LINE:
+			dot2.move(e, SlitherlinkLogic.LINE)
+			if dot2.progress().x == dot2.progress().y - 1:
+				break
+	# Ensure puzzle is still unfinished and hint produces a valid move with a non-empty explanation.
+	assert_false(dot2.is_completed)
+	var step := dot2.hint_with_reason()
+	assert_gte(step.index, 0)
+	assert_false(step.reason.is_empty())
+
+	# Direct dot-2-lines banning check: on dot7 (center 2x2 loop with blank border cells),
+	# clear 0-clue edges and met 2-clue edges while leaving dot 7 with 2 lines and 1 open edge (2,7).
+	var dot7 := SlitherlinkLogic.from_puzzle({"clues": [
+		0, -1, -1, 0,
+		-1, 2, 2, -1,
+		-1, 2, 2, -1,
+		0, -1, -1, 0,
+	]}, 0)
+	assert_not_null(dot7)
+	for cell in dot7.clues.size():
+		if dot7.clues[cell] == 0:
+			for e in dot7.sides[cell]:
+				if dot7.values[e] == SlitherlinkLogic.EMPTY:
+					dot7.move(e, SlitherlinkLogic.CROSS)
+	# Place top and upper-side loop edges for cells 5 and 6 (dots 6, 7, 8 each reach degree 2).
+	for cell in [5, 6]:
+		for e in dot7.sides[cell]:
+			if dot7.solution[e] == SlitherlinkLogic.LINE and dot7.values[e] == SlitherlinkLogic.EMPTY:
+				dot7.move(e, SlitherlinkLogic.LINE)
+	# Mark the interior met-clue edges of cells 5 and 6 as X, leaving dot 7's upper edge (2,7) open.
+	for cell in [5, 6]:
+		for e in dot7.sides[cell]:
+			if dot7.values[e] == SlitherlinkLogic.EMPTY:
+				dot7.move(e, SlitherlinkLogic.CROSS)
+	var dot_hint := dot7.hint_with_reason()
+	assert_eq(dot_hint.value, SlitherlinkLogic.CROSS)
+	assert_string_contains(dot_hint.reason.to_lower(), "2 lines")
+
+
+func test_generator_honors_cooperative_cancel_check() -> void:
+	var checks := {"count": 0}
+	var cancelled := SlitherlinkGenerator.generate(3, 42, func() -> bool:
+		checks.count += 1
+		return true
+	)
+	assert_null(cancelled)
+	assert_gt(checks.count, 0)

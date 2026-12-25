@@ -28,6 +28,7 @@ var logic: CrownGridLogic = CrownGridLogic.new()
 
 # Background puzzle generator
 var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
+var _pending_seed: int = -1
 
 # Node refs
 @onready var board: CrownGridBoard = %CrownGridBoard
@@ -116,7 +117,7 @@ func _on_game_screen_ready() -> void:
 	_update_button_states()
 
 
-func start_new_game(tier: int, rule_set := CrownGridLogic.RULE_CLASSIC) -> void:
+func start_new_game(tier: int, rule_set := CrownGridLogic.RULE_CLASSIC, forced_seed: int = -1) -> void:
 	_suppress_auto_resume = true  # prevent deferred auto-resume while generating
 	logic.rule_set = rule_set
 	_tier = tier
@@ -126,7 +127,7 @@ func start_new_game(tier: int, rule_set := CrownGridLogic.RULE_CLASSIC) -> void:
 		_show_generation_failed_dialog()
 		return
 	_tier_size = sizes[tier]
-	_start_generation()  # begin_session() is deferred to _on_generation_done()
+	_start_generation(forced_seed)  # begin_session() is deferred to _on_generation_done()
 
 
 func launch(params: LaunchParams) -> void:
@@ -174,6 +175,9 @@ func _get_settings_snapshot() -> Dictionary:
 
 func _setup_game(saved_data: Dictionary) -> void:
 	if saved_data.is_empty():
+		if _pending_seed >= 0:
+			random_seed = _pending_seed
+			_pending_seed = -1
 		_apply_board_from_logic()
 	else:
 		_load_from_save(saved_data)
@@ -192,16 +196,29 @@ func _get_analytics_params() -> Dictionary:
 # Generation
 # ---------------------------------------------------------------------------
 
-func _start_generation() -> void:
+func _start_generation(forced_seed: int = -1) -> void:
+	_async_gen.cancel()
+	var tier := _tier
+	var rule_set := logic.rule_set
+	var is_double := rule_set == CrownGridLogic.RULE_DOUBLE
+
+	if forced_seed < 0:
+		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), tier, rule_set))
+		if not cached.is_empty() and cached.get("result") is Dictionary:
+			_apply_generated_puzzle(cached["result"] as Dictionary, int(cached["seed"]))
+			return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+
 	if spinner:
 		spinner.visible = true
-	settings_button.disabled = true
-	board.visible = false
+	if settings_button:
+		settings_button.disabled = true
+	if board:
+		board.visible = false
 	_update_button_states()
 
-	var tier := _tier
-	var is_double := logic.rule_set == CrownGridLogic.RULE_DOUBLE
-	var gen_seed := _create_session_seed()
+	var gen_seed := forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	_async_gen.start(
 		func(is_cancelled: Callable) -> Dictionary:
 			if is_double:
@@ -215,7 +232,10 @@ func _start_generation() -> void:
 func _on_generation_done(result: Dictionary, gen_seed: int) -> void:
 	if _async_gen.is_cancelled():
 		return
+	_apply_generated_puzzle(result, gen_seed)
 
+
+func _apply_generated_puzzle(result: Dictionary, gen_seed: int) -> void:
 	if spinner:
 		spinner.visible = false
 	if settings_button:
@@ -237,6 +257,7 @@ func _on_generation_done(result: Dictionary, gen_seed: int) -> void:
 
 	logic.init_new_game(p_size, p_regions, p_solution, p_auto_mark, p_assistance, logic.rule_set)
 	_tier_size = p_size
+	_pending_seed = gen_seed
 
 	# Now run the full session ceremony: replay setup, stats, achievements, initial save.
 	begin_session({}, gen_seed)
@@ -414,9 +435,11 @@ func _on_hint() -> void:
 
 	if board:
 		_refresh_board()
-		if logic.rule_set == CrownGridLogic.RULE_DOUBLE and not result.game_won:
-			%Layout.set_status(result.reason, "text_secondary")
+		if not result.game_won:
+			if not result.reason.is_empty():
+				%Layout.set_status(result.reason, "text_secondary")
 			board.hint_cells.assign([result.cell] if result.cell.x >= 0 else result.changed_cells)
+			board.queue_redraw()
 
 	_crash.register_user_action("crown_grid_hint_used")
 
@@ -514,8 +537,24 @@ func _handle_win() -> void:
 
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), is_new_best, Color(1.5, 1.2, 0.0), board._get_cell_size() * 7.0)
+	_warm_next_puzzle()
 	var t := get_tree().create_timer(0.5)
 	t.timeout.connect(_show_win_dialog)
+
+
+func _warm_next_puzzle() -> void:
+	var tier := _tier
+	var rule_set := logic.rule_set
+	var is_double := rule_set == CrownGridLogic.RULE_DOUBLE
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), tier, rule_set),
+		next_seed,
+		func(is_cancelled: Callable) -> Dictionary:
+			if is_double:
+				return DoubleCrownGenerator.generate(tier, next_seed, is_cancelled)
+			return CrownGridGenerator.generate(tier, next_seed, is_cancelled)
+	)
 
 
 func _show_win_dialog() -> void:

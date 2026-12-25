@@ -25,8 +25,11 @@ For a read-only audit, report gaps with file references instead of building anyt
    topic `crown_grid_double`, bucket `double_t2`, board `crown_grid:double_hard`.
 4. **Implement the chosen path and the shared checks.** Compare with the
    closest existing Game. Reuse Platform services; don't copy a second
-   registry. If the task explicitly defers shared wiring, identify what
-   remains for integration rather than treating the feature as shipped.
+   registry. For every new Game, include a 3-move real-board interactive guide
+   in `scripts/ui/micro_tutorial_guides.gd` (`GameMenu` and `HowToPlay` wire
+   first-play launch and replay automatically). If the task explicitly defers
+   shared wiring, identify what remains for integration rather than treating
+   the feature as shipped.
 5. **Exercise the actual addition.** Run the [relevant tests](../../../docs/architecture.md#running-tests)
    and the [accessibility checks](../../../docs/architecture.md#accessibility-and-player-settings).
    Check a populated board, including a hint or conflict, after returning

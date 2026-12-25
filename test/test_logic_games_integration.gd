@@ -11,7 +11,7 @@ const SudokuStatsScreenScript := preload("res://scripts/sudoku/sudoku_stats_scre
 const HUB_SETTINGS := "user://test_hub_settings.cfg"
 
 const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave",
-		"charge_grid", "bridges", "slitherlink", "skyscrapers"]
+		"charge_grid", "bridges", "slitherlink", "skyscrapers", "minesweeper", "pipes", "islands", "tents", "calcudoku"]
 
 const EXPECTED_LEADERBOARD_MODES := {
 	"crown_grid": ["easy", "medium", "hard", "expert"],
@@ -21,9 +21,14 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"aquarium": ["5", "7", "9", "11"],
 	"domino_weave": ["8", "9", "10", "11", "12"],
 	"charge_grid": ["easy", "medium", "hard"],
-	"bridges": ["starter", "challenge"],
-	"slitherlink": ["starter", "challenge"],
-	"skyscrapers": ["starter", "challenge"],
+	"bridges": ["starter", "challenge", "hard", "expert"],
+	"slitherlink": ["starter", "challenge", "hard", "expert"],
+	"skyscrapers": ["starter", "challenge", "hard"],
+	"minesweeper": ["6", "9", "12"],
+	"pipes": ["4", "6", "8"],
+	"islands": ["5", "7", "9"],
+	"tents": ["5", "7", "9"],
+	"calcudoku": ["4", "5", "6", "7"],
 }
 
 var _settings_path: String
@@ -317,11 +322,14 @@ func test_secret_card_survives_reflow_and_routes_to_the_shared_carom_menu() -> v
 	assert_true(hub.game_scroll.get_global_rect().encloses(card.get_global_rect()), "Reveal on unlock")
 	viewport.size = Vector2i(1500, 844)
 	await wait_process_frames(4)
-	var over_card: Vector2 = hub._game_buttons.crown_grid.get_global_rect().get_center()
-	var wheel := GutInputFactory.new_mouse_button_event(over_card, over_card, true, MOUSE_BUTTON_WHEEL_DOWN)
-	wheel.factor = 4.0
-	viewport.push_input(wheel, true)
-	await wait_process_frames(2)
+	var scroll_pos: Vector2 = hub.game_scroll.get_global_rect().get_center()
+	for _tick in 12:
+		if hub.game_scroll.get_global_rect().encloses(card.get_global_rect()):
+			break
+		var wheel := GutInputFactory.new_mouse_button_event(scroll_pos, scroll_pos, true, MOUSE_BUTTON_WHEEL_DOWN)
+		wheel.factor = 4.0
+		viewport.push_input(wheel, true)
+		await wait_process_frames(1)
 	assert_true(hub.game_scroll.get_global_rect().encloses(card.get_global_rect()), "Reachable by wheel after resize")
 	var menu := load(card.entry.menu_scene_path).instantiate() as CaromMenu
 	viewport.add_child(menu)
@@ -460,6 +468,12 @@ func test_registry_save_adapter_types_for_all_puzzle_games() -> void:
 	assert_true(GameRegistry.create_save_adapter("bridges") is BridgesSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("slitherlink") is SlitherlinkSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("skyscrapers") is SkyscrapersSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("nonograms") is NonogramsSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("minesweeper") is MinesweeperSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("pipes") is PipesSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("islands") is IslandsSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("tents") is TentsSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("calcudoku") is CalcudokuSaveAdapter)
 	assert_null(GameRegistry.create_save_adapter("carom"))
 
 
@@ -478,6 +492,12 @@ func test_all_puzzle_game_screens_resolve_matching_save_adapter() -> void:
 		"bridges": "res://scripts/bridges/bridges_game_screen.gd",
 		"slitherlink": "res://scripts/slitherlink/slitherlink_game_screen.gd",
 		"skyscrapers": "res://scripts/skyscrapers/skyscrapers_game_screen.gd",
+		"nonograms": "res://scripts/nonograms/nonograms_game_screen.gd",
+		"minesweeper": "res://scripts/minesweeper/minesweeper_game_screen.gd",
+		"pipes": "res://scripts/pipes/pipes_game_screen.gd",
+		"islands": "res://scripts/islands/islands_game_screen.gd",
+		"tents": "res://scripts/tents/tents_game_screen.gd",
+		"calcudoku": "res://scripts/calcudoku/calcudoku_game_screen.gd",
 	}
 	for expected_id: String in game_screens.keys():
 		var screen: GameScreen = load(game_screens[expected_id]).new()
@@ -507,6 +527,12 @@ func test_scene_constants_point_to_existing_scenes() -> void:
 		Scenes.BRIDGES_MENU, Scenes.BRIDGES_GAME, Scenes.BRIDGES_STATS,
 		Scenes.SLITHERLINK_MENU, Scenes.SLITHERLINK_GAME, Scenes.SLITHERLINK_STATS,
 		Scenes.SKYSCRAPERS_MENU, Scenes.SKYSCRAPERS_GAME, Scenes.SKYSCRAPERS_STATS,
+		Scenes.NONOGRAMS_MENU, Scenes.NONOGRAMS_GAME, Scenes.NONOGRAMS_STATS,
+		Scenes.MINESWEEPER_MENU, Scenes.MINESWEEPER_GAME, Scenes.MINESWEEPER_STATS,
+		Scenes.PIPES_MENU, Scenes.PIPES_GAME, Scenes.PIPES_STATS,
+		Scenes.ISLANDS_MENU, Scenes.ISLANDS_GAME, Scenes.ISLANDS_STATS,
+		Scenes.TENTS_MENU, Scenes.TENTS_GAME, Scenes.TENTS_STATS,
+		Scenes.CALCUDOKU_MENU, Scenes.CALCUDOKU_GAME, Scenes.CALCUDOKU_STATS,
 	]
 	for path: String in paths:
 		assert_true(ResourceLoader.exists(path), "Scene constant path must exist: %s" % path)
@@ -648,6 +674,12 @@ func test_replay_factory_returns_correct_adapter_types() -> void:
 	assert_true(player._create_adapter("bridges") is BridgesReplayAdapter)
 	assert_true(player._create_adapter("slitherlink") is SlitherlinkReplayAdapter)
 	assert_true(player._create_adapter("skyscrapers") is SkyscrapersReplayAdapter)
+	assert_true(player._create_adapter("nonograms") is NonogramsReplayAdapter)
+	assert_true(player._create_adapter("minesweeper") is MinesweeperReplayAdapter)
+	assert_true(player._create_adapter("pipes") is PipesReplayAdapter)
+	assert_true(player._create_adapter("islands") is IslandsReplayAdapter)
+	assert_true(player._create_adapter("tents") is TentsReplayAdapter)
+	assert_true(player._create_adapter("calcudoku") is CalcudokuReplayAdapter)
 	player.free()
 
 
@@ -666,7 +698,7 @@ func test_replay_factory_rejects_unknown_mode() -> void:
 func test_help_resources_load_for_all_hub_games() -> void:
 	var topics := ["sudoku", "shikaku", "blockudoku", "carom",
 		"crown_grid", "crown_grid_double", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid",
-		"bridges", "slitherlink", "skyscrapers",
+		"bridges", "slitherlink", "skyscrapers", "nonograms", "minesweeper", "pipes", "islands", "tents", "calcudoku",
 		"sudoku_mini", "sudoku_variants", "shikaku_shapes"]
 	for topic: String in topics:
 		var path := "res://assets/help/%s_help.tres" % topic
@@ -695,6 +727,12 @@ func test_save_adapters_have_distinct_game_ids() -> void:
 		"bridges": BridgesSaveAdapter.new(),
 		"slitherlink": SlitherlinkSaveAdapter.new(),
 		"skyscrapers": SkyscrapersSaveAdapter.new(),
+		"nonograms": NonogramsSaveAdapter.new(),
+		"minesweeper": MinesweeperSaveAdapter.new(),
+		"pipes": PipesSaveAdapter.new(),
+		"islands": IslandsSaveAdapter.new(),
+		"tents": TentsSaveAdapter.new(),
+		"calcudoku": CalcudokuSaveAdapter.new(),
 	}
 	var seen: Dictionary = {}
 	for expected_id in adapters.keys():
@@ -724,6 +762,12 @@ func test_saves_coexist_in_distinct_sections() -> void:
 		"bridges": BridgesSaveAdapter.new(),
 		"slitherlink": SlitherlinkSaveAdapter.new(),
 		"skyscrapers": SkyscrapersSaveAdapter.new(),
+		"nonograms": NonogramsSaveAdapter.new(),
+		"minesweeper": MinesweeperSaveAdapter.new(),
+		"pipes": PipesSaveAdapter.new(),
+		"islands": IslandsSaveAdapter.new(),
+		"tents": TentsSaveAdapter.new(),
+		"calcudoku": CalcudokuSaveAdapter.new(),
 	}
 	var sentinel := 1
 	for game_id in adapters:
@@ -765,7 +809,7 @@ func test_achievement_ids_unique_and_match_dict_key() -> void:
 
 func test_new_game_achievement_categories_registered() -> void:
 	for category in ["Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave",
-			"Charge Grid", "Bridges", "Slitherlink", "Skyscrapers"]:
+			"Charge Grid", "Bridges", "Slitherlink", "Skyscrapers", "Nonograms", "Minesweeper", "Pipes", "Islands", "Tents & Trees", "Calcudoku"]:
 		assert_true(AchievementCatalog.CATEGORY_ORDER.has(category),
 			"CATEGORY_ORDER must include %s" % category)
 
@@ -818,6 +862,30 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"skyscrapers_first_win": "skyscrapers.games_won",
 		"skyscrapers_challenge_win": "skyscrapers.completed_t1",
 		"skyscrapers_streak_5": "skyscrapers.current_streak",
+		"nonograms_first_win": "nonograms.games_won",
+		"nonograms_unassisted": "nonograms.unassisted_wins",
+		"nonograms_challenge_win": "nonograms.completed_s10",
+		"nonograms_streak_5": "nonograms.current_streak",
+		"minesweeper_first_win": "minesweeper.games_won",
+		"minesweeper_unassisted": "minesweeper.unassisted_wins",
+		"minesweeper_challenge_win": "minesweeper.completed_s12",
+		"minesweeper_streak_5": "minesweeper.current_streak",
+		"pipes_first_win": "pipes.games_won",
+		"pipes_unassisted": "pipes.unassisted_wins",
+		"pipes_challenge_win": "pipes.completed_s8",
+		"pipes_streak_5": "pipes.current_streak",
+		"islands_first_win": "islands.games_won",
+		"islands_unassisted": "islands.unassisted_wins",
+		"islands_large_win": "islands.completed_s9",
+		"islands_streak_5": "islands.current_streak",
+		"tents_first_win": "tents.games_won",
+		"tents_unassisted": "tents.unassisted_wins",
+		"tents_large_win": "tents.completed_s9",
+		"tents_streak_5": "tents.current_streak",
+		"calcudoku_first_win": "calcudoku.games_won",
+		"calcudoku_unassisted": "calcudoku.unassisted_wins",
+		"calcudoku_expert_win": "calcudoku.completed_s7",
+		"calcudoku_streak_5": "calcudoku.current_streak",
 		"sudoku_mini_win": "sudoku.completed_mini",
 		"shikaku_shapes_win": "shikaku.completed_shapes_s5",
 		"shikaku_shapes_15_win": "shikaku.completed_shapes_s15",
@@ -945,3 +1013,14 @@ func test_eclipse_grid_option_values_are_raw_sizes() -> void:
 		values.append(v)
 	assert_eq(values, [4, 6, 8, 10], "Eclipse Grid sizes are raw 4/6/8/10")
 	assert_eq(Array(config.leaderboard_modes), ["4", "6", "8", "10"])
+
+
+func test_calcudoku_option_values_map_to_leaderboard_modes() -> void:
+	var config: MenuConfig = load("res://assets/menu/calcudoku_menu.tres")
+	var values: Array[int] = []
+	for v in config.option_values:
+		values.append(v)
+	assert_eq(values, [4, 5, 6, 7], "Calcudoku sizes are raw 4/5/6/7")
+	assert_eq(Array(config.leaderboard_modes), ["4", "5", "6", "7"])
+	assert_eq(config.abandon_stat_save_key, "size")
+	assert_eq(config.abandon_stat_prefix, "abandoned_s")

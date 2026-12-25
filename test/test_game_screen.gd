@@ -607,6 +607,11 @@ func test_all_game_screen_scripts_compile() -> void:
 		"res://scripts/bridges/bridges_game_screen.gd",
 		"res://scripts/slitherlink/slitherlink_game_screen.gd",
 		"res://scripts/skyscrapers/skyscrapers_game_screen.gd",
+		"res://scripts/minesweeper/minesweeper_game_screen.gd",
+		"res://scripts/pipes/pipes_game_screen.gd",
+		"res://scripts/islands/islands_game_screen.gd",
+		"res://scripts/tents/tents_game_screen.gd",
+		"res://scripts/calcudoku/calcudoku_game_screen.gd",
 		"res://scripts/shikaku/shikaku_game_screen.gd",
 		"res://scripts/sudoku/sudoku_game_screen.gd",
 		"res://carom/scripts/carom_arena.gd",
@@ -1424,4 +1429,87 @@ func test_play_board_win_celebration_neon_spawns_shockwave() -> void:
 
 	var rings := board.get_children().filter(func(c: Node) -> bool: return c is NeonRing)
 	assert_eq(rings.size(), 1, "Neon mode celebration must spawn a NeonRing shockwave")
+
+
+# ---------------------------------------------------------------------------
+# Timer display: 1Hz whole-second formatting & reactive show_timer visibility
+# ---------------------------------------------------------------------------
+
+func _make_timed_screen() -> TestScreen:
+	var s := TestScreen.new(
+		recorder, storage, crash, analytics, achievements, saves, stats, sound, haptic
+	)
+	var label := Label.new()
+	label.name = "TimerLabel"
+	s.add_child(label)
+	label.owner = s
+	label.unique_name_in_owner = true
+	return s
+
+
+func test_timer_updates_only_when_whole_second_changes() -> void:
+	var saved_show := PlatformSettings.show_timer
+	PlatformSettings.show_timer = true
+	var timed := _make_timed_screen()
+	add_child_autofree(timed)
+
+	assert_true(timed.timer_label.visible)
+	assert_eq(timed.timer_label.text, "00:00")
+
+	# Sub-second ticks inside the same whole second must not reformat/reassign text.
+	timed.timer_label.text = "SENTINEL"
+	timed._process(0.3)
+	timed._process(0.4)
+	assert_almost_eq(timed.elapsed_time, 0.7, 0.001)
+	assert_eq(timed.timer_label.text, "SENTINEL",
+			"timer_label.text must not be reassigned while whole second is unchanged")
+
+	# Crossing into second 1 must update text once.
+	timed._process(0.4)
+	assert_almost_eq(timed.elapsed_time, 1.1, 0.001)
+	assert_eq(timed.timer_label.text, "00:01")
+
+	# Subsequent sub-second tick in second 1 must not reassign text.
+	timed.timer_label.text = "SENTINEL_2"
+	timed._process(0.5)
+	assert_eq(timed.timer_label.text, "SENTINEL_2")
+
+	# Crossing into second 2 must update text again.
+	timed._process(0.5)
+	assert_eq(timed.timer_label.text, "00:02")
+
+	PlatformSettings.show_timer = saved_show
+
+
+func test_timer_visibility_updates_reactively_on_settings_and_tree_reentry() -> void:
+	var saved_show := PlatformSettings.show_timer
+	PlatformSettings.show_timer = true
+	var timed := _make_timed_screen()
+	add_child_autofree(timed)
+
+	assert_true(timed.timer_label.visible)
+
+	# Disabling show_timer hides the label immediately via settings_changed (no _process needed).
+	PlatformSettings.show_timer = false
+	PlatformSettings.settings_changed.emit()
+	assert_false(timed.timer_label.visible)
+
+	# Advancing time while hidden must not touch timer_label.text or visibility.
+	timed.timer_label.text = "HIDDEN_SENTINEL"
+	timed._process(12.3)
+	assert_false(timed.timer_label.visible)
+	assert_eq(timed.timer_label.text, "HIDDEN_SENTINEL")
+
+	# Simulate SceneTransition.push() -> toggle setting in Settings -> pop() back into tree.
+	remove_child(timed)
+	PlatformSettings.show_timer = true
+	PlatformSettings.settings_changed.emit()
+	add_child(timed)
+
+	assert_true(timed.timer_label.visible,
+			"Re-entering tree after show_timer changed off-tree must sync visibility")
+	assert_eq(timed.timer_label.text, "00:12",
+			"Re-enabling show_timer must immediately display the current elapsed time")
+
+	PlatformSettings.show_timer = saved_show
 

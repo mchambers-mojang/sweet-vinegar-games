@@ -75,6 +75,36 @@ const SKYSCRAPERS_MENU := "res://scenes/skyscrapers_menu.tscn"
 const SKYSCRAPERS_GAME := "res://scenes/skyscrapers_game.tscn"
 const SKYSCRAPERS_STATS := "res://scenes/skyscrapers_stats.tscn"
 
+# Nonograms
+const NONOGRAMS_MENU := "res://scenes/nonograms_menu.tscn"
+const NONOGRAMS_GAME := "res://scenes/nonograms_game.tscn"
+const NONOGRAMS_STATS := "res://scenes/nonograms_stats.tscn"
+
+# Minesweeper
+const MINESWEEPER_MENU := "res://scenes/minesweeper_menu.tscn"
+const MINESWEEPER_GAME := "res://scenes/minesweeper_game.tscn"
+const MINESWEEPER_STATS := "res://scenes/minesweeper_stats.tscn"
+
+# Pipes
+const PIPES_MENU := "res://scenes/pipes_menu.tscn"
+const PIPES_GAME := "res://scenes/pipes_game.tscn"
+const PIPES_STATS := "res://scenes/pipes_stats.tscn"
+
+# Islands
+const ISLANDS_MENU := "res://scenes/islands_menu.tscn"
+const ISLANDS_GAME := "res://scenes/islands_game.tscn"
+const ISLANDS_STATS := "res://scenes/islands_stats.tscn"
+
+# Tents & Trees
+const TENTS_MENU := "res://scenes/tents_menu.tscn"
+const TENTS_GAME := "res://scenes/tents_game.tscn"
+const TENTS_STATS := "res://scenes/tents_stats.tscn"
+
+# Calcudoku
+const CALCUDOKU_MENU := "res://scenes/calcudoku_menu.tscn"
+const CALCUDOKU_GAME := "res://scenes/calcudoku_game.tscn"
+const CALCUDOKU_STATS := "res://scenes/calcudoku_stats.tscn"
+
 # Carom
 const CAROM_MENU := "res://scenes/carom_menu.tscn"
 const CAROM_ONLINE_MENU := "res://carom/scenes/carom_online_menu.tscn"

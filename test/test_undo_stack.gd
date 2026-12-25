@@ -199,3 +199,102 @@ func test_undo_then_redo_sequence() -> void:
 	assert_eq(stack.redo()["step"], 1)
 	assert_eq(stack.redo()["step"], 2)
 	assert_false(stack.can_redo())
+
+
+# ============================================================
+# Branch checkpoints
+# ============================================================
+
+func test_checkpoint_defaults_unset() -> void:
+	assert_false(stack.has_checkpoint())
+	assert_false(stack.can_revert_to_checkpoint())
+	assert_eq(stack.checkpoint_depth(), -1)
+	assert_eq(stack.get_checkpoint_depth(), -1)
+
+
+func test_checkpoint_set_revert_check_and_clear() -> void:
+	stack.push({"step": 1})
+	stack.push({"step": 2})
+	stack.set_checkpoint()
+	assert_true(stack.has_checkpoint())
+	assert_eq(stack.checkpoint_depth(), 2)
+	assert_false(stack.can_revert_to_checkpoint(), "At checkpoint depth cannot revert yet")
+
+	stack.push({"step": 3})
+	stack.push({"step": 4})
+	assert_true(stack.can_revert_to_checkpoint())
+	assert_eq(stack.checkpoint_depth(), 2)
+
+	# Unwinding back to checkpoint depth keeps redo intact and restores state.
+	while stack.undo_size() > stack.checkpoint_depth():
+		stack.undo()
+	assert_eq(stack.undo_size(), 2)
+	assert_eq(stack.redo_size(), 2)
+	assert_true(stack.has_checkpoint())
+	assert_false(stack.can_revert_to_checkpoint())
+
+	# Redoing steps back into the explored branch re-enables revert.
+	stack.redo()
+	assert_true(stack.can_revert_to_checkpoint())
+
+	stack.clear_checkpoint()
+	assert_false(stack.has_checkpoint())
+	assert_false(stack.can_revert_to_checkpoint())
+	assert_eq(stack.checkpoint_depth(), -1)
+
+
+func test_checkpoint_auto_clears_on_diverging_push_clear_and_load() -> void:
+	stack.push({"step": 1})
+	stack.push({"step": 2})
+	stack.set_checkpoint()
+	# Undo below checkpoint without pushing: checkpoint remains valid for redo.
+	stack.undo()
+	assert_true(stack.has_checkpoint())
+	assert_false(stack.can_revert_to_checkpoint())
+	assert_eq(stack.checkpoint_depth(), 2)
+
+	# Pushing while undo_size < checkpoint_depth invalidates the unreachable checkpoint.
+	stack.push({"step": 99})
+	assert_false(stack.has_checkpoint())
+	assert_eq(stack.checkpoint_depth(), -1)
+
+	# clear_redo() while below checkpoint also clears the unreachable checkpoint.
+	stack.set_checkpoint()
+	stack.undo()
+	stack.clear_redo()
+	assert_false(stack.has_checkpoint())
+
+	# clear() and load_entries() clear the checkpoint.
+	stack.set_checkpoint()
+	stack.clear()
+	assert_false(stack.has_checkpoint())
+
+	stack.push({"step": 1})
+	stack.set_checkpoint()
+	stack.load_entries([{"a": 1}], [])
+	assert_false(stack.has_checkpoint())
+
+
+func test_checkpoint_serialization_helpers_validate_bounds() -> void:
+	stack.push({"step": 1})
+	stack.push({"step": 2})
+	stack.push({"step": 3})
+	stack.undo() # undo=2, redo=1 -> valid range [0..3]
+
+	stack.set_checkpoint_depth(3)
+	assert_true(stack.has_checkpoint())
+	assert_eq(stack.get_checkpoint_depth(), 3)
+
+	stack.set_checkpoint_depth(1)
+	assert_true(stack.can_revert_to_checkpoint())
+	assert_eq(stack.get_checkpoint_depth(), 1)
+
+	stack.set_checkpoint_depth(4)
+	assert_false(stack.has_checkpoint(), "Out-of-bounds depth clears checkpoint")
+
+	stack.set_checkpoint_depth(0)
+	assert_true(stack.has_checkpoint())
+	assert_true(stack.can_revert_to_checkpoint())
+
+	stack.set_checkpoint_depth(-1)
+	assert_false(stack.has_checkpoint())

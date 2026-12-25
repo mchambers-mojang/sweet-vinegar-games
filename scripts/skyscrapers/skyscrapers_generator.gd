@@ -4,14 +4,17 @@ extends RefCounted
 const ATTEMPTS := 20
 
 
-static func generate(tier: int, puzzle_seed: int) -> SkyscrapersLogic:
-	if tier not in [0, 1]:
+static func generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> SkyscrapersLogic:
+	if tier < 0 or tier >= SkyscrapersLogic.SIZES.size():
 		return null
 	var rng := RandomNumberGenerator.new()
 	rng.seed = puzzle_seed
-	var game := SkyscrapersLogic.new(4 + tier)
+	var game := SkyscrapersLogic.new(SkyscrapersLogic.SIZES[tier])
 	var solver := SkyscrapersLogic.Solver.new(game)
+	var min_clues := 12 if tier <= 1 else 14
 	for attempt in ATTEMPTS + 1:
+		if cancel_check.is_valid() and cancel_check.call():
+			return null
 		var answer: Array[int] = []
 		if attempt == ATTEMPTS:
 			# Ascending rotations are forced by the top and left sightlines.
@@ -39,7 +42,9 @@ static func generate(tier: int, puzzle_seed: int) -> SkyscrapersLogic:
 		_shuffle(order, rng)
 		var remaining := order.size()
 		for i: int in order:
-			if remaining <= 12:
+			if cancel_check.is_valid() and cancel_check.call():
+				return null
+			if remaining <= min_clues:
 				break
 			var clue := game.clues[i]
 			game.clues[i] = 0
@@ -47,6 +52,8 @@ static func generate(tier: int, puzzle_seed: int) -> SkyscrapersLogic:
 				game.clues[i] = clue
 			else:
 				remaining -= 1
+		if cancel_check.is_valid() and cancel_check.call():
+			return null
 		game.configure(tier, start, answer)
 		return game
 	return null

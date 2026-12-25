@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Islands"
+body = "Shade Sea squares so every numbered square belongs to an orthogonally connected Island of that exact size, while all Sea squares form one connected ocean.\n\n• Each Island contains exactly one numbered square and no extra unnumbered land.\n• Sea squares cannot form any 2×2 pool (shown with diagonal warning stripes).\n• Tap or drag with Sea to shade or clear water in one stroke; switch to Land (or right-click) to place Land helper dots.\n• A checkmark on a number means its Island is closed off at the right size.\n\nStart around every 1 (all its orthogonal neighbors must be Sea) and place Sea between any square touching two different numbers.\n\nHint fixes one wrong Sea square or shades a forced Sea square with an explanation."

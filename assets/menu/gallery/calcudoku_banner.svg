@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="392" viewBox="0 0 768 392">
+  <defs>
+    <radialGradient id="sky" cx=".78" cy=".42" r=".56">
+      <stop stop-color="#47f2cb"/><stop offset=".42" stop-color="#196b8f"/><stop offset=".72" stop-color="#152658"/><stop offset="1" stop-color="#0d1128"/>
+    </radialGradient>
+    <linearGradient id="leftFade" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#0b1024"/><stop offset=".44" stop-color="#0b1024" stop-opacity=".92"/><stop offset=".72" stop-color="#0b1024" stop-opacity=".18"/><stop offset="1" stop-color="#0b1024" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="botFade" x2="0" y2="1">
+      <stop stop-color="#0b1024" stop-opacity="0"/><stop offset="1" stop-color="#0b1024" stop-opacity=".92"/>
+    </linearGradient>
+  </defs>
+  <rect width="768" height="392" rx="32" fill="url(#sky)"/>
+  <circle cx="634" cy="144" r="98" fill="#7dffdf" fill-opacity=".20"/>
+  <!-- Luminous cages clustered on the right side -->
+  <g transform="translate(396, 46)">
+    <rect x="0" y="0" width="320" height="296" rx="24" fill="#0c1736" fill-opacity=".76" stroke="#8ff8ea" stroke-opacity=".5" stroke-width="2.5"/>
+    <path d="M18 18 H194 V104 H106 V190 H18 Z" fill="#6fffe0" fill-opacity=".28" stroke="#8efce3" stroke-width="6" stroke-linejoin="round"/>
+    <rect x="206" y="18" width="96" height="172" rx="12" fill="#ffd97d" fill-opacity=".28" stroke="#ffe08c" stroke-width="6"/>
+    <rect x="118" y="116" width="76" height="74" rx="12" fill="#b89aff" fill-opacity=".3" stroke="#d2b8ff" stroke-width="6"/>
+    <rect x="18" y="202" width="284" height="76" rx="12" fill="#8be9ff" fill-opacity=".26" stroke="#9beaff" stroke-width="6"/>
+    <g stroke="#d8fff5" stroke-width="9" stroke-linecap="round">
+      <path d="M62 42 V82 M42 62 H82"/>
+    </g>
+    <g stroke="#fff3c4" stroke-width="9" stroke-linecap="round">
+      <path d="M236 52 L272 88 M272 52 L236 88"/>
+    </g>
+    <path d="M138 153 H174" stroke="#efe3ff" stroke-width="9" stroke-linecap="round"/>
+    <g fill="#e0f9ff" stroke="#e0f9ff" stroke-width="8.5" stroke-linecap="round">
+      <path d="M46 240 H86"/>
+      <circle cx="66" cy="224" r="5.5" stroke="none"/>
+      <circle cx="66" cy="256" r="5.5" stroke="none"/>
+    </g>
+  </g>
+  <rect width="768" height="392" rx="32" fill="url(#leftFade)"/>
+  <path fill="url(#botFade)" d="M0 280 H768 V360 Q768 392 736 392 H32 Q0 392 0 360 Z"/>
+</svg>

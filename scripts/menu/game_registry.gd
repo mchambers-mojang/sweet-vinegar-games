@@ -7,6 +7,11 @@ class_name GameRegistry
 ## ReplayPlayer all read ENTRIES dynamically — no edits to those files needed.
 
 static var ENTRIES: Array[GameEntry] = [
+	preload("res://assets/menu/minesweeper_entry.tres"),
+	preload("res://assets/menu/pipes_entry.tres"),
+	preload("res://assets/menu/islands_entry.tres"),
+	preload("res://assets/menu/tents_entry.tres"),
+	preload("res://assets/menu/calcudoku_entry.tres"),
 	preload("res://assets/menu/bridges_entry.tres"),
 	preload("res://assets/menu/slitherlink_entry.tres"),
 	preload("res://assets/menu/skyscrapers_entry.tres"),
@@ -21,6 +26,7 @@ static var ENTRIES: Array[GameEntry] = [
 	preload("res://assets/menu/number_path_entry.tres"),
 	preload("res://assets/menu/blockudoku_entry.tres"),
 	preload("res://assets/menu/carom_entry.tres"),
+	preload("res://assets/menu/nonograms_entry.tres"),
 ]
 
 

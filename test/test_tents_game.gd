@@ -1,0 +1,255 @@
+extends GutTest
+
+const GAME := preload("res://scenes/tents_game.tscn")
+const TEST_ROOT := "user://test_tents/"
+
+var _save_path: String
+var _stats_path: String
+var _submission_enabled: bool
+var _replay: Node
+
+
+func before_each() -> void:
+	_save_path = GameSaveManager.save_path
+	_stats_path = GameStatsManager.save_path
+	_submission_enabled = PlayerIdentity.leaderboard_data_enabled
+	PlayerIdentity.leaderboard_data_enabled = false
+	GameSaveManager.save_path = TEST_ROOT + "saves.cfg"
+	GameStatsManager.save_path = TEST_ROOT + "stats.cfg"
+	GameStatsManager.clear_all()
+	_replay = preload("res://scripts/autoload/replay_system.gd").new()
+	_replay.active_replay_path = TEST_ROOT + "active.json"
+	_replay.replays_dir = TEST_ROOT
+	_replay.index_path = TEST_ROOT + "index.json"
+	_replay.legacy_replays_path = TEST_ROOT + "legacy.json"
+	add_child_autofree(_replay)
+
+
+func after_each() -> void:
+	PlayerIdentity.leaderboard_data_enabled = _submission_enabled
+	GameStatsManager.clear_all()
+	GameSaveManager.save_path = _save_path
+	GameStatsManager.save_path = _stats_path
+	GameStatsManager._load_all()
+	var dir := DirAccess.open(TEST_ROOT)
+	if dir:
+		for filename in dir.get_files():
+			DirAccess.remove_absolute(TEST_ROOT + filename)
+		DirAccess.remove_absolute(TEST_ROOT)
+
+
+func _screen():
+	var screen := GAME.instantiate()
+	screen._recorder = _replay
+	screen._storage = _replay
+	add_child_autofree(screen)
+	return screen
+
+
+func _cell_center(board: TentsBoard, index: int) -> Vector2:
+	var n := board.logic.puzzle.size
+	return board.cell_rect(index % n, index / n).get_center()
+
+
+func test_custom_light_and_dark_palettes_update_live_and_preserve_tool() -> void:
+	var palette := AppTheme.palette
+	var original_mode := palette.get_mode()
+	var original_index := palette.active_custom_palette_index
+	AppTheme.set_theme_mode("light")
+
+	var screen = _screen()
+	screen.grass_button.button_pressed = true
+	screen._on_tool_changed()
+
+	var trees := PackedByteArray()
+	trees.resize(25)
+	trees[0] = 1
+	trees[24] = 1
+	screen.logic = TentsLogic.new(TentsPuzzle.new(5, trees, PackedInt32Array([1, 0, 0, 0, 1]), PackedInt32Array([0, 1, 0, 1, 0])))
+	screen.logic.toggle_tent(1)
+	screen.logic.toggle_tent(7)  # diagonally touching tent conflict!
+	screen._setup_game({})
+	assert_string_contains(screen.status.text, "Tents cannot touch")
+
+	# Dark custom palette.
+	remove_child(screen)
+	var dark_err := Color.RED
+	var dark_idx := palette.add_custom_palette("TentsDark", Color("0b1512"), Color(1.5, 1.2, 0.2), Color(0.2, 1.5, 0.8), dark_err)
+	palette.active_custom_palette_index = dark_idx
+	AppTheme.set_theme_mode("custom")
+	add_child(screen)
+	assert_true(AppTheme.uses_glow())
+	assert_eq(screen.status.get_theme_color("font_color"), dark_err)
+	assert_true(screen.grass_button.button_pressed)
+
+	# Light custom palette.
+	remove_child(screen)
+	var light_err := Color("b01630")
+	var light_idx := palette.add_custom_palette("TentsLight", Color("f4f6f0"), Color("184d35"), Color("9c4a12"), light_err)
+	palette.active_custom_palette_index = light_idx
+	AppTheme.set_theme_mode("custom")
+	add_child(screen)
+	assert_false(AppTheme.uses_glow())
+	assert_eq(screen.status.get_theme_color("font_color"), light_err)
+	assert_true(screen.grass_button.button_pressed)
+
+	screen.logic.undo()
+	screen._refresh_controls()
+	assert_eq(screen.status.get_theme_color("font_color"), MenuStyle.muted())
+
+	palette.remove_custom_palette(light_idx)
+	palette.remove_custom_palette(dark_idx)
+	palette.active_custom_palette_index = original_index
+	AppTheme.set_theme_mode(original_mode)
+
+
+func test_menu_launch_tap_cycle_grass_swipe_right_click_and_emulation_guard() -> void:
+	var menu := load(Scenes.TENTS_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	var options := menu.get_node("%SizeButton") as MenuChoices
+	options.selected = 1  # 7x7 Classic
+	assert_eq(menu._get_leaderboard_entries().selected_index, 1)
+
+	var screen = _screen()
+	screen.launch(menu._build_launch_params(menu._get_current_option_value()))
+	await wait_until(func() -> bool: return screen._is_initialized(), 4.0)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized():
+		return
+	await wait_process_frames(2)
+
+	var board: TentsBoard = screen.board
+	var logic: TentsLogic = screen.logic
+	assert_eq(logic.puzzle.size, 7)
+
+	# Find two adjacent editable cells.
+	var c_a := -1
+	var c_b := -1
+	for r in 7:
+		for c in 6:
+			var a := r * 7 + c
+			var b := a + 1
+			if logic.can_edit(a) and logic.can_edit(b):
+				c_a = a
+				c_b = b
+				break
+		if c_a >= 0:
+			break
+	assert_gte(c_a, 0)
+
+	# Tap cycles Blank -> Grass -> Tent -> Blank.
+	var pos_a := _cell_center(board, c_a)
+	for expected: int in [TentsLogic.GRASS, TentsLogic.TENT, TentsLogic.EMPTY]:
+		var down := InputEventScreenTouch.new()
+		down.index = 0
+		down.pressed = true
+		down.position = pos_a
+		board._gui_input(down)
+		var up := InputEventScreenTouch.new()
+		up.index = 0
+		up.pressed = false
+		up.position = pos_a
+		board._gui_input(up)
+		assert_eq(logic.cells[c_a], expected)
+
+	# Drag from Blank across c_a -> c_b paints Grass in one stroke.
+	var d_down := InputEventMouseButton.new()
+	d_down.button_index = MOUSE_BUTTON_LEFT
+	d_down.pressed = true
+	d_down.position = pos_a
+	board._gui_input(d_down)
+	var d_move := InputEventMouseMotion.new()
+	d_move.position = _cell_center(board, c_b)
+	board._gui_input(d_move)
+	var d_up := InputEventMouseButton.new()
+	d_up.button_index = MOUSE_BUTTON_LEFT
+	d_up.pressed = false
+	d_up.position = _cell_center(board, c_b)
+	board._gui_input(d_up)
+	assert_eq(logic.cells[c_a], TentsLogic.GRASS)
+	assert_eq(logic.cells[c_b], TentsLogic.GRASS)
+
+	# Drag starting from Grass erases Grass cleanly!
+	board._gui_input(d_down)
+	board._gui_input(d_move)
+	board._gui_input(d_up)
+	assert_eq(logic.cells[c_a], TentsLogic.EMPTY)
+	assert_eq(logic.cells[c_b], TentsLogic.EMPTY)
+
+	# Right-click toggles Tent directly.
+	var rclick := InputEventMouseButton.new()
+	rclick.button_index = MOUSE_BUTTON_RIGHT
+	rclick.pressed = true
+	rclick.position = pos_a
+	board._gui_input(rclick)
+	assert_eq(logic.cells[c_a], TentsLogic.TENT)
+
+	# Emulated mouse event must be ignored.
+	var emu := InputEventMouseButton.new()
+	emu.device = InputEvent.DEVICE_ID_EMULATION
+	emu.button_index = MOUSE_BUTTON_LEFT
+	emu.pressed = true
+	emu.position = pos_a
+	board._gui_input(emu)
+	assert_eq(logic.cells[c_a], TentsLogic.TENT)
+
+
+func test_save_resume_completion_leaderboard_and_replay_scrub() -> void:
+	var screen = _screen()
+	screen.start_new_game(5, 42)
+	await wait_until(func() -> bool: return screen._is_initialized(), 3.0)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized():
+		return
+
+	var puzzle: TentsPuzzle = screen.logic.puzzle
+	var sol := puzzle.solve()
+	screen.elapsed_time = 21.25
+	screen._on_hint()
+	assert_eq(screen.logic.hints_used, 1)
+	assert_string_contains(screen.status.text, "Hint:")
+
+	var adapter := TentsSaveAdapter.new()
+	var saved := adapter.restore_if_resumable()
+	assert_false(saved.is_empty())
+	assert_eq(GameSaveManager.get_last_played(), "tents")
+
+	screen.queue_free()
+	await wait_process_frames(1)
+
+	screen = _screen()
+	screen.resume_game(saved)
+	assert_eq(screen.elapsed_time, 21.25)
+	assert_eq(screen.logic.hints_used, 1)
+	assert_eq(GameStatsManager.get_counter("tents", "started_s5"), 1)
+
+	watch_signals(GameEvents)
+	for i in sol.size():
+		if sol[i] == 1 and screen.logic.cells[i] != TentsLogic.TENT:
+			screen._on_tent_toggled(i)
+
+	assert_true(screen.logic.is_completed)
+	assert_false(adapter.has_save())
+	assert_eq(GameSaveManager.get_last_played(), "")
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["tents", "5", 21.25])
+	assert_eq(GameStatsManager.get_counter("tents", "completed_s5"), 1)
+	assert_eq(GameStatsManager.get_counter("tents", "best_s5"), 21250)
+	assert_eq(GameStatsManager.get_counter("tents", "unassisted_wins"), 0)
+
+	# Replay playback + backward seek verification.
+	var replay: Dictionary = _replay.get_replay_by_id(screen.replay_id)
+	var player := TentsReplayAdapter.new()
+	var initial := player.get_initial_state(replay)
+	var visual := player.setup_playback(initial) as TentsBoard
+	add_child_autofree(visual)
+	player.reset_to_state(initial, visual)
+	assert_eq(visual.logic.tent_count, 0)
+	for frame in replay.frames:
+		player.apply_frame(frame, visual, true)
+	assert_eq(visual.logic.cells, screen.logic.cells)
+	assert_true(visual.logic.is_completed)
+	player.reset_to_state(initial, visual)
+	assert_eq(visual.logic.tent_count, 0)
+	assert_false(visual.logic.is_completed)
+	await wait_seconds(0.6)
+	assert_eq(screen.find_children("*", "AcceptDialog", true, false).size(), 1)

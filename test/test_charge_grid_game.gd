@@ -27,6 +27,7 @@ func before_each() -> void:
 
 
 func after_each() -> void:
+	PuzzlePrefetchCache.clear()
 	PlayerIdentity.leaderboard_data_enabled = _submission_enabled
 	GameStatsManager.clear_all()
 	GameSaveManager.save_path = _save_path
@@ -68,6 +69,10 @@ func test_tier_choices_drive_game_dimensions_and_time_modes_with_phone_and_wide_
 		var entries: Dictionary = menu._get_leaderboard_entries()
 		assert_eq(entries.modes[entries.selected_index], ["easy", "medium", "hard"][tier])
 		screen.launch(menu._build_launch_params(menu._get_current_option_value()))
+		await wait_until(func() -> bool: return screen._is_initialized(), 5.0)
+		assert_true(screen._is_initialized())
+		if not screen._is_initialized():
+			return
 		assert_eq(Vector2i(board.logic.width, board.logic.height), sizes[tier])
 		for size: Vector2i in [Vector2i(390, 844), Vector2i(1280, 844)]:
 			screen.get_viewport().size = size
@@ -195,6 +200,10 @@ func test_resume_without_the_original_recording_preserves_undo_in_replay() -> vo
 func test_saved_preview_resume_timed_win_and_replay_scrubbing() -> void:
 	var screen = _screen()
 	screen.start_new_game(2, 0)
+	await wait_until(func() -> bool: return screen._is_initialized(), 5.0)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized():
+		return
 	screen.elapsed_time = 65.5
 	screen._on_hint()
 	screen._on_play_hint()

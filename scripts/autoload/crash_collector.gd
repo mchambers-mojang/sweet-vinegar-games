@@ -3,16 +3,19 @@ extends Node
 ## Collects crash/error state from providers and owns collection, assembly, and persistence.
 
 const MAX_ACTIONS := 20
-const ERROR_CHECK_INTERVAL := 1.0  # Check for new errors every second
+const ERROR_CHECK_INTERVAL := 5.0  # Check for new errors periodically via Timer
 const LOG_DIR := "user://crash_logs"
 const MAX_LOG_FILES := 15
 
 var _recent_actions: Array[Dictionary] = []
 var _state_providers: Array[Callable] = []
 var _replay_hooks: Array[Callable] = []
-var _log_file_path: String = ""
+var _log_file_path: String = "":
+	set(value):
+		_log_file_path = value
+		_sync_log_poll_timer()
 var _last_log_size: int = 0
-var _error_check_timer: float = 0.0
+var _log_poll_timer: Timer = null
 var _latest_report_path: String = ""
 var _latest_report_text: String = ""
 var _report_dir: String = LOG_DIR
@@ -21,6 +24,12 @@ var _report_dir: String = LOG_DIR
 func _ready() -> void:
 	_ensure_log_dir()
 	trim_old_reports()
+	_log_poll_timer = Timer.new()
+	_log_poll_timer.name = "LogPollTimer"
+	_log_poll_timer.wait_time = ERROR_CHECK_INTERVAL
+	_log_poll_timer.one_shot = false
+	_log_poll_timer.timeout.connect(_check_log_for_errors)
+	add_child(_log_poll_timer)
 	_log_file_path = _find_godot_log_path()
 	if _log_file_path != "":
 		var file := FileAccess.open(_log_file_path, FileAccess.READ)
@@ -30,12 +39,21 @@ func _ready() -> void:
 	GameEvents.game_ended.connect(_on_game_events_game_ended)
 
 
-func _process(delta: float) -> void:
-	_error_check_timer += delta
-	if _error_check_timer < ERROR_CHECK_INTERVAL:
+func _exit_tree() -> void:
+	if is_instance_valid(GameEvents):
+		if GameEvents.game_started.is_connected(_on_game_events_game_started):
+			GameEvents.game_started.disconnect(_on_game_events_game_started)
+		if GameEvents.game_ended.is_connected(_on_game_events_game_ended):
+			GameEvents.game_ended.disconnect(_on_game_events_game_ended)
+
+
+func _sync_log_poll_timer() -> void:
+	if not is_instance_valid(_log_poll_timer):
 		return
-	_error_check_timer = 0.0
-	_check_log_for_errors()
+	if _log_file_path.is_empty():
+		_log_poll_timer.stop()
+	elif _log_poll_timer.is_inside_tree() and _log_poll_timer.is_stopped():
+		_log_poll_timer.start()
 
 
 func _check_log_for_errors() -> void:
@@ -77,8 +95,12 @@ func _find_godot_log_path() -> String:
 
 
 func _notification(what: int) -> void:
-	if what == MainLoop.NOTIFICATION_CRASH:
-		capture_crash("engine_crash", "MainLoop.NOTIFICATION_CRASH")
+	match what:
+		MainLoop.NOTIFICATION_CRASH:
+			_check_log_for_errors()
+			capture_crash("engine_crash", "MainLoop.NOTIFICATION_CRASH")
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST:
+			_check_log_for_errors()
 
 
 func register_user_action(action: String, metadata: Dictionary = {}) -> void:

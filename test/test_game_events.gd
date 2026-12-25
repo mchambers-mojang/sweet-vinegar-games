@@ -147,7 +147,6 @@ func _setup_collector() -> void:
 	collector._replay_hooks = [] as Array[Callable]
 	collector._log_file_path = ""
 	collector._last_log_size = 0
-	collector._error_check_timer = 0.0
 
 
 func test_crash_collector_game_started_handler_registers_action() -> void:

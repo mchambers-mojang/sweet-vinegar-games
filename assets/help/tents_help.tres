@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Tents & Trees"
+body = "Pair every tree 1-to-1 with an orthogonally adjacent tent.\n\n• Tents cannot touch each other, not even diagonally.\n• Each number along the top and left shows the exact number of tents in that column or row.\n• Tap any open square to cycle Blank → Grass → Tent → Blank, or right-click to toggle a Tent directly.\n• Drag from Blank to swipe Grass across multiple squares, or drag from Grass to erase it (placed Tents stay untouched).\n• Switch to the Grass tool whenever you want to tap Grass marks without placing tents.\n\nStart by swiping Grass across rows and columns labeled 0, and any square that does not touch a tree.\n\nHint removes a misplaced tent or places a forced tent with an explanation."

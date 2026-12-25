@@ -18,6 +18,7 @@ var difficulty: int = 0
 var rule_set: int = SudokuVariants.STANDARD
 var _can_continue_after_failure: bool = false
 var is_paused: bool = false
+var _active_hint_reason: String = ""
 
 var notes_mode: bool:
 	get:
@@ -287,6 +288,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 	var auto_remove: bool = GameRulesRegistry.get_rule("sudoku", "auto_remove_pencil_marks")
 	logic = SudokuLogic.new(strict_mode, auto_remove)
 	_killer_constraint = null
+	_active_hint_reason = ""
 	interaction.reset()
 
 	if is_killer and saved_data.is_empty():
@@ -380,18 +382,30 @@ func _process(delta: float) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := event as InputEventKey
-		if key.keycode == KEY_Q and key.ctrl_pressed and key.shift_pressed:
+		var code := _effective_keycode(key)
+		if code == KEY_Q and key.ctrl_pressed and key.shift_pressed:
 			_cheat_active = not _cheat_active
 			_cheat_timer = 0.0
 			print("Cheat auto-solve: %s" % ("ON" if _cheat_active else "OFF"))
-			get_viewport().set_input_as_handled()
-		elif key.keycode >= KEY_1 and key.keycode <= KEY_9:
-			var number := key.keycode - KEY_0
-			_on_number_pressed(number)
-			get_viewport().set_input_as_handled()
-		elif key.keycode == KEY_BACKSPACE or key.keycode == KEY_DELETE:
-			_on_erase_pressed()
-			get_viewport().set_input_as_handled()
+			_mark_input_handled()
+			return
+		if _can_handle_shortcuts() and not _is_shortcut_paused():
+			var no_cmd_alt := not _has_cmd_or_ctrl(key) and not key.alt_pressed
+			if no_cmd_alt and ((code >= KEY_1 and code <= KEY_9) or (code >= KEY_KP_1 and code <= KEY_KP_9)):
+				var number := (code - KEY_0) if (code >= KEY_1 and code <= KEY_9) else (code - KEY_KP_0)
+				if number <= logic.spec.sym_max:
+					_on_number_pressed(number)
+					_mark_input_handled()
+					return
+			elif no_cmd_alt and (code == KEY_BACKSPACE or code == KEY_DELETE):
+				_on_erase_pressed()
+				_mark_input_handled()
+				return
+			elif _has_no_modifiers(key) and code == KEY_N:
+				if _trigger_shortcut_button("%NotesButton"):
+					_mark_input_handled()
+					return
+	super._unhandled_key_input(event)
 
 
 func _cheat_place_one() -> void:
@@ -450,6 +464,7 @@ func _on_number_pressed(number: int) -> void:
 func _on_notes_pressed() -> void:
 	if _is_board_locked():
 		return
+	_active_hint_reason = ""
 	interaction.toggle_notes_mode()
 	_sound.play_select()
 	_sync_notes_button_ui()
@@ -466,6 +481,7 @@ func _on_hint_pressed() -> void:
 		return
 
 	_sound.play_cue(&"hint")
+	_active_hint_reason = "" if result.game_won else result.reason
 	interaction.clear_multi_selection()
 	interaction.set_selected_index(result.cell_index)
 	_recorder.record_input(elapsed_time, "hint_pressed", {"index": result.cell_index, "value": result.number})
@@ -481,6 +497,7 @@ func _on_hint_pressed() -> void:
 	_apply_unit_completion_effects(result.units_completed)
 	_refresh_constraint_errors()
 	_update_number_completion()
+	_sync_notes_button_ui()
 	_sync_board_interaction_state()
 
 	if result.game_won:
@@ -536,6 +553,7 @@ func _on_undo_pressed() -> void:
 		return
 	if not logic.can_undo():
 		return
+	_clear_hint_reason()
 	_crash.register_user_action("sudoku_undo")
 	var result := logic.undo()
 	if result.success:
@@ -554,6 +572,7 @@ func _on_redo_pressed() -> void:
 		return
 	if not logic.can_redo():
 		return
+	_clear_hint_reason()
 	_crash.register_user_action("sudoku_redo")
 	var result := logic.redo()
 	if result.success:
@@ -570,6 +589,7 @@ func _on_redo_pressed() -> void:
 
 
 func _handle_win() -> void:
+	_clear_hint_reason()
 	var won := not logic.is_failed
 	var final_state := {
 		"difficulty": difficulty,
@@ -669,6 +689,7 @@ func _load_board_from_logic() -> void:
 func _apply_interaction_result(res: SudokuInteraction.ActionResult) -> void:
 	if not res.handled:
 		return
+	_clear_hint_reason()
 
 	for ev: Dictionary in res.replay_inputs:
 		_recorder.record_input(elapsed_time, str(ev["type"]), ev["payload"])
@@ -787,10 +808,17 @@ func _sync_board_interaction_state() -> void:
 	_sync_keypad()
 
 
+func _clear_hint_reason() -> void:
+	if _active_hint_reason.is_empty():
+		return
+	_active_hint_reason = ""
+	_sync_notes_button_ui()
+
+
 func _sync_notes_button_ui() -> void:
 	notes_button.set_pressed_no_signal(notes_mode)
 	color_container.visible = notes_mode and not is_paused
-	%Status.visible = not color_container.visible
+	%Status.visible = not color_container.visible or not _active_hint_reason.is_empty()
 	_sync_keypad()
 
 
@@ -805,17 +833,19 @@ func _sync_keypad() -> void:
 			btn.set_pressed_no_signal(active == i + 1)
 
 	if is_paused:
-		%Status.text = "Tap Resume to continue."
+		%Layout.set_status("Tap Resume to continue.")
+	elif not _active_hint_reason.is_empty():
+		%Layout.set_status(_active_hint_reason, "text_secondary")
 	elif interaction.multi_selected_cells.size() > 1:
-		%Status.text = "%d cells selected" % interaction.multi_selected_cells.size()
+		%Layout.set_status("%d cells selected" % interaction.multi_selected_cells.size())
 	elif number_first:
-		%Status.text = "Tap a cell to place %d." % active if active else "Choose a number, then tap a cell."
+		%Layout.set_status("Tap a cell to place %d." % active if active else "Choose a number, then tap a cell.")
 	elif interaction.selected_index >= 0:
 		var cell := board.cells[interaction.selected_index]
 		var location := "Row %d  ·  Column %d  ·  Box %d" % [cell.row + 1, cell.col + 1, cell.box + 1]
-		%Status.text = "Given  ·  " + location if cell.is_given else location
+		%Layout.set_status("Given  ·  " + location if cell.is_given else location)
 	else:
-		%Status.text = "Tap a cell, then choose a number."
+		%Layout.set_status("Tap a cell, then choose a number.")
 
 
 func _apply_unit_completion_effects(units: Array) -> void:

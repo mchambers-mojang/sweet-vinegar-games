@@ -1,0 +1,276 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/micro_tutorial.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/icons/domino_rotate.svg" id="2"]
+
+[sub_resource type="FontVariation" id="Bold"]
+variation_embolden = 0.7
+
+[node name="MicroTutorial" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+script = ExtResource("1")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+
+[node name="SafeMargin" type="MarginContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 16
+
+[node name="LayoutRoot" type="Control" parent="SafeMargin"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="TopBar" type="HBoxContainer" parent="SafeMargin/LayoutRoot"]
+unique_name_in_owner = true
+layout_mode = 0
+theme_override_constants/separation = 10
+
+[node name="GameIcon" type="TextureRect" parent="SafeMargin/LayoutRoot/TopBar"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(36, 36)
+size_flags_vertical = 4
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="TitleBlock" type="VBoxContainer" parent="SafeMargin/LayoutRoot/TopBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+theme_override_constants/separation = 4
+
+[node name="HeaderTitle" type="Label" parent="SafeMargin/LayoutRoot/TopBar/TitleBlock"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_fonts/font = SubResource("Bold")
+theme_override_font_sizes/font_size = 16
+text = "Quick Guide"
+text_overrun_behavior = 3
+
+[node name="ProgressRow" type="HBoxContainer" parent="SafeMargin/LayoutRoot/TopBar/TitleBlock"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="StepPills" type="HBoxContainer" parent="SafeMargin/LayoutRoot/TopBar/TitleBlock/ProgressRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/separation = 6
+
+[node name="StepCounter" type="Label" parent="SafeMargin/LayoutRoot/TopBar/TitleBlock/ProgressRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_fonts/font = SubResource("Bold")
+theme_override_font_sizes/font_size = 12
+text = "1 / 3"
+
+[node name="SkipButton" type="Button" parent="SafeMargin/LayoutRoot/TopBar"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(68, 44)
+size_flags_vertical = 4
+accessibility_name = "Skip interactive guide"
+theme_override_fonts/font = SubResource("Bold")
+theme_override_font_sizes/font_size = 14
+text = "Skip"
+
+[node name="CoachPanel" type="VBoxContainer" parent="SafeMargin/LayoutRoot"]
+unique_name_in_owner = true
+layout_mode = 0
+theme_override_constants/separation = 8
+
+[node name="CoachCard" type="PanelContainer" parent="SafeMargin/LayoutRoot/CoachPanel"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="CoachContent" type="VBoxContainer" parent="SafeMargin/LayoutRoot/CoachPanel/CoachCard"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="CoachStepTag" type="Label" parent="SafeMargin/LayoutRoot/CoachPanel/CoachCard/CoachContent"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_fonts/font = SubResource("Bold")
+theme_override_font_sizes/font_size = 11
+text = "MOVE 1 OF 3"
+
+[node name="CoachInstruction" type="Label" parent="SafeMargin/LayoutRoot/CoachPanel/CoachCard/CoachContent"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_fonts/font = SubResource("Bold")
+theme_override_font_sizes/font_size = 16
+autowrap_mode = 3
+
+[node name="CoachWhy" type="Label" parent="SafeMargin/LayoutRoot/CoachPanel/CoachCard/CoachContent"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+autowrap_mode = 3
+
+[node name="NudgeCard" type="PanelContainer" parent="SafeMargin/LayoutRoot/CoachPanel"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="NudgeLabel" type="Label" parent="SafeMargin/LayoutRoot/CoachPanel/NudgeCard"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+autowrap_mode = 3
+
+[node name="CompleteCard" type="PanelContainer" parent="SafeMargin/LayoutRoot/CoachPanel"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="CompleteContent" type="VBoxContainer" parent="SafeMargin/LayoutRoot/CoachPanel/CompleteCard"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="CompleteTitle" type="Label" parent="SafeMargin/LayoutRoot/CoachPanel/CompleteCard/CompleteContent"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_fonts/font = SubResource("Bold")
+theme_override_font_sizes/font_size = 19
+text = "Ready to play!"
+
+[node name="CompleteBody" type="Label" parent="SafeMargin/LayoutRoot/CoachPanel/CompleteCard/CompleteContent"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+autowrap_mode = 3
+
+[node name="CompleteActions" type="HBoxContainer" parent="SafeMargin/LayoutRoot/CoachPanel/CompleteCard/CompleteContent"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="ReplayButton" type="Button" parent="SafeMargin/LayoutRoot/CoachPanel/CompleteCard/CompleteContent/CompleteActions"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 46)
+size_flags_horizontal = 3
+accessibility_name = "Replay interactive guide"
+theme_override_fonts/font = SubResource("Bold")
+theme_override_font_sizes/font_size = 14
+text = "Replay Guide"
+
+[node name="StartPlayingButton" type="Button" parent="SafeMargin/LayoutRoot/CoachPanel/CompleteCard/CompleteContent/CompleteActions"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 46)
+size_flags_horizontal = 3
+accessibility_name = "Start playing"
+theme_override_fonts/font = SubResource("Bold")
+theme_override_font_sizes/font_size = 15
+text = "Start Playing"
+
+[node name="StatusStrip" type="PanelContainer" parent="SafeMargin/LayoutRoot"]
+unique_name_in_owner = true
+layout_mode = 0
+
+[node name="StatusRow" type="HBoxContainer" parent="SafeMargin/LayoutRoot/StatusStrip"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="StatusPrimary" type="Label" parent="SafeMargin/LayoutRoot/StatusStrip/StatusRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_fonts/font = SubResource("Bold")
+theme_override_font_sizes/font_size = 13
+
+[node name="MeterA" type="ProgressBar" parent="SafeMargin/LayoutRoot/StatusStrip/StatusRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 6)
+size_flags_horizontal = 3
+size_flags_vertical = 4
+show_percentage = false
+
+[node name="StatusSecondary" type="Label" parent="SafeMargin/LayoutRoot/StatusStrip/StatusRow"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_fonts/font = SubResource("Bold")
+theme_override_font_sizes/font_size = 13
+
+[node name="MeterB" type="ProgressBar" parent="SafeMargin/LayoutRoot/StatusStrip/StatusRow"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+custom_minimum_size = Vector2(0, 6)
+size_flags_horizontal = 3
+size_flags_vertical = 4
+show_percentage = false
+
+[node name="BoardFrame" type="Control" parent="SafeMargin/LayoutRoot"]
+unique_name_in_owner = true
+layout_mode = 0
+
+[node name="BoardMount" type="Control" parent="SafeMargin/LayoutRoot/BoardFrame"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="CueOverlay" type="Control" parent="SafeMargin/LayoutRoot/BoardFrame"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="FooterBar" type="HBoxContainer" parent="SafeMargin/LayoutRoot"]
+unique_name_in_owner = true
+layout_mode = 0
+theme_override_constants/separation = 10
+
+[node name="RotateButton" type="Button" parent="SafeMargin/LayoutRoot/FooterBar"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+custom_minimum_size = Vector2(124, 46)
+accessibility_name = "Rotate domino"
+tooltip_text = "Turn the selected domino 90 degrees (R)"
+theme_override_fonts/font = SubResource("Bold")
+theme_override_font_sizes/font_size = 14
+text = "Rotate"
+icon = ExtResource("2")
+
+[node name="FooterHint" type="Label" parent="SafeMargin/LayoutRoot/FooterBar"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+theme_override_font_sizes/font_size = 13
+horizontal_alignment = 1
+autowrap_mode = 3

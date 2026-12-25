@@ -12,6 +12,7 @@ func _can_resume_from(data: Dictionary) -> bool:
 	var elapsed: Variant = data.get("elapsed_time", 0.0)
 	if not (elapsed is float or elapsed is int) or not is_finite(elapsed) or elapsed < 0 \
 			or not data.get("random_seed") is int or not data.get("replay_id", "") is String \
+			or (data.has("hints_used") and (not AquariumLogic.is_integer(data["hints_used"]) or int(data["hints_used"]) < 0)) \
 			or not AquariumLogic.has_valid_board(data):
 		push_warning("Aquarium: invalid saved board or session")
 		return false

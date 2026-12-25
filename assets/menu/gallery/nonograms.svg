@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="708" viewBox="0 0 512 472">
+  <defs>
+    <radialGradient id="bg" cx=".5" cy=".38" r=".62">
+      <stop stop-color="#1f7b9e"/><stop offset=".52" stop-color="#133460"/><stop offset="1" stop-color="#091128"/>
+    </radialGradient>
+    <linearGradient id="tileA" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#aefcf4"/><stop offset=".55" stop-color="#48e2d8"/><stop offset="1" stop-color="#1db0c6"/>
+    </linearGradient>
+    <linearGradient id="tileB" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#ffe7a8"/><stop offset="1" stop-color="#ff9975"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="472" rx="52" fill="url(#bg)"/>
+  <path fill="#0d2244" d="M0 318 88 262 192 332 308 250 412 316 512 252V420H0Z"/>
+  <path fill="#091128" d="M0 348 118 390 238 352 346 392 438 358 512 328V436H0Z"/>
+  <g transform="rotate(-7 256 206)">
+    <!-- Board glass frame -->
+    <rect x="116" y="64" width="286" height="286" rx="28" fill="#0b1732" fill-opacity=".86" stroke="#6ceae6" stroke-opacity=".5" stroke-width="4"/>
+    <!-- Top & left abstract clue bars (no text) -->
+    <g fill="#8ef3ee" opacity=".72">
+      <rect x="184" y="82" width="16" height="10" rx="5"/>
+      <rect x="228" y="76" width="16" height="16" rx="5"/>
+      <rect x="272" y="76" width="16" height="16" rx="5"/>
+      <rect x="316" y="82" width="16" height="10" rx="5"/>
+      <rect x="360" y="82" width="16" height="10" rx="5"/>
+      <rect x="132" y="130" width="22" height="14" rx="5"/>
+      <rect x="132" y="174" width="28" height="14" rx="5"/>
+      <rect x="132" y="218" width="28" height="14" rx="5"/>
+      <rect x="132" y="262" width="22" height="14" rx="5"/>
+      <rect x="132" y="306" width="16" height="14" rx="5"/>
+    </g>
+    <!-- 5x5 grid base cells -->
+    <g fill="#15284f" stroke="#2c4b7f" stroke-width="2">
+      <rect x="172" y="116" width="40" height="40" rx="8"/><rect x="216" y="116" width="40" height="40" rx="8"/><rect x="260" y="116" width="40" height="40" rx="8"/><rect x="304" y="116" width="40" height="40" rx="8"/><rect x="348" y="116" width="40" height="40" rx="8"/>
+      <rect x="172" y="160" width="40" height="40" rx="8"/><rect x="216" y="160" width="40" height="40" rx="8"/><rect x="260" y="160" width="40" height="40" rx="8"/><rect x="304" y="160" width="40" height="40" rx="8"/><rect x="348" y="160" width="40" height="40" rx="8"/>
+      <rect x="172" y="204" width="40" height="40" rx="8"/><rect x="216" y="204" width="40" height="40" rx="8"/><rect x="260" y="204" width="40" height="40" rx="8"/><rect x="304" y="204" width="40" height="40" rx="8"/><rect x="348" y="204" width="40" height="40" rx="8"/>
+      <rect x="172" y="248" width="40" height="40" rx="8"/><rect x="216" y="248" width="40" height="40" rx="8"/><rect x="260" y="248" width="40" height="40" rx="8"/><rect x="304" y="248" width="40" height="40" rx="8"/><rect x="348" y="248" width="40" height="40" rx="8"/>
+      <rect x="172" y="292" width="40" height="40" rx="8"/><rect x="216" y="292" width="40" height="40" rx="8"/><rect x="260" y="292" width="40" height="40" rx="8"/><rect x="304" y="292" width="40" height="40" rx="8"/><rect x="348" y="292" width="40" height="40" rx="8"/>
+    </g>
+    <!-- Glowing pixel mosaic heart -->
+    <g fill="url(#tileA)" stroke="#dffef9" stroke-opacity=".55" stroke-width="2">
+      <rect x="216" y="116" width="40" height="40" rx="8"/><rect x="304" y="116" width="40" height="40" rx="8"/>
+      <rect x="172" y="160" width="40" height="40" rx="8"/><rect x="216" y="160" width="40" height="40" rx="8"/><rect x="260" y="160" width="40" height="40" rx="8"/><rect x="304" y="160" width="40" height="40" rx="8"/><rect x="348" y="160" width="40" height="40" rx="8"/>
+      <rect x="172" y="204" width="40" height="40" rx="8"/><rect x="216" y="204" width="40" height="40" rx="8"/><rect x="260" y="204" width="40" height="40" rx="8"/><rect x="304" y="204" width="40" height="40" rx="8"/><rect x="348" y="204" width="40" height="40" rx="8"/>
+      <rect x="216" y="248" width="40" height="40" rx="8"/><rect x="260" y="248" width="40" height="40" rx="8"/><rect x="304" y="248" width="40" height="40" rx="8"/>
+      <rect x="260" y="292" width="40" height="40" rx="8"/>
+    </g>
+    <!-- Highlight center accent tile -->
+    <rect x="260" y="204" width="40" height="40" rx="8" fill="url(#tileB)" stroke="#fff7df" stroke-width="2"/>
+    <!-- Subtle X marks in empty corners -->
+    <g stroke="#85a6d6" stroke-width="3.2" stroke-linecap="round" opacity=".75">
+      <path d="M184 128l16 16m0-16-16 16"/>
+      <path d="M360 128l16 16m0-16-16 16"/>
+      <path d="M184 304l16 16m0-16-16 16"/>
+      <path d="M360 304l16 16m0-16-16 16"/>
+    </g>
+  </g>
+  <!-- Sparkles -->
+  <path fill="#fff0b8" d="m94 118 6 18 18 6-18 6-6 18-6-18-18-6 18-6ZM426 88l5 15 15 5-15 5-5 15-5-15-15-5 15-5Z"/>
+  <g fill="#c9fff9" opacity=".8">
+    <circle cx="64" cy="226" r="4"/><circle cx="448" cy="236" r="4"/><circle cx="152" cy="52" r="3"/><circle cx="386" cy="348" r="3.5"/>
+  </g>
+</svg>

@@ -1099,15 +1099,20 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'crown_grid:easy', 'crown_grid:medium', 'crown_grid:hard', 'crown_grid:expert',
     'crown_grid:double_easy', 'crown_grid:double_medium', 'crown_grid:double_hard',
     'charge_grid:easy', 'charge_grid:medium', 'charge_grid:hard',
-    'bridges:starter', 'bridges:challenge',
-    'slitherlink:starter', 'slitherlink:challenge',
-    'skyscrapers:starter', 'skyscrapers:challenge',
+    'bridges:starter', 'bridges:challenge', 'bridges:hard', 'bridges:expert',
+    'slitherlink:starter', 'slitherlink:challenge', 'slitherlink:hard', 'slitherlink:expert',
+    'skyscrapers:starter', 'skyscrapers:challenge', 'skyscrapers:hard',
+    'calcudoku:4', 'calcudoku:5', 'calcudoku:6', 'calcudoku:7',
     'eclipse_grid:4', 'eclipse_grid:6', 'eclipse_grid:8', 'eclipse_grid:10',
     'number_path:easy', 'number_path:medium', 'number_path:hard', 'number_path:expert',
     'akari:5', 'akari:7', 'akari:9',
+    'islands:5', 'islands:7', 'islands:9',
+    'tents:5', 'tents:7', 'tents:9',
     'aquarium:5', 'aquarium:7', 'aquarium:9', 'aquarium:11',
     'domino_weave:6', 'domino_weave:7', 'domino_weave:8',
     'domino_weave:9', 'domino_weave:10', 'domino_weave:11', 'domino_weave:12',
+    'minesweeper:6', 'minesweeper:9', 'minesweeper:12',
+    'pipes:4', 'pipes:6', 'pipes:8',
     'sudoku:mini',
     'shikaku:shapes_5', 'shikaku:shapes_7', 'shikaku:shapes_8',
     'shikaku:shapes_10', 'shikaku:shapes_12', 'shikaku:shapes_15',
@@ -1176,6 +1181,12 @@ describe('Logic Games Integration — score submission', () => {
       { game: 'domino_weave', mode: '10', value: 130 },
       { game: 'domino_weave', mode: '11', value: 155 },
       { game: 'domino_weave', mode: '12', value: 180 },
+      { game: 'minesweeper', mode: '6', value: 25 },
+      { game: 'minesweeper', mode: '9', value: 75 },
+      { game: 'minesweeper', mode: '12', value: 190 },
+      { game: 'pipes', mode: '4', value: 18 },
+      { game: 'pipes', mode: '6', value: 52 },
+      { game: 'pipes', mode: '8', value: 140 },
     ];
     for (const c of cases) {
       const res = await httpRequest({ method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, ...c } });
@@ -1184,16 +1195,72 @@ describe('Logic Games Integration — score submission', () => {
     }
   });
 
-  test.each(['bridges', 'slitherlink', 'skyscrapers'])('separates %s difficulties and checks their time bounds', async game => {
+  test.each(['islands', 'tents'])('separates %s board sizes and checks their time bounds', async game => {
     const submit = (mode: string, value: number) => httpRequest({
       method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game, mode, value },
     });
-    expect((await submit('starter', 20)).body).toMatchObject({ accepted: true });
-    expect((await submit('challenge', 90)).body).toMatchObject({ accepted: true });
+    expect((await submit('5', 18)).body).toMatchObject({ accepted: true });
+    expect((await submit('7', 54)).body).toMatchObject({ accepted: true });
+    expect((await submit('9', 120)).body).toMatchObject({ accepted: true });
+    expect((await submit('5', 25)).body).toMatchObject({ accepted: false, personal_best: 18 });
+    expect((await submit('5', 1)).status).toBe(400);
+    expect((await submit('7', 3)).status).toBe(400);
+    expect((await submit('9', 7)).status).toBe(400);
+    expect((await submit('9', 3601)).status).toBe(400);
+    expect((await submit('11', 90)).status).toBe(400);
+  });
+
+  test.each([
+    { game: 'bridges', modes: ['starter', 'challenge', 'hard', 'expert'], invalid: 'master' },
+    { game: 'slitherlink', modes: ['starter', 'challenge', 'hard', 'expert'], invalid: 'master' },
+    { game: 'skyscrapers', modes: ['starter', 'challenge', 'hard'], invalid: 'expert' },
+  ])('separates $game difficulties and checks their time bounds', async ({ game, modes, invalid }) => {
+    const submit = (mode: string, value: number) => httpRequest({
+      method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game, mode, value },
+    });
+    for (let i = 0; i < modes.length; i++) {
+      expect((await submit(modes[i], 20 + i * 30)).body).toMatchObject({ accepted: true });
+    }
     expect((await submit('starter', 30)).body).toMatchObject({ accepted: false, personal_best: 20 });
     expect((await submit('challenge', 1)).status).toBe(400);
+    expect((await submit('hard', 7)).status).toBe(400);
+    if (modes.includes('expert')) {
+      expect((await submit('expert', 11)).status).toBe(400);
+    }
     expect((await submit('starter', 3601)).status).toBe(400);
-    expect((await submit('expert', 120)).status).toBe(400);
+    expect((await submit(invalid, 120)).status).toBe(400);
+  });
+
+  test.each([
+    { game: 'minesweeper', modes: ['6', '9', '12'] },
+    { game: 'pipes', modes: ['4', '6', '8'] },
+  ])('separates $game sizes and checks their time bounds', async ({ game, modes }) => {
+    const submit = (mode: string, value: number) => httpRequest({
+      method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game, mode, value },
+    });
+    expect((await submit(modes[0], 20)).body).toMatchObject({ accepted: true });
+    expect((await submit(modes[1], 60)).body).toMatchObject({ accepted: true });
+    expect((await submit(modes[2], 120)).body).toMatchObject({ accepted: true });
+    expect((await submit(modes[0], 30)).body).toMatchObject({ accepted: false, personal_best: 20 });
+    expect((await submit(modes[0], 1)).status).toBe(400);
+    expect((await submit(modes[2], 5)).status).toBe(400);
+    expect((await submit(modes[2], 3601)).status).toBe(400);
+    expect((await submit('99', 60)).status).toBe(400);
+  });
+
+  test('separates calcudoku board sizes and checks their time bounds', async () => {
+    const submit = (mode: string, value: number) => httpRequest({
+      method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game: 'calcudoku', mode, value },
+    });
+    expect((await submit('4', 18)).body).toMatchObject({ accepted: true });
+    expect((await submit('5', 42)).body).toMatchObject({ accepted: true });
+    expect((await submit('6', 95)).body).toMatchObject({ accepted: true });
+    expect((await submit('7', 160)).body).toMatchObject({ accepted: true });
+    expect((await submit('4', 25)).body).toMatchObject({ accepted: false, personal_best: 18 });
+    expect((await submit('4', 1)).status).toBe(400);
+    expect((await submit('7', 9)).status).toBe(400);
+    expect((await submit('6', 3601)).status).toBe(400);
+    expect((await submit('8', 120)).status).toBe(400);
   });
 
   test('keeps Double Crown times separate from Classic for the same player and tier', async () => {

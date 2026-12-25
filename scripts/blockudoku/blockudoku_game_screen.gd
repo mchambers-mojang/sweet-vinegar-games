@@ -136,6 +136,18 @@ func _should_tick_timer() -> bool:
 	return logic != null and not logic.is_game_over
 
 
+func _handle_shortcut_undo() -> bool:
+	if _dragging or (board != null and board.is_clear_animating):
+		return false
+	return super._handle_shortcut_undo()
+
+
+func _handle_shortcut_redo() -> bool:
+	if _dragging or (board != null and board.is_clear_animating):
+		return false
+	return super._handle_shortcut_redo()
+
+
 func _get_resume_crash_params(saved_data: Dictionary) -> Dictionary:
 	return {"score": saved_data.get("score", 0)}
 

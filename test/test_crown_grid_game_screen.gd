@@ -157,6 +157,10 @@ class TestCrownGridScreen extends CrownGridGameScreen:
 		pass
 
 
+func after_each() -> void:
+	PuzzlePrefetchCache.clear()
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -637,3 +641,67 @@ func test_on_hint_records_and_replays_correctly() -> void:
 	for r in range(1, sz):
 		assert_eq(int(board.cell_states[r * sz + 0]), CrownGridLogic.CELL_EXCLUDED,
 				"Column-0 cell in row %d must be CELL_EXCLUDED after auto-mark replay" % r)
+
+
+func test_classic_hint_displays_reason_highlights_cells_and_survives_palette_switch() -> void:
+	var recorder := MockRecorder.new()
+	var screen := _mount_screen(recorder)
+	var gen := CrownGridGenerator.generate(CrownGridGenerator.TIER_EASY, 42)
+	screen._tier = CrownGridGenerator.TIER_EASY
+	screen._tier_size = int(gen["size"])
+	screen.logic.init_new_game(int(gen["size"]), gen["regions"], gen["solution"], false)
+	screen.begin_session({}, 42)
+
+	screen._on_hint()
+	var status := screen.get_node("%Status") as Label
+	assert_eq(screen.logic.hints_used, 1)
+	assert_false(status.text.is_empty())
+	assert_false(status.text.contains(" 0"), "Hint reason must use 1-based coordinates, got: %s" % status.text)
+	assert_false(status.text.contains("Vector2i"), "Hint reason must not expose raw Vector2i, got: %s" % status.text)
+	assert_false(screen.board.hint_cells.is_empty(), "Classic hint must highlight affected cells")
+
+	var expected_text := status.text
+	var palette := AppTheme.palette
+	var original_mode := palette.get_mode()
+	var original_index := palette.active_custom_palette_index
+	var secondary := Color(0.2, 1.3, 0.7)
+	var idx := palette.add_custom_palette("Crown hint test", Color("121024"), Color(1.2, 1.0, 0.3), secondary, Color.RED)
+	palette.active_custom_palette_index = idx
+	AppTheme.set_theme_mode("custom")
+	assert_eq(status.text, expected_text)
+	assert_eq(status.get_theme_color("font_color"), secondary.clamp())
+	palette.remove_custom_palette(idx)
+	palette.active_custom_palette_index = original_index
+	AppTheme.set_theme_mode(original_mode)
+
+	# Next move clears hint highlight and restores standard instructions.
+	screen._on_cell_tapped(Vector2i(0, 0))
+	assert_true(screen.board.hint_cells.is_empty())
+	assert_ne(status.text, expected_text)
+
+
+func test_double_crown_hint_reason_survives_palette_switch() -> void:
+	var recorder := MockRecorder.new()
+	var screen := _mount_screen(recorder)
+	var gen := DoubleCrownGenerator.generate(0, 42)
+	screen.logic.init_new_game(gen.size, gen.regions, gen.solution, true, CrownGridLogic.ASSISTANCE_FREE,
+			CrownGridLogic.RULE_DOUBLE)
+	screen.begin_session({}, 42)
+	screen._on_hint()
+	var status := screen.get_node("%Status") as Label
+	var expected_text := status.text
+	assert_false(expected_text.is_empty())
+	assert_false(screen.board.hint_cells.is_empty())
+
+	var palette := AppTheme.palette
+	var original_mode := palette.get_mode()
+	var original_index := palette.active_custom_palette_index
+	var secondary := Color(0.35, 1.25, 0.95)
+	var idx := palette.add_custom_palette("Double hint test", Color("121024"), Color(1.2, 1.0, 0.3), secondary, Color.RED)
+	palette.active_custom_palette_index = idx
+	AppTheme.set_theme_mode("custom")
+	assert_eq(status.text, expected_text)
+	assert_eq(status.get_theme_color("font_color"), secondary.clamp())
+	palette.remove_custom_palette(idx)
+	palette.active_custom_palette_index = original_index
+	AppTheme.set_theme_mode(original_mode)

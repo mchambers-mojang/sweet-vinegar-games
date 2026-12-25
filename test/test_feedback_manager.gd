@@ -6,6 +6,7 @@ const FeedbackManagerScript := preload("res://scripts/autoload/feedback_manager.
 
 var _fb: Node
 var _saved_sound_enabled: bool = false
+var _saved_sfx_volume: float = 1.0
 var _saved_haptic_enabled: bool = true
 var _vibrate_calls: Array[int] = []
 var _clock_msec: int = 0
@@ -13,7 +14,9 @@ var _clock_msec: int = 0
 
 func before_each() -> void:
 	_saved_sound_enabled = PlatformSettings.sound_enabled
+	_saved_sfx_volume = PlatformSettings.sfx_volume
 	_saved_haptic_enabled = PlatformSettings.haptic_enabled
+	PlatformSettings.sfx_volume = 1.0
 	_vibrate_calls.clear()
 	_clock_msec = 0
 
@@ -27,7 +30,9 @@ func before_each() -> void:
 
 func after_each() -> void:
 	PlatformSettings.sound_enabled = _saved_sound_enabled
+	PlatformSettings.sfx_volume = _saved_sfx_volume
 	PlatformSettings.haptic_enabled = _saved_haptic_enabled
+	FeedbackManager.apply_sfx_bus_volume()
 
 
 # ============================================================
@@ -147,16 +152,81 @@ func test_quiet_inputs_cannot_steal_milestones_and_equal_priority_steals_oldest(
 	assert_eq(_fb._players[1].stream, FeedbackManagerScript.SOUNDS[&"win"][0])
 
 
+func test_feedback_manager_does_not_run_per_frame_process() -> void:
+	assert_false(_fb.is_processing(), "FeedbackManager should not poll settings in _process")
+
+
 func test_muting_stops_an_active_celebration_without_later_notes() -> void:
 	PlatformSettings.sound_enabled = true
 	_fb.play_win()
+	assert_true(_fb._players[0].playing, "Win cue should start playing before mute")
 	PlatformSettings.sound_enabled = false
-	_fb._process(0.0)
+	PlatformSettings.settings_changed.emit()
 	for player in _fb._players:
 		assert_false(player.playing)
 	await get_tree().create_timer(0.15).timeout
 	for player in _fb._players:
 		assert_false(player.playing)
+
+
+func test_play_cue_while_muted_stops_any_active_voice() -> void:
+	PlatformSettings.sound_enabled = true
+	_fb.play_win()
+	assert_true(_fb._players[0].playing)
+	PlatformSettings.sound_enabled = false
+	_fb.play_select()
+	for player in _fb._players:
+		assert_false(player.playing, "Guarded playback should stop any still-playing voices when muted")
+
+
+func test_re_enabling_sound_after_mute_allows_cues_again() -> void:
+	PlatformSettings.sound_enabled = true
+	_fb.play_win()
+	PlatformSettings.sound_enabled = false
+	PlatformSettings.settings_changed.emit()
+	assert_false(_fb._players[0].playing)
+	PlatformSettings.sound_enabled = true
+	PlatformSettings.settings_changed.emit()
+	_clock_msec += 1000
+	_fb.play_place()
+	assert_true(_fb._players[0].playing)
+
+
+func test_sfx_volume_updates_sfx_bus_reactively_and_preserves_profile_levels() -> void:
+	var sfx_bus := AudioServer.get_bus_index(FeedbackManagerScript.SFX_BUS_NAME)
+	assert_gte(sfx_bus, 0, "SFX bus must exist")
+	assert_false(AudioServer.is_bus_mute(sfx_bus))
+	assert_almost_eq(AudioServer.get_bus_volume_db(sfx_bus), 0.0, 0.01)
+
+	PlatformSettings.sound_enabled = true
+	PlatformSettings.sfx_volume = 0.5
+	PlatformSettings.settings_changed.emit()
+	assert_false(AudioServer.is_bus_mute(sfx_bus))
+	assert_almost_eq(AudioServer.get_bus_volume_db(sfx_bus), linear_to_db(0.5), 0.01)
+
+	_fb.play_place()
+	assert_almost_eq(_fb._players[0].volume_db, float(FeedbackManagerScript.PROFILES[&"place"][0]), 0.001,
+			"Per-player cue mix must remain at PROFILES[cue][0] when SFX bus volume changes")
+
+	PlatformSettings.sfx_volume = 0.0
+	PlatformSettings.settings_changed.emit()
+	assert_true(AudioServer.is_bus_mute(sfx_bus), "Zero volume must mute the SFX bus")
+	assert_almost_eq(AudioServer.get_bus_volume_db(sfx_bus), FeedbackManagerScript.MUTED_VOLUME_DB, 0.01)
+
+	PlatformSettings.sfx_volume = 0.75
+	PlatformSettings.settings_changed.emit()
+	assert_false(AudioServer.is_bus_mute(sfx_bus), "Raising volume above zero must unmute the SFX bus")
+	assert_almost_eq(AudioServer.get_bus_volume_db(sfx_bus), linear_to_db(0.75), 0.01)
+
+
+func test_ready_applies_persisted_sfx_volume_to_sfx_bus() -> void:
+	var sfx_bus := AudioServer.get_bus_index(FeedbackManagerScript.SFX_BUS_NAME)
+	assert_gte(sfx_bus, 0)
+	PlatformSettings.sfx_volume = 0.25
+	var fresh := FeedbackManagerScript.new()
+	add_child_autofree(fresh)
+	assert_false(AudioServer.is_bus_mute(sfx_bus))
+	assert_almost_eq(AudioServer.get_bus_volume_db(sfx_bus), linear_to_db(0.25), 0.01)
 
 
 func test_dynamic_button_gets_one_cue_and_programmatic_toggle_is_silent() -> void:

@@ -3,8 +3,10 @@ extends Button
 ## One focus and tap target, including the miniature board on the resume card.
 const PLAY_ICON := preload("res://assets/icons/play.svg")
 const PREVIEW_SIZE := 336.0
+const BADGE_BG := Color("061326dc")
 
 var entry: GameEntry
+var in_progress: bool = false
 var _save: Dictionary
 var _preview: Panel
 
@@ -18,6 +20,14 @@ func _init(game: GameEntry, saved_data: Dictionary = {}) -> void:
 	var empty := StyleBoxEmpty.new()
 	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		add_theme_stylebox_override(state, empty)
+
+
+func set_in_progress(active: bool) -> void:
+	if not _save.is_empty() or in_progress == active:
+		return
+	in_progress = active
+	accessibility_name = entry.title + ", in progress" if active else entry.title
+	queue_redraw()
 
 
 func _ready() -> void:
@@ -86,6 +96,8 @@ func _draw() -> void:
 		_title(Vector2(margin, baseline), size.x - 2 * margin - 15, font_size)
 		var tip := Vector2(size.x - margin, baseline - font_size * 0.33)
 		draw_polyline([tip + Vector2(-5, -5), tip, tip + Vector2(-5, 5)], Color("ffffffcd"), 1.6, true)
+		if in_progress:
+			_draw_in_progress_badge()
 	else:
 		_draw_resume()
 	if has_focus():
@@ -117,6 +129,39 @@ func _title(at: Vector2, width: float, font_size: int) -> void:
 	draw_string(font, at, entry.title, HORIZONTAL_ALIGNMENT_LEFT, width, font_size, Color.WHITE)
 
 
+func _draw_in_progress_badge() -> void:
+	var font := get_theme_font("font")
+	var label_text := "Paused"
+	var font_size := 11 if size.x >= 210 else 10
+	var text_size := font.get_string_size(label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var dot_radius := 3.2 if size.x >= 210 else 2.8
+	var pad_x := 8.0
+	var pill_h := 22.0 if size.x >= 210 else 20.0
+	var pill_w := pad_x + dot_radius * 2.0 + 5.0 + text_size.x + pad_x
+	var inset := clampf(size.x * 0.055, 8.0, 12.0)
+	var bounds := Rect2(size.x - inset - pill_w, inset, pill_w, pill_h)
+
+	var dot_color := AppTheme.custom_color("text_secondary", entry.accent)
+	if ThemePalette.contrast_ratio(dot_color, BADGE_BG) < 4.5:
+		dot_color = Color("f6f9ff")
+
+	var pill := StyleBoxFlat.new()
+	pill.bg_color = BADGE_BG
+	pill.set_corner_radius_all(roundi(pill_h * 0.5))
+	pill.set_border_width_all(1)
+	pill.border_color = Color(dot_color, 0.72)
+	draw_style_box(pill, bounds)
+
+	var dot_center := Vector2(bounds.position.x + pad_x + dot_radius, bounds.get_center().y)
+	draw_circle(dot_center, dot_radius, dot_color, true, -1.0, true)
+
+	var ascent := font.get_ascent(font_size)
+	var descent := font.get_descent(font_size)
+	var baseline := bounds.get_center().y + (ascent - descent) * 0.5
+	var text_x := dot_center.x + dot_radius + 5.0
+	draw_string(font, Vector2(text_x, baseline), label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color("f6f9ff"))
+
+
 static func save_details(data: Dictionary, config: MenuConfig = null) -> String:
 	var w := int(data.get("size", data.get("width", 0)))
 	if data.has("current_grid"):
@@ -125,8 +170,8 @@ static func save_details(data: Dictionary, config: MenuConfig = null) -> String:
 	if w > 0 and config and not config.save_size_unit.is_empty():
 		details = "%d %s" % [w, config.save_size_unit]
 	if config and config.game_id in ["bridges", "slitherlink", "skyscrapers"] \
-			and DeductionPuzzle.in_range(data.get("tier"), 0, DeductionPuzzle.MODES.size() - 1):
-		details = DeductionPuzzle.MODES[int(data.tier)].capitalize()
+			and DeductionPuzzle.in_range(data.get("tier"), 0, config.leaderboard_modes.size() - 1):
+		details = DeductionPuzzle.mode_name(config.leaderboard_modes, int(data.tier))
 	if config and config.game_id == "crown_grid" and data.get("rule_set", 0) == CrownGridLogic.RULE_DOUBLE:
 		details = "Double " + details
 	if data.has("score"):

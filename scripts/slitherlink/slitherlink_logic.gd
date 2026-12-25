@@ -1,7 +1,7 @@
 class_name SlitherlinkLogic
 extends DeductionPuzzle
 
-const SIZES := [4, 5]
+const SIZES := [4, 5, 7, 9]
 const BLANK := -1
 const CROSS := -1
 const EMPTY := 0
@@ -18,6 +18,8 @@ var clues: Array[int] = []
 var edges: Array[Vector2i] = []
 var sides: Array[PackedInt32Array] = []
 var dots: Array[PackedInt32Array] = []
+var _cell_corners: Array[Array] = []
+var _edge_cells: Array[Vector2i] = []
 
 
 func _init(level: int) -> void:
@@ -35,17 +37,43 @@ func _init(level: int) -> void:
 				_add_edge(dot, dot + 1, cell - size, cell if y < size else -1)
 			if y < size:
 				_add_edge(dot, dot + size + 1, cell - 1 if x > 0 else -1, cell if x < size else -1)
+	_build_cell_corners()
 
 
 func _add_edge(a: int, b: int, first: int, second: int) -> void:
 	var index := edges.size()
 	edges.append(Vector2i(a, b))
+	_edge_cells.append(Vector2i(first, second))
 	dots[a].append(index)
 	dots[b].append(index)
 	if first >= 0:
 		sides[first].append(index)
 	if second >= 0:
 		sides[second].append(index)
+
+
+func _build_cell_corners() -> void:
+	var width := size + 1
+	for cell in size * size:
+		var x := cell % size
+		var y := cell / size
+		var tl := y * width + x
+		var corners: Array = []
+		var cell_edges := sides[cell]
+		for dot: int in [tl, tl + 1, tl + width, tl + width + 1]:
+			var in_edges := PackedInt32Array()
+			var far_edges := PackedInt32Array()
+			for e in cell_edges:
+				if edges[e].x == dot or edges[e].y == dot:
+					in_edges.append(e)
+				else:
+					far_edges.append(e)
+			var out_edges := PackedInt32Array()
+			for e in dots[dot]:
+				if e != in_edges[0] and e != in_edges[1]:
+					out_edges.append(e)
+			corners.append([in_edges[0], in_edges[1], far_edges[0], far_edges[1], out_edges])
+		_cell_corners.append(corners)
 
 
 func puzzle_data() -> Dictionary:
@@ -67,6 +95,14 @@ static func from_puzzle(data: Dictionary, level: int) -> SlitherlinkLogic:
 	return model if model.prove(512) else null
 
 
+func min_value() -> int:
+	return CROSS
+
+
+func max_value() -> int:
+	return LINE
+
+
 func can_set(index: int, value: int) -> bool:
 	return value >= CROSS and value <= LINE and super(index, value)
 
@@ -78,17 +114,170 @@ func solved() -> bool:
 	return not values.is_empty()
 
 
-func hint() -> Vector2i:
-	var missing := -1
+func hint_with_reason() -> Dictionary:
+	if solved():
+		return _make_hint(-1, 0, "")
+	# 1. Clear conflicting or incorrect lines first.
 	for i in values.size():
 		if values[i] == LINE and solution[i] == EMPTY:
-			return Vector2i(i, EMPTY)
-		if solution[i] == LINE:
-			if values[i] == CROSS:
-				return Vector2i(i, LINE)
-			if values[i] == EMPTY and missing == -1:
-				missing = i
-	return Vector2i(missing, LINE if missing >= 0 else EMPTY)
+			var adj := _edge_cells[i]
+			for c: int in [adj.x, adj.y]:
+				if c >= 0 and clue_check(c) == Check.CONFLICT:
+					return _make_hint(i, EMPTY, "Too many lines around clue %d. Clear this edge." % clues[c])
+			var pair := edges[i]
+			if dot_conflict(pair.x) or dot_conflict(pair.y):
+				return _make_hint(i, EMPTY, "A dot can have at most two lines. Clear this edge.")
+			return _make_hint(i, EMPTY, "This line isn't part of the loop. Clear it.")
+
+	# 2. Repair misplaced X marks blocking the loop.
+	for i in values.size():
+		if values[i] == CROSS and solution[i] == LINE:
+			var adj := _edge_cells[i]
+			for c: int in [adj.x, adj.y]:
+				if c >= 0 and clue_check(c) == Check.CONFLICT:
+					return _make_hint(i, LINE,
+							"Clue %d doesn't have enough open edges left. Replace this X with a line." % clues[c])
+			var pair := edges[i]
+			if dot_conflict(pair.x) or dot_conflict(pair.y):
+				return _make_hint(i, LINE, "This dead-end line must continue. Replace the X with a line.")
+			return _make_hint(i, LINE, "This X blocks the loop. Replace it with a line.")
+
+	# 3. Clue where remaining open edges equal remaining needed lines.
+	for cell in clues.size():
+		var clue := clues[cell]
+		if clue <= 0:
+			continue
+		var lines := 0
+		var open := 0
+		var target := -1
+		for e in sides[cell]:
+			if values[e] == LINE:
+				lines += 1
+			elif values[e] == EMPTY:
+				open += 1
+				if target < 0 and solution[e] == LINE:
+					target = e
+		var needed := clue - lines
+		if needed > 0 and needed == open and target >= 0:
+			if clue == 3 and lines == 0:
+				return _make_hint(target, LINE,
+						"Clue 3 has only 3 open edges left, so all of them must be lines.")
+			return _make_hint(target, LINE,
+					"Clue %d needs %d more line%s and has only %d open edge%s left." % [
+							clue, needed, "" if needed == 1 else "s", open, "" if open == 1 else "s"])
+
+	# 4. Dot with 1 line and 1 open edge must continue the loop.
+	for dot in dots.size():
+		var lines := 0
+		var open := 0
+		var target := -1
+		for e in dots[dot]:
+			if values[e] == LINE:
+				lines += 1
+			elif values[e] == EMPTY:
+				open += 1
+				target = e
+		if lines == 1 and open == 1 and target >= 0 and solution[target] == LINE:
+			return _make_hint(target, LINE,
+					"A line enters this dot with only one open exit, so the loop must continue here.")
+
+	# 5. Corner deductions for clue 3.
+	for cell in clues.size():
+		if clues[cell] != 3:
+			continue
+		for corner: Array in _cell_corners[cell]:
+			var out_lines := 0
+			var out_open := 0
+			for e: int in corner[4]:
+				if values[e] == LINE:
+					out_lines += 1
+				elif values[e] == EMPTY:
+					out_open += 1
+			if out_lines == 0 and out_open == 0:
+				for e: int in [corner[0], corner[1]]:
+					if values[e] == EMPTY and solution[e] == LINE:
+						return _make_hint(e, LINE,
+								"Clue 3 in a closed corner forces lines along its two corner edges.")
+			elif out_lines == 1:
+				for e: int in [corner[2], corner[3]]:
+					if values[e] == EMPTY and solution[e] == LINE:
+						return _make_hint(e, LINE,
+								"A line entering a corner of clue 3 forces lines on its two opposite edges.")
+
+	# 6. Clue 0 bans all surrounding edges.
+	for cell in clues.size():
+		if clues[cell] == 0:
+			for e in sides[cell]:
+				if values[e] == EMPTY and solution[e] == EMPTY:
+					return _make_hint(e, CROSS, "Clue 0 allows no lines around it, so mark this edge X.")
+
+	# 7. Satisfied clue bans its remaining open edges.
+	for cell in clues.size():
+		var clue := clues[cell]
+		if clue <= 0:
+			continue
+		var lines := 0
+		var target := -1
+		for e in sides[cell]:
+			if values[e] == LINE:
+				lines += 1
+			elif values[e] == EMPTY and target < 0 and solution[e] == EMPTY:
+				target = e
+		if lines == clue and target >= 0:
+			return _make_hint(target, CROSS,
+					"Clue %d already has all %d line%s, so mark this remaining edge X." % [
+							clue, lines, "" if lines == 1 else "s"])
+
+	# 8. Dot with 2 lines bans remaining edges; dead-end dot with 0 lines and 1 open edge bans it.
+	for dot in dots.size():
+		var lines := 0
+		var target := -1
+		for e in dots[dot]:
+			if values[e] == LINE:
+				lines += 1
+			elif values[e] == EMPTY and target < 0 and solution[e] == EMPTY:
+				target = e
+		if lines == 2 and target >= 0:
+			return _make_hint(target, CROSS, "This dot already has 2 lines, so mark its remaining edge X.")
+
+	for dot in dots.size():
+		var lines := 0
+		var open := 0
+		var target := -1
+		for e in dots[dot]:
+			if values[e] == LINE:
+				lines += 1
+			elif values[e] == EMPTY:
+				open += 1
+				if target < 0 and solution[e] == EMPTY:
+					target = e
+		if lines == 0 and open == 1 and target >= 0:
+			return _make_hint(target, CROSS,
+					"This dot has only one open edge left and can't form a loop — mark X.")
+
+	# 9. Corner deduction for clue 1.
+	for cell in clues.size():
+		if clues[cell] != 1:
+			continue
+		for corner: Array in _cell_corners[cell]:
+			var out_lines := 0
+			var out_open := 0
+			for e: int in corner[4]:
+				if values[e] == LINE:
+					out_lines += 1
+				elif values[e] == EMPTY:
+					out_open += 1
+			if out_lines == 0 and out_open == 0:
+				for e: int in [corner[0], corner[1]]:
+					if values[e] == EMPTY and solution[e] == EMPTY:
+						return _make_hint(e, CROSS,
+								"Clue 1 at a closed corner can't turn there, so mark this edge X.")
+
+	# 10. Fallback to a forced loop line.
+	for i in values.size():
+		if values[i] == EMPTY and solution[i] == LINE:
+			return _make_hint(i, LINE, "This edge is forced to satisfy the clues in one single loop.")
+	return _make_hint(-1, 0, "")
 
 
 func clue_check(cell: int) -> Check:
@@ -125,6 +314,18 @@ func progress() -> Vector2i:
 			if clue_check(cell) == Check.MET:
 				result.x += 1
 	return result
+
+
+func status_role() -> String:
+	if solved():
+		return ""
+	for dot in dots.size():
+		if dot_conflict(dot):
+			return "text_error"
+	for cell in clues.size():
+		if clue_check(cell) == Check.CONFLICT:
+			return "text_error"
+	return ""
 
 
 func status_text() -> String:
@@ -188,24 +389,32 @@ func prove(max_splits := 0) -> bool:
 
 
 func _deduce(state: Array[int]) -> int:
+	var cell_count := sides.size()
+	var total := cell_count + dots.size()
+	var resolved := PackedByteArray()
+	resolved.resize(total)
+	for cell in cell_count:
+		if clues[cell] == BLANK:
+			resolved[cell] = 1
 	var changed := true
 	var choice := _COMPLETE
 	while changed:
 		changed = false
 		choice = _COMPLETE
 		var fewest := 5
-		for i in sides.size() + dots.size():
-			var is_dot := i >= sides.size()
-			if not is_dot and clues[i] == BLANK:
+		for i in total:
+			if resolved[i]:
 				continue
-			var group := dots[i - sides.size()] if is_dot else sides[i]
+			var is_dot := i >= cell_count
+			var group := dots[i - cell_count] if is_dot else sides[i]
 			var lines := 0
 			var open := 0
 			var candidate := -1
 			for edge in group:
-				if state[edge] == LINE:
+				var v := state[edge]
+				if v == LINE:
 					lines += 1
-				elif state[edge] == EMPTY:
+				elif v == EMPTY:
 					open += 1
 					candidate = edge
 			# An unused dot can stay unused. With just one edge left it must.
@@ -215,16 +424,183 @@ func _deduce(state: Array[int]) -> int:
 			if needed < 0 or needed > open:
 				return _CONTRADICTION
 			if open == 0:
+				resolved[i] = 1
 				continue
 			if needed == 0 or (needed == open and not (is_dot and lines == 0)):
+				var fill_val := LINE if needed > 0 else CROSS
 				for edge in group:
 					if state[edge] == EMPTY:
-						state[edge] = LINE if needed > 0 else CROSS
+						state[edge] = fill_val
+				resolved[i] = 1
 				changed = true
 			elif open < fewest:
 				fewest = open
 				choice = candidate
+		if changed:
+			continue
+		var corner_result := _deduce_corners(state, resolved)
+		if corner_result < 0:
+			return _CONTRADICTION
+		if corner_result > 0:
+			changed = true
+			continue
+		var loop_result := _deduce_loops(state)
+		if loop_result < 0:
+			return _CONTRADICTION
+		if loop_result > 0:
+			changed = true
 	return choice
+
+
+# Sound corner-of-cell deductions for clues 1 and 3:
+# - No outside lines possible at a corner => both inner edges must be LINE (for 3) or CROSS (for 1).
+# - One outside line entering a corner => both opposite edges must be LINE (for 3), or CROSS (for 1 when no other outside edge is open).
+func _deduce_corners(state: Array[int], resolved: PackedByteArray) -> int:
+	var changed := false
+	for cell in clues.size():
+		if resolved[cell]:
+			continue
+		var clue := clues[cell]
+		if clue != 1 and clue != 3:
+			continue
+		for corner: Array in _cell_corners[cell]:
+			var out_edges: PackedInt32Array = corner[4]
+			var out_lines := 0
+			var out_open := 0
+			for e in out_edges:
+				var v := state[e]
+				if v == LINE:
+					out_lines += 1
+				elif v == EMPTY:
+					out_open += 1
+			var target_a := -1
+			var target_b := -1
+			var forced := EMPTY
+			if out_lines == 0 and out_open == 0:
+				target_a = corner[0]
+				target_b = corner[1]
+				forced = LINE if clue == 3 else CROSS
+			elif out_lines == 1 and clue == 3:
+				target_a = corner[2]
+				target_b = corner[3]
+				forced = LINE
+			elif out_lines == 1 and out_open == 0 and clue == 1:
+				target_a = corner[2]
+				target_b = corner[3]
+				forced = CROSS
+			if forced == EMPTY:
+				continue
+			if state[target_a] == -forced or state[target_b] == -forced:
+				return -1
+			if state[target_a] == EMPTY:
+				state[target_a] = forced
+				changed = true
+			if state[target_b] == EMPTY:
+				state[target_b] = forced
+				changed = true
+	return 1 if changed else 0
+
+
+# Detect premature closed cycles and eliminate open edges that would close a
+# cycle without forming a complete valid solution.
+func _deduce_loops(state: Array[int]) -> int:
+	var total_lines := state.count(LINE)
+	if total_lines < 3:
+		return 0
+	var dot_deg := PackedInt32Array()
+	dot_deg.resize(dots.size())
+	for e in edges.size():
+		if state[e] == LINE:
+			var pair := edges[e]
+			dot_deg[pair.x] += 1
+			dot_deg[pair.y] += 1
+	var visited_edge := PackedByteArray()
+	visited_edge.resize(edges.size())
+	var other_end := PackedInt32Array()
+	other_end.resize(dots.size())
+	other_end.fill(-1)
+	var chain_len := PackedInt32Array()
+	chain_len.resize(dots.size())
+	# Walk open chains starting from degree-1 dots.
+	for start in dots.size():
+		if dot_deg[start] != 1 or other_end[start] >= 0:
+			continue
+		var prev_edge := -1
+		var cur := start
+		var length := 0
+		while true:
+			var next_edge := -1
+			for e in dots[cur]:
+				if e != prev_edge and state[e] == LINE:
+					next_edge = e
+					break
+			if next_edge < 0:
+				break
+			visited_edge[next_edge] = 1
+			prev_edge = next_edge
+			var pair := edges[next_edge]
+			cur = pair.y if pair.x == cur else pair.x
+			length += 1
+		other_end[start] = cur
+		other_end[cur] = start
+		chain_len[start] = length
+		chain_len[cur] = length
+	# Any unvisited LINE edge belongs to a closed cycle.
+	for e in edges.size():
+		if state[e] != LINE or visited_edge[e]:
+			continue
+		var pair := edges[e]
+		var cur := pair.y
+		var prev_edge := e
+		var length := 1
+		visited_edge[e] = 1
+		while cur != pair.x:
+			var next_edge := -1
+			for ne in dots[cur]:
+				if ne != prev_edge and state[ne] == LINE:
+					next_edge = ne
+					break
+			if next_edge < 0:
+				break
+			visited_edge[next_edge] = 1
+			prev_edge = next_edge
+			var np := edges[next_edge]
+			cur = np.y if np.x == cur else np.x
+			length += 1
+		if length < total_lines:
+			return -1
+		var changed := false
+		for i in state.size():
+			if state[i] == EMPTY:
+				state[i] = CROSS
+				changed = true
+		return 1 if changed else 0
+	# Check if any EMPTY edge connects the two endpoints of the same chain.
+	var changed := false
+	for e in edges.size():
+		if state[e] != EMPTY:
+			continue
+		var pair := edges[e]
+		if other_end[pair.x] != pair.y:
+			continue
+		if chain_len[pair.x] < total_lines or not _closing_edge_satisfies_all_clues(state, e):
+			state[e] = CROSS
+			changed = true
+	return 1 if changed else 0
+
+
+func _closing_edge_satisfies_all_clues(state: Array[int], closing_edge: int) -> bool:
+	var touched := _edge_cells[closing_edge]
+	for cell in clues.size():
+		if clues[cell] == BLANK:
+			continue
+		var count := 1 if (cell == touched.x or cell == touched.y) else 0
+		for e in sides[cell]:
+			if state[e] == LINE:
+				count += 1
+		if count != clues[cell]:
+			return false
+	return true
 
 
 # At a complete fixed point all used dots have degree two. Walk one cycle

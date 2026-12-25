@@ -71,6 +71,7 @@ var _save_adapter: GameSaveAdapter = null
 ## auto-resume from overwriting an explicit (failed) launch state.
 ## Typically set in _setup_game() when generation fails.
 var _suppress_auto_resume: bool = false
+var _last_displayed_second: int = -1
 
 @onready var timer_label: Label = get_node_or_null("%TimerLabel") as Label
 
@@ -201,6 +202,13 @@ func _get_difficulty() -> int:
 
 # --- Lifecycle ---
 
+func _enter_tree() -> void:
+	if is_instance_valid(PlatformSettings) and not PlatformSettings.settings_changed.is_connected(_sync_timer_visibility):
+		PlatformSettings.settings_changed.connect(_sync_timer_visibility)
+	if is_node_ready():
+		_sync_timer_visibility()
+
+
 func _ready() -> void:
 	# Cache the save adapter (null for games not yet using the adapter contract)
 	_save_adapter = _get_save_adapter()
@@ -220,6 +228,9 @@ func _ready() -> void:
 	# Theme
 	AppTheme.bind_theme_changed(self, _apply_game_theme)
 
+	# Timer visibility (updated reactively on settings_changed / tree re-entry)
+	_sync_timer_visibility()
+
 	# Let subclass do its own setup
 	_on_game_screen_ready()
 
@@ -229,17 +240,185 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_crash.unregister_state_provider(_get_crash_state)
+	if is_instance_valid(PlatformSettings) and PlatformSettings.settings_changed.is_connected(_sync_timer_visibility):
+		PlatformSettings.settings_changed.disconnect(_sync_timer_visibility)
 
 
 func _process(delta: float) -> void:
 	if _should_tick_timer():
 		elapsed_time += delta
-		if timer_label:
-			if PlatformSettings.show_timer:
-				timer_label.text = TimeFormat.format_time(elapsed_time)
-				timer_label.visible = true
-			else:
-				timer_label.visible = false
+		_update_timer_display()
+
+
+# --- Keyboard shortcuts ---
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not event.pressed:
+		return
+	if not _can_handle_shortcuts():
+		return
+
+	var key := event as InputEventKey
+	var handled := false
+	if _is_redo_shortcut(key):
+		if not _is_shortcut_paused():
+			handled = _handle_shortcut_redo()
+	elif _is_undo_shortcut(key):
+		if not _is_shortcut_paused():
+			handled = _handle_shortcut_undo()
+	elif not key.echo and _has_no_modifiers(key):
+		var code := _effective_keycode(key)
+		if code == KEY_P or code == KEY_ESCAPE:
+			handled = _handle_shortcut_pause()
+		elif code == KEY_H:
+			if not _is_shortcut_paused():
+				handled = _handle_shortcut_hint()
+
+	if handled:
+		_mark_input_handled()
+
+
+## Return true while gameplay is paused (blocks Undo/Redo/Hint shortcuts
+## while still allowing Pause/Resume).
+func _is_shortcut_paused() -> bool:
+	return _is_initialized() and not _is_completed() and not _should_tick_timer()
+
+
+## Virtual shortcut hooks. Return true if the shortcut was handled.
+func _handle_shortcut_undo() -> bool:
+	if _is_shortcut_paused():
+		return false
+	return _trigger_shortcut_button("%UndoButton")
+
+
+func _handle_shortcut_redo() -> bool:
+	if _is_shortcut_paused():
+		return false
+	return _trigger_shortcut_button("%RedoButton")
+
+
+func _handle_shortcut_pause() -> bool:
+	return _trigger_shortcut_button("%PauseButton")
+
+
+func _handle_shortcut_hint() -> bool:
+	if _is_shortcut_paused():
+		return false
+	return _trigger_shortcut_button("%HintButton")
+
+
+func _can_handle_shortcuts() -> bool:
+	if is_inside_tree():
+		if not is_visible_in_tree():
+			return false
+	elif not visible:
+		return false
+	if not _is_initialized() or _is_completed():
+		return false
+	if _has_visible_modal() or _has_text_input_focus():
+		return false
+	return true
+
+
+func _has_visible_modal() -> bool:
+	return _has_visible_window_descendant(self)
+
+
+func _has_visible_window_descendant(root: Node) -> bool:
+	for child in root.get_children(true):
+		if child is Window:
+			var win := child as Window
+			if win.visible and not win.is_queued_for_deletion():
+				return true
+		if _has_visible_window_descendant(child):
+			return true
+	return false
+
+
+func _has_text_input_focus() -> bool:
+	var vp := get_viewport()
+	if vp == null:
+		return false
+	var focused := vp.gui_get_focus_owner()
+	return focused is LineEdit or focused is TextEdit
+
+
+func _trigger_shortcut_button(node_path: NodePath) -> bool:
+	var btn := get_node_or_null(node_path) as BaseButton
+	if btn == null or btn.disabled or not _is_control_visible(btn):
+		return false
+	btn.pressed.emit()
+	return true
+
+
+func _is_control_visible(ctrl: Control) -> bool:
+	if ctrl == null:
+		return false
+	if ctrl.is_inside_tree():
+		return ctrl.is_visible_in_tree()
+	var cur: Node = ctrl
+	while cur != null:
+		if cur is CanvasItem and not (cur as CanvasItem).visible:
+			return false
+		if cur == self:
+			break
+		cur = cur.get_parent()
+	return true
+
+
+func _effective_keycode(key: InputEventKey) -> Key:
+	return key.keycode if key.keycode != KEY_NONE else key.physical_keycode
+
+
+func _has_cmd_or_ctrl(key: InputEventKey) -> bool:
+	return key.ctrl_pressed or key.meta_pressed or key.command_or_control_autoremap
+
+
+func _has_no_modifiers(key: InputEventKey) -> bool:
+	return not _has_cmd_or_ctrl(key) and not key.alt_pressed and not key.shift_pressed
+
+
+func _is_redo_shortcut(key: InputEventKey) -> bool:
+	if key.is_action_pressed("ui_redo", true, true):
+		return true
+	if not _has_cmd_or_ctrl(key) or key.alt_pressed:
+		return false
+	var code := _effective_keycode(key)
+	return (code == KEY_Y and not key.shift_pressed) \
+			or (code == KEY_Z and key.shift_pressed)
+
+
+func _is_undo_shortcut(key: InputEventKey) -> bool:
+	if key.is_action_pressed("ui_undo", true, true):
+		return true
+	if not _has_cmd_or_ctrl(key) or key.alt_pressed or key.shift_pressed:
+		return false
+	return _effective_keycode(key) == KEY_Z
+
+
+func _mark_input_handled() -> void:
+	var vp := get_viewport()
+	if vp != null:
+		vp.set_input_as_handled()
+
+
+func _sync_timer_visibility() -> void:
+	if timer_label == null:
+		return
+	var show_timer := PlatformSettings.show_timer
+	timer_label.visible = show_timer
+	if show_timer:
+		_update_timer_display(true)
+
+
+func _update_timer_display(force: bool = false) -> void:
+	if timer_label == null or not PlatformSettings.show_timer:
+		return
+	var whole_second := int(maxf(0.0, elapsed_time))
+	if not force and whole_second == _last_displayed_second:
+		return
+	_last_displayed_second = whole_second
+	timer_label.text = TimeFormat.format_time(elapsed_time)
 
 
 # --- Session ceremony ---
@@ -276,6 +455,7 @@ func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
 	if not _is_initialized():
 		push_error("GameScreen: %s setup failed to initialize game state" % game_id)
 		return
+	_update_timer_display(true)
 
 	if not is_resuming or not _recorder.is_recording(replay_id):
 		replay_id = _recorder.start_session(

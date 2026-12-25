@@ -91,3 +91,50 @@ func test_generated_boards_are_connected_unique_and_playable() -> void:
 				if level < logic.levels[tank]:
 					logic.tap(logic.tanks.find(tank, level * n))
 			assert_true(logic.is_completed)
+
+
+func test_hint_fixes_overfilled_tanks_first_explains_deductions_and_roundtrips() -> void:
+	var logic := _bent_tank()
+	# Overfill Tank 1 to row 0 (solution is [0, 1]).
+	logic.tap(1)
+	assert_eq(logic.levels[1], 0)
+	var hinted := logic.use_hint()
+	assert_eq(hinted, 1, "Over-filled tank must be fixed before filling other tanks")
+	assert_eq(logic.levels[1], 1)
+	assert_eq(logic.hints_used, 1)
+	assert_false(logic.last_hint_reason.is_empty())
+	assert_eq(logic.undo(), 1)
+	assert_eq(logic.levels[1], 0)
+	assert_eq(logic.redo(), 1)
+	assert_eq(logic.levels[1], 1)
+
+	# Next hint fills Tank 0 to row 0 and completes the board.
+	hinted = logic.use_hint()
+	assert_eq(hinted, 0)
+	assert_true(logic.is_completed)
+	assert_eq(logic.hints_used, 2)
+	assert_string_contains(logic.last_hint_reason, "Row 1")
+	assert_eq(logic.use_hint(), -1, "Completed board must not apply further hints")
+
+	# Serialize/setup preserves hints_used and defaults missing legacy field to 0.
+	var saved := logic.serialize()
+	assert_eq(saved["hints_used"], 2)
+	var restored := AquariumLogic.new()
+	restored.setup(saved)
+	assert_eq(restored.hints_used, 2)
+	saved.erase("hints_used")
+	restored.setup(saved)
+	assert_eq(restored.hints_used, 0)
+
+
+func test_repeated_hints_solve_generated_aquarium_board() -> void:
+	var logic := AquariumLogic.new()
+	logic.setup(AquariumGenerator.generate(5, 42))
+	var steps := 0
+	while not logic.is_completed and steps < 20:
+		var tank := logic.use_hint()
+		assert_gte(tank, 0)
+		assert_false(logic.last_hint_reason.is_empty())
+		steps += 1
+	assert_true(logic.is_completed)
+	assert_eq(logic.hints_used, steps)

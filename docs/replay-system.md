@@ -72,15 +72,21 @@ The active (in-progress) replay is snapshotted to `user://active_replay.json` fo
 | Aquarium     | `scripts/aquarium/aquarium_replay_adapter.gd`         |
 | Blockudoku   | `scripts/blockudoku/blockudoku_replay_adapter.gd`     |
 | Bridges      | `scripts/bridges/bridges_replay_adapter.gd`           |
+| Calcudoku    | `scripts/calcudoku/calcudoku_replay_adapter.gd`       |
 | Charge Grid  | `scripts/charge_grid/charge_grid_replay_adapter.gd`   |
 | Crown Grid   | `scripts/crown_grid/crown_grid_replay_adapter.gd`     |
 | Domino Weave | `scripts/domino_weave/domino_weave_replay_adapter.gd` |
 | Eclipse Grid | `scripts/eclipse_grid/eclipse_grid_replay_adapter.gd` |
+| Islands      | `scripts/islands/islands_replay_adapter.gd`           |
+| Minesweeper  | `scripts/minesweeper/minesweeper_replay_adapter.gd`   |
+| Nonograms    | `scripts/nonograms/nonograms_replay_adapter.gd`       |
 | Number Path  | `scripts/number_path/number_path_replay_adapter.gd`   |
+| Pipes        | `scripts/pipes/pipes_replay_adapter.gd`               |
 | Shikaku      | `scripts/shikaku/shikaku_replay_adapter.gd`           |
 | Skyscrapers  | `scripts/skyscrapers/skyscrapers_replay_adapter.gd`   |
 | Slitherlink  | `scripts/slitherlink/slitherlink_replay_adapter.gd`   |
 | Sudoku       | `scripts/sudoku/sudoku_replay_adapter.gd`             |
+| Tents & Trees | `scripts/tents/tents_replay_adapter.gd`              |
 
 The adapter interface:
 

@@ -25,7 +25,6 @@ func before_each() -> void:
 	collector._replay_hooks = [] as Array[Callable]
 	collector._log_file_path = ""
 	collector._last_log_size = 0
-	collector._error_check_timer = 0.0
 	collector._latest_report_path = ""
 	collector._latest_report_text = ""
 
@@ -164,3 +163,58 @@ func test_capture_error_stack_trace_in_extra() -> void:
 	collector.capture_error("err", "line 42 in foo.gd")
 	var text: String = collector.get_latest_report_text()
 	assert_true(text.contains("stack_trace"), "Stack trace should appear in report")
+
+
+# --- Log monitor timer (no per-frame _process polling) ---
+
+func test_log_monitor_uses_timer_instead_of_process() -> void:
+	assert_false(collector.is_processing(), "CrashCollector should not run a per-frame _process loop")
+	assert_not_null(collector._log_poll_timer)
+	assert_true(collector._log_poll_timer is Timer)
+	assert_almost_eq(collector._log_poll_timer.wait_time, CollectorScript.ERROR_CHECK_INTERVAL, 0.001)
+	assert_true(collector._log_poll_timer.is_stopped(), "Timer should stay stopped when no log file path is set")
+
+	var fake_log := TEST_REPORT_DIR.path_join("fake_godot.log")
+	collector._log_file_path = fake_log
+	assert_false(collector._log_poll_timer.is_stopped(), "Timer should start when a log file path is configured")
+
+	collector._log_file_path = ""
+	assert_true(collector._log_poll_timer.is_stopped(), "Timer should stop when log file path is cleared")
+
+
+func test_log_monitor_captures_new_error_lines_once() -> void:
+	DirAccess.make_dir_recursive_absolute(TEST_REPORT_DIR)
+	var log_path := TEST_REPORT_DIR.path_join("monitor_test.log")
+	var f := FileAccess.open(log_path, FileAccess.WRITE)
+	f.store_string("Godot Engine startup\n")
+	f.close()
+
+	collector._log_file_path = log_path
+	var read_init := FileAccess.open(log_path, FileAccess.READ)
+	collector._last_log_size = read_init.get_length()
+	read_init.close()
+
+	# Appending ordinary output must not create a crash report.
+	var append_ok := FileAccess.open(log_path, FileAccess.READ_WRITE)
+	append_ok.seek_end()
+	append_ok.store_string("Normal informational line\n")
+	append_ok.close()
+	collector._log_poll_timer.timeout.emit()
+	assert_eq(collector.get_latest_report_path(), "", "Non-error log lines must not trigger a report")
+
+	# Appending a script error must capture exactly one report.
+	var append_err := FileAccess.open(log_path, FileAccess.READ_WRITE)
+	append_err.seek_end()
+	append_err.store_string("SCRIPT ERROR: Test failure on line 9\n")
+	append_err.close()
+	collector._log_poll_timer.timeout.emit()
+
+	var first_report_path: String = collector.get_latest_report_path()
+	assert_ne(first_report_path, "", "Appended SCRIPT ERROR line must produce a crash report")
+	var text: String = collector.get_latest_report_text()
+	assert_true(text.contains("SCRIPT ERROR: Test failure on line 9"))
+	assert_true(text.contains("log_monitor"))
+
+	# Re-firing timeout without new log bytes must not duplicate the report.
+	collector._log_poll_timer.timeout.emit()
+	assert_eq(collector.get_latest_report_path(), first_report_path)

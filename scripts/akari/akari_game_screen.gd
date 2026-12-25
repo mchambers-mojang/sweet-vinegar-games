@@ -57,8 +57,19 @@ func launch(params: LaunchParams) -> void:
 
 func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
 	var n := grid_size if grid_size in AkariPuzzle.SIZES else 5
-	_generation_seed = forced_seed if forced_seed >= 0 else _create_session_seed()
+	logic = null
+	_refresh_controls()
+	if forced_seed < 0:
+		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), n))
+		if not cached.is_empty() and cached.get("result") is AkariPuzzle:
+			_generation_seed = int(cached["seed"])
+			_on_generated(cached["result"] as AkariPuzzle)
+			return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+	_generation_seed = forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	var puzzle_seed := _generation_seed
 	_generator.animate_label(self, status)
 	_generator.start(
@@ -163,7 +174,9 @@ func _after_move(index: int, event_type: String) -> void:
 		return
 	if event_type == "hint_applied":
 		_sound.play_cue(&"hint")
-		var message := "Hint: removed an incorrect bulb." if value == AkariLogic.EMPTY else "Hint: placed a bulb."
+		var message := logic.last_hint_reason
+		if message.is_empty():
+			message = "Hint: removed an incorrect bulb." if value == AkariLogic.EMPTY else "Hint: placed a bulb."
 		%Layout.set_status(message, "text_secondary")
 		_haptic.vibrate_medium()
 	elif logic.conflicts[index]:
@@ -243,7 +256,18 @@ func _handle_win() -> void:
 			"elapsed_time": elapsed_time, "hints_used": logic.hints_used})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, AkariBoard.SUN, grid.size.x * 0.65)
+	_warm_next_puzzle(n)
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
+
+
+func _warm_next_puzzle(n: int) -> void:
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), n),
+		next_seed,
+		func(cancelled: Callable) -> AkariPuzzle:
+			return AkariGenerator.generate(n, next_seed, cancelled)
+	)
 
 
 func _show_win_dialog() -> void:

@@ -15,6 +15,13 @@ extends Control
 
 const VisualMetrics := preload("res://tools/visual_verify/visual_metrics.gd")
 const NUMBER_PATH_SCENE := preload("res://scenes/number_path_game.tscn")
+const MICRO_TUTORIAL_SCENE := preload("res://scenes/components/micro_tutorial.tscn")
+const NONOGRAMS_SCENE := preload("res://scenes/nonograms_game.tscn")
+const MINESWEEPER_SCENE := preload("res://scenes/minesweeper_game.tscn")
+const PIPES_SCENE := preload("res://scenes/pipes_game.tscn")
+const ISLANDS_SCENE := preload("res://scenes/islands_game.tscn")
+const TENTS_SCENE := preload("res://scenes/tents_game.tscn")
+const CALCUDOKU_SCENE := preload("res://scenes/calcudoku_game.tscn")
 const SETTINGS_PATH := "user://settings.cfg"
 
 var _settings_existed: bool = false
@@ -22,6 +29,7 @@ var _settings_backup: PackedByteArray = PackedByteArray()
 var _custom_palettes_backup: Array = []
 var _active_custom_backup: int = -1
 var _mode_backup: String = "neon"
+var _low_processor_mode_backup: bool = false
 
 
 func _ready() -> void:
@@ -30,6 +38,7 @@ func _ready() -> void:
 
 
 func _backup_user_state() -> void:
+	_low_processor_mode_backup = OS.low_processor_usage_mode
 	_mode_backup = AppTheme.palette.get_mode()
 	_custom_palettes_backup = AppTheme.palette.custom_palettes.duplicate(true)
 	_active_custom_backup = AppTheme.palette.active_custom_palette_index
@@ -39,6 +48,7 @@ func _backup_user_state() -> void:
 
 
 func _restore_user_state() -> void:
+	OS.low_processor_usage_mode = _low_processor_mode_backup
 	AppTheme.palette.custom_palettes = _custom_palettes_backup.duplicate(true)
 	AppTheme.palette.active_custom_palette_index = _active_custom_backup
 	AppTheme.palette.set_mode(_mode_backup)
@@ -110,6 +120,9 @@ func _run() -> void:
 		get_tree().quit(2)
 		return
 
+	# Ensure every settle frame renders even when project low_processor_mode is enabled.
+	OS.low_processor_usage_mode = false
+
 	# Disable drag visual noise and timers during deterministic capture
 	PlatformSettings.show_timer = true
 
@@ -169,6 +182,17 @@ func _apply_theme_for_capture(theme_name: String) -> void:
 		)
 		AppTheme.palette.active_custom_palette_index = idx
 		AppTheme.set_theme_mode("custom")
+	elif theme_name == "custom_light":
+		# Deterministic light-background custom palette (navy/purple/crimson on crisp paper)
+		var idx := AppTheme.palette.add_custom_palette(
+			"VerifyLight",
+			Color(0.96, 0.97, 0.99),
+			Color(0.07, 0.16, 0.45),
+			Color(0.42, 0.10, 0.56),
+			Color(0.72, 0.06, 0.18)
+		)
+		AppTheme.palette.active_custom_palette_index = idx
+		AppTheme.set_theme_mode("custom")
 	else:
 		AppTheme.set_theme_mode(theme_name)
 
@@ -195,6 +219,34 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		var setup := _setup_number_path_scenario(container, opts)
 		meta = setup["meta"]
 		rois = setup["rois"]
+	elif str(opts["scenario"]) == "micro_tutorial":
+		var setup := _setup_micro_tutorial_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
+	elif str(opts["scenario"]) == "nonograms":
+		var setup := _setup_nonograms_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
+	elif str(opts["scenario"]) == "minesweeper":
+		var setup := _setup_minesweeper_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
+	elif str(opts["scenario"]) == "pipes":
+		var setup := _setup_pipes_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
+	elif str(opts["scenario"]) == "islands":
+		var setup := _setup_islands_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
+	elif str(opts["scenario"]) == "tents":
+		var setup := _setup_tents_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
+	elif str(opts["scenario"]) == "calcudoku":
+		var setup := _setup_calcudoku_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
 	else:
 		push_error("VisualVerify: unknown scenario '%s'" % str(opts["scenario"]))
 
@@ -217,6 +269,85 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 			"w": cs * board_node.grid_width,
 			"h": cs * board_node.grid_height,
 			"cell_size": cs,
+		}
+	elif str(opts["scenario"]) == "nonograms" and meta.has("_board_ref"):
+		var board_node: NonogramsBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		rois = _collect_nonograms_rois(board_node)
+		var gpos := board_node.get_global_transform_with_canvas().origin
+		var grid := board_node.grid_rect()
+		meta["board_rect"] = {
+			"x": gpos.x + grid.position.x,
+			"y": gpos.y + grid.position.y,
+			"w": grid.size.x,
+			"h": grid.size.y,
+			"cell_size": board_node.get_cell_size(),
+		}
+	elif str(opts["scenario"]) == "minesweeper" and meta.has("_board_ref"):
+		var board_node: MinesweeperBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		rois = _collect_minesweeper_rois(board_node)
+		var gpos := board_node.get_global_transform_with_canvas().origin
+		var grid := board_node.grid_rect()
+		meta["board_rect"] = {
+			"x": gpos.x + grid.position.x,
+			"y": gpos.y + grid.position.y,
+			"w": grid.size.x,
+			"h": grid.size.y,
+			"cell_size": grid.size.x / board_node.logic.puzzle.size,
+		}
+	elif str(opts["scenario"]) == "pipes" and meta.has("_board_ref"):
+		var board_node: PipesBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		rois = _collect_pipes_rois(board_node)
+		var gpos := board_node.get_global_transform_with_canvas().origin
+		var grid := board_node.grid_rect()
+		meta["board_rect"] = {
+			"x": gpos.x + grid.position.x,
+			"y": gpos.y + grid.position.y,
+			"w": grid.size.x,
+			"h": grid.size.y,
+			"cell_size": grid.size.x / board_node.logic.puzzle.size,
+		}
+	elif str(opts["scenario"]) == "islands" and meta.has("_board_ref"):
+		var board_node: IslandsBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		rois = _collect_islands_rois(board_node)
+		var grid := board_node.grid_rect()
+		var gpos := board_node.get_global_transform_with_canvas().origin
+		meta["board_rect"] = {
+			"x": gpos.x + grid.position.x,
+			"y": gpos.y + grid.position.y,
+			"w": grid.size.x,
+			"h": grid.size.y,
+			"cell_size": grid.size.x / board_node.logic.puzzle.size,
+		}
+	elif str(opts["scenario"]) == "tents" and meta.has("_board_ref"):
+		var board_node: TentsBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		rois = _collect_tents_rois(board_node)
+		var grid := board_node.grid_rect()
+		var gpos := board_node.get_global_transform_with_canvas().origin
+		meta["board_rect"] = {
+			"x": gpos.x + grid.position.x,
+			"y": gpos.y + grid.position.y,
+			"w": grid.size.x,
+			"h": grid.size.y,
+			"cell_size": grid.size.x / board_node.logic.puzzle.size,
+		}
+	elif str(opts["scenario"]) == "calcudoku" and meta.has("_board_ref"):
+		var board_node: CalcudokuBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		rois = _collect_calcudoku_rois(board_node)
+		var xform := board_node.get_global_transform_with_canvas()
+		var rect := board_node.grid_rect()
+		var tl := xform * rect.position
+		meta["board_rect"] = {
+			"x": tl.x,
+			"y": tl.y,
+			"w": rect.size.x,
+			"h": rect.size.y,
+			"cell_size": rect.size.x / float(board_node.logic.grid_size),
 		}
 
 	var img := get_viewport().get_texture().get_image()
@@ -252,6 +383,10 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 
 	# Analyze all ROIs
 	var thresholds := {"min_contrast": float(opts["min_contrast"])}
+	if str(opts["scenario"]) in ["nonograms", "minesweeper", "pipes", "calcudoku"]:
+		thresholds["min_badge_cell_contrast"] = 1.0
+	elif str(opts["scenario"]) in ["islands", "tents"]:
+		thresholds["min_badge_cell_contrast"] = 0.0
 	var roi_reports: Array = []
 	var min_contrast := 999.0
 	var max_washout := 0.0
@@ -473,6 +608,510 @@ func _collect_number_path_rois(board: NumberPathBoard) -> Array:
 			"cx": snappedf(screen_center.x, 0.01),
 			"cy": snappedf(screen_center.y, 0.01),
 			"radius": snappedf(radius, 0.01),
+		})
+	return rois
+
+
+func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var preset := str(opts["preset"]).to_lower()
+	var game_id := "slitherlink"
+	var show_complete := false
+	var advance_steps := 0
+	for gid in MicroTutorial.SUPPORTED_GAMES:
+		if preset.begins_with(gid):
+			game_id = gid
+			break
+	if preset.ends_with("_complete"):
+		show_complete = true
+	elif preset.ends_with("_step2"):
+		advance_steps = 1
+
+	var tutorial := MICRO_TUTORIAL_SCENE.instantiate() as MicroTutorial
+	tutorial.mark_seen_on_close = false
+	tutorial.reduce_motion = true
+	container.add_child(tutorial)
+	tutorial.setup(game_id)
+
+	var steps_to_run := tutorial.steps.size() if show_complete else advance_steps
+	for i in steps_to_run:
+		var step: Dictionary = tutorial.steps[i]
+		match game_id:
+			"slitherlink":
+				tutorial.active_board.move_requested.emit(int(step["edge"]), SlitherlinkLogic.LINE)
+			"charge_grid":
+				tutorial.active_board.move_requested.emit(int(step["source"]), int(step["target"]))
+			"domino_weave":
+				tutorial.active_board.placement_requested.emit(int(step["slot"]), step["pair"])
+			"islands":
+				tutorial.active_board.stroke_finished.emit([{"index": int(step["cell"]), "from": IslandsLogic.EMPTY, "to": IslandsLogic.SEA}])
+			"minesweeper":
+				tutorial.active_board.cell_tapped.emit(int(step["cell"]), str(step["action"]) == "flag")
+			"pipes":
+				tutorial.active_board.tile_tapped.emit(int(step["cell"]), false)
+			"tents":
+				tutorial.active_board.tent_toggled.emit(int(step["cell"]))
+			"calcudoku":
+				tutorial.active_board.digit_entered.emit(int(step["cell"]), int(step["digit"]))
+			"nonograms":
+				tutorial.active_board.stroke_started.emit(int(step["cell"]), false)
+			"aquarium":
+				tutorial.active_board.cell_tapped.emit(int((step["cells"] as Array)[0]))
+			"akari":
+				tutorial.active_board.cell_tapped.emit(int(step["cell"]), false)
+			"bridges":
+				tutorial.active_board.move_requested.emit(int(step["route"]), int(step["value"]))
+			"crown_grid":
+				tutorial.active_board.crown_requested.emit(step["cell"])
+			"skyscrapers":
+				tutorial.active_board.move_requested.emit(int(step["cell"]), int(step["value"]))
+
+	return {
+		"meta": {
+			"scenario": "micro_tutorial",
+			"preset": preset,
+			"game_id": game_id,
+			"step_index": tutorial.step_index,
+			"is_completed": tutorial.is_completed,
+		},
+		"rois": [],
+	}
+
+
+func _setup_nonograms_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var screen := NONOGRAMS_SCENE.instantiate()
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+
+	var preset := str(opts["preset"]).to_lower()
+	var n := 10 if preset in ["challenge", "10", "10x10"] else (5 if preset in ["quick", "5", "5x5"] else 7)
+	var puzzle := NonogramsGenerator.fallback_puzzle(n)
+	var logic := NonogramsLogic.new(n, puzzle["row_clues"], puzzle["col_clues"], puzzle["solution"])
+	var sol: PackedByteArray = puzzle["solution"]
+
+	for c in n:
+		logic.cells[c] = NonogramsLogic.FILLED if sol[c] == 1 else NonogramsLogic.MARKED_X
+	for c in n:
+		var idx := n + c
+		if sol[idx] == 1:
+			logic.cells[idx] = NonogramsLogic.FILLED
+		elif c < 2:
+			logic.cells[idx] = NonogramsLogic.MARKED_X
+	var forced_conflict := false
+	for c in n:
+		var idx := 2 * n + c
+		if sol[idx] == 1:
+			logic.cells[idx] = NonogramsLogic.FILLED
+		elif not forced_conflict:
+			logic.cells[idx] = NonogramsLogic.FILLED
+			forced_conflict = true
+	for c in mini(4, n):
+		var idx := 3 * n + c
+		logic.cells[idx] = NonogramsLogic.FILLED if sol[idx] == 1 else NonogramsLogic.MARKED_X
+	logic._recompute_status()
+
+	screen.logic = logic
+	screen._setup_game({})
+	screen.timer_label.text = "01:42"
+	var hint_cell := (n - 1) * n + (n / 2)
+	screen.board.show_hint(hint_cell)
+	screen._refresh_controls()
+
+	return {
+		"meta": {
+			"scenario": "nonograms",
+			"preset": preset,
+			"grid_size": n,
+			"_board_ref": screen.board,
+		},
+		"rois": [],
+	}
+
+
+func _collect_nonograms_rois(board: NonogramsBoard) -> Array:
+	var rois: Array = []
+	var xform := board.get_global_transform_with_canvas()
+	var n := board.logic.size
+	var cs := board.get_cell_size()
+	var radius := maxf(8.0, cs * 0.44)
+
+	for r in n:
+		var rect := board.get_row_clue_rect(r)
+		var state := "conflict" if board.logic.row_conflict[r] != 0 else (
+			"satisfied" if board.logic.row_satisfied[r] != 0 else "normal"
+		)
+		var local_pt := Vector2(rect.end.x - minf(rect.size.x * 0.35, cs * 0.45), rect.get_center().y)
+		var pt := xform * local_pt
+		rois.append({
+			"label": "row_%d_%s" % [r, state],
+			"cx": snappedf(pt.x, 0.01),
+			"cy": snappedf(pt.y, 0.01),
+			"radius": snappedf(radius, 0.01),
+		})
+
+	for c in n:
+		var rect := board.get_col_clue_rect(c)
+		var state := "conflict" if board.logic.col_conflict[c] != 0 else (
+			"satisfied" if board.logic.col_satisfied[c] != 0 else "normal"
+		)
+		var local_pt := Vector2(rect.get_center().x, rect.end.y - minf(rect.size.y * 0.35, cs * 0.45))
+		var pt := xform * local_pt
+		rois.append({
+			"label": "col_%d_%s" % [c, state],
+			"cx": snappedf(pt.x, 0.01),
+			"cy": snappedf(pt.y, 0.01),
+			"radius": snappedf(radius, 0.01),
+		})
+	return rois
+
+
+func _setup_minesweeper_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var screen := MINESWEEPER_SCENE.instantiate()
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+
+	var puzzle := MinesweeperGenerator.generate(9, 101)
+	var model := MinesweeperLogic.new(puzzle)
+	model.reveal(puzzle.start_index)
+	var last_hint: Dictionary = {}
+	for _step in 6:
+		var res := model.use_hint()
+		if res.has("hint"):
+			last_hint = res["hint"]
+
+	screen.logic = model
+	screen.elapsed_time = 47.0
+	screen._setup_game({})
+	if not last_hint.is_empty():
+		screen._last_hint_message = str(last_hint.get("message", ""))
+		screen.board.set_hint_highlight(int(last_hint.get("index", -1)), last_hint.get("clues", PackedInt32Array()))
+		screen._refresh_controls()
+	screen.timer_label.text = "00:47"
+	screen.board.queue_redraw()
+
+	return {
+		"meta": {
+			"scenario": "minesweeper",
+			"preset": str(opts["preset"]),
+			"size": puzzle.size,
+			"_board_ref": screen.board,
+		},
+		"rois": [],
+	}
+
+
+func _collect_minesweeper_rois(board: MinesweeperBoard) -> Array:
+	var rois: Array = []
+	var xform := board.get_global_transform_with_canvas()
+	var n := board.logic.puzzle.size
+	var grid := board.grid_rect()
+	var side := grid.size.x / n
+	var radius := side * 0.42
+	for i in board.logic.cells.size():
+		var st := board.logic.cells[i]
+		var num := board.logic.puzzle.counts[i]
+		if st == MinesweeperLogic.REVEALED and num > 0:
+			var center := xform * board.cell_rect(i).get_center()
+			rois.append({
+				"label": "num_%d_r%dc%d" % [num, i / n, i % n],
+				"number": num,
+				"cx": snappedf(center.x, 0.01),
+				"cy": snappedf(center.y, 0.01),
+				"radius": snappedf(radius, 0.01),
+			})
+		elif st == MinesweeperLogic.FLAGGED:
+			var center := xform * board.cell_rect(i).get_center()
+			rois.append({
+				"label": "flag_r%dc%d" % [i / n, i % n],
+				"number": 0,
+				"cx": snappedf(center.x, 0.01),
+				"cy": snappedf(center.y, 0.01),
+				"radius": snappedf(radius, 0.01),
+			})
+		if rois.size() >= 14:
+			break
+	return rois
+
+
+func _setup_pipes_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var screen := PIPES_SCENE.instantiate()
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+
+	var puzzle := PipesGenerator.generate(6, 202)
+	var model := PipesLogic.new(puzzle)
+	var last_res: Dictionary = {}
+	for _step in 6:
+		last_res = model.use_hint()
+
+	screen.logic = model
+	screen.elapsed_time = 38.0
+	screen._setup_game({})
+	if last_res.get("changed", false):
+		screen._last_hint_message = str(last_res.get("message", ""))
+		screen.board.set_hint_highlight(int(last_res.get("index", -1)))
+		screen._refresh_controls()
+	screen.timer_label.text = "00:38"
+	screen.board.queue_redraw()
+
+	return {
+		"meta": {
+			"scenario": "pipes",
+			"preset": str(opts["preset"]),
+			"size": puzzle.size,
+			"_board_ref": screen.board,
+		},
+		"rois": [],
+	}
+
+
+func _collect_pipes_rois(board: PipesBoard) -> Array:
+	var rois: Array = []
+	var xform := board.get_global_transform_with_canvas()
+	var n := board.logic.puzzle.size
+	var grid := board.grid_rect()
+	var side := grid.size.x / n
+	var radius := side * 0.44
+	var src := board.logic.puzzle.source_index
+	var src_center := xform * board.cell_rect(src).get_center()
+	rois.append({
+		"label": "source_r%dc%d" % [src / n, src % n],
+		"cx": snappedf(src_center.x, 0.01),
+		"cy": snappedf(src_center.y, 0.01),
+		"radius": snappedf(radius, 0.01),
+	})
+	for i in board.logic.masks.size():
+		if i == src:
+			continue
+		if board.logic.powered[i] != 0:
+			var center := xform * board.cell_rect(i).get_center()
+			rois.append({
+				"label": "powered_r%dc%d" % [i / n, i % n],
+				"cx": snappedf(center.x, 0.01),
+				"cy": snappedf(center.y, 0.01),
+				"radius": snappedf(radius, 0.01),
+			})
+		if rois.size() >= 10:
+			break
+	return rois
+
+
+func _setup_islands_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var screen := ISLANDS_SCENE.instantiate()
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+	var puzzle := IslandsGenerator.generate(7, 42)
+	var logic := IslandsLogic.new(puzzle)
+	var sol := puzzle.solve()
+	var painted := 0
+	for i in sol.size():
+		if sol[i] == 1 and painted < 11:
+			logic.set_cell_direct(i, IslandsLogic.SEA)
+			painted += 1
+		elif sol[i] == 0 and logic.can_edit(i) and (i % 5 == 0):
+			logic.set_cell_direct(i, IslandsLogic.LAND)
+	var n := puzzle.size
+	var pool_done := false
+	for r in n - 1:
+		for c in n - 1:
+			var ids := [r * n + c, r * n + c + 1, (r + 1) * n + c, (r + 1) * n + c + 1]
+			var all_edit := true
+			for idx: int in ids:
+				if not logic.can_edit(idx):
+					all_edit = false
+					break
+			if all_edit:
+				for idx: int in ids:
+					logic.set_cell_direct(idx, IslandsLogic.SEA)
+				pool_done = true
+				break
+		if pool_done:
+			break
+	screen.logic = logic
+	screen.elapsed_time = 84.0
+	screen._setup_game({})
+	screen.timer_label.text = "01:24"
+	return {
+		"meta": {"scenario": "islands", "preset": str(opts["preset"]), "size": n, "_board_ref": screen.board},
+		"rois": [],
+	}
+
+
+func _collect_islands_rois(board: IslandsBoard) -> Array:
+	var rois: Array = []
+	var xform := board.get_global_transform_with_canvas()
+	var n := board.logic.puzzle.size
+	for clue_idx in board.logic.puzzle.clue_indices:
+		var rect := board.cell_rect(clue_idx % n, clue_idx / n)
+		var center := xform * rect.get_center()
+		rois.append({
+			"label": "clue_%d_at_%d" % [board.logic.puzzle.clues[clue_idx], clue_idx],
+			"number": board.logic.puzzle.clues[clue_idx],
+			"cx": snappedf(center.x, 0.01),
+			"cy": snappedf(center.y, 0.01),
+			"radius": snappedf(rect.size.x * 0.40, 0.01),
+		})
+	return rois
+
+
+func _setup_tents_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var screen := TENTS_SCENE.instantiate()
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+	var puzzle := TentsGenerator.generate(7, 42)
+	var logic := TentsLogic.new(puzzle)
+	var sol := puzzle.solve()
+	var tents_placed := 0
+	for i in sol.size():
+		if sol[i] == 1 and tents_placed < 5:
+			logic.apply_stroke([{"index": i, "to": TentsLogic.TENT}])
+			tents_placed += 1
+		elif sol[i] == 0 and logic.can_edit(i) and (i % 4 == 0):
+			logic.apply_stroke([{"index": i, "to": TentsLogic.GRASS}])
+	for i in sol.size():
+		if logic.cells[i] == TentsLogic.TENT:
+			for nb in puzzle.king_neighbors[i]:
+				if logic.can_edit(nb) and logic.cells[nb] != TentsLogic.TENT:
+					logic.apply_stroke([{"index": nb, "to": TentsLogic.TENT}])
+					break
+			break
+	screen.logic = logic
+	screen.elapsed_time = 72.0
+	screen._setup_game({})
+	screen.timer_label.text = "01:12"
+	return {
+		"meta": {"scenario": "tents", "preset": str(opts["preset"]), "size": puzzle.size, "_board_ref": screen.board},
+		"rois": [],
+	}
+
+
+func _collect_tents_rois(board: TentsBoard) -> Array:
+	var rois: Array = []
+	var xform := board.get_global_transform_with_canvas()
+	var grid := board.grid_rect()
+	var n := board.logic.puzzle.size
+	var side := grid.size.x / n
+	for r in n:
+		var center := xform * Vector2(grid.position.x - side * 0.46, grid.position.y + (r + 0.5) * side)
+		rois.append({
+			"label": "row_%d_clue_%d" % [r, board.logic.puzzle.row_clues[r]],
+			"number": board.logic.puzzle.row_clues[r],
+			"cx": snappedf(center.x, 0.01),
+			"cy": snappedf(center.y, 0.01),
+			"radius": snappedf(side * 0.34, 0.01),
+		})
+	for c in n:
+		var center := xform * Vector2(grid.position.x + (c + 0.5) * side, grid.position.y - side * 0.46)
+		rois.append({
+			"label": "col_%d_clue_%d" % [c, board.logic.puzzle.col_clues[c]],
+			"number": board.logic.puzzle.col_clues[c],
+			"cx": snappedf(center.x, 0.01),
+			"cy": snappedf(center.y, 0.01),
+			"radius": snappedf(side * 0.34, 0.01),
+		})
+	return rois
+
+
+func _setup_calcudoku_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var screen := CALCUDOKU_SCENE.instantiate()
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+
+	var preset := str(opts["preset"]).to_lower()
+	var n := 7 if preset == "expert" else 5
+	var fb := CalcudokuGenerator._raw_fallback(n)
+	var model := CalcudokuLogic.new()
+	model.setup(n, fb["cages"], fb["solution"])
+	var sol: PackedInt32Array = fb["solution"]
+
+	if n == 5:
+		model.set_value(0, sol[0])
+		model.set_value(1, sol[1])
+		model.set_value(5, sol[5])
+		model.set_value(2, sol[2])
+		model.set_value(3, sol[3])
+		model.set_value(6, 4)
+		model.set_value(7, 5)
+		model.set_value(10, 3)
+		model.set_value(11, 3)
+		model.toggle_note(12, 1)
+		model.toggle_note(12, 2)
+		model.toggle_note(12, 4)
+		model.toggle_note(12, 5)
+		model.toggle_note(17, 1)
+		model.toggle_note(17, 3)
+		model.toggle_note(17, 5)
+	else:
+		for idx in [0, 7, 1, 8, 4, 5, 31]:
+			model.set_value(idx, sol[idx])
+		model.toggle_note(14, 1)
+		model.toggle_note(14, 2)
+		model.toggle_note(14, 4)
+		model.toggle_note(14, 6)
+		model.toggle_note(14, 7)
+		model.toggle_note(24, 3)
+		model.toggle_note(24, 5)
+		model.toggle_note(24, 7)
+
+	screen.logic = model
+	screen.elapsed_time = 84.0
+	screen._setup_game({})
+	screen.timer_label.text = "01:24"
+	screen.board.selected = 12 if n == 5 else 14
+	screen.board.queue_redraw()
+
+	return {
+		"meta": {
+			"scenario": "calcudoku",
+			"preset": preset,
+			"grid_size": n,
+			"_board_ref": screen.board,
+		},
+		"rois": [],
+	}
+
+
+func _collect_calcudoku_rois(board: CalcudokuBoard) -> Array:
+	var rois: Array = []
+	var xform := board.get_global_transform_with_canvas()
+	var rect := board.grid_rect()
+	var n := board.logic.grid_size
+	var side := rect.size.x / float(n)
+	var digit_radius := side * 0.28
+
+	for i in board.logic.total_cells():
+		if board.logic.values[i] <= 0:
+			continue
+		var r := i / n
+		var c := i % n
+		var ci := board.logic.cell_to_cage[i]
+		var is_clue_cell: bool = int(board.logic.cages[ci]["cells"][0]) == i
+		var local_c := rect.position + Vector2((c + 0.5) * side, (r + (0.60 if is_clue_cell else 0.52)) * side)
+		var screen_c := xform * local_c
+		var tag := "dup" if board.logic.cell_duplicate[i] else (
+			"err" if board.logic.cage_state[ci] == CalcudokuLogic.CAGE_ERROR else "ok"
+		)
+		rois.append({
+			"label": "cell_%d_v%d_%s" % [i, board.logic.values[i], tag],
+			"number": board.logic.values[i],
+			"cx": snappedf(screen_c.x, 0.01),
+			"cy": snappedf(screen_c.y, 0.01),
+			"radius": snappedf(digit_radius, 0.01),
+		})
+
+	var keys := board._keys_rect()
+	var count := n + 1
+	var gap := 5.0
+	var key_w := (keys.size.x - gap * float(count - 1)) / float(count)
+	var key_r := minf(key_w, keys.size.y) * 0.34
+	for slot in [0, n - 1]:
+		var local_k := Vector2(keys.position.x + float(slot) * (key_w + gap) + key_w * 0.5, keys.position.y + keys.size.y * 0.5)
+		var screen_k := xform * local_k
+		rois.append({
+			"label": "key_%d" % (slot + 1),
+			"number": slot + 1,
+			"cx": snappedf(screen_k.x, 0.01),
+			"cy": snappedf(screen_k.y, 0.01),
+			"radius": snappedf(key_r, 0.01),
 		})
 	return rois
 

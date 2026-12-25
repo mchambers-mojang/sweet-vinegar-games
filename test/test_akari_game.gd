@@ -26,6 +26,7 @@ func before_each() -> void:
 
 
 func after_each() -> void:
+	PuzzlePrefetchCache.clear()
 	PlayerIdentity.leaderboard_data_enabled = _submission_enabled
 	GameStatsManager.clear_all()
 	GameSaveManager.save_path = _save_path
@@ -290,3 +291,29 @@ func test_resume_history_win_stats_leaderboard_and_replay_scrub() -> void:
 	assert_eq(visual.logic.cells[solution[0]], AkariLogic.MARK)
 	await wait_seconds(0.6)
 	assert_eq(screen.find_children("*", "AcceptDialog", true, false).size(), 1)
+
+
+func test_hint_displays_explanation_and_preserves_custom_palette_color() -> void:
+	var screen = _screen()
+	screen.logic = AkariLogic.new(AkariPuzzle.new(3, PackedInt32Array([
+		AkariPuzzle.OPEN, AkariPuzzle.OPEN, AkariPuzzle.OPEN,
+		AkariPuzzle.OPEN, 4, AkariPuzzle.OPEN,
+		AkariPuzzle.OPEN, AkariPuzzle.OPEN, AkariPuzzle.OPEN,
+	])))
+	screen._setup_game({})
+	screen._on_hint()
+	assert_eq(screen.status.text, "Wall 4 at R2 C2 needs bulbs on all remaining open sides.")
+	assert_eq(screen.status.text, screen.logic.last_hint_reason)
+
+	var palette := AppTheme.palette
+	var original_mode := palette.get_mode()
+	var original_index := palette.active_custom_palette_index
+	var secondary := Color(0.25, 1.35, 0.85)
+	var idx := palette.add_custom_palette("Akari hint test", Color("160924"), Color(1.4, 1.1, 0.2), secondary, Color.RED)
+	palette.active_custom_palette_index = idx
+	AppTheme.set_theme_mode("custom")
+	assert_eq(screen.status.text, "Wall 4 at R2 C2 needs bulbs on all remaining open sides.")
+	assert_eq(screen.status.get_theme_color("font_color"), secondary.clamp())
+	palette.remove_custom_palette(idx)
+	palette.active_custom_palette_index = original_index
+	AppTheme.set_theme_mode(original_mode)

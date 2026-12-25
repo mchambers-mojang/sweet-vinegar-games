@@ -10,6 +10,9 @@ extends Node
 var _players: Array[AudioStreamPlayer] = []
 const POOL_SIZE := 12
 const SAMPLE_RATE := 44100
+const SFX_BUS_NAME := &"SFX"
+const MIN_AUDIBLE_VOLUME := 0.0001
+const MUTED_VOLUME_DB := -80.0
 const SOUNDS := {
 	&"select": [preload("res://assets/audio/select_1.wav"), preload("res://assets/audio/select_2.wav")],
 	&"place": [preload("res://assets/audio/place_1.wav"), preload("res://assets/audio/place_2.wav")],
@@ -67,13 +70,39 @@ func _ready() -> void:
 		_started.append(0)
 	get_tree().node_added.connect(_on_node_added)
 	_bind_existing_controls(get_tree().root)
+	apply_sfx_bus_volume()
+	if is_instance_valid(PlatformSettings) and not PlatformSettings.settings_changed.is_connected(_on_settings_changed):
+		PlatformSettings.settings_changed.connect(_on_settings_changed)
 
 
-func _process(_delta: float) -> void:
+func _exit_tree() -> void:
+	if is_instance_valid(PlatformSettings) and PlatformSettings.settings_changed.is_connected(_on_settings_changed):
+		PlatformSettings.settings_changed.disconnect(_on_settings_changed)
+
+
+func _on_settings_changed() -> void:
+	apply_sfx_bus_volume()
 	if not PlatformSettings.sound_enabled:
-		for player in _players:
-			if player.playing:
-				player.stop()
+		stop_all_sounds()
+
+
+func apply_sfx_bus_volume() -> void:
+	var bus_idx := AudioServer.get_bus_index(SFX_BUS_NAME)
+	if bus_idx < 0:
+		return
+	var volume := PlatformSettings.sfx_volume if is_instance_valid(PlatformSettings) else 1.0
+	if volume <= MIN_AUDIBLE_VOLUME:
+		AudioServer.set_bus_mute(bus_idx, true)
+		AudioServer.set_bus_volume_db(bus_idx, MUTED_VOLUME_DB)
+	else:
+		AudioServer.set_bus_mute(bus_idx, false)
+		AudioServer.set_bus_volume_db(bus_idx, linear_to_db(volume))
+
+
+func stop_all_sounds() -> void:
+	for player in _players:
+		if player.playing:
+			player.stop()
 
 
 func _get_player(priority: int) -> AudioStreamPlayer:
@@ -93,7 +122,10 @@ func play_cue(cue: StringName) -> void:
 	if not SOUNDS.has(cue):
 		push_error("FeedbackManager: unknown sound cue '%s'" % cue)
 		return
-	if not PlatformSettings.sound_enabled or _players.is_empty():
+	if not PlatformSettings.sound_enabled:
+		stop_all_sounds()
+		return
+	if _players.is_empty():
 		return
 	var profile: Array = PROFILES[cue]
 	var now := _now_msec()
@@ -159,8 +191,10 @@ func _on_item_selected(_index: int) -> void:
 func _on_slider_input(event: InputEvent, slider: Slider) -> void:
 	if not slider.editable:
 		return
-	var pointer_press: bool = event is InputEventMouseButton and event.pressed \
-			and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]
+	var wheel: bool = slider.scrollable and event is InputEventMouseButton and event.pressed \
+			and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]
+	var pointer_press: bool = wheel or (event is InputEventMouseButton and event.pressed \
+			and event.button_index == MOUSE_BUTTON_LEFT)
 	var pointer_drag: bool = event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT
 	var touch: bool = event is InputEventScreenDrag or (event is InputEventScreenTouch and event.pressed)
 	var keyboard := event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right") \

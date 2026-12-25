@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Calcudoku"
+body = "Fill every row and column with each digit from 1 to N exactly once (1–4 on Starter, up to 1–7 on Expert).\n\n• Each bold-outlined cage shows a target number and an operation (+, −, ×, or ÷) in its top-left corner. The digits inside the cage must combine to equal that target.\n• Subtraction (−) and division (÷) cages use two cells and always take the larger number minus or divided by the smaller.\n• A cage with just a number and no operator is a single-cell freebie — place that exact digit there.\n• Switch to Notes (or press N) to mark candidate digits inside empty squares. Placing a digit automatically clears matching notes in the same row and column.\n• A check mark (✓) next to a cage clue shows the cage is satisfied. An exclamation mark (!) highlights a broken cage or a duplicate digit in a row or column.\n• Tap a square or use arrow keys, enter 1–N with the keypad or keyboard, and use Erase or Backspace to clear. Hint corrects a mistake or explains the next logical step."
