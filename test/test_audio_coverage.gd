@@ -13,7 +13,7 @@ const FeedbackManagerScript := preload("res://scripts/autoload/feedback_manager.
 const Doubles := preload("res://test/test_game_screen.gd")
 const CHARGE_EASY: Array[int] = [-11, 5, 1, 0, 2, 4, 2, 5, 0, 1, 5, -14]
 
-const THEMATIC_CUES: Array[StringName] = [&"electric", &"wood", &"pop", &"stone"]
+const THEMATIC_CUES: Array[StringName] = [&"electric", &"wood", &"pop", &"stone", &"shatter"]
 const ACTION_MARKERS: Array[String] = [
 	"_sound.play_place(",
 	"_sound.play_pencil(",

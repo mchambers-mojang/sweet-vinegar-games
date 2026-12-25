@@ -17,6 +17,7 @@ func before_each() -> void:
 	screen._recorder = Doubles.MockRecorder.new()
 	screen._saves = Doubles.MockSaves.new()
 	screen._analytics = Doubles.MockAnalytics.new()
+	screen._achievements = Doubles.MockAchievements.new()
 	screen._haptic = Doubles.MockHaptic.new()
 	screen._sound = Doubles.MockSound.new()
 	screen._stats = Doubles.MockStats.new()
@@ -65,6 +66,7 @@ func test_portrait_drop_keeps_other_slots_in_place_through_undo_and_redo() -> vo
 	screen.redo_button.pressed.emit()
 	assert_eq(board.get_filled_count(), 2)
 	assert_eq(tray.get_child(0).mouse_filter, Control.MOUSE_FILTER_IGNORE)
+	assert_false(screen._sound.calls.has("play_cue:shatter"))
 
 
 func _touch(pos: Vector2, pressed: bool) -> void:
@@ -120,6 +122,42 @@ func test_large_drag_offset_does_not_turn_a_tray_tap_into_a_drop() -> void:
 	assert_eq(screen.board.get_filled_count(), 0)
 
 
+func test_cross_clear_plays_one_shatter_after_the_flash() -> void:
+	await _open(Vector2i(390, 844), 1, false)
+	var board: BlockudokuBoard = screen.board
+	for i in board.GRID_SIZE:
+		if i != 4 and i != 5:
+			board.place_block([Vector2i.ZERO], i, 4)
+		if i != 4:
+			board.place_block([Vector2i.ZERO], 4, i)
+	screen.logic.board_grid.assign(board.grid)
+	screen._start_drag(0, screen.block_tray.get_child(0).get_global_rect().get_center())
+	screen._end_drag(board.global_position + board.get_cell_center(4, 5))
+	assert_eq(screen._sound.calls.count("play_unit_complete"), 1)
+	assert_false(screen._sound.calls.has("play_cue:shatter"))
+	board._clear_anim_tween.custom_step(board.CLEAR_FLASH_DURATION + 0.01)
+	assert_eq(screen._sound.calls.count("play_cue:shatter"), 1)
+	board._clear_anim_tween.custom_step(board.CLEAR_SWEEP_DURATION)
+	assert_eq(screen._sound.calls.count("play_cue:shatter"), 1)
+
+
+func test_box_shatter_waits_for_the_first_tile_and_skips_suppressed_clears() -> void:
+	await _open(Vector2i(390, 844), 1, false)
+	var board: BlockudokuBoard = screen.board
+	for row in range(6, 9):
+		for col in range(6, 9):
+			board.place_block([Vector2i.ZERO], col, row)
+	var saved := board.get_state()
+	board.check_and_clear(true)
+	assert_false(screen._sound.calls.has("play_cue:shatter"))
+	board.set_state(saved)
+	board.check_and_clear()
+	board._clear_anim_tween.custom_step(board.CLEAR_FLASH_DURATION + 0.01)
+	assert_false(screen._sound.calls.has("play_cue:shatter"))
+	board._clear_anim_tween.custom_step(board.CLEAR_CELL_DELAY_MAX)
+	assert_eq(screen._sound.calls.count("play_cue:shatter"), 1)
+
+
 func test_game_over_shatters_bottom_row_first_and_stops_on_restart() -> void:
 	await _open(Vector2i(390, 844), 1, false)
 	var particles := PlatformSettings.particle_effects_enabled
@@ -129,10 +167,14 @@ func test_game_over_shatters_bottom_row_first_and_stops_on_restart() -> void:
 	board.place_block([Vector2i.ZERO], 4, 0)
 	screen._play_board_shatter()
 	screen._shatter_tween.pause()
+	assert_false(screen._sound.calls.has("play_cue:shatter"))
 	screen._shatter_tween.custom_step(0.31)
+	assert_eq(screen._sound.calls.count("play_cue:shatter"), 1)
 	assert_eq(board.get_filled_count(), 1)
 	assert_eq(board.grid[4], 1)
 	assert_eq(board.find_children("*", "TileShatter", false, false).size(), 1)
+	screen._shatter_tween.custom_step(0.07)
+	assert_eq(screen._sound.calls.count("play_cue:shatter"), 1)
 	screen._stop_shatter()
 	await wait_process_frames(2)
 	assert_eq(board.get_filled_count(), 0)

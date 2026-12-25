@@ -33,6 +33,7 @@ const SOUNDS := {
 	&"wood": [preload("res://assets/audio/wood_1.wav"), preload("res://assets/audio/wood_2.wav")],
 	&"pop": [preload("res://assets/audio/pop_1.wav"), preload("res://assets/audio/pop_2.wav")],
 	&"stone": [preload("res://assets/audio/stone_1.wav"), preload("res://assets/audio/stone_2.wav")],
+	&"shatter": [preload("res://assets/audio/shatter_1.wav"), preload("res://assets/audio/shatter_2.wav")],
 }
 # Gain, pitch spread, minimum interval (ms), priority. All sources are -18 dBFS RMS.
 const PROFILES := {
@@ -55,6 +56,7 @@ const PROFILES := {
 	&"wood": [-12.5, 0.055, 35, 1],
 	&"pop": [-13.5, 0.06, 30, 1],
 	&"stone": [-12.5, 0.05, 30, 1],
+	&"shatter": [-17.0, 0.025, 120, 1],
 }
 
 var _rng := RandomNumberGenerator.new()

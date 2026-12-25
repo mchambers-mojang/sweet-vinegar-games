@@ -5,6 +5,7 @@ extends GlassBoard
 
 signal cells_cleared(count: int, lines: int, boxes: int, is_combo: bool)
 signal block_placed
+signal clear_sweep_started
 signal clear_animation_finished
 
 const GRID_SIZE := 9
@@ -271,6 +272,7 @@ func check_and_clear(suppress_effects: bool = false) -> Dictionary:
 		_clear_anim_tween = create_tween()
 		_clear_anim_tween.tween_method(_set_flash_alpha, 1.0, 0.0, CLEAR_FLASH_DURATION)
 		_clear_anim_tween.tween_method(_set_clear_anim_elapsed, 0.0, sweep_duration, sweep_duration)
+		_clear_anim_tween.parallel().tween_callback(clear_sweep_started.emit).set_delay(_clear_anim_delays.min())
 		_clear_anim_tween.tween_callback(func() -> void:
 			_reset_clear_animation_state()
 			queue_redraw()

@@ -23,11 +23,11 @@ DURATIONS = {
     "error": 0.32, "unit_complete": 0.48, "hint": 0.55, "win": 1.65,
     "shot": 0.14, "impact": 0.18, "wall": 0.10, "reload": 0.24,
     "goal": 0.85, "loss": 0.95, "water": 0.28,
-    "electric": 0.15, "wood": 0.15, "pop": 0.11, "stone": 0.14,
+    "electric": 0.15, "wood": 0.15, "pop": 0.11, "stone": 0.14, "shatter": 0.56,
 }
 VARIED = {
     "select", "place", "pencil", "erase", "shot", "impact", "wall", "water",
-    "electric", "wood", "pop", "stone",
+    "electric", "wood", "pop", "stone", "shatter",
 }
 
 
@@ -42,6 +42,29 @@ def bell(t, frequency, decay):
             (1, 1, 1), (2.01, 0.28, 1.6), (3.97, 0.09, 2.8)
         )
     )
+
+
+def shatter(t, variant, low_noise, brush):
+    # A short cluster of fractures, then individual chips settling on glass.
+    crack = math.exp(-t * 67)
+    crack += 0.58 * math.exp(-abs(t - 0.013) * 310)
+    crack += 0.32 * math.exp(-abs(t - 0.029) * 250)
+    value = crack * (0.75 * low_noise + 0.26 * brush)
+    value += 0.33 * bell(t, 610, 60) + 0.22 * bell(t, 1450, 45)
+    for start, frequency, gain in (
+        (0.008, 2093, 0.18), (0.037, 1568, 0.16), (0.081, 2637, 0.115),
+        (0.144, 1760, 0.095), (0.229, 2349, 0.065), (0.335, 1976, 0.038),
+    ):
+        age = t - start * (1.07 if variant else 1.0)
+        if age < 0:
+            continue
+        # Inharmonic overtones decay faster than the ringing fundamental.
+        phase = math.tau * frequency * age
+        ring = math.sin(phase) * math.exp(-age * 22)
+        ring += 0.34 * math.sin(phase * 2.68) * math.exp(-age * 47)
+        ring += 0.28 * brush * math.exp(-age * 200)
+        value += gain * (1.0 - math.exp(-age * 2400)) * ring
+    return value
 
 
 def render(name, variant):
@@ -123,6 +146,8 @@ def render(name, variant):
                 + 0.22 * math.sin(math.tau * 2740 * color * t) * math.exp(-t * 105)
             )
             value += 0.26 * low_noise * math.exp(-t * 95) + 0.18 * brush * math.exp(-t * 125)
+        elif name == "shatter":
+            value = shatter(t, variant, low_noise, brush)
         else:
             raise ValueError(name)
         # Smooth both boundaries, including noisy transients and delayed chime tails.

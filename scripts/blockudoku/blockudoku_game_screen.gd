@@ -103,6 +103,7 @@ func _on_game_screen_ready() -> void:
 	back_button.pressed.connect(_on_back)
 	undo_button.pressed.connect(_on_undo_pressed)
 	redo_button.pressed.connect(_on_redo_pressed)
+	board.clear_sweep_started.connect(_play_shatter_sound)
 	for i in BLOCKS_PER_SET:
 		var panel := Control.new()
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -549,6 +550,10 @@ func _handle_game_over() -> void:
 	_show_game_over_dialog()
 
 
+func _play_shatter_sound() -> void:
+	_sound.play_cue(&"shatter")
+
+
 func _play_board_shatter() -> void:
 	var cell_size := board._get_cell_size()
 	var origin := board._get_grid_origin()
@@ -563,13 +568,15 @@ func _play_board_shatter() -> void:
 				row_cells.append(Vector2i(c, r))
 		if row_cells.is_empty():
 			continue
+		if row_idx == 0:
+			_shatter_tween.tween_callback(_play_shatter_sound).set_delay(0.3)
 		_shatter_tween.tween_callback(func() -> void:
 			board.shatter_cells(row_cells)
 			for cell_pos in row_cells:
 				board.grid[cell_pos.y * board.GRID_SIZE + cell_pos.x] = 0
 				board.cell_colors[cell_pos.y * board.GRID_SIZE + cell_pos.x] = Color.TRANSPARENT
 			board.queue_redraw()
-		).set_delay(row_idx * 0.06 if row_idx > 0 else 0.3)
+		).set_delay(row_idx * 0.06)
 		row_idx += 1
 
 	if AppTheme.is_neon:
