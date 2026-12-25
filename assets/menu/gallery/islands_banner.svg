@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="392" viewBox="0 0 768 392">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#051126"/>
+      <stop offset=".38" stop-color="#071b36"/>
+      <stop offset=".75" stop-color="#0d5b7d"/>
+      <stop offset="1" stop-color="#15a8b8"/>
+    </linearGradient>
+    <linearGradient id="sand" x2="0" y2="1">
+      <stop stop-color="#fff4c7"/><stop offset="1" stop-color="#e5be75"/>
+    </linearGradient>
+    <linearGradient id="flora" x2="0" y2="1">
+      <stop stop-color="#7ef2a6"/><stop offset="1" stop-color="#1da87c"/>
+    </linearGradient>
+  </defs>
+  <rect width="768" height="392" rx="32" fill="url(#bg)"/>
+  <g fill="none" stroke="#9cfbff" stroke-width="3.5" stroke-linecap="round" opacity=".42">
+    <path d="M402 96q14-8 28 0t28 0M420 114q12-7 24 0t24 0"/>
+    <path d="M510 278q14-8 28 0t28 0M526 296q12-7 24 0t24 0"/>
+    <path d="M620 198q12-7 24 0t24 0"/>
+  </g>
+  <g fill="none" stroke="#b9fffa" stroke-width="5" opacity=".32">
+    <rect x="478" y="64" width="166" height="96" rx="28"/>
+    <rect x="576" y="216" width="144" height="106" rx="28"/>
+    <rect x="412" y="188" width="96" height="96" rx="24"/>
+  </g>
+  <rect x="488" y="74" width="146" height="76" rx="20" fill="url(#sand)" stroke="#fff8de" stroke-width="4"/>
+  <rect x="500" y="86" width="122" height="52" rx="12" fill="url(#flora)"/>
+  <circle cx="534" cy="112" r="12" fill="#ffe999" stroke="#0c4d49" stroke-width="3"/>
+  <rect x="422" y="198" width="76" height="76" rx="18" fill="url(#sand)" stroke="#fff8de" stroke-width="4"/>
+  <rect x="434" y="210" width="52" height="52" rx="11" fill="url(#flora)"/>
+  <circle cx="460" cy="236" r="9" fill="#ffe999"/>
+  <rect x="586" y="226" width="124" height="86" rx="20" fill="url(#sand)" stroke="#fff8de" stroke-width="4"/>
+  <rect x="598" y="238" width="100" height="62" rx="12" fill="url(#flora)"/>
+  <circle cx="648" cy="269" r="18" fill="#137c66" opacity=".48"/>
+</svg>

@@ -633,6 +633,8 @@ func test_all_puzzle_menus_resolve_matching_save_adapter() -> void:
 		"res://scripts/bridges/bridges_menu.gd",
 		"res://scripts/slitherlink/slitherlink_menu.gd",
 		"res://scripts/skyscrapers/skyscrapers_menu.gd",
+		"res://scripts/islands/islands_menu.gd",
+		"res://scripts/tents/tents_menu.gd",
 	]
 	for script_path: String in menu_scripts:
 		var menu: GameMenu = load(script_path).new()

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="708" viewBox="0 0 512 472">
+  <defs>
+    <radialGradient id="ocean" cx=".5" cy=".32" r=".72">
+      <stop stop-color="#17c8d6"/><stop offset=".48" stop-color="#0b5c80"/><stop offset="1" stop-color="#06142b"/>
+    </radialGradient>
+    <linearGradient id="sand" x2="0" y2="1">
+      <stop stop-color="#fff4c7"/><stop offset="1" stop-color="#e8c37c"/>
+    </linearGradient>
+    <linearGradient id="flora" x2="0" y2="1">
+      <stop stop-color="#7ef2a6"/><stop offset="1" stop-color="#1da87c"/>
+    </linearGradient>
+    <linearGradient id="bottomFade" x2="0" y2="1">
+      <stop offset=".55" stop-color="#06142b" stop-opacity="0"/>
+      <stop offset="1" stop-color="#051024" stop-opacity=".92"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="472" rx="52" fill="url(#ocean)"/>
+  <g fill="#083854" opacity=".52">
+    <rect x="64" y="54" width="72" height="72" rx="16"/>
+    <rect x="148" y="54" width="72" height="72" rx="16"/>
+    <rect x="232" y="54" width="72" height="72" rx="16"/>
+    <rect x="316" y="54" width="72" height="72" rx="16"/>
+    <rect x="64" y="138" width="72" height="72" rx="16"/>
+    <rect x="148" y="138" width="72" height="72" rx="16"/>
+    <rect x="232" y="138" width="72" height="72" rx="16"/>
+    <rect x="316" y="138" width="72" height="72" rx="16"/>
+    <rect x="64" y="222" width="72" height="72" rx="16"/>
+    <rect x="148" y="222" width="72" height="72" rx="16"/>
+    <rect x="232" y="222" width="72" height="72" rx="16"/>
+    <rect x="316" y="222" width="72" height="72" rx="16"/>
+    <rect x="64" y="306" width="72" height="72" rx="16"/>
+    <rect x="148" y="306" width="72" height="72" rx="16"/>
+    <rect x="232" y="306" width="72" height="72" rx="16"/>
+    <rect x="316" y="306" width="72" height="72" rx="16"/>
+  </g>
+  <!-- Sea foam & wave lines on connected water tiles -->
+  <g fill="none" stroke="#8ff8ff" stroke-width="4" stroke-linecap="round" opacity=".55">
+    <path d="M248 86q10-7 20 0t20 0M248 100q10-7 20 0t20 0"/>
+    <path d="M164 170q10-7 20 0t20 0M248 170q10-7 20 0t20 0"/>
+    <path d="M80 254q10-7 20 0t20 0M164 254q10-7 20 0t20 0M332 254q10-7 20 0t20 0"/>
+    <path d="M164 338q10-7 20 0t20 0M248 338q10-7 20 0t20 0"/>
+  </g>
+  <!-- Sculpted sand-and-emerald polyomino islands -->
+  <g fill="none" stroke="#b9fffa" stroke-width="6" opacity=".38">
+    <path d="M62 66a22 22 0 0 1 22-22h124a22 22 0 0 1 22 22v48a22 22 0 0 1-22 22h-62v62a22 22 0 0 1-22 22H84a22 22 0 0 1-22-22Z"/>
+    <rect x="310" y="48" width="144" height="168" rx="28"/>
+    <rect x="226" y="216" width="84" height="84" rx="24"/>
+    <rect x="310" y="300" width="144" height="84" rx="24"/>
+  </g>
+  <!-- Island 1 (L-shaped 3-tile island, top-left) -->
+  <path d="M84 54h124a18 18 0 0 1 18 18v36a18 18 0 0 1-18 18h-72v66a18 18 0 0 1-18 18H84a18 18 0 0 1-18-18V72a18 18 0 0 1 18-18Z" fill="url(#sand)" stroke="#fff8de" stroke-width="4"/>
+  <path d="M90 66h110a10 10 0 0 1 10 10v22a10 10 0 0 1-10 10h-76v72a10 10 0 0 1-10 10H90a10 10 0 0 1-10-10V76a10 10 0 0 1 10-10Z" fill="url(#flora)"/>
+  <circle cx="104" cy="90" r="14" fill="#ffe999" stroke="#0c4d49" stroke-width="3"/>
+  <circle cx="104" cy="90" r="5" fill="#0c4d49"/>
+  <!-- Island 2 (2-tile vertical island, top-right) -->
+  <rect x="320" y="54" width="124" height="156" rx="22" fill="url(#sand)" stroke="#fff8de" stroke-width="4"/>
+  <rect x="334" y="68" width="96" height="128" rx="14" fill="url(#flora)"/>
+  <circle cx="382" cy="112" r="24" fill="#137c66" opacity=".55"/>
+  <circle cx="394" cy="158" r="18" fill="#137c66" opacity=".45"/>
+  <circle cx="364" cy="136" r="13" fill="#ffe999" stroke="#0c4d49" stroke-width="3"/>
+  <!-- Island 3 (1-tile coral atoll, center) -->
+  <rect x="234" y="224" width="68" height="68" rx="18" fill="url(#sand)" stroke="#fff8de" stroke-width="4"/>
+  <rect x="246" y="236" width="44" height="44" rx="11" fill="url(#flora)"/>
+  <circle cx="268" cy="258" r="8" fill="#ffe999"/>
+  <!-- Island 4 (bottom-right) -->
+  <rect x="320" y="308" width="124" height="68" rx="18" fill="url(#sand)" stroke="#fff8de" stroke-width="4"/>
+  <rect x="332" y="319" width="100" height="46" rx="11" fill="url(#flora)"/>
+  <rect width="512" height="472" rx="52" fill="url(#bottomFade)"/>
+</svg>

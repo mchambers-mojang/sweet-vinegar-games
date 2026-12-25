@@ -75,6 +75,16 @@ const SKYSCRAPERS_MENU := "res://scenes/skyscrapers_menu.tscn"
 const SKYSCRAPERS_GAME := "res://scenes/skyscrapers_game.tscn"
 const SKYSCRAPERS_STATS := "res://scenes/skyscrapers_stats.tscn"
 
+# Islands
+const ISLANDS_MENU := "res://scenes/islands_menu.tscn"
+const ISLANDS_GAME := "res://scenes/islands_game.tscn"
+const ISLANDS_STATS := "res://scenes/islands_stats.tscn"
+
+# Tents & Trees
+const TENTS_MENU := "res://scenes/tents_menu.tscn"
+const TENTS_GAME := "res://scenes/tents_game.tscn"
+const TENTS_STATS := "res://scenes/tents_stats.tscn"
+
 # Carom
 const CAROM_MENU := "res://scenes/carom_menu.tscn"
 const CAROM_ONLINE_MENU := "res://carom/scenes/carom_online_menu.tscn"

@@ -15,6 +15,8 @@ extends Control
 
 const VisualMetrics := preload("res://tools/visual_verify/visual_metrics.gd")
 const NUMBER_PATH_SCENE := preload("res://scenes/number_path_game.tscn")
+const ISLANDS_SCENE := preload("res://scenes/islands_game.tscn")
+const TENTS_SCENE := preload("res://scenes/tents_game.tscn")
 const SETTINGS_PATH := "user://settings.cfg"
 
 var _settings_existed: bool = false
@@ -169,6 +171,16 @@ func _apply_theme_for_capture(theme_name: String) -> void:
 		)
 		AppTheme.palette.active_custom_palette_index = idx
 		AppTheme.set_theme_mode("custom")
+	elif theme_name == "custom_light":
+		var idx := AppTheme.palette.add_custom_palette(
+			"VerifyPaper",
+			Color("f6f3ea"),
+			Color("123b66"),
+			Color("0c6e54"),
+			Color("b81434")
+		)
+		AppTheme.palette.active_custom_palette_index = idx
+		AppTheme.set_theme_mode("custom")
 	else:
 		AppTheme.set_theme_mode(theme_name)
 
@@ -195,6 +207,14 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		var setup := _setup_number_path_scenario(container, opts)
 		meta = setup["meta"]
 		rois = setup["rois"]
+	elif str(opts["scenario"]) == "islands":
+		var setup := _setup_islands_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
+	elif str(opts["scenario"]) == "tents":
+		var setup := _setup_tents_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
 	else:
 		push_error("VisualVerify: unknown scenario '%s'" % str(opts["scenario"]))
 
@@ -217,6 +237,32 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 			"w": cs * board_node.grid_width,
 			"h": cs * board_node.grid_height,
 			"cell_size": cs,
+		}
+	elif str(opts["scenario"]) == "islands" and meta.has("_board_ref"):
+		var board_node: IslandsBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		rois = _collect_islands_rois(board_node)
+		var grid := board_node.grid_rect()
+		var gpos := board_node.get_global_transform_with_canvas().origin
+		meta["board_rect"] = {
+			"x": gpos.x + grid.position.x,
+			"y": gpos.y + grid.position.y,
+			"w": grid.size.x,
+			"h": grid.size.y,
+			"cell_size": grid.size.x / board_node.logic.puzzle.size,
+		}
+	elif str(opts["scenario"]) == "tents" and meta.has("_board_ref"):
+		var board_node: TentsBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		rois = _collect_tents_rois(board_node)
+		var grid := board_node.grid_rect()
+		var gpos := board_node.get_global_transform_with_canvas().origin
+		meta["board_rect"] = {
+			"x": gpos.x + grid.position.x,
+			"y": gpos.y + grid.position.y,
+			"w": grid.size.x,
+			"h": grid.size.y,
+			"cell_size": grid.size.x / board_node.logic.puzzle.size,
 		}
 
 	var img := get_viewport().get_texture().get_image()
@@ -252,6 +298,9 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 
 	# Analyze all ROIs
 	var thresholds := {"min_contrast": float(opts["min_contrast"])}
+	if str(opts["scenario"]) in ["islands", "tents"]:
+		# Rectangular grid tiles and gutter pills do not sit inside a Number Path cell backdrop.
+		thresholds["min_badge_cell_contrast"] = 0.0
 	var roi_reports: Array = []
 	var min_contrast := 999.0
 	var max_washout := 0.0
@@ -473,6 +522,125 @@ func _collect_number_path_rois(board: NumberPathBoard) -> Array:
 			"cx": snappedf(screen_center.x, 0.01),
 			"cy": snappedf(screen_center.y, 0.01),
 			"radius": snappedf(radius, 0.01),
+		})
+	return rois
+
+
+func _setup_islands_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var screen := ISLANDS_SCENE.instantiate()
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+	var puzzle := IslandsGenerator.generate(7, 42)
+	var logic := IslandsLogic.new(puzzle)
+	var sol := puzzle.solve()
+	# Populate realistic mid-game state: ~45% of solution sea, some land dots, and one 2x2 pool conflict.
+	var painted := 0
+	for i in sol.size():
+		if sol[i] == 1 and painted < 11:
+			logic.set_cell_direct(i, IslandsLogic.SEA)
+			painted += 1
+		elif sol[i] == 0 and logic.can_edit(i) and (i % 5 == 0):
+			logic.set_cell_direct(i, IslandsLogic.LAND)
+	# Force one visible 2x2 Sea pool on any editable 2x2 block for conflict legibility check.
+	var n := puzzle.size
+	var pool_done := false
+	for r in n - 1:
+		for c in n - 1:
+			var ids := [r * n + c, r * n + c + 1, (r + 1) * n + c, (r + 1) * n + c + 1]
+			var all_edit := true
+			for idx: int in ids:
+				if not logic.can_edit(idx):
+					all_edit = false
+					break
+			if all_edit:
+				for idx: int in ids:
+					logic.set_cell_direct(idx, IslandsLogic.SEA)
+				pool_done = true
+				break
+		if pool_done:
+			break
+	screen.logic = logic
+	screen.elapsed_time = 84.0
+	screen._setup_game({})
+	screen.timer_label.text = "01:24"
+	return {
+		"meta": {"scenario": "islands", "preset": str(opts["preset"]), "size": n, "_board_ref": screen.board},
+		"rois": [],
+	}
+
+
+func _collect_islands_rois(board: IslandsBoard) -> Array:
+	var rois: Array = []
+	var xform := board.get_global_transform_with_canvas()
+	var n := board.logic.puzzle.size
+	for clue_idx in board.logic.puzzle.clue_indices:
+		var rect := board.cell_rect(clue_idx % n, clue_idx / n)
+		var center := xform * rect.get_center()
+		rois.append({
+			"label": "clue_%d_at_%d" % [board.logic.puzzle.clues[clue_idx], clue_idx],
+			"number": board.logic.puzzle.clues[clue_idx],
+			"cx": snappedf(center.x, 0.01),
+			"cy": snappedf(center.y, 0.01),
+			"radius": snappedf(rect.size.x * 0.40, 0.01),
+		})
+	return rois
+
+
+func _setup_tents_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var screen := TENTS_SCENE.instantiate()
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+	var puzzle := TentsGenerator.generate(7, 42)
+	var logic := TentsLogic.new(puzzle)
+	var sol := puzzle.solve()
+	var tents_placed := 0
+	for i in sol.size():
+		if sol[i] == 1 and tents_placed < 5:
+			logic.apply_stroke([{"index": i, "to": TentsLogic.TENT}])
+			tents_placed += 1
+		elif sol[i] == 0 and logic.can_edit(i) and (i % 4 == 0):
+			logic.apply_stroke([{"index": i, "to": TentsLogic.GRASS}])
+	# Add one touching-tent conflict for error-cue verification.
+	for i in sol.size():
+		if logic.cells[i] == TentsLogic.TENT:
+			for nb in puzzle.king_neighbors[i]:
+				if logic.can_edit(nb) and logic.cells[nb] != TentsLogic.TENT:
+					logic.apply_stroke([{"index": nb, "to": TentsLogic.TENT}])
+					break
+			break
+	screen.logic = logic
+	screen.elapsed_time = 72.0
+	screen._setup_game({})
+	screen.timer_label.text = "01:12"
+	return {
+		"meta": {"scenario": "tents", "preset": str(opts["preset"]), "size": puzzle.size, "_board_ref": screen.board},
+		"rois": [],
+	}
+
+
+func _collect_tents_rois(board: TentsBoard) -> Array:
+	var rois: Array = []
+	var xform := board.get_global_transform_with_canvas()
+	var grid := board.grid_rect()
+	var n := board.logic.puzzle.size
+	var side := grid.size.x / n
+	for r in n:
+		var center := xform * Vector2(grid.position.x - side * 0.46, grid.position.y + (r + 0.5) * side)
+		rois.append({
+			"label": "row_%d_clue_%d" % [r, board.logic.puzzle.row_clues[r]],
+			"number": board.logic.puzzle.row_clues[r],
+			"cx": snappedf(center.x, 0.01),
+			"cy": snappedf(center.y, 0.01),
+			"radius": snappedf(side * 0.34, 0.01),
+		})
+	for c in n:
+		var center := xform * Vector2(grid.position.x + (c + 0.5) * side, grid.position.y - side * 0.46)
+		rois.append({
+			"label": "col_%d_clue_%d" % [c, board.logic.puzzle.col_clues[c]],
+			"number": board.logic.puzzle.col_clues[c],
+			"cx": snappedf(center.x, 0.01),
+			"cy": snappedf(center.y, 0.01),
+			"radius": snappedf(side * 0.34, 0.01),
 		})
 	return rois
 
