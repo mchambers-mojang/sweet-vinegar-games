@@ -224,11 +224,13 @@ func _process(delta: float) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := event as InputEventKey
-		if key.keycode == KEY_Q and key.ctrl_pressed and key.shift_pressed:
+		if _effective_keycode(key) == KEY_Q and key.ctrl_pressed and key.shift_pressed:
 			_cheat_active = not _cheat_active
 			_cheat_timer = 0.0
 			print("Shikaku cheat auto-solve: %s" % ("ON" if _cheat_active else "OFF"))
-			get_viewport().set_input_as_handled()
+			_mark_input_handled()
+			return
+	super._unhandled_key_input(event)
 
 
 func _on_rectangle_placed(rect: Rect2i) -> void:

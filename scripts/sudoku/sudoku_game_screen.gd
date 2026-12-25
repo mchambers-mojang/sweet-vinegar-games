@@ -380,18 +380,30 @@ func _process(delta: float) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := event as InputEventKey
-		if key.keycode == KEY_Q and key.ctrl_pressed and key.shift_pressed:
+		var code := _effective_keycode(key)
+		if code == KEY_Q and key.ctrl_pressed and key.shift_pressed:
 			_cheat_active = not _cheat_active
 			_cheat_timer = 0.0
 			print("Cheat auto-solve: %s" % ("ON" if _cheat_active else "OFF"))
-			get_viewport().set_input_as_handled()
-		elif key.keycode >= KEY_1 and key.keycode <= KEY_9:
-			var number := key.keycode - KEY_0
-			_on_number_pressed(number)
-			get_viewport().set_input_as_handled()
-		elif key.keycode == KEY_BACKSPACE or key.keycode == KEY_DELETE:
-			_on_erase_pressed()
-			get_viewport().set_input_as_handled()
+			_mark_input_handled()
+			return
+		if _can_handle_shortcuts() and not _is_shortcut_paused():
+			var no_cmd_alt := not _has_cmd_or_ctrl(key) and not key.alt_pressed
+			if no_cmd_alt and ((code >= KEY_1 and code <= KEY_9) or (code >= KEY_KP_1 and code <= KEY_KP_9)):
+				var number := (code - KEY_0) if (code >= KEY_1 and code <= KEY_9) else (code - KEY_KP_0)
+				if number <= logic.spec.sym_max:
+					_on_number_pressed(number)
+					_mark_input_handled()
+					return
+			elif no_cmd_alt and (code == KEY_BACKSPACE or code == KEY_DELETE):
+				_on_erase_pressed()
+				_mark_input_handled()
+				return
+			elif _has_no_modifiers(key) and code == KEY_N:
+				if _trigger_shortcut_button("%NotesButton"):
+					_mark_input_handled()
+					return
+	super._unhandled_key_input(event)
 
 
 func _cheat_place_one() -> void:
