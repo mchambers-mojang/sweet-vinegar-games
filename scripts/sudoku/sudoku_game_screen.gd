@@ -480,6 +480,7 @@ func _on_hint_pressed() -> void:
 	if not result.success:
 		return
 
+	start_timer()
 	_sound.play_cue(&"hint")
 	_active_hint_reason = "" if result.game_won else result.reason
 	interaction.clear_multi_selection()
@@ -698,6 +699,10 @@ func _apply_interaction_result(res: SudokuInteraction.ActionResult) -> void:
 		var move_data := move.duplicate()
 		move_data["elapsed_time"] = elapsed_time
 		GameEvents.move_made.emit("sudoku", move_data)
+
+	if not res.color_updated_cells.is_empty() or not res.pencil_updated_cells.is_empty() \
+			or not res.erased_cells.is_empty() or not res.strike_cells.is_empty():
+		start_timer()
 
 	for item: Dictionary in res.color_updated_cells:
 		board.cells[int(item["index"])].set_cell_color(item["color"])

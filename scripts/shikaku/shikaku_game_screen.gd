@@ -350,6 +350,7 @@ func _on_hint() -> void:
 	var result: ShikakuLogic.HintResult = logic.use_hint()
 	if result.rect.is_empty():
 		return
+	start_timer()
 	_crash.register_user_action("shikaku_hint_used")
 	# Remove any wrong placements that were cleared to unblock the hint rect.
 	# Each removal must be recorded so replay can reproduce the same board state.

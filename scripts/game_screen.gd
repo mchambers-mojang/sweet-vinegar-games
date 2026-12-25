@@ -72,6 +72,7 @@ var _save_adapter: GameSaveAdapter = null
 ## Typically set in _setup_game() when generation fails.
 var _suppress_auto_resume: bool = false
 var _last_displayed_second: int = -1
+var _timer_started: bool = false
 
 @onready var timer_label: Label = get_node_or_null("%TimerLabel") as Label
 
@@ -187,10 +188,33 @@ func _get_resume_crash_params(_saved_data: Dictionary) -> Dictionary:
 	return {}
 
 
-## Return true while the timer should advance and the timer label should update.
-## Override to add pause / game-over guards (e.g. return not is_completed and not is_paused).
+## Return true while gameplay is active (unpaused, uncompleted). Subclasses
+## also use this to gate player actions; actual clock advancement additionally
+## waits for the first player move unless _wait_for_first_move() is overridden.
 func _should_tick_timer() -> bool:
 	return true
+
+
+## Return true when elapsed_time should hold at 00:00 until the player makes
+## their first move (or resumes a session with prior elapsed time).
+func _wait_for_first_move() -> bool:
+	return true
+
+
+## Return true once the session clock has been started.
+func is_timer_started() -> bool:
+	return _timer_started
+
+
+## Start advancing elapsed_time after the player's first move.
+func start_timer() -> void:
+	if _is_initialized() and not _is_completed():
+		_timer_started = true
+
+
+func _on_game_move_made(game_id: String, _move_data: Dictionary) -> void:
+	if game_id == _get_game_id():
+		start_timer()
 
 
 ## Return the difficulty level for the game_started domain event.
@@ -205,6 +229,8 @@ func _get_difficulty() -> int:
 func _enter_tree() -> void:
 	if is_instance_valid(PlatformSettings) and not PlatformSettings.settings_changed.is_connected(_sync_timer_visibility):
 		PlatformSettings.settings_changed.connect(_sync_timer_visibility)
+	if is_instance_valid(GameEvents) and not GameEvents.move_made.is_connected(_on_game_move_made):
+		GameEvents.move_made.connect(_on_game_move_made)
 	if is_node_ready():
 		_sync_timer_visibility()
 
@@ -242,10 +268,12 @@ func _exit_tree() -> void:
 	_crash.unregister_state_provider(_get_crash_state)
 	if is_instance_valid(PlatformSettings) and PlatformSettings.settings_changed.is_connected(_sync_timer_visibility):
 		PlatformSettings.settings_changed.disconnect(_sync_timer_visibility)
+	if is_instance_valid(GameEvents) and GameEvents.move_made.is_connected(_on_game_move_made):
+		GameEvents.move_made.disconnect(_on_game_move_made)
 
 
 func _process(delta: float) -> void:
-	if _should_tick_timer():
+	if _should_tick_timer() and (_timer_started or not _wait_for_first_move()):
 		elapsed_time += delta
 		_update_timer_display()
 
@@ -438,6 +466,7 @@ func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
 		random_seed = int(saved_data.get("random_seed", 0))
 		elapsed_time = saved_data.get("elapsed_time", 0.0)
 		replay_id = str(saved_data.get("replay_id", ""))
+		_timer_started = elapsed_time > 0.0 or not _wait_for_first_move()
 		_crash.register_user_action(
 				game_id + "_resume_game",
 				_get_resume_crash_params(saved_data))
@@ -445,6 +474,7 @@ func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
 		random_seed = preset_seed if preset_seed != 0 else _create_session_seed()
 		elapsed_time = 0.0
 		replay_id = ""
+		_timer_started = not _wait_for_first_move()
 		_crash.register_user_action(
 				game_id + "_start_new_game",
 				_get_start_crash_params())

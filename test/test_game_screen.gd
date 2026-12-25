@@ -1452,6 +1452,8 @@ func test_timer_updates_only_when_whole_second_changes() -> void:
 	PlatformSettings.show_timer = true
 	var timed := _make_timed_screen()
 	add_child_autofree(timed)
+	timed.begin_session()
+	timed.start_timer()
 
 	assert_true(timed.timer_label.visible)
 	assert_eq(timed.timer_label.text, "00:00")
@@ -1486,6 +1488,8 @@ func test_timer_visibility_updates_reactively_on_settings_and_tree_reentry() -> 
 	PlatformSettings.show_timer = true
 	var timed := _make_timed_screen()
 	add_child_autofree(timed)
+	timed.begin_session()
+	timed.start_timer()
 
 	assert_true(timed.timer_label.visible)
 
@@ -1512,4 +1516,121 @@ func test_timer_visibility_updates_reactively_on_settings_and_tree_reentry() -> 
 			"Re-enabling show_timer must immediately display the current elapsed time")
 
 	PlatformSettings.show_timer = saved_show
+
+
+func test_timer_waits_for_first_move_and_handles_zero_vs_nonzero_resume() -> void:
+	var saved_show := PlatformSettings.show_timer
+	PlatformSettings.show_timer = true
+	var timed := _make_timed_screen()
+	add_child_autofree(timed)
+	timed.begin_session()
+
+	# Before any move, elapsed_time must remain 0 even as frames elapse.
+	assert_false(timed.is_timer_started())
+	timed._process(5.0)
+	assert_almost_eq(timed.elapsed_time, 0.0, 0.001, "Timer must not advance before first move")
+	assert_eq(timed.timer_label.text, "00:00")
+
+	# Moves emitted for a different game_id must not start this screen's timer.
+	GameEvents.move_made.emit("other_game", {"elapsed_time": 0.0})
+	timed._process(3.0)
+	assert_false(timed.is_timer_started())
+	assert_almost_eq(timed.elapsed_time, 0.0, 0.001)
+
+	# First move for this game starts the timer immediately.
+	GameEvents.move_made.emit("test_game", {"elapsed_time": 0.0})
+	assert_true(timed.is_timer_started())
+	timed._process(2.5)
+	assert_almost_eq(timed.elapsed_time, 2.5, 0.001)
+	assert_eq(timed.timer_label.text, "00:02")
+
+	# Resuming with elapsed_time == 0.0 (e.g. returning from Settings before first move)
+	# must still wait for the first move.
+	timed.begin_session({"random_seed": 7, "elapsed_time": 0.0, "replay_id": ""})
+	assert_false(timed.is_timer_started())
+	timed._process(4.0)
+	assert_almost_eq(timed.elapsed_time, 0.0, 0.001)
+
+	# Resuming with elapsed_time > 0.0 must resume ticking immediately.
+	timed.begin_session({"random_seed": 7, "elapsed_time": 18.0, "replay_id": ""})
+	assert_true(timed.is_timer_started())
+	timed._process(2.2)
+	assert_almost_eq(timed.elapsed_time, 20.2, 0.001)
+	assert_eq(timed.timer_label.text, "00:20")
+
+	PlatformSettings.show_timer = saved_show
+
+
+func test_real_puzzle_screens_wait_for_first_move_across_move_paths() -> void:
+	# Verify both GameEvents.move_made screens (Islands) and direct-recorder screens
+	# (Aquarium, Crown Grid, Eclipse Grid, Number Path) hold at 0 until first move.
+	var islands_screen := preload("res://scenes/islands_game.tscn").instantiate()
+	islands_screen._recorder = recorder
+	islands_screen._storage = storage
+	add_child_autofree(islands_screen)
+	islands_screen.start_new_game(5, 42)
+	await wait_until(func() -> bool: return islands_screen._is_initialized(), 3.0)
+	assert_true(islands_screen._is_initialized())
+	islands_screen._process(4.0)
+	assert_almost_eq(islands_screen.elapsed_time, 0.0, 0.001, "Islands must not tick before first move")
+	islands_screen._on_hint()
+	assert_true(islands_screen.is_timer_started(), "Islands first move/hint must start timer")
+	islands_screen._process(1.5)
+	assert_almost_eq(islands_screen.elapsed_time, 1.5, 0.001)
+
+	var aquarium_screen := preload("res://scenes/aquarium_game.tscn").instantiate()
+	aquarium_screen._recorder = recorder
+	aquarium_screen._storage = storage
+	add_child_autofree(aquarium_screen)
+	aquarium_screen.start_new_game(5, 42)
+	await wait_until(func() -> bool: return aquarium_screen._is_initialized(), 3.0)
+	assert_true(aquarium_screen._is_initialized())
+	aquarium_screen._process(4.0)
+	assert_almost_eq(aquarium_screen.elapsed_time, 0.0, 0.001, "Aquarium must not tick before first move")
+	aquarium_screen._on_cell_tapped(0)
+	assert_true(aquarium_screen.is_timer_started(), "Aquarium first tap must start timer")
+	aquarium_screen._process(1.5)
+	assert_almost_eq(aquarium_screen.elapsed_time, 1.5, 0.001)
+
+	var eclipse_screen := preload("res://scenes/eclipse_grid_game.tscn").instantiate()
+	eclipse_screen._recorder = recorder
+	eclipse_screen._storage = storage
+	add_child_autofree(eclipse_screen)
+	eclipse_screen.start_new_game(6)
+	await wait_until(func() -> bool: return eclipse_screen._is_initialized(), 3.0)
+	assert_true(eclipse_screen._is_initialized())
+	eclipse_screen._process(4.0)
+	assert_almost_eq(eclipse_screen.elapsed_time, 0.0, 0.001, "Eclipse Grid must not tick before first move")
+	eclipse_screen._on_hint()
+	assert_true(eclipse_screen.is_timer_started(), "Eclipse Grid first move must start timer")
+	eclipse_screen._process(1.5)
+	assert_almost_eq(eclipse_screen.elapsed_time, 1.5, 0.001)
+
+	var crown_screen := preload("res://scenes/crown_grid_game.tscn").instantiate()
+	crown_screen._recorder = recorder
+	crown_screen._storage = storage
+	add_child_autofree(crown_screen)
+	crown_screen.start_new_game(0)
+	await wait_until(func() -> bool: return crown_screen._is_initialized(), 3.0)
+	assert_true(crown_screen._is_initialized())
+	crown_screen._process(4.0)
+	assert_almost_eq(crown_screen.elapsed_time, 0.0, 0.001, "Crown Grid must not tick before first move")
+	crown_screen._on_cell_tapped(Vector2i(0, 0), false)
+	assert_true(crown_screen.is_timer_started(), "Crown Grid first tap must start timer")
+	crown_screen._process(1.5)
+	assert_almost_eq(crown_screen.elapsed_time, 1.5, 0.001)
+
+	var np_screen := preload("res://scenes/number_path_game.tscn").instantiate()
+	np_screen._recorder = recorder
+	np_screen._storage = storage
+	add_child_autofree(np_screen)
+	np_screen.start_new_game(0)
+	await wait_until(func() -> bool: return np_screen._is_initialized(), 3.0)
+	assert_true(np_screen._is_initialized())
+	np_screen._process(4.0)
+	assert_almost_eq(np_screen.elapsed_time, 0.0, 0.001, "Number Path must not tick before first move")
+	np_screen._on_hint()
+	assert_true(np_screen.is_timer_started(), "Number Path first move/hint must start timer")
+	np_screen._process(1.5)
+	assert_almost_eq(np_screen.elapsed_time, 1.5, 0.001)
 

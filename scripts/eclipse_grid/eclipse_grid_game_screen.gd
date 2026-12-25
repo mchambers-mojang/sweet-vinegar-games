@@ -247,6 +247,7 @@ func _on_cell_tapped(index: int) -> void:
 		_sound.play_error()
 		_haptic.vibrate_light()
 		return
+	start_timer()
 	_recorder.record_input(elapsed_time, "glyph_changed", {
 		"index": index,
 		"old_value": result.old_value,
@@ -304,6 +305,7 @@ func _on_hint() -> void:
 	var result: EclipseGridLogic.HintResult = logic.use_hint()
 	if not result.had_step:
 		return
+	start_timer()
 	_sound.play_cue(&"hint")
 	_crash.register_user_action("eclipse_grid_hint_used")
 	_recorder.record_input(elapsed_time, "hint_applied", {"index": result.index, "value": result.value})
