@@ -49,13 +49,13 @@ Drag either end to its square, or select a tile and tap the board or swipe acros
 Carve one connected, pool-free ocean around every numbered island so each island contains exactly that many squares and no two islands touch edge-to-edge. Choose Quick (5×5), Classic (7×7), or Challenge (9×9).
 
 ### Minesweeper
-Pure-deduction, guess-free Minesweeper with a guaranteed safe opening (`✦`), Reveal/Flag tools, chording, right-click flagging, and explainable logical hints. Choose Quick (6×6), Classic (9×9), or Challenge (12×12).
+Pure-deduction, guess-free Minesweeper with a guaranteed safe opening (`✦`), Reveal/Flag tools, chording, right-click flagging, explainable logical hints, and opt-in **Auto-Flag Numbers** and **No-Flag Mode** rules (off by default). Choose Quick (6×6), Classic (9×9), or Challenge (12×12).
 
 ### Nonograms (Beta)
-Fill squares to match every row and column run-length clue across Quick (5×5), Classic (7×7), or Challenge (10×10) boards. Unlocks via the same Hub secret-tap gesture as Carom.
+Fill squares to match every row and column run-length clue across Quick (5×5), Classic (7×7), or Challenge (10×10) boards, finishing with a clean framed picture reveal on solve. Unlocks via the same Hub secret-tap gesture as Carom.
 
 ### Pipes
-Rotate conduits 90° clockwise to energize every tile from the central power source with zero leaks and zero closed loops. Lock solved pipes with right-click or Lock mode across Quick (4×4), Classic (6×6), or Challenge (8×8).
+Rotate conduits 90° clockwise to energize every tile from the central power source with zero leaks and zero closed loops. Lock solved pipes with right-click or Lock mode across Quick (4×4), Classic (6×6), or Challenge (8×8), in either **Classic** or **Wrap-Around (Torus)** mode with separate stats and leaderboards.
 
 ### Shikaku
 Rectangle-partitioning puzzle with multiple grid sizes and timed play.
@@ -67,7 +67,7 @@ Build a skyline with each height exactly once per row and column. Each arrow cou
 Draw a single loop without branches. Each number counts the edges of its square used by the loop. Tap between dots to cycle through line, X, and blank, or right-click to toggle an optional X. Choose Starter (4×4), Challenge (5×5), Hard (7×7) or Expert (9×9).
 
 ### Tents & Trees
-Pitch one orthogonal tent beside every tree so no two tents touch (even diagonally) and every row and column matches its tent count. Choose Quick (5×5), Classic (7×7), or Challenge (9×9).
+Pitch one orthogonal tent beside every tree so no two tents touch (even diagonally) and every row and column matches its tent count, with an opt-in **Auto-Grass** assist (off by default). Choose Quick (5×5), Classic (7×7), or Challenge (9×9).
 
 ### Blockudoku
 Block-placement puzzle combining Sudoku grid logic with Tetris-style pieces. Line and region clears with combo scoring.
@@ -79,9 +79,11 @@ A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into 
 
 - **Themes** — System, Light, Dark, Neon, and custom palettes. In Settings → Appearance → Customize palette, preview clues, moves, hints and errors, check contrast, or start with Blue & gold. Choose **Apply & save** to use the palette.
 - **Replays** — Input-based recording with scrubbing and playback for all games
+- **Collection Stats** — Cross-game overview tab on the Hub aggregating total puzzles solved, completion rate, recorded solve time, hintless win rate, favorite games with per-game drill-down, and recent solve history
 - **Achievements** — Cross-game achievement system with per-game milestones
-- **Audio, Haptics & Effects** — Adjust **Settings → General → Sound volume** (0%–100% on the `SFX` audio bus, preserving the muted-by-default Sound effects toggle) and device haptics. Use **Settings → Effects → Reduce motion** for one-tap disabling of screen shake, shockwaves, particles, touch ripples, and scene transition fades (restoring your prior individual effect choices when turned back off), or toggle each effect independently—including **Touch ripples** without changing particle effects.
+- **Audio, Haptics & Effects** — Game-specific procedural soundscapes (water, electric, wood, pop, stone, tile cues) with **Settings → General → Sound volume** (0%–100% on the `SFX` audio bus, preserving the muted-by-default Sound effects toggle) and device haptics. Use **Settings → Effects → Reduce motion** for one-tap disabling of screen shake, shockwaves, particles, touch ripples, and scene transition fades (restoring your prior individual effect choices when turned back off), or toggle each effect independently—including **Touch ripples** without changing particle effects.
 - **Save/Resume** — Mid-game persistence across all puzzle games, with a Hub Multi-Game Resume drawer (`+N more paused`) and live board previews
-- **Interactive Quick Guides** — 3-move real-board interactive tutorials on first play (and replayable anytime from **How to Play**) across 14 puzzle games
+- **Interactive Quick Guides** — 3-move real-board interactive tutorials on first play (and replayable anytime from **How to Play**) across all 19 puzzle games
+- **Instant Puzzle Prefetch** — Background `PuzzlePrefetchCache` warming from menus and post-win screens across async puzzle games for near-zero start latency
 - **Analytics** — Local-first event recording with pluggable sinks
 - **Crash Reporting** — On-device crash logs with clipboard export
