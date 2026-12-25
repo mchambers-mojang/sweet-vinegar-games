@@ -1,0 +1,34 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/components/glass_puzzle.tscn" id="1"]
+[ext_resource type="Script" path="res://scripts/islands/islands_game_screen.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/islands/islands_board.gd" id="3"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/islands_banner.svg" id="4"]
+[ext_resource type="Texture2D" path="res://assets/icons/islands_sea.svg" id="5"]
+[ext_resource type="Texture2D" path="res://assets/icons/islands_land.svg" id="6"]
+
+[node name="IslandsGame" instance=ExtResource("1")]
+script = ExtResource("2")
+
+[node name="Layout" parent="MarginContainer" index=0]
+scenery = ExtResource("4")
+accent = Color(0.286, 0.886, 0.839, 1)
+
+[node name="Title" parent="MarginContainer/Layout/Header" index=1]
+text = "Islands"
+
+[node name="ProgressMeter" parent="MarginContainer/Layout/Header/ProgressPanel/Counts" index=1]
+accessibility_name = "Sea squares shaded"
+
+[node name="IslandsBoard" type="Control" parent="MarginContainer/Layout/BoardArea"]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("3")
+
+[node name="FirstTool" parent="MarginContainer/Layout/Deck/Tools" index=0]
+text = "Sea"
+icon = ExtResource("5")
+
+[node name="SecondTool" parent="MarginContainer/Layout/Deck/Tools" index=1]
+text = "Land"
+icon = ExtResource("6")

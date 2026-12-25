@@ -1105,6 +1105,8 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'eclipse_grid:4', 'eclipse_grid:6', 'eclipse_grid:8', 'eclipse_grid:10',
     'number_path:easy', 'number_path:medium', 'number_path:hard', 'number_path:expert',
     'akari:5', 'akari:7', 'akari:9',
+    'islands:5', 'islands:7', 'islands:9',
+    'tents:5', 'tents:7', 'tents:9',
     'aquarium:5', 'aquarium:7', 'aquarium:9', 'aquarium:11',
     'domino_weave:6', 'domino_weave:7', 'domino_weave:8',
     'domino_weave:9', 'domino_weave:10', 'domino_weave:11', 'domino_weave:12',
@@ -1190,6 +1192,21 @@ describe('Logic Games Integration — score submission', () => {
       expect(res.status).toBe(200);
       expect((res.body as Record<string, unknown>).accepted).toBe(true);
     }
+  });
+
+  test.each(['islands', 'tents'])('separates %s board sizes and checks their time bounds', async game => {
+    const submit = (mode: string, value: number) => httpRequest({
+      method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game, mode, value },
+    });
+    expect((await submit('5', 18)).body).toMatchObject({ accepted: true });
+    expect((await submit('7', 54)).body).toMatchObject({ accepted: true });
+    expect((await submit('9', 120)).body).toMatchObject({ accepted: true });
+    expect((await submit('5', 25)).body).toMatchObject({ accepted: false, personal_best: 18 });
+    expect((await submit('5', 1)).status).toBe(400);
+    expect((await submit('7', 3)).status).toBe(400);
+    expect((await submit('9', 7)).status).toBe(400);
+    expect((await submit('9', 3601)).status).toBe(400);
+    expect((await submit('11', 90)).status).toBe(400);
   });
 
   test.each([

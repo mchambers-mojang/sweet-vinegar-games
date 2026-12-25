@@ -90,6 +90,16 @@ const PIPES_MENU := "res://scenes/pipes_menu.tscn"
 const PIPES_GAME := "res://scenes/pipes_game.tscn"
 const PIPES_STATS := "res://scenes/pipes_stats.tscn"
 
+# Islands
+const ISLANDS_MENU := "res://scenes/islands_menu.tscn"
+const ISLANDS_GAME := "res://scenes/islands_game.tscn"
+const ISLANDS_STATS := "res://scenes/islands_stats.tscn"
+
+# Tents & Trees
+const TENTS_MENU := "res://scenes/tents_menu.tscn"
+const TENTS_GAME := "res://scenes/tents_game.tscn"
+const TENTS_STATS := "res://scenes/tents_stats.tscn"
+
 # Carom
 const CAROM_MENU := "res://scenes/carom_menu.tscn"
 const CAROM_ONLINE_MENU := "res://carom/scenes/carom_online_menu.tscn"

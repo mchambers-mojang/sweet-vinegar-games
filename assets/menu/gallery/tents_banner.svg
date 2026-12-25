@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="392" viewBox="0 0 768 392">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#061416"/>
+      <stop offset=".38" stop-color="#0a2024"/>
+      <stop offset=".75" stop-color="#144d44"/>
+      <stop offset="1" stop-color="#1d6d58"/>
+    </linearGradient>
+    <radialGradient id="campGlow" cx=".76" cy=".64" r=".36">
+      <stop stop-color="#ffcf6b" stop-opacity=".46"/><stop offset="1" stop-color="#ffcf6b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tentMain" x2="0" y2="1">
+      <stop stop-color="#ffd56b"/><stop offset="1" stop-color="#e8712e"/>
+    </linearGradient>
+  </defs>
+  <rect width="768" height="392" rx="32" fill="url(#bg)"/>
+  <rect width="768" height="392" rx="32" fill="url(#campGlow)"/>
+  <g fill="#fff6c7">
+    <circle cx="486" cy="64" r="3"/><circle cx="578" cy="48" r="3.5"/>
+    <circle cx="688" cy="72" r="2.8"/><circle cx="634" cy="96" r="2.5"/>
+  </g>
+  <path d="M350 310q180-52 418-16v98H350Z" fill="#0b2d29"/>
+  <!-- Pines -->
+  <rect x="444" y="256" width="16" height="44" rx="4" fill="#6b4024"/>
+  <path d="M408 264 452 162 496 264Z" fill="#1c7d50"/>
+  <path d="M418 214 452 132 486 214Z" fill="#36ba76"/>
+  <rect x="668" y="250" width="16" height="46" rx="4" fill="#6b4024"/>
+  <path d="M632 258 676 154 720 258Z" fill="#1c7d50"/>
+  <path d="M642 208 676 124 710 208Z" fill="#36ba76"/>
+  <!-- Warm glowing tent -->
+  <g stroke="#291206" stroke-width="5.5" stroke-linejoin="round">
+    <path d="M558 182l20 24m0-24l-20 24" stroke="#fff0b8" stroke-width="4.5" stroke-linecap="round"/>
+    <path d="M494 316 568 196 642 316Z" fill="url(#tentMain)"/>
+    <path d="M546 316 568 250 590 316Z" fill="#331608"/>
+    <path d="M556 316 568 272 580 316Z" fill="#ffdf82" stroke="none" opacity=".68"/>
+  </g>
+  <g fill="none" stroke="#6ee8a8" stroke-width="3.5" stroke-linecap="round" opacity=".78">
+    <path d="M472 326v-16m-3 16-9-11m12 11 9-11"/>
+    <path d="M652 328v-16m-3 16-9-11m12 11 9-11"/>
+  </g>
+</svg>
