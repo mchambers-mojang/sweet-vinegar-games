@@ -1,9 +1,10 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scripts/menu/hub_tabs.gd" id="1"]
 [ext_resource type="Texture2D" path="res://assets/icons/games.svg" id="2"]
 [ext_resource type="Texture2D" path="res://assets/icons/replay_history.svg" id="3"]
 [ext_resource type="Texture2D" path="res://assets/icons/trophy.svg" id="4"]
+[ext_resource type="Texture2D" path="res://assets/icons/menu_stats.svg" id="5"]
 
 [node name="Footer" type="HBoxContainer"]
 custom_minimum_size = Vector2(0, 76)
@@ -15,6 +16,15 @@ layout_mode = 2
 size_flags_horizontal = 3
 text = "Games"
 icon = ExtResource("2")
+icon_alignment = 1
+vertical_icon_alignment = 0
+expand_icon = true
+
+[node name="StatsButton" type="Button" parent="."]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Stats"
+icon = ExtResource("5")
 icon_alignment = 1
 vertical_icon_alignment = 0
 expand_icon = true

@@ -14,6 +14,7 @@ const FOUR_COLUMN_WIDTH := 840
 @onready var game_buttons_container: GridContainer = %GameButtonsContainer
 @onready var game_scroll: ScrollContainer = %GameScroll
 @onready var games_button: Button = %Footer/GamesButton
+@onready var stats_button: Button = %Footer/StatsButton
 @onready var settings_button: Button = %SettingsButton
 @onready var replays_button: Button = %Footer/ReplaysButton
 @onready var achievements_button: Button = %Footer/AchievementsButton
