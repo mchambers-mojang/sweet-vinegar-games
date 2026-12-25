@@ -336,13 +336,30 @@ func test_how_to_play_shows_interactive_guide_only_for_supported_games_and_launc
 	var host := Control.new()
 	add_child_autofree(host)
 
-	# Unsupported game: no interactive guide action button
-	HowToPlay.show_for(host, "sudoku", "sudoku")
+	# All 19 puzzle games have Quick Guides
+	assert_eq(MicroTutorial.SUPPORTED_GAMES.size(), 19, "All 19 puzzle games should have Quick Guides")
+
+	# Unsupported game (Carom): no interactive guide action button
+	HowToPlay.show_for(host, "carom", "carom")
+	await wait_process_frames(2)
+	var carom_dialog := host.find_children("*", "GameDialog", true, false)[0] as GameDialog
+	var carom_guide_btn := _find_button_by_text(carom_dialog, "Interactive guide (3 moves)")
+	assert_null(carom_guide_btn, "Unsupported games should not show interactive guide button")
+	carom_dialog.confirmed.emit()
+	await wait_process_frames(2)
+
+	# SudokuHelp (used by SudokuMenu & SudokuGameScreen) also exposes the interactive guide button
+	SudokuHelp.show_for(host, SudokuVariants.STANDARD, true)
 	await wait_process_frames(2)
 	var sudoku_dialog := host.find_children("*", "GameDialog", true, false)[0] as GameDialog
 	var sudoku_guide_btn := _find_button_by_text(sudoku_dialog, "Interactive guide (3 moves)")
-	assert_null(sudoku_guide_btn, "Unsupported games should not show interactive guide button")
-	sudoku_dialog.confirmed.emit()
+	assert_not_null(sudoku_guide_btn, "SudokuHelp should offer Interactive guide button")
+	sudoku_guide_btn.pressed.emit()
+	await wait_process_frames(2)
+	var sudoku_tuts := host.find_children("*", "MicroTutorial", true, false)
+	assert_eq(sudoku_tuts.size(), 1, "SudokuHelp interactive guide button should launch Sudoku MicroTutorial")
+	assert_eq((sudoku_tuts[0] as MicroTutorial).game_id, "sudoku")
+	(sudoku_tuts[0] as MicroTutorial).skip_tutorial()
 	await wait_process_frames(2)
 
 	# Supported games: button appears and launches real MicroTutorial
@@ -374,6 +391,11 @@ func test_first_play_menu_flow_for_slitherlink_and_domino_weave() -> void:
 		{"scene": Scenes.TENTS_MENU, "id": "tents"},
 		{"scene": Scenes.CALCUDOKU_MENU, "id": "calcudoku"},
 		{"scene": Scenes.NONOGRAMS_MENU, "id": "nonograms"},
+		{"scene": Scenes.SUDOKU_MENU, "id": "sudoku"},
+		{"scene": Scenes.SHIKAKU_MENU, "id": "shikaku"},
+		{"scene": Scenes.ECLIPSE_GRID_MENU, "id": "eclipse_grid"},
+		{"scene": Scenes.NUMBER_PATH_MENU, "id": "number_path"},
+		{"scene": Scenes.BLOCKUDOKU_MENU, "id": "blockudoku"},
 	]:
 		var game_id: String = pair["id"]
 		MicroTutorial.mark_seen(game_id, false)
@@ -595,6 +617,216 @@ func test_all_expanded_guides_complete_in_three_moves_with_nudges() -> void:
 	assert_true(sk.is_completed)
 
 
+func test_remaining_five_guides_complete_in_three_moves_with_nudges() -> void:
+	# 15. Sudoku (Mini 6×6: real board + keypad + keyboard entry)
+	var sd := _mount_tutorial("sudoku")
+	await wait_process_frames(3)
+	var sd_board := sd.active_board as SudokuBoard
+	var sd_logic := sd.active_logic as SudokuLogic
+	assert_not_null(sd_board)
+	assert_not_null(sd_logic)
+	assert_eq(sd_logic.spec.id, SudokuGridSpec.MINI_6X6.id)
+	assert_not_null(sd.board_dock, "Sudoku tutorial should mount a 1-6 digit keypad dock")
+	var sd_before := sd_logic.current_grid.duplicate()
+	# Wrong digit (5 already in Row 1) nudges without mutating grid
+	var btn_5 := _find_button_by_text(sd.board_dock, "5")
+	assert_not_null(btn_5)
+	btn_5.pressed.emit()
+	await wait_process_frames(1)
+	assert_eq(sd.step_index, 0, "Sudoku wrong digit should not advance")
+	assert_eq(sd_logic.current_grid, sd_before, "Sudoku wrong digit should not mutate board")
+	assert_true(sd.get_node("%NudgeCard").visible)
+	assert_string_contains(sd.last_nudge, "Row 1")
+	# Move 1 via keypad button 3
+	_find_button_by_text(sd.board_dock, "3").pressed.emit()
+	await wait_process_frames(1)
+	assert_eq(sd.step_index, 1)
+	assert_eq(sd_logic.current_grid[2], 3)
+	# Move 2 via cell click + keyboard digit 3
+	_click(sd_board, sd_board.get_cell_rect(24).get_center())
+	await wait_process_frames(1)
+	var key3 := InputEventKey.new()
+	key3.keycode = KEY_3
+	key3.pressed = true
+	sd._unhandled_input(key3)
+	await wait_process_frames(1)
+	assert_eq(sd.step_index, 2)
+	assert_eq(sd_logic.current_grid[24], 3)
+	# Move 3 via keypad button 2
+	_find_button_by_text(sd.board_dock, "2").pressed.emit()
+	await wait_process_frames(2)
+	assert_true(sd_logic.is_completed, "Sudoku logic must complete after 3 moves")
+	assert_true(sd_logic.is_solved())
+	assert_true(sd.is_completed)
+	# Replay resets Sudoku cleanly
+	sd.get_node("%ReplayButton").pressed.emit()
+	await wait_process_frames(2)
+	assert_false(sd.is_completed)
+	assert_eq(sd.step_index, 0)
+	assert_false((sd.active_logic as SudokuLogic).is_completed)
+
+	# 16. Shikaku (5×5 real drag-to-draw rectangles)
+	var sh := _mount_tutorial("shikaku")
+	await wait_process_frames(3)
+	var sh_board := sh.active_board as ShikakuBoard
+	var sh_logic := sh.active_logic as ShikakuLogic
+	assert_not_null(sh_board)
+	assert_not_null(sh_logic)
+	assert_eq(sh_logic.placed_rects.size(), 2, "Two anchor rectangles should start placed")
+	# Tapping an anchor rectangle nudges without erasing it
+	_click(sh_board, sh_board.get_cell_center(1, 0))
+	await wait_process_frames(1)
+	assert_eq(sh_logic.placed_rects.size(), 2, "Tapping anchor rect must not remove it")
+	assert_true(sh.get_node("%NudgeCard").visible)
+	# Dragging a wrong-sized rectangle (1×2 instead of 2×2) nudges without mutating
+	_drag_mouse(sh_board, sh_board.get_cell_center(3, 0), sh_board.get_cell_center(3, 1))
+	await wait_process_frames(1)
+	assert_eq(sh.step_index, 0)
+	assert_eq(sh_logic.placed_rects.size(), 2)
+	assert_string_contains(sh.last_nudge, "needs 4")
+	# Complete all 3 forced rectangles via real drags
+	for step in sh.steps:
+		var r: Rect2i = step["rect"]
+		_drag_mouse(sh_board, sh_board.get_cell_center(r.position.x, r.position.y),
+				sh_board.get_cell_center(r.end.x - 1, r.end.y - 1))
+		await wait_process_frames(1)
+	assert_eq(sh_logic.placed_rects.size(), 5)
+	assert_true(sh_logic.is_completed, "Shikaku logic must complete after 3 moves")
+	assert_true(sh.is_completed)
+
+	# 17. Eclipse Grid (6×6 no-3-in-a-row, =/≠ relations, row/col balance)
+	var eg := _mount_tutorial("eclipse_grid")
+	await wait_process_frames(3)
+	var eg_board := eg.active_board as EclipseGridBoard
+	var eg_logic := eg.active_logic as EclipseGridLogic
+	assert_not_null(eg_board)
+	assert_not_null(eg_logic)
+	# Tapping a non-target cell nudges without mutating
+	var eg_before := eg_logic.cells.duplicate()
+	_click(eg_board, eg_board.get_cell_rect(3, 0).get_center())
+	await wait_process_frames(1)
+	assert_eq(eg.step_index, 0)
+	assert_eq(eg_logic.cells, eg_before)
+	assert_true(eg.get_node("%NudgeCard").visible)
+	# Move 1: tap (2,0) once -> Sun triggers 3-in-a-row nudge; tap again -> Moon advances
+	_click(eg_board, eg_board.get_cell_rect(2, 0).get_center())
+	await wait_process_frames(1)
+	assert_eq(eg.step_index, 0, "First tap places Sun and explains no-3-in-a-row rule")
+	assert_string_contains(eg.last_nudge, "Three suns")
+	assert_false(eg_board.error_cells.is_empty(), "3-in-a-row error highlight should show on first tap")
+	_click(eg_board, eg_board.get_cell_rect(2, 0).get_center())
+	await wait_process_frames(1)
+	assert_eq(eg.step_index, 1)
+	assert_eq(eg_logic.cells[2], EclipseGridLogic.MINUS)
+	assert_true(eg_board.error_cells.is_empty())
+	# Move 2: tap (3,2) beside = and ≠ clues -> Sun advances
+	_click(eg_board, eg_board.get_cell_rect(3, 2).get_center())
+	await wait_process_frames(1)
+	assert_eq(eg.step_index, 2)
+	assert_eq(eg_logic.cells[15], EclipseGridLogic.PLUS)
+	# Move 3: tap (3,0) for row/column balance -> Sun completes board
+	_click(eg_board, eg_board.get_cell_rect(3, 0).get_center())
+	await wait_process_frames(2)
+	assert_true(eg_logic.is_completed, "Eclipse Grid logic must complete after 3 moves")
+	assert_true(eg.is_completed)
+
+	# 18. Number Path (5×5 sequential checkpoints, barriers, fill all 25 squares)
+	var np := _mount_tutorial("number_path")
+	await wait_process_frames(3)
+	var np_board := np.active_board as NumberPathBoard
+	var np_logic := np.active_logic as NumberPathLogic
+	assert_not_null(np_board)
+	assert_not_null(np_logic)
+	assert_eq(np_logic.current_path.size(), 15)
+	# Dragging backward into already-visited square nudges without mutating path
+	_drag_mouse(np_board, np_board.get_cell_center(0, 4), np_board.get_cell_center(0, 3))
+	await wait_process_frames(1)
+	assert_eq(np.step_index, 0)
+	assert_eq(np_logic.current_path.size(), 15)
+	assert_true(np.get_node("%NudgeCard").visible)
+	# Move 1: mouse drag right along Row 4 from 2 (0,4) to 3 (4,4)
+	_drag_mouse(np_board, np_board.get_cell_center(0, 4), np_board.get_cell_center(4, 4))
+	await wait_process_frames(1)
+	assert_eq(np.step_index, 1)
+	assert_eq(np_logic.get_head(), Vector2i(4, 4))
+	# Move 2: touch drag straight up Col 4 to (4,0)
+	_touch_drag(np_board, np_board.get_cell_center(4, 4), np_board.get_cell_center(4, 0))
+	await wait_process_frames(1)
+	assert_eq(np.step_index, 2)
+	assert_eq(np_logic.get_head(), Vector2i(4, 0))
+	# Move 3: mouse drag left along Row 0 into 4 (2,0)
+	_drag_mouse(np_board, np_board.get_cell_center(4, 0), np_board.get_cell_center(2, 0))
+	await wait_process_frames(2)
+	assert_eq(np_logic.current_path.size(), 25)
+	assert_true(np_logic.is_completed, "Number Path logic must complete after 3 moves")
+	assert_true(np.is_completed)
+
+	# 19. Blockudoku (9×9 place piece, line clear, 3×3 box clear + Combo ×2)
+	var bk := _mount_tutorial("blockudoku")
+	await wait_process_frames(3)
+	var bk_board := bk.active_board as BlockudokuBoard
+	var bk_logic := bk.active_logic as BlockudokuLogic
+	assert_not_null(bk_board)
+	assert_not_null(bk_logic)
+	assert_not_null(bk.board_dock, "Blockudoku tutorial should mount a 3-piece tray dock")
+	var slot0 := bk.board_dock.find_child("TraySlot0", true, false) as Control
+	var slot1 := bk.board_dock.find_child("TraySlot1", true, false) as Control
+	var slot2 := bk.board_dock.find_child("TraySlot2", true, false) as Control
+	assert_not_null(slot0)
+	assert_not_null(slot1)
+	assert_not_null(slot2)
+	# Wrong tray slot (slot 1 on Move 1) nudges without mutating logic
+	var slot1_center := slot1.get_global_transform() * (slot1.size * 0.5)
+	var target0_center := bk_board.get_global_transform() * bk_board.get_cell_screen_rect(3, 4).merge(
+			bk_board.get_cell_screen_rect(4, 4)).get_center()
+	_drag_viewport(bk.get_viewport(), slot1_center, target0_center)
+	await wait_process_frames(1)
+	assert_eq(bk.step_index, 0, "Wrong Blockudoku tray slot should not advance")
+	assert_eq(bk_logic.turns, 0)
+	assert_true(bk.get_node("%NudgeCard").visible)
+	# Overlapping an occupied cell nudges without mutating
+	var slot0_center := slot0.get_global_transform() * (slot0.size * 0.5)
+	var occupied_center := bk_board.get_global_transform() * bk_board.get_cell_center(0, 4)
+	_drag_viewport(bk.get_viewport(), slot0_center, occupied_center)
+	await wait_process_frames(1)
+	assert_eq(bk.step_index, 0)
+	assert_eq(bk_logic.turns, 0)
+	assert_string_contains(bk.last_nudge, "overlap")
+	# Move 1: drag slot 0 (2×1) to (3,4)..(4,4) (recompute coords after nudge layout)
+	slot0_center = slot0.get_global_transform() * (slot0.size * 0.5)
+	target0_center = bk_board.get_global_transform() * bk_board.get_cell_screen_rect(3, 4).merge(
+			bk_board.get_cell_screen_rect(4, 4)).get_center()
+	_drag_viewport(bk.get_viewport(), slot0_center, target0_center)
+	await wait_process_frames(2)
+	assert_eq(bk.step_index, 1)
+	assert_eq(bk_logic.turns, 1)
+	assert_eq(bk_logic.score, 2)
+	# Move 2: drag slot 1 (3×1) to (5,4)..(7,4) -> clears Row 4!
+	slot1_center = slot1.get_global_transform() * (slot1.size * 0.5)
+	var target1_center := bk_board.get_global_transform() * bk_board.get_cell_screen_rect(5, 4).merge(
+			bk_board.get_cell_screen_rect(7, 4)).get_center()
+	_drag_viewport(bk.get_viewport(), slot1_center, target1_center)
+	await wait_process_frames(2)
+	assert_eq(bk.step_index, 2)
+	assert_eq(bk_logic.turns, 2)
+	assert_eq(bk_logic.combo_count, 1, "Clearing Row 4 should start a combo")
+	assert_eq(bk_logic.score, 32)
+	for c in 9:
+		assert_eq(bk_logic.board_grid[4 * 9 + c], 0, "Row 4 cell %d should be cleared" % c)
+	# Move 3: tap slot 2 to select, then tap cell (0,0) on board -> clears top-left 3×3 box + Combo ×2!
+	_click(slot2, slot2.size * 0.5)
+	await wait_process_frames(1)
+	_click(bk_board, bk_board.get_cell_center(0, 0))
+	await wait_process_frames(2)
+	assert_eq(bk_logic.turns, 3)
+	assert_eq(bk_logic.combo_count, 2, "Back-to-back box clear should reach Combo ×2")
+	assert_eq(bk_logic.score, 83, "Score should include +20 Combo ×2 bonus")
+	for r in 3:
+		for c in 3:
+			assert_eq(bk_logic.board_grid[r * 9 + c], 0, "Top-left 3×3 box cell (%d,%d) should be cleared" % [c, r])
+	assert_true(bk.is_completed)
+
+
 func test_responsive_layout_portrait_and_wide_plus_theme_contrast() -> void:
 	var dark_custom := AppTheme.palette.add_custom_palette(
 		"TestDarkCustom",
@@ -628,6 +860,12 @@ func test_responsive_layout_portrait_and_wide_plus_theme_contrast() -> void:
 					"%s board and coach panel must not overlap at %s" % [gid, str(vp_size)])
 			assert_gt(tutorial.active_board.grid_rect().size.x, 160.0,
 					"%s board should remain generous at %s" % [gid, str(vp_size)])
+			if tutorial.board_dock != null:
+				assert_true(board_rect.encloses(tutorial.board_dock.get_global_rect()),
+						"%s dock should fit inside BoardFrame at %s" % [gid, str(vp_size)])
+				assert_false(tutorial.active_board.grid_rect().intersects(
+						Rect2(tutorial.board_dock.position, tutorial.board_dock.size)),
+						"%s dock must not overlap board grid at %s" % [gid, str(vp_size)])
 
 		# Verify live theme switching across Light, Dark, Neon, Dark Custom, Light Custom
 		for mode_cfg in [
@@ -658,6 +896,14 @@ func test_responsive_layout_portrait_and_wide_plus_theme_contrast() -> void:
 					"Instruction contrast >= 4.5:1 in %s" % str(mode_cfg))
 			assert_gte(ThemePalette.contrast_ratio(why_color, surface), 4.5,
 					"Why text contrast >= 4.5:1 in %s" % str(mode_cfg))
+
+
+func _drag_viewport(vp: Viewport, from_pt: Vector2, to_pt: Vector2) -> void:
+	vp.push_input(GutInputFactory.mouse_left_button_down(from_pt), true)
+	var motion := GutInputFactory.mouse_motion(to_pt)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	vp.push_input(motion, true)
+	vp.push_input(GutInputFactory.mouse_left_button_up(to_pt), true)
 
 
 func _find_button_by_text(root: Node, text: String) -> Button:

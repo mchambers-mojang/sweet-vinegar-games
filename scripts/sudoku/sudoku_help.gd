@@ -32,6 +32,14 @@ static func show_for(parent: Control, rules: int, show_other_rules: bool) -> voi
 		for rule: int in RULES:
 			if rule not in active:
 				_rule(dialog, rule)
+	if MicroTutorial.is_supported("sudoku"):
+		dialog.add_action("Interactive guide (3 moves)", &"interactive_guide")
+		dialog.custom_action.connect(func(action: StringName) -> void:
+			if action == &"interactive_guide":
+				dialog.hide()
+				dialog.queue_free()
+				MicroTutorial.present(parent, "sudoku")
+		)
 	dialog.present()
 
 
