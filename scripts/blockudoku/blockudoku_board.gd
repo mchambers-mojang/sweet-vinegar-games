@@ -30,9 +30,11 @@ var _clear_anim_colors: Array[Color] = []
 var _clear_anim_delays: Array[float] = []
 var _clear_anim_elapsed: float = 0.0
 var _clear_anim_tween: Tween = null
+var _clear_shatter: TileShatter
 var is_clear_animating: bool = false
 
 const CLEAR_FLASH_DURATION := 0.1
+const SHATTER_HANDOFF_DURATION := 0.045
 const CLEAR_SWEEP_DURATION := 0.26
 const CLEAR_CELL_DELAY_MAX := 0.12
 const MIN_SWEEP_DURATION := 0.001
@@ -88,14 +90,7 @@ func reset() -> void:
 	_init_grid()
 	_color_index = 0
 	preview_cells.clear()
-	_flash_cells.clear()
-	if _clear_anim_tween and _clear_anim_tween.is_running():
-		_clear_anim_tween.kill()
-	_clear_anim_cells.clear()
-	_clear_anim_colors.clear()
-	_clear_anim_delays.clear()
-	_clear_anim_elapsed = 0.0
-	is_clear_animating = false
+	_cancel_clear()
 	queue_redraw()
 
 
@@ -200,27 +195,23 @@ func check_and_clear(suppress_effects: bool = false) -> Dictionary:
 
 	# Flash then clear
 	_flash_cells.clear()
-	var _flash_saved_colors: Array[Color] = []
+	_clear_anim_delays.clear()
+	_clear_anim_colors.clear()
 	for key in clear_set.keys():
 		var p: Vector2i = key
 		_flash_cells.append(p)
-		_flash_saved_colors.append(cell_colors[p.y * GRID_SIZE + p.x])
+		if not suppress_effects:
+			_clear_anim_colors.append(cell_colors[p.y * GRID_SIZE + p.x])
+			_clear_anim_delays.append(_compute_clear_cell_delay(p, rows_to_clear, cols_to_clear))
 
+	_clear_shatter = null
 	if not suppress_effects:
 		# Spawn neon effects before clearing
 		if AppTheme.is_neon:
 			var cell_size := _get_cell_size()
 			var origin := _get_grid_origin()
 
-			# Glass shatter on each cleared cell
-			for i in _flash_cells.size():
-				var flash_cell_pos: Vector2i = _flash_cells[i]
-				var cell_rect := Rect2(
-					origin + Vector2(flash_cell_pos.x * cell_size, flash_cell_pos.y * cell_size),
-					Vector2(cell_size, cell_size)
-				)
-				var shard_color: Color = _flash_saved_colors[i] if i < _flash_saved_colors.size() else Color(0.0, 1.5, 1.5)
-				EffectFactory.glass_shatter(self, cell_rect, shard_color, 4)
+			_clear_shatter = shatter_cells(_flash_cells, _clear_anim_delays)
 
 			# Sweep effects on cleared rows
 			for r in rows_to_clear:
@@ -267,22 +258,15 @@ func check_and_clear(suppress_effects: bool = false) -> Dictionary:
 		cell_colors[p.y * GRID_SIZE + p.x] = Color.TRANSPARENT
 
 	if suppress_effects:
-		if _clear_anim_tween and _clear_anim_tween.is_running():
-			_clear_anim_tween.kill()
-		_reset_clear_animation_state()
-		_flash_alpha = 0.0
+		_cancel_clear()
 	else:
 		# Animate flash overlay
 		_flash_alpha = 1.0
 		_clear_anim_cells = _flash_cells.duplicate()
-		_clear_anim_colors = _flash_saved_colors.duplicate()
-		_clear_anim_delays.clear()
-		for pos in _clear_anim_cells:
-			_clear_anim_delays.append(_compute_clear_cell_delay(pos, rows_to_clear, cols_to_clear))
 		_clear_anim_elapsed = 0.0
 		is_clear_animating = true
 		var sweep_duration := _get_sweep_duration()
-		if _clear_anim_tween and _clear_anim_tween.is_running():
+		if _clear_anim_tween and _clear_anim_tween.is_valid():
 			_clear_anim_tween.kill()
 		_clear_anim_tween = create_tween()
 		_clear_anim_tween.tween_method(_set_flash_alpha, 1.0, 0.0, CLEAR_FLASH_DURATION)
@@ -300,6 +284,27 @@ func check_and_clear(suppress_effects: bool = false) -> Dictionary:
 	return {"cleared": clear_set.size(), "lines": lines, "boxes": boxes}
 
 
+func shatter_cells(cells: Array[Vector2i], delays: Array[float] = []) -> TileShatter:
+	var effect := EffectFactory.tile_shatter(self, cells.size())
+	if effect:
+		for i in cells.size():
+			var pos := cells[i]
+			var delay := CLEAR_FLASH_DURATION + delays[i] if not delays.is_empty() else 0.0
+			var tint := tile_color(cell_colors[pos.y * GRID_SIZE + pos.x])
+			effect.set_tile(i, get_cell_screen_rect(pos.x, pos.y), tint, delay)
+	return effect
+
+
+func _cancel_clear() -> void:
+	if _clear_anim_tween and _clear_anim_tween.is_running():
+		_clear_anim_tween.kill()
+	_reset_clear_animation_state()
+	_flash_alpha = 0.0
+	for child in get_children():
+		if child is TileShatter:
+			child.queue_free()
+
+
 func _set_flash_alpha(alpha: float) -> void:
 	_flash_alpha = alpha
 	queue_redraw()
@@ -311,6 +316,7 @@ func _set_clear_anim_elapsed(elapsed: float) -> void:
 
 
 func _reset_clear_animation_state() -> void:
+	_clear_shatter = null
 	_flash_cells.clear()
 	_clear_anim_cells.clear()
 	_clear_anim_colors.clear()
@@ -402,14 +408,7 @@ func set_state(state: Dictionary) -> void:
 			grid[i] = int(raw_grid[i])
 		_deserialize_colors(state.get("cell_colors", []))
 	_color_index = int(state.get("color_index", 0))
-	if _clear_anim_tween and _clear_anim_tween.is_running():
-		_clear_anim_tween.kill()
-	_flash_cells.clear()
-	_clear_anim_cells.clear()
-	_clear_anim_colors.clear()
-	_clear_anim_delays.clear()
-	_clear_anim_elapsed = 0.0
-	is_clear_animating = false
+	_cancel_clear()
 	queue_redraw()
 
 
@@ -470,9 +469,13 @@ func _draw() -> void:
 			tiles[pos.y * GRID_SIZE + pos.x] = ghost
 	_surface.set_shader_parameter("tiles", tiles)
 
+	# Hand the tile off to its fragments instead of leaving a solid square behind.
+	var duration := SHATTER_HANDOFF_DURATION if _clear_shatter else _get_sweep_duration()
 	for i in _clear_anim_cells.size():
 		var pos := _clear_anim_cells[i]
-		var t := clampf((_clear_anim_elapsed - _clear_anim_delays[i]) / _get_sweep_duration(), 0.0, 1.0)
+		var t := clampf((_clear_anim_elapsed - _clear_anim_delays[i]) / duration, 0.0, 1.0)
+		if t >= 1.0:
+			continue
 		var rect := get_cell_screen_rect(pos.x, pos.y).grow(-side * t * 0.2)
 		var fill := Color(tile_color(_clear_anim_colors[i]), 1.0 - t)
 		draw_style_box(MenuStyle.panel(fill, roundi(side * 0.23)), rect)

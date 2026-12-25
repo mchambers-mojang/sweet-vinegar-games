@@ -89,6 +89,21 @@ func test_glass_shatter_skips_child_when_particles_disabled() -> void:
 	assert_eq(parent.get_child_count(), 0, "No child should be added when particles are disabled")
 
 
+func test_tile_shatter_respects_particles_and_releases_the_batch_after_the_last_tile() -> void:
+	var parent := Node2D.new()
+	add_child_autofree(parent)
+	PlatformSettings.particle_effects_enabled = false
+	assert_null(EffectFactory.tile_shatter(parent, 1))
+	assert_eq(parent.get_child_count(), 0)
+	PlatformSettings.particle_effects_enabled = true
+	var batch := EffectFactory.tile_shatter(parent, 1)
+	batch.set_tile(0, Rect2(0, 0, 40, 40), Color.CYAN, 0.2)
+	batch._process(TileShatter.LIFETIME)
+	assert_false(batch.is_queued_for_deletion())
+	batch._process(0.21)
+	assert_true(batch.is_queued_for_deletion())
+
+
 # --- Pure effect classes bypass gating ---
 
 func test_neon_burst_create_bypasses_gating() -> void:

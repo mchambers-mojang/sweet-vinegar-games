@@ -103,6 +103,8 @@ For a game-specific cue, `AppTheme.custom_color(role, fallback)` preserves the o
 
 Blockudoku uses `blockudoku_glass.gdshader` for the Pinpoints board, Tube pieces, and three independent tray controls. Adjacent occupied cells with the same saved color share an outline. A valid drop preview is translucent in the shader input only, so it stays separate from matching pieces and never enters saves or replays.
 
+Blockudoku batches glass fragments through `EffectFactory.tile_shatter` once per Neon clear or occupied game-over row. The shader animates a shared fracture mesh using each tile's color and sweep delay. Fragments never delay the next move, and restoring board state discards them.
+
 Tune the shader's **Tube** group on a 0–100 scale: `rim`, `glow`, `seams`, `corners`, `gap`, and `grid_glow`. Edit the uniform defaults to update gameplay, the tray, and replays together. A material override only affects that instance; `grid_glow` only affects the board.
 
 ## Notable Game-Internal Seams

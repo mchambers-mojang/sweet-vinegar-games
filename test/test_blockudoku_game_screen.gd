@@ -118,3 +118,23 @@ func test_large_drag_offset_does_not_turn_a_tray_tap_into_a_drop() -> void:
 	_touch(pos, true)
 	_touch(pos, false)
 	assert_eq(screen.board.get_filled_count(), 0)
+
+
+func test_game_over_shatters_bottom_row_first_and_stops_on_restart() -> void:
+	await _open(Vector2i(390, 844), 1, false)
+	var particles := PlatformSettings.particle_effects_enabled
+	PlatformSettings.particle_effects_enabled = true
+	var board: BlockudokuBoard = screen.board
+	board.place_block([Vector2i.ZERO, Vector2i.RIGHT], 0, 8)
+	board.place_block([Vector2i.ZERO], 4, 0)
+	screen._play_board_shatter()
+	screen._shatter_tween.pause()
+	screen._shatter_tween.custom_step(0.31)
+	assert_eq(board.get_filled_count(), 1)
+	assert_eq(board.grid[4], 1)
+	assert_eq(board.find_children("*", "TileShatter", false, false).size(), 1)
+	screen._stop_shatter()
+	await wait_process_frames(2)
+	assert_eq(board.get_filled_count(), 0)
+	assert_eq(board.find_children("*", "TileShatter", false, false).size(), 0)
+	PlatformSettings.particle_effects_enabled = particles
