@@ -1,16 +1,16 @@
 # Collection audio
 
-The Collection uses an original, reusable tactile palette rather than runtime
+The Collection uses a reusable tactile palette rather than runtime
 beeps: felt/glass taps, brushed pencil/erase textures, liquid Aquarium/Islands
 drops, electric conduit snaps (`Pipes`, `Charge Grid`), hollow wood knocks
 (`Tents & Trees`, `Bridges`), crisp tile pops (`Minesweeper`, `Nonograms`),
 grounded stone clicks (`Calcudoku`, `Skyscrapers`, `Sudoku`, `Blockudoku`),
 muted mechanical Carom transients, and layered musical milestone chimes.
-There are no third-party recordings or asset-pack license requirements.
+The sounds are generated procedurally except for Blockudoku's recorded glass and ice.
 
 ## Loudness and repetition
 
-All 31 source WAVs are mono, 44.1 kHz, 16-bit PCM, normalized to **-18 dBFS RMS**
+All 33 source WAVs are mono, 44.1 kHz, 16-bit PCM, normalized to **-18 dBFS RMS**
 (within 0.01 dB), with at least 1 dB of peak headroom and smooth, zero-valued
 boundaries. Godot imports/compresses them using its standard WAV importer.
 Do not enable importer normalization: it would undo the shared source level.
@@ -48,7 +48,7 @@ events cannot overload the output.
 | Number Path | Drag selection, accepted path steps, truncation, contradiction, undo/redo, hints, completion |
 | Akari | Bulbs, exclusion marks, erase, bulb & clue conflicts, undo/redo, hints, completion |
 | Aquarium | Liquid placement/level-change cue, row/column overflow errors, undo/redo, hints, completion |
-| Blockudoku | Grab, quiet grid preview, rotation, stone placement/rejection, undo/redo, clear chime, game-over cadence |
+| Blockudoku | Grab, quiet grid preview, rotation, stone placement/rejection, undo/redo, glass shatter, game-over cadence |
 | Domino Weave | Tile placement, tray return/erase, conflict errors, undo/redo, hints, completion |
 | Charge Grid | Electric conduit moves, dead-end & rejected move errors, undo/redo/reset, hints, completion |
 | Bridges | Wood bridge placement, blocked/full route errors, checkpoint/revert, undo/redo/reset, hints, completion |
@@ -62,6 +62,11 @@ events cannot overload the output.
 | Nonograms | Crisp pop fills/redo, X-mark pencil, erase/undo, line conflict errors, hints, completion |
 | Carom, offline and online | Shots, projectile and puck collisions, reload start/ready, goals, win/loss and opponent-forfeit win |
 | Achievements | Completion chime when the toast appears |
+
+Blockudoku plays the stone click only on drops that don't clear tiles.
+Clearing drops play just the recorded ice and glass shatter when the first
+tile breaks, with no placement click or completion chime. Multi-line clears
+and game-over sweeps each trigger one shatter. Particle settings only affect visuals.
 
 Generic UI feedback is deferred until gameplay handlers run; if that input
 already produced a semantic cue, the extra button tick is suppressed. Setting
@@ -90,3 +95,14 @@ C:\Godot\Godot_v4.6.3-stable_win64_console.exe --headless -s res://addons/gut/gu
 ```
 
 Use an isolated `APPDATA` for Godot runs as described in `architecture.md`.
+
+### Blockudoku recording sources
+
+Both sources are dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+The 640 ms excerpts in `tools/audio/recordings/` are mono 44.1 kHz, 16-bit PCM.
+They are build inputs only (`.gdignore`); only the two mixed shatter cues ship.
+
+| Excerpts | Source | Start times | Processing before trimming |
+|---|---|---|---|
+| `ice_1.wav`, `ice_2.wav` | Nox_Sound, [Foley_Natural_Ice_Breaking_Sequence_Stereo.wav](https://freesound.org/people/Nox_Sound/sounds/625740/) (Freesound HQ MP3 preview) | 0.115 s, 38.056 s | 65 Hz high-pass, downmix and resample |
+| `window_1.wav`, `window_2.wav` | USC Cinema, digitized by Craig Smith, [Red Library: Crashes](https://archive.org/details/Red_Library_Crashes), `R28-13-Glass Windows Smashed` (FLAC) | 8.535 s, 12.614 s | 90 Hz high-pass and resample |

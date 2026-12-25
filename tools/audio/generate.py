@@ -1,8 +1,8 @@
-"""Rebuild the Collection's original sound palette using Python's standard library.
+"""Rebuild the Collection's sound palette using Python's standard library.
 
 Run from any directory: python tools/audio/generate.py
 Use --check to verify committed PCM, source loudness, headroom and click-free ends.
-No recordings, external samples, packages or third-party licenses are required.
+The CC0 shatter recordings are bundled locally. See docs/audio-design.md.
 """
 
 import argparse
@@ -23,11 +23,11 @@ DURATIONS = {
     "error": 0.32, "unit_complete": 0.48, "hint": 0.55, "win": 1.65,
     "shot": 0.14, "impact": 0.18, "wall": 0.10, "reload": 0.24,
     "goal": 0.85, "loss": 0.95, "water": 0.28,
-    "electric": 0.15, "wood": 0.15, "pop": 0.11, "stone": 0.14,
+    "electric": 0.15, "wood": 0.15, "pop": 0.11, "stone": 0.14, "shatter": 0.64,
 }
 VARIED = {
     "select", "place", "pencil", "erase", "shot", "impact", "wall", "water",
-    "electric", "wood", "pop", "stone",
+    "electric", "wood", "pop", "stone", "shatter",
 }
 
 
@@ -44,9 +44,25 @@ def bell(t, frequency, decay):
     )
 
 
+def recording(name, variant, count):
+    path = Path(__file__).parent / "recordings" / f"{name}_{variant + 1}.wav"
+    with wave.open(str(path), "rb") as wav:
+        if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, RATE):
+            raise ValueError(f"{path}: expected mono 16-bit PCM at {RATE} Hz")
+        samples = array.array("h", wav.readframes(count))
+    if len(samples) != count:
+        raise ValueError(f"{path}: expected at least {count} samples")
+    if sys.byteorder != "little":
+        samples.byteswap()
+    return samples
+
+
 def render(name, variant):
     rng = random.Random(4200 + variant)
     count = round(DURATIONS[name] * RATE)
+    if name == "shatter":
+        ice = recording("ice", variant, count)
+        window = recording("window", variant, count)
     samples = []
     low_noise = 0.0
     color = (0.97, 1.035)[variant]
@@ -123,6 +139,9 @@ def render(name, variant):
                 + 0.22 * math.sin(math.tau * 2740 * color * t) * math.exp(-t * 105)
             )
             value += 0.26 * low_noise * math.exp(-t * 95) + 0.18 * brush * math.exp(-t * 125)
+        elif name == "shatter":
+            # The ice cracks first; taper the longer cascade of falling glass.
+            value = (0.65 * ice[i] + window[i] * (1.0 - i / count) ** 1.4) / 32768
         else:
             raise ValueError(name)
         # Smooth both boundaries, including noisy transients and delayed chime tails.

@@ -40,3 +40,12 @@ static func glass_shatter(parent: Node, rect: Rect2, color: Color, shard_count: 
 	if not PlatformSettings.particle_effects_enabled:
 		return
 	GlassShatter.create(parent, rect, color, shard_count)
+
+
+## Batch a group of glass tiles with individual colors and launch delays.
+static func tile_shatter(parent: Node, count: int) -> TileShatter:
+	if not PlatformSettings.particle_effects_enabled or count == 0:
+		return null
+	var effect := TileShatter.new(count)
+	parent.add_child(effect)
+	return effect

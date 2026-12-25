@@ -103,6 +103,7 @@ func _on_game_screen_ready() -> void:
 	back_button.pressed.connect(_on_back)
 	undo_button.pressed.connect(_on_undo_pressed)
 	redo_button.pressed.connect(_on_redo_pressed)
+	board.clear_sweep_started.connect(_play_shatter_sound)
 	for i in BLOCKS_PER_SET:
 		var panel := Control.new()
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -389,7 +390,9 @@ func _end_drag(screen_pos: Vector2) -> void:
 		})
 		var block_color := BlockudokuShapes.get_shape_color(_drag_shape)
 		board.place_block(_drag_shape, grid_pos.x, grid_pos.y, block_color)
-		_sound.play_cue(&"stone")
+		var clears_tiles := place_result.total_cells_cleared > 0
+		if not clears_tiles:
+			_sound.play_cue(&"stone")
 		_haptic.vibrate_light()
 
 		# Neon placement effects
@@ -412,8 +415,8 @@ func _end_drag(screen_pos: Vector2) -> void:
 			)
 			EffectFactory.neon_ring(board, shape_center, block_color, cell_size * 2.0, 0.25, 0.3)
 
-			# Cell flash — briefly brighten placed cells
-			board.flash_placed_cells(_drag_shape, grid_pos.x, grid_pos.y, block_color)
+			if not clears_tiles:
+				board.flash_placed_cells(_drag_shape, grid_pos.x, grid_pos.y, block_color)
 
 			# Light screen shake
 			AppTheme.screen_shake(3.0, 0.1)
@@ -431,7 +434,7 @@ func _end_drag(screen_pos: Vector2) -> void:
 		# Visual clear animation (board.check_and_clear handles its own neon fx)
 		board.check_and_clear()
 
-		if place_result.total_cells_cleared > 0:
+		if clears_tiles:
 			if place_result.combo > 1:
 				if place_result.lines_cleared + place_result.boxes_cleared >= 2:
 					_pulse_board_for_combo(place_result.combo)
@@ -455,7 +458,6 @@ func _end_drag(screen_pos: Vector2) -> void:
 					"combo": place_result.combo,
 					"bonus": place_result.combo_bonus,
 				})
-			_sound.play_unit_complete()
 			_haptic.vibrate_medium()
 
 			# Show combo/multi-clear celebration text
@@ -549,51 +551,34 @@ func _handle_game_over() -> void:
 	_show_game_over_dialog()
 
 
+func _play_shatter_sound() -> void:
+	_sound.play_cue(&"shatter")
+
+
 func _play_board_shatter() -> void:
 	var cell_size := board._get_cell_size()
 	var origin := board._get_grid_origin()
 
-	# Gather all filled cells
-	var filled_cells: Array[Vector2i] = []
-	for r in board.GRID_SIZE:
+	# Sweep bottom to top, batching the occupied squares of each row together.
+	_shatter_tween = create_tween()
+	var row_idx := 0
+	for r in range(board.GRID_SIZE - 1, -1, -1):
+		var row_cells: Array[Vector2i] = []
 		for c in board.GRID_SIZE:
 			if board.grid[r * board.GRID_SIZE + c] == 1:
-				filled_cells.append(Vector2i(c, r))
-
-	# Sweep bottom to top — shatter entire rows at once
-	filled_cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		return a.y > b.y  # Bottom rows first
-	)
-
-	# Group cells by row
-	var rows_map: Dictionary = {}
-	for cell_pos in filled_cells:
-		if not rows_map.has(cell_pos.y):
-			rows_map[cell_pos.y] = []
-		rows_map[cell_pos.y].append(cell_pos)
-
-	var sorted_rows: Array = rows_map.keys()
-	sorted_rows.sort()
-	sorted_rows.reverse()  # Bottom first
-
-	_shatter_tween = create_tween()
-	for row_idx in sorted_rows.size():
-		var row_cells: Array = rows_map[sorted_rows[row_idx]]
-		var delay := row_idx * 0.06
+				row_cells.append(Vector2i(c, r))
+		if row_cells.is_empty():
+			continue
+		if row_idx == 0:
+			_shatter_tween.tween_callback(_play_shatter_sound).set_delay(0.3)
 		_shatter_tween.tween_callback(func() -> void:
+			board.shatter_cells(row_cells)
 			for cell_pos in row_cells:
-				var rect := Rect2(
-					origin + Vector2(cell_pos.x * cell_size, cell_pos.y * cell_size),
-					Vector2(cell_size, cell_size)
-				)
-				var color: Color = board.cell_colors[cell_pos.y * board.GRID_SIZE + cell_pos.x]
-				if color == Color.TRANSPARENT:
-					color = AppTheme.get_color("cell_given")
-				EffectFactory.glass_shatter(board, rect, color, 6)
 				board.grid[cell_pos.y * board.GRID_SIZE + cell_pos.x] = 0
 				board.cell_colors[cell_pos.y * board.GRID_SIZE + cell_pos.x] = Color.TRANSPARENT
 			board.queue_redraw()
-		).set_delay(delay if row_idx > 0 else 0.3)
+		).set_delay(row_idx * 0.06)
+		row_idx += 1
 
 	if AppTheme.is_neon:
 		_shatter_tween.tween_callback(func() -> void:
@@ -604,14 +589,10 @@ func _play_board_shatter() -> void:
 
 
 func _stop_shatter() -> void:
-	if _shatter_tween and _shatter_tween.is_running():
+	if _shatter_tween and _shatter_tween.is_valid():
 		_shatter_tween.kill()
-		_shatter_tween = null
-	# Clear any remaining filled cells instantly
-	for i in board.grid.size():
-		board.grid[i] = 0
-		board.cell_colors[i] = Color.TRANSPARENT
-	board.queue_redraw()
+	_shatter_tween = null
+	board.reset()
 
 
 func _show_game_over_dialog() -> void:

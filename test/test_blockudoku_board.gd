@@ -122,6 +122,33 @@ func test_no_clear_partial_row() -> void:
 	assert_eq(result["cleared"], 0)
 
 
+func test_cross_clear_shatters_each_tile_once_and_restore_discards_fragments() -> void:
+	var mode := AppTheme.palette.get_mode()
+	var particles := PlatformSettings.particle_effects_enabled
+	AppTheme.set_theme_mode("neon")
+	PlatformSettings.particle_effects_enabled = true
+	for i in 9:
+		board.place_block([Vector2i.ZERO], i, 4, Color.CORAL)
+		board.place_block([Vector2i.ZERO], 4, i, Color.CYAN)
+	var saved: Dictionary = board.get_state()
+	board.check_and_clear()
+	var batches := board.find_children("*", "TileShatter", false, false)
+	assert_eq(batches.size(), 1)
+	assert_eq(board.get_filled_count(), 0)
+	if not batches.is_empty():
+		var batch := batches[0] as TileShatter
+		assert_eq(batch.multimesh.instance_count, 17, "The intersection breaks only once")
+		board._clear_anim_tween.custom_step(0.4)
+		assert_false(board.is_clear_animating)
+		assert_true(is_instance_valid(batch), "Input resumes before the shards finish fading")
+		board.set_state(saved)
+		await wait_process_frames(1)
+		assert_false(is_instance_valid(batch), "Undo or replay seek must not leave old shards")
+	AppTheme.set_theme_mode(mode)
+	PlatformSettings.particle_effects_enabled = particles
+	AppTheme.clear_screen_shake()
+
+
 # --- Serialization roundtrip (the bug we fixed) ---
 
 func test_get_set_state_roundtrip() -> void:
