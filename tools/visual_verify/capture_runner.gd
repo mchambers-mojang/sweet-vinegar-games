@@ -15,6 +15,7 @@ extends Control
 
 const VisualMetrics := preload("res://tools/visual_verify/visual_metrics.gd")
 const NUMBER_PATH_SCENE := preload("res://scenes/number_path_game.tscn")
+const MICRO_TUTORIAL_SCENE := preload("res://scenes/components/micro_tutorial.tscn")
 const SETTINGS_PATH := "user://settings.cfg"
 
 var _settings_existed: bool = false
@@ -175,6 +176,16 @@ func _apply_theme_for_capture(theme_name: String) -> void:
 		)
 		AppTheme.palette.active_custom_palette_index = idx
 		AppTheme.set_theme_mode("custom")
+	elif theme_name == "custom_light":
+		var idx := AppTheme.palette.add_custom_palette(
+			"VerifyPaper",
+			Color(0.95, 0.94, 0.90),
+			Color(0.11, 0.30, 0.56),
+			Color(0.58, 0.16, 0.42),
+			Color(0.72, 0.12, 0.14)
+		)
+		AppTheme.palette.active_custom_palette_index = idx
+		AppTheme.set_theme_mode("custom")
 	else:
 		AppTheme.set_theme_mode(theme_name)
 
@@ -199,6 +210,10 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 			meta["scene"] = scene_override
 	elif str(opts["scenario"]) == "number_path":
 		var setup := _setup_number_path_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
+	elif str(opts["scenario"]) == "micro_tutorial":
+		var setup := _setup_micro_tutorial_scenario(container, opts)
 		meta = setup["meta"]
 		rois = setup["rois"]
 	else:
@@ -481,6 +496,49 @@ func _collect_number_path_rois(board: NumberPathBoard) -> Array:
 			"radius": snappedf(radius, 0.01),
 		})
 	return rois
+
+
+func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var preset := str(opts["preset"]).to_lower()
+	var game_id := "slitherlink"
+	var show_complete := false
+	var advance_steps := 0
+	if preset.begins_with("charge_grid"):
+		game_id = "charge_grid"
+	elif preset.begins_with("domino_weave"):
+		game_id = "domino_weave"
+	if preset.ends_with("_complete"):
+		show_complete = true
+	elif preset.ends_with("_step2"):
+		advance_steps = 1
+
+	var tutorial := MICRO_TUTORIAL_SCENE.instantiate() as MicroTutorial
+	tutorial.mark_seen_on_close = false
+	tutorial.reduce_motion = true
+	container.add_child(tutorial)
+	tutorial.setup(game_id)
+
+	var steps_to_run := tutorial.steps.size() if show_complete else advance_steps
+	for i in steps_to_run:
+		var step: Dictionary = tutorial.steps[i]
+		match game_id:
+			"slitherlink":
+				tutorial._on_slitherlink_move_requested(int(step["edge"]), SlitherlinkLogic.LINE)
+			"charge_grid":
+				tutorial._on_charge_grid_move_requested(int(step["source"]), int(step["target"]))
+			"domino_weave":
+				tutorial._on_domino_placement_requested(int(step["slot"]), step["pair"])
+
+	return {
+		"meta": {
+			"scenario": "micro_tutorial",
+			"preset": preset,
+			"game_id": game_id,
+			"step_index": tutorial.step_index,
+			"is_completed": tutorial.is_completed,
+		},
+		"rois": [],
+	}
 
 
 func _write_json(path: String, data: Variant) -> void:
