@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="708" viewBox="0 0 512 472">
+  <defs>
+    <radialGradient id="bg" cx=".55" cy=".36" r=".68">
+      <stop stop-color="#3bf0c8"/><stop offset=".38" stop-color="#196b8c"/><stop offset=".72" stop-color="#18285e"/><stop offset="1" stop-color="#0d1128"/>
+    </radialGradient>
+    <linearGradient id="shade" x2="0" y2="1">
+      <stop stop-color="#0d1128" stop-opacity="0"/><stop offset=".7" stop-color="#0d1128" stop-opacity=".86"/><stop offset="1" stop-color="#0d1128"/>
+    </linearGradient>
+    <linearGradient id="c1" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#6fffe0" stop-opacity=".42"/><stop offset="1" stop-color="#1fa2b8" stop-opacity=".28"/>
+    </linearGradient>
+    <linearGradient id="c2" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#ffd97d" stop-opacity=".42"/><stop offset="1" stop-color="#eb8258" stop-opacity=".26"/>
+    </linearGradient>
+    <linearGradient id="c3" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#b89aff" stop-opacity=".42"/><stop offset="1" stop-color="#5d4db8" stop-opacity=".28"/>
+    </linearGradient>
+    <linearGradient id="c4" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#8be9ff" stop-opacity=".38"/><stop offset="1" stop-color="#2c6eb8" stop-opacity=".25"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="472" rx="52" fill="url(#bg)"/>
+  <circle cx="386" cy="110" r="96" fill="#7dffdf" fill-opacity=".18"/>
+  <circle cx="112" cy="136" r="78" fill="#ffd97d" fill-opacity=".14"/>
+  <!-- Frosted board plate -->
+  <rect x="78" y="54" width="356" height="316" rx="28" fill="#0d1736" fill-opacity=".82" stroke="#8ff8ea" stroke-opacity=".55" stroke-width="3"/>
+  <!-- L-shaped teal cage (top-left + bottom-left) -->
+  <path d="M98 74 H296 V164 H196 V258 H98 Z" fill="url(#c1)" stroke="#8efce3" stroke-width="7" stroke-linejoin="round"/>
+  <!-- Right tall amber cage -->
+  <rect x="308" y="74" width="106" height="184" rx="14" fill="url(#c2)" stroke="#ffe08c" stroke-width="7"/>
+  <!-- Center violet cage -->
+  <rect x="208" y="176" width="88" height="82" rx="14" fill="url(#c3)" stroke="#d2b8ff" stroke-width="7"/>
+  <!-- Bottom wide azure cage -->
+  <rect x="98" y="270" width="316" height="80" rx="14" fill="url(#c4)" stroke="#9beaff" stroke-width="7"/>
+  <!-- Subtle internal cell dividers -->
+  <g stroke="#ffffff" stroke-opacity=".22" stroke-width="2.5" stroke-dasharray="6 6">
+    <path d="M196 80 V160 M104 164 H190 M314 166 H408 M202 276 V344 M306 276 V344"/>
+  </g>
+  <!-- Geometric + symbol in teal cage -->
+  <g stroke="#d8fff5" stroke-width="11" stroke-linecap="round">
+    <path d="M148 96 V142 M125 119 H171"/>
+  </g>
+  <!-- Geometric × symbol in amber cage -->
+  <g stroke="#fff3c4" stroke-width="11" stroke-linecap="round">
+    <path d="M342 108 L380 146 M380 108 L342 146"/>
+  </g>
+  <!-- Geometric − symbol in violet cage -->
+  <path d="M231 217 H273" stroke="#efe3ff" stroke-width="11" stroke-linecap="round"/>
+  <!-- Geometric ÷ symbol in azure cage -->
+  <g fill="#e0f9ff" stroke="#e0f9ff" stroke-width="10" stroke-linecap="round">
+    <path d="M130 310 H176"/>
+    <circle cx="153" cy="291" r="6.5" stroke="none"/>
+    <circle cx="153" cy="329" r="6.5" stroke="none"/>
+  </g>
+  <!-- Geometric = bars in bottom-right cell -->
+  <g stroke="#c6fff0" stroke-width="9" stroke-linecap="round">
+    <path d="M340 301 H384 M340 321 H384"/>
+  </g>
+  <!-- Sparkles -->
+  <g fill="#e8fff9">
+    <path d="m62 66 3 12 12 3-12 3-3 12-3-12-12-3 12-3ZM454 88 457 98 467 101 457 104 454 114 451 104 441 101 451 98Z"/>
+    <circle cx="446" cy="212" r="4"/><circle cx="58" cy="242" r="3.5"/>
+  </g>
+  <path fill="url(#shade)" d="M0 300 H512 V472 H0 Z"/>
+</svg>

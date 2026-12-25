@@ -522,6 +522,7 @@ func test_all_packed_stats_scenes_set_title_label_from_display_name() -> void:
 		Scenes.SKYSCRAPERS_STATS: "Skyscrapers Statistics",
 		Scenes.ISLANDS_STATS: "Islands Statistics",
 		Scenes.TENTS_STATS: "Tents & Trees Statistics",
+		Scenes.CALCUDOKU_STATS: "Calcudoku Statistics",
 	}
 	for scene_path in expected.keys():
 		var packed := load(scene_path) as PackedScene

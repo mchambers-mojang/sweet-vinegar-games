@@ -100,6 +100,11 @@ const TENTS_MENU := "res://scenes/tents_menu.tscn"
 const TENTS_GAME := "res://scenes/tents_game.tscn"
 const TENTS_STATS := "res://scenes/tents_stats.tscn"
 
+# Calcudoku
+const CALCUDOKU_MENU := "res://scenes/calcudoku_menu.tscn"
+const CALCUDOKU_GAME := "res://scenes/calcudoku_game.tscn"
+const CALCUDOKU_STATS := "res://scenes/calcudoku_stats.tscn"
+
 # Carom
 const CAROM_MENU := "res://scenes/carom_menu.tscn"
 const CAROM_ONLINE_MENU := "res://carom/scenes/carom_online_menu.tscn"

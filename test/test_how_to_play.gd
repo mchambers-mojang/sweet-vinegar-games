@@ -24,6 +24,7 @@ const GAMES: Array[String] = [
 	"pipes",
 	"islands",
 	"tents",
+	"calcudoku",
 	"crown_grid",
 	"crown_grid_double",
 	"shikaku",

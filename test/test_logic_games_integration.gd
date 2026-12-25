@@ -11,7 +11,7 @@ const SudokuStatsScreenScript := preload("res://scripts/sudoku/sudoku_stats_scre
 const HUB_SETTINGS := "user://test_hub_settings.cfg"
 
 const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave",
-		"charge_grid", "bridges", "slitherlink", "skyscrapers", "minesweeper", "pipes", "islands", "tents"]
+		"charge_grid", "bridges", "slitherlink", "skyscrapers", "minesweeper", "pipes", "islands", "tents", "calcudoku"]
 
 const EXPECTED_LEADERBOARD_MODES := {
 	"crown_grid": ["easy", "medium", "hard", "expert"],
@@ -28,6 +28,7 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"pipes": ["4", "6", "8"],
 	"islands": ["5", "7", "9"],
 	"tents": ["5", "7", "9"],
+	"calcudoku": ["4", "5", "6", "7"],
 }
 
 var _settings_path: String
@@ -469,6 +470,7 @@ func test_registry_save_adapter_types_for_all_puzzle_games() -> void:
 	assert_true(GameRegistry.create_save_adapter("pipes") is PipesSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("islands") is IslandsSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("tents") is TentsSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("calcudoku") is CalcudokuSaveAdapter)
 	assert_null(GameRegistry.create_save_adapter("carom"))
 
 
@@ -492,6 +494,7 @@ func test_all_puzzle_game_screens_resolve_matching_save_adapter() -> void:
 		"pipes": "res://scripts/pipes/pipes_game_screen.gd",
 		"islands": "res://scripts/islands/islands_game_screen.gd",
 		"tents": "res://scripts/tents/tents_game_screen.gd",
+		"calcudoku": "res://scripts/calcudoku/calcudoku_game_screen.gd",
 	}
 	for expected_id: String in game_screens.keys():
 		var screen: GameScreen = load(game_screens[expected_id]).new()
@@ -526,6 +529,7 @@ func test_scene_constants_point_to_existing_scenes() -> void:
 		Scenes.PIPES_MENU, Scenes.PIPES_GAME, Scenes.PIPES_STATS,
 		Scenes.ISLANDS_MENU, Scenes.ISLANDS_GAME, Scenes.ISLANDS_STATS,
 		Scenes.TENTS_MENU, Scenes.TENTS_GAME, Scenes.TENTS_STATS,
+		Scenes.CALCUDOKU_MENU, Scenes.CALCUDOKU_GAME, Scenes.CALCUDOKU_STATS,
 	]
 	for path: String in paths:
 		assert_true(ResourceLoader.exists(path), "Scene constant path must exist: %s" % path)
@@ -672,6 +676,7 @@ func test_replay_factory_returns_correct_adapter_types() -> void:
 	assert_true(player._create_adapter("pipes") is PipesReplayAdapter)
 	assert_true(player._create_adapter("islands") is IslandsReplayAdapter)
 	assert_true(player._create_adapter("tents") is TentsReplayAdapter)
+	assert_true(player._create_adapter("calcudoku") is CalcudokuReplayAdapter)
 	player.free()
 
 
@@ -690,7 +695,7 @@ func test_replay_factory_rejects_unknown_mode() -> void:
 func test_help_resources_load_for_all_hub_games() -> void:
 	var topics := ["sudoku", "shikaku", "blockudoku", "carom",
 		"crown_grid", "crown_grid_double", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid",
-		"bridges", "slitherlink", "skyscrapers", "nonograms", "minesweeper", "pipes", "islands", "tents",
+		"bridges", "slitherlink", "skyscrapers", "nonograms", "minesweeper", "pipes", "islands", "tents", "calcudoku",
 		"sudoku_mini", "sudoku_variants", "shikaku_shapes"]
 	for topic: String in topics:
 		var path := "res://assets/help/%s_help.tres" % topic
@@ -724,6 +729,7 @@ func test_save_adapters_have_distinct_game_ids() -> void:
 		"pipes": PipesSaveAdapter.new(),
 		"islands": IslandsSaveAdapter.new(),
 		"tents": TentsSaveAdapter.new(),
+		"calcudoku": CalcudokuSaveAdapter.new(),
 	}
 	var seen: Dictionary = {}
 	for expected_id in adapters.keys():
@@ -758,6 +764,7 @@ func test_saves_coexist_in_distinct_sections() -> void:
 		"pipes": PipesSaveAdapter.new(),
 		"islands": IslandsSaveAdapter.new(),
 		"tents": TentsSaveAdapter.new(),
+		"calcudoku": CalcudokuSaveAdapter.new(),
 	}
 	var sentinel := 1
 	for game_id in adapters:
@@ -799,7 +806,7 @@ func test_achievement_ids_unique_and_match_dict_key() -> void:
 
 func test_new_game_achievement_categories_registered() -> void:
 	for category in ["Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave",
-			"Charge Grid", "Bridges", "Slitherlink", "Skyscrapers", "Nonograms", "Minesweeper", "Pipes", "Islands", "Tents & Trees"]:
+			"Charge Grid", "Bridges", "Slitherlink", "Skyscrapers", "Nonograms", "Minesweeper", "Pipes", "Islands", "Tents & Trees", "Calcudoku"]:
 		assert_true(AchievementCatalog.CATEGORY_ORDER.has(category),
 			"CATEGORY_ORDER must include %s" % category)
 
@@ -872,6 +879,10 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"tents_unassisted": "tents.unassisted_wins",
 		"tents_large_win": "tents.completed_s9",
 		"tents_streak_5": "tents.current_streak",
+		"calcudoku_first_win": "calcudoku.games_won",
+		"calcudoku_unassisted": "calcudoku.unassisted_wins",
+		"calcudoku_expert_win": "calcudoku.completed_s7",
+		"calcudoku_streak_5": "calcudoku.current_streak",
 		"sudoku_mini_win": "sudoku.completed_mini",
 		"shikaku_shapes_win": "shikaku.completed_shapes_s5",
 		"shikaku_shapes_15_win": "shikaku.completed_shapes_s15",
@@ -999,3 +1010,14 @@ func test_eclipse_grid_option_values_are_raw_sizes() -> void:
 		values.append(v)
 	assert_eq(values, [4, 6, 8, 10], "Eclipse Grid sizes are raw 4/6/8/10")
 	assert_eq(Array(config.leaderboard_modes), ["4", "6", "8", "10"])
+
+
+func test_calcudoku_option_values_map_to_leaderboard_modes() -> void:
+	var config: MenuConfig = load("res://assets/menu/calcudoku_menu.tres")
+	var values: Array[int] = []
+	for v in config.option_values:
+		values.append(v)
+	assert_eq(values, [4, 5, 6, 7], "Calcudoku sizes are raw 4/5/6/7")
+	assert_eq(Array(config.leaderboard_modes), ["4", "5", "6", "7"])
+	assert_eq(config.abandon_stat_save_key, "size")
+	assert_eq(config.abandon_stat_prefix, "abandoned_s")
