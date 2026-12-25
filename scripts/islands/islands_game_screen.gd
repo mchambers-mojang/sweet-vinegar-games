@@ -87,8 +87,19 @@ func launch(params: LaunchParams) -> void:
 
 func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
 	var n := grid_size if grid_size in IslandsPuzzle.SIZES else 5
-	_generation_seed = forced_seed if forced_seed >= 0 else _create_session_seed()
+	logic = null
+	_refresh_controls()
+	if forced_seed < 0:
+		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), n))
+		if not cached.is_empty() and cached.get("result") is IslandsPuzzle:
+			_generation_seed = int(cached["seed"])
+			_on_generated(cached["result"] as IslandsPuzzle)
+			return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+	_generation_seed = forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	var puzzle_seed := _generation_seed
 	_generator.animate_label(self, status)
 	_generator.start(
@@ -108,6 +119,7 @@ func _on_generated(puzzle: IslandsPuzzle) -> void:
 
 func resume_game(data: Dictionary) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
 	logic = IslandsLogic.from_save(data)
 	if logic != null:
 		begin_session(data)
@@ -328,7 +340,18 @@ func _handle_win() -> void:
 	})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, Color("49e2d6"), grid.size.x * 0.65)
+	_warm_next_puzzle(n)
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
+
+
+func _warm_next_puzzle(n: int) -> void:
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), n),
+		next_seed,
+		func(cancelled: Callable) -> IslandsPuzzle:
+			return IslandsGenerator.generate(n, next_seed, cancelled)
+	)
 
 
 func _show_win_dialog() -> void:

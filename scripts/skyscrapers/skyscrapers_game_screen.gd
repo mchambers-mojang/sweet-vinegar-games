@@ -19,6 +19,10 @@ func _generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable())
 	return SkyscrapersGenerator.generate(tier, puzzle_seed, cancel_check)
 
 
+func _get_prefetch_generator() -> Callable:
+	return SkyscrapersGenerator.generate
+
+
 func _setup_game(saved_data: Dictionary) -> void:
 	notes_button.set_pressed_no_signal(false)
 	(board as SkyscrapersBoard).set_notes_mode(false)

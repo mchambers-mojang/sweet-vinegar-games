@@ -20,6 +20,10 @@ var _generator := AsyncPuzzleGenerator.new()
 @abstract func _generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> DeductionPuzzle
 
 
+func _get_prefetch_generator() -> Callable:
+	return Callable()
+
+
 func _get_game_id() -> String:
 	return config.game_id
 
@@ -86,7 +90,19 @@ func start_new_game(tier: int, preset_seed := -1) -> void:
 	%Paused.hide()
 	board.setup(null)
 	_refresh()
-	_generation_seed = preset_seed if preset_seed >= 0 else _create_session_seed()
+
+	if preset_seed < 0:
+		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), tier))
+		if not cached.is_empty() and cached.get("result") is DeductionPuzzle:
+			var puzzle := cached["result"] as DeductionPuzzle
+			if puzzle.tier == tier:
+				_generation_seed = int(cached["seed"])
+				_on_generated(puzzle)
+				return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+
+	_generation_seed = preset_seed if preset_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	var puzzle_seed := _generation_seed
 	%Layout.set_status("Generating puzzle", "")
 	_generator.animate_label(self, status, "Generating puzzle")
@@ -343,7 +359,25 @@ func _handle_win() -> void:
 			"elapsed_time": elapsed_time, "hints_used": logic.hints_used})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, %Layout.accent, grid.size.x)
+	_warm_next_puzzle(tier)
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
+
+
+func _warm_next_puzzle(tier: int) -> void:
+	var gen := _get_prefetch_generator()
+	if not gen.is_valid():
+		return
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), tier),
+		next_seed,
+		_make_prefetch_work(gen, tier, next_seed)
+	)
+
+
+static func _make_prefetch_work(gen: Callable, tier: int, puzzle_seed: int) -> Callable:
+	return func(cancel_check: Callable) -> DeductionPuzzle:
+		return gen.call(tier, puzzle_seed, cancel_check)
 
 
 func _show_win_dialog() -> void:

@@ -28,6 +28,7 @@ func before_each() -> void:
 
 
 func after_each() -> void:
+	PuzzlePrefetchCache.clear()
 	PlayerIdentity.leaderboard_data_enabled = _submission_enabled
 	var dir := DirAccess.open(ROOT)
 	if dir:
