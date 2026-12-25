@@ -31,6 +31,9 @@ Fill the colored tanks to match the row and column counts. Water fills each outl
 ### Bridges
 Connect all the numbered islands in one network. Each number counts the bridges touching that island. Tap a dotted route, tap two islands, or drag between them to build one or two bridges. Bridges cannot cross or skip islands. Choose Starter (5×5), Challenge (7×7), Hard (9×9) or Expert (11×11).
 
+### Calcudoku
+Fill 1–N once per row and column while matching every bold cage's arithmetic target (`+`, `−`, `×`, `÷`, or single-cell `=`). Supports Starter (4×4), Classic (5×5), Challenge (6×6), and Expert (7×7) with pencil marks, explainable hints, and desktop keyboard entry.
+
 ### Charge Grid
 Fill two batteries exactly on a 4×3, 4×4 or 5×4 circuit. Drag a number onto a connected neighbor or tap the two squares in order. Numbers add up at the destination, even when they differ. The square you leave goes dark, so moving a 2 onto a 5 can leave a different route than moving the 5 onto the 2. A battery can take several deliveries but never more than its target. **Hint** previews a safe move; **Play hint** makes it. If you cut off the last route, undo the move or reset the board.
 
@@ -42,6 +45,18 @@ Choose 8, 9, 10, 11 or 12 dominoes and fit them across colored regions. Match pi
 
 Drag either end to its square, or select a tile and tap the board or swipe across two squares. Tap the selected tile again, use Rotate (R), or right-click while dragging to turn it 90 degrees. Flip swaps its ends; Return puts it back in the tray.
 
+### Islands
+Carve one connected, pool-free ocean around every numbered island so each island contains exactly that many squares and no two islands touch edge-to-edge. Choose Quick (5×5), Classic (7×7), or Challenge (9×9).
+
+### Minesweeper
+Pure-deduction, guess-free Minesweeper with a guaranteed safe opening (`✦`), Reveal/Flag tools, chording, right-click flagging, and explainable logical hints. Choose Quick (6×6), Classic (9×9), or Challenge (12×12).
+
+### Nonograms (Beta)
+Fill squares to match every row and column run-length clue across Quick (5×5), Classic (7×7), or Challenge (10×10) boards. Unlocks via the same Hub secret-tap gesture as Carom.
+
+### Pipes
+Rotate conduits 90° clockwise to energize every tile from the central power source with zero leaks and zero closed loops. Lock solved pipes with right-click or Lock mode across Quick (4×4), Classic (6×6), or Challenge (8×8).
+
 ### Shikaku
 Rectangle-partitioning puzzle with multiple grid sizes and timed play.
 
@@ -50,6 +65,9 @@ Build a skyline with each height exactly once per row and column. Each arrow cou
 
 ### Slitherlink
 Draw a single loop without branches. Each number counts the edges of its square used by the loop. Tap between dots to cycle through line, X, and blank, or right-click to toggle an optional X. Choose Starter (4×4), Challenge (5×5), Hard (7×7) or Expert (9×9).
+
+### Tents & Trees
+Pitch one orthogonal tent beside every tree so no two tents touch (even diagonally) and every row and column matches its tent count. Choose Quick (5×5), Classic (7×7), or Challenge (9×9).
 
 ### Blockudoku
 Block-placement puzzle combining Sudoku grid logic with Tetris-style pieces. Line and region clears with combo scoring.
@@ -63,6 +81,7 @@ A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into 
 - **Replays** — Input-based recording with scrubbing and playback for all games
 - **Achievements** — Cross-game achievement system with per-game milestones
 - **Audio, Haptics & Effects** — Adjust **Settings → General → Sound volume** (0%–100% on the `SFX` audio bus, preserving the muted-by-default Sound effects toggle) and device haptics. Use **Settings → Effects → Reduce motion** for one-tap disabling of screen shake, shockwaves, particles, touch ripples, and scene transition fades (restoring your prior individual effect choices when turned back off), or toggle each effect independently—including **Touch ripples** without changing particle effects.
-- **Save/Resume** — Mid-game persistence across all puzzle games
+- **Save/Resume** — Mid-game persistence across all puzzle games, with a Hub Multi-Game Resume drawer (`+N more paused`) and live board previews
+- **Interactive Quick Guides** — 3-move real-board interactive tutorials on first play (and replayable anytime from **How to Play**) across 14 puzzle games
 - **Analytics** — Local-first event recording with pluggable sinks
 - **Crash Reporting** — On-device crash logs with clipboard export
