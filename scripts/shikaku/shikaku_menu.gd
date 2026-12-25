@@ -31,6 +31,18 @@ func _on_menu_ready() -> void:
 	%ModeButton.item_selected.connect(_on_mode_changed)
 
 
+func _get_prefetch_spec() -> Dictionary:
+	var sz := _get_current_option_value()
+	var mode := _mode_index
+	var puzzle_seed := PuzzlePrefetchCache.create_seed()
+	return {
+		"key": PuzzlePrefetchCache.make_key(_get_game_id(), sz, mode),
+		"seed": puzzle_seed,
+		"work": func(is_cancelled: Callable) -> Dictionary:
+			return ShikakuGenerator.generate(sz, sz, puzzle_seed, mode, is_cancelled),
+	}
+
+
 func _apply_game_theme() -> void:
 	%ModeLabel.add_theme_font_override("font", MenuStyle.bold())
 	%ModeLabel.add_theme_color_override("font_color", MenuStyle.muted())
@@ -69,6 +81,7 @@ func _on_mode_changed(index: int) -> void:
 	_mode_index = index
 	%Description.text = "Match each rectangle to its shape clue." if index == MODE_SHAPES \
 			else "Divide the grid into rectangles."
+	_warm_prefetch()
 
 
 ## Override to use mode-aware abandon counter key.
