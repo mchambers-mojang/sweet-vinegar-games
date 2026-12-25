@@ -16,6 +16,22 @@ uniform vec4 secondary : source_color = vec4(1.0, 0.2, 0.9, 1.0);
 
 #include "res://shaders/organic_water.gdshaderinc"
 
+// Cross two softer, rotated wave patterns in the open water between piers.
+float harbour_caustics(vec2 uv, float phase) {
+	vec2 p = uv * 5.0;
+	vec2 warp = 0.42 * vec2(
+		sin(p.y * 1.45 + phase * 0.44) + 0.5 * cos(p.x * 1.15 - phase * 0.31),
+		cos(p.x * 1.38 - phase * 0.39) + 0.5 * sin(p.y * 1.22 + phase * 0.35)
+	);
+	vec2 p1 = p * 1.35 + warp;
+	float w1 = abs(sin(p1.x + phase * 0.34) + sin(p1.y - phase * 0.38));
+	mat2 rot = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+	vec2 p2 = (rot * p) * 1.75 - warp * 0.75;
+	float w2 = abs(sin(p2.x - phase * 0.29) + sin(p2.y + phase * 0.33));
+	return 0.62 * pow(1.0 - smoothstep(0.0, 0.85, w1), 2.3)
+			+ 0.48 * pow(1.0 - smoothstep(0.0, 0.82, w2), 2.5);
+}
+
 void fragment() {
 	// Concentric rounded harbour basin matching GlassBoard's tray radius.
 	float corner_r = 0.028;
@@ -33,9 +49,8 @@ void fragment() {
 	float radial = length((UV - vec2(0.28, 0.20)) * vec2(0.95, 1.10));
 	float sunlit = clamp(1.0 - radial * 0.85, 0.0, 1.0);
 
-	// Broad, calm sunlit swell rays and spacious non-repeating Voronoi caustics.
 	float ray_glow = organic_water_rays(UV, phase * 0.7) * (0.30 + 0.70 * sunlit);
-	float caustics = organic_water_caustics(UV, phase * 0.65, 2.9);
+	float caustics = harbour_caustics(UV, phase);
 	float sparkle = organic_water_bubbles(UV, phase * 0.8, 3.8, -0.10);
 
 	vec3 deep_col;

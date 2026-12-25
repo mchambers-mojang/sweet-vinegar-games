@@ -1,61 +1,22 @@
-// Shared macro-scale organic water caustics, broad sunlit swells, and sparse
-// surface glints. Driven in board-normalized UV space (0..1) so water never
-// shrinks or repeats tightly per grid cell on larger 9x9 / 11x11 boards.
+// Use board UVs for the ripples, not cell coordinates: adding rows shouldn't
+// shrink the reflections or repeat the same pattern in each square.
 
 vec2 _water_hash2(vec2 p) {
 	p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
 	return fract(sin(p) * 43758.5453);
 }
 
-float _water_vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	vec2 u = f * f * (3.0 - 2.0 * f);
-	float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453);
-	float b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453);
-	float c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
-	float d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
-	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+// Keep narrow threads of light where the two ripples intersect, even at low frequency.
+float organic_water_caustics(vec2 uv, float t, vec2 frequency) {
+	vec2 q = uv * frequency + sin(uv.yx * (frequency.x * 0.8) + t * 0.73);
+	float folds = sin(q.x + t * 0.52) + sin(q.y - t * 0.61) + 0.55 * sin(q.x + q.y);
+	return 1.0 - smoothstep(0.0, 0.44, abs(folds));
 }
 
-// Smooth animated F1 Voronoi caustic ridges (guaranteed 100% seam-free in 3x3).
-float _voronoi_caustic_layer(vec2 p, float t) {
-	vec2 n = floor(p);
-	vec2 f = fract(p);
-	float d1 = 8.0;
-	for (int j = -1; j <= 1; j++) {
-		for (int i = -1; i <= 1; i++) {
-			vec2 g = vec2(float(i), float(j));
-			vec2 rnd = _water_hash2(n + g);
-			vec2 pt = g + 0.5 + 0.34 * sin(t * 0.55 + 6.28318 * rnd);
-			d1 = min(d1, length(pt - f));
-		}
-	}
-	return pow(clamp(d1 * 1.18, 0.0, 1.0), 3.0);
-}
-
-// Large, non-repeating domain-warped caustic web spanning the whole board.
-float organic_water_caustics(vec2 uv, float t, float scale) {
-	vec2 drift = vec2(t * 0.045, -t * 0.032);
-	vec2 warp = vec2(
-		_water_vnoise(uv * 2.1 + drift + vec2(3.7, 1.2)) - 0.5,
-		_water_vnoise(uv * 2.1 - drift * 0.8 + vec2(8.3, 5.9)) - 0.5
-	) * 0.55;
-	vec2 p1 = uv * scale + warp + drift * 1.4;
-	float c1 = _voronoi_caustic_layer(p1, t * 0.85);
-	// Golden-angle rotation breaks any visual periodicity between layers.
-	mat2 rot = mat2(vec2(0.737, -0.675), vec2(0.675, 0.737));
-	vec2 p2 = rot * (uv * (scale * 1.42) - warp * 0.7) + vec2(4.1, 7.3) - drift * 1.1;
-	float c2 = _voronoi_caustic_layer(p2, t * 0.72 + 2.1);
-	return clamp(c1 * 0.68 + c2 * 0.48, 0.0, 1.0);
-}
-
-// Broad, calm sunlit water rays across the full canvas (no rapid stripes).
 float organic_water_rays(vec2 uv, float t) {
-	float x = uv.x * 1.0 - uv.y * 0.34 + 0.08 * sin(uv.y * 3.8 + t * 0.42);
-	float slow_a = sin(x * 8.5 + sin(x * 4.2 + t * 0.34) * 1.1);
-	float slow_b = sin(x * 15.0 - t * 0.26 + _water_vnoise(uv * 3.0) * 1.4);
-	return 0.5 + 0.32 * slow_a + 0.18 * slow_b;
+	float x = uv.x - uv.y * 0.28 + 0.014 * sin(uv.y * 10.5 + t * 0.85);
+	float rays = sin(x * 24.0 + sin(x * 17.5 + t * 0.9)) + 0.6 * sin(x * 62.5 + t * 0.65);
+	return 0.5 + 0.31 * rays;
 }
 
 // Sparse, varied-size drifting air bubbles / glints in UV space.

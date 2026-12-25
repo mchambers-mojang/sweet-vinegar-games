@@ -28,7 +28,6 @@ int region_at(ivec2 cell) {
 #include "res://shaders/organic_water.gdshaderinc"
 
 vec3 render_ocean(vec2 uv, vec2 p, float shore_depth, float t, bool is_pool) {
-	// Broad sunlit swell rays and macro-scale non-repeating Voronoi caustics in UV space.
 	float rays = organic_water_rays(uv, t);
 
 	vec3 deep_col;
@@ -65,24 +64,23 @@ vec3 render_ocean(vec2 uv, vec2 p, float shore_depth, float t, bool is_pool) {
 		foam_col = vec3(0.86, 0.99, 1.0);
 	}
 
-	float shallow_mix = exp(-3.4 * max(shore_depth, 0.0));
+	// glass_edge samples the nearest half-cell. Fade to deep water before
+	// the neighbor lookup changes so no square patches outline the coast.
+	float shallow_mix = 0.42 * (1.0 - smoothstep(0.0, 0.5, shore_depth));
 	vec3 body = mix(deep_col, shallow_col, shallow_mix);
 	body += vec3(0.0, 0.040, 0.068) * rays;
-	body += vec3(0.01, 0.10, 0.15) * exp(-18.0 * max(shore_depth, 0.0));
 
-	// Spacious, organic domain-warped Voronoi caustic network spanning the whole ocean.
-	float caustic = organic_water_caustics(uv, t * 0.78, 3.1);
-	body += caustic_tint * caustic * (0.62 + 0.38 * shallow_mix);
+	float caustic = organic_water_caustics(uv, t * 0.78, vec2(22.0, 26.0));
+	body += caustic_tint * caustic * (0.8 + 0.2 * shallow_mix);
 
 	if (bubbles) {
-		body += organic_water_bubbles(uv, t, 4.4, -0.14) * vec3(0.62, 0.95, 1.0) * smoothstep(0.03, 0.22, shore_depth);
+		body += organic_water_bubbles(uv, t, 6.2, -0.14) * vec3(0.62, 0.95, 1.0) * smoothstep(0.03, 0.22, shore_depth);
 	}
 
-	// Animated coastal surf foam hugging nearby island beaches.
+	// A single broken wash of foam, strongest where a ripple meets the sand.
 	float tide = 0.015 * sin(t * 1.8 + uv.x * 11.0 - uv.y * 9.0) + 0.007 * cos(t * 1.2 - uv.x * 17.0 + uv.y * 13.0);
-	float surf1 = 1.0 - smoothstep(0.0, 0.032, abs(shore_depth - (0.025 + tide)));
-	float surf2 = 1.0 - smoothstep(0.0, 0.024, abs(shore_depth - (0.115 - tide * 0.85)));
-	body = mix(body, foam_col, surf1 * 0.68 + surf2 * 0.26);
+	float surf = 1.0 - smoothstep(0.0, 0.05, abs(shore_depth - (0.045 + tide)));
+	body = mix(body, foam_col, surf * (0.045 + 0.14 * caustic));
 
 	if (is_pool) {
 		float swirl = 0.5 + 0.5 * sin(p.x * 11.0 + p.y * 11.0 - t * 3.2);
@@ -169,7 +167,7 @@ vec3 render_island(vec2 p, float land_edge, float t) {
 	}
 
 	// Transition from damp shore -> sunlit golden beach -> lush tropical hills & canopy.
-	vec3 sand = mix(wet_sand, beach_sand, smoothstep(0.06, 0.145, land_edge));
+	vec3 sand = mix(wet_sand, beach_sand, smoothstep(0.065, 0.19, inland));
 	sand += vec3(0.032) * fine_sand;
 
 	float elevation = smoothstep(0.22, 0.55, inland) * 0.55 + hill * 0.35 + canopy * 0.22;
@@ -177,12 +175,9 @@ vec3 render_island(vec2 p, float land_edge, float t) {
 	// Soft sunlit ridge highlight on elevated inland pockets.
 	foliage += vec3(0.03, 0.055, 0.025) * smoothstep(0.62, 0.88, hill) * smoothstep(0.22, 0.42, inland);
 
-	float flora_mask = smoothstep(0.17, 0.23, inland);
+	float flora_mask = smoothstep(0.145, 0.23, inland);
 	vec3 land = mix(sand, foliage, flora_mask);
 
-	// Soft top-left sunlit coastal bevel + subtle inland contour shadow.
-	float shore_highlight = 1.0 - smoothstep(0.0, 0.038, abs(land_edge - 0.085));
-	land += vec3(0.065, 0.06, 0.038) * shore_highlight * (neon ? 0.55 : 0.9);
 	float ridge = 1.0 - smoothstep(0.0, 0.024, abs(inland - 0.205));
 	land *= 1.0 - 0.085 * ridge;
 	return land;
@@ -203,11 +198,14 @@ void fragment() {
 
 	vec3 color;
 	float is_water_pixel = 0.0;
+	float water_grid_strength = 0.0;
 
 	if (region == 1) {
 		// Sea square: smooth shore distance to any adjacent Island cell.
 		float shore = glass_edge(cell, 1, local, 0.14, 0.08) + coast_inset;
 		vec3 water_col = render_ocean(UV, p, shore, t, is_pool);
+		// The shoreline already separates land from water; don't trace it again.
+		water_grid_strength = 0.22 * smoothstep(coast_inset, coast_inset + 0.08, shore);
 
 		// Soft warm drop-shadow cast by adjacent islands into the shallow water.
 		float cast_shadow = 1.0 - smoothstep(coast_inset, coast_inset + 0.12, shore);
@@ -220,7 +218,7 @@ void fragment() {
 			vec3 old_land = render_island(p, 0.26, t);
 			float ring = 1.0 - smoothstep(0.0, 0.11, abs(reveal - 0.5));
 			color = mix(old_land, water_col, reveal);
-			color = mix(color, vec3(0.82, 0.98, 1.0), ring * (neon ? 0.45 : 0.72));
+			color = mix(color, vec3(0.82, 0.98, 1.0), ring * (neon ? 0.18 : 0.26));
 			is_water_pixel = reveal;
 		} else {
 			color = water_col;
@@ -237,12 +235,7 @@ void fragment() {
 		float outer_shore = max(0.0, coast_inset - land_edge);
 		vec3 corner_water = render_ocean(UV, p, outer_shore, t, false);
 		corner_water *= 0.88 + 0.12 * smoothstep(0.0, coast_inset, outer_shore);
-		// Crisp white surf line right where the wave kisses the beach.
-		float beach_foam = 1.0 - smoothstep(0.0, 0.028 + pixel, abs((land_edge + tide * 0.35) - coast_inset));
-		vec3 beach_foam_col = neon ? vec3(0.62, 0.94, 0.98) : vec3(0.90, 0.99, 1.0);
-
 		vec3 base_land = mix(corner_water, land_col, land_mask);
-		base_land = mix(base_land, beach_foam_col, beach_foam * (neon ? 0.52 : 0.72));
 
 		if (sea_t > 0.005) {
 			// Draining transition: island rising smoothly out of the sea.
@@ -251,7 +244,7 @@ void fragment() {
 			vec3 old_water = render_ocean(UV, p, 0.25, t, false);
 			float ring = 1.0 - smoothstep(0.0, 0.11, abs(reveal - 0.5));
 			color = mix(old_water, base_land, reveal);
-			color = mix(color, vec3(0.84, 0.98, 1.0), ring * (neon ? 0.45 : 0.72));
+			color = mix(color, vec3(0.84, 0.98, 1.0), ring * (neon ? 0.18 : 0.26));
 			is_water_pixel = 1.0 - reveal * land_mask;
 		} else {
 			color = base_land;
@@ -264,7 +257,7 @@ void fragment() {
 	float grid = 1.0 - smoothstep(0.004, 0.004 + pixel * 1.1, min(seam.x, seam.y));
 	vec3 water_grid = neon ? vec3(0.42, 0.85, 0.96) : vec3(0.68, 0.93, 1.0);
 	vec3 land_grid = custom_palette ? mix(paper.rgb * 0.4, primary.rgb, 0.5) : vec3(0.08, 0.22, 0.24);
-	color = mix(color, mix(land_grid, water_grid, is_water_pixel), grid * (is_water_pixel > 0.5 ? 0.28 : 0.22));
+	color = mix(color, mix(land_grid, water_grid, is_water_pixel), grid * mix(0.22, water_grid_strength, is_water_pixel));
 
 	// Subtle glass board edge bevel around the entire chart.
 	vec2 board_edge = min(UV, 1.0 - UV) * float(side);

@@ -17,7 +17,7 @@ void fragment() {
 	float rays = sin(beam * 10.0 + sin(beam * 17.0 + t * 0.28));
 	rays += 0.40 * sin(beam * 28.0 + t * 0.20);
 	float sunlight = pow(depth, 2.6) * (0.94 + 0.13 * rays);
-	float shimmer = organic_water_caustics(UV, t * 0.55, 2.6) * 0.45;
+	float shimmer = organic_water_caustics(UV, t * 0.55, vec2(7.0, 12.0)) * 0.45;
 
 	vec3 ocean;
 	if (custom_palette) {

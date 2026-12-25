@@ -23,11 +23,10 @@ vec3 water(vec2 uv, float depth, float time) {
 	vec3 body = mix(vec3(0.015, 0.16, 0.39), vec3(0.01, 0.65, 0.83), exp(-4.2 * depth));
 	body += vec3(0.0, 0.042, 0.072) * rays;
 	body += vec3(0.0, 0.14, 0.22) * exp(-28.0 * depth);
-	// Large, non-repeating organic caustic web spanning the whole board (not per tile).
-	float caustic = organic_water_caustics(uv, time * 0.75, 3.0);
+	float caustic = organic_water_caustics(uv, time * 0.75, vec2(26.0, 47.0));
 	body += vec3(0.015, 0.085, 0.115) * caustic * smoothstep(0.20, 1.25, depth);
 	if (bubbles) {
-		body += organic_water_bubbles(uv, time, 4.6, 0.24) * vec3(0.68, 0.97, 1.0) * smoothstep(0.06, 0.16, depth);
+		body += organic_water_bubbles(uv, time, 6.4, 0.24) * vec3(0.68, 0.97, 1.0) * smoothstep(0.06, 0.16, depth);
 	}
 	return body;
 }
