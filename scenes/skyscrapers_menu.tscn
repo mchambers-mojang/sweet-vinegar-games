@@ -23,5 +23,5 @@ text = "Build a skyline that matches the view from every clue."
 unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("4")
-labels = PackedStringArray("4×4", "5×5")
-captions = PackedStringArray("Starter", "Challenge")
+labels = PackedStringArray("4×4", "5×5", "6×6")
+captions = PackedStringArray("Starter", "Challenge", "Hard")

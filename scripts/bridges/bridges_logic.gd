@@ -1,7 +1,7 @@
 class_name BridgesLogic
 extends DeductionPuzzle
 
-const SIZES := [5, 7]
+const SIZES := [5, 7, 9, 11]
 
 var side: int
 var points: Array[Vector2i] = []
@@ -86,6 +86,14 @@ func blocked(index: int) -> bool:
 	return false
 
 
+func min_value() -> int:
+	return 0
+
+
+func max_value() -> int:
+	return 2
+
+
 func can_set(index: int, value: int) -> bool:
 	if not super.can_set(index, value) or value < 0 or value > 2:
 		return false
@@ -115,7 +123,7 @@ func status_text() -> String:
 
 ## Search from the clues alone. Starter generation allows just the root
 ## deductions; a larger budget also checks alternatives for uniqueness.
-func solve_unique(budget := 512) -> bool:
+func solve_unique(budget := 1024) -> bool:
 	if points.size() < 2:
 		return false
 	var empty: Array[int] = []
@@ -131,7 +139,7 @@ func solve_unique(budget := 512) -> bool:
 		var state: Array = pending.pop_back()
 		var low: Array[int] = state[0]
 		var high: Array[int] = state[1]
-		if not _narrow(low, high) or not _connected(high):
+		if not _deduce(low, high):
 			continue
 		if low == high:
 			if not answer.is_empty():
@@ -139,11 +147,13 @@ func solve_unique(budget := 512) -> bool:
 			answer = low
 			continue
 		var branch := -1
+		var best_score := -1
 		for i in routes.size():
 			if low[i] != high[i]:
-				branch = i
-				if high[i] - low[i] == 1:
-					break
+				var score := (4 if high[i] - low[i] == 1 else 0) + mini(crossings[i].size(), 3)
+				if score > best_score:
+					best_score = score
+					branch = i
 		for count in range(low[branch], high[branch] + 1):
 			var next_low := low.duplicate()
 			var next_high := high.duplicate()
@@ -156,10 +166,29 @@ func solve_unique(budget := 512) -> bool:
 	return true
 
 
+func _deduce(low: Array[int], high: Array[int]) -> bool:
+	while true:
+		if not _narrow(low, high):
+			return false
+		var cut_status := _force_cut_routes(low, high)
+		if cut_status < 0:
+			return false
+		if cut_status == 0:
+			return true
+	return true
+
+
 func _narrow(low: Array[int], high: Array[int]) -> bool:
 	var changed := true
 	while changed:
 		changed = false
+		if points.size() > 2:
+			for i in routes.size():
+				if low[i] == 0 and high[i] > 0:
+					var pair := routes[i]
+					if needs[pair.x] == high[i] and needs[pair.y] == high[i]:
+						high[i] -= 1
+						changed = true
 		for island in needs.size():
 			var remaining := needs[island]
 			var spare := -needs[island]
@@ -187,15 +216,57 @@ func _narrow(low: Array[int], high: Array[int]) -> bool:
 	return true
 
 
-func _connected(capacity: Array[int]) -> bool:
-	var seen: Array[int] = [0]
-	var cursor := 0
-	while cursor < seen.size():
-		var island := seen[cursor]
-		cursor += 1
-		for i: int in incident[island]:
-			var pair := routes[i]
-			var other := pair.y if island == pair.x else pair.x
-			if capacity[i] > 0 and not seen.has(other):
-				seen.append(other)
-	return seen.size() == points.size()
+# Single-pass iterative Tarjan bridge check on the capacity graph (high > 0).
+# Returns -1 if disconnected, 1 if any cut route was forced to >= 1, 0 otherwise.
+func _force_cut_routes(low: Array[int], high: Array[int]) -> int:
+	var n := points.size()
+	var disc := PackedInt32Array()
+	disc.resize(n)
+	var lowlink := PackedInt32Array()
+	lowlink.resize(n)
+	var parent_edge := PackedInt32Array()
+	parent_edge.resize(n)
+	parent_edge.fill(-1)
+	var iter := PackedInt32Array()
+	iter.resize(n)
+	var stack: Array[int] = [0]
+	var timer := 1
+	disc[0] = 1
+	lowlink[0] = 1
+	var forced := false
+	while not stack.is_empty():
+		var u: int = stack[-1]
+		var edges: Array = incident[u]
+		if iter[u] < edges.size():
+			var e: int = edges[iter[u]]
+			iter[u] += 1
+			if high[e] == 0 or e == parent_edge[u]:
+				continue
+			var pair := routes[e]
+			var v := pair.y if u == pair.x else pair.x
+			if disc[v] == 0:
+				timer += 1
+				disc[v] = timer
+				lowlink[v] = timer
+				parent_edge[v] = e
+				stack.append(v)
+			elif disc[v] < lowlink[u]:
+				lowlink[u] = disc[v]
+		else:
+			stack.pop_back()
+			var pe := parent_edge[u]
+			if pe >= 0:
+				var pair := routes[pe]
+				var p := pair.y if u == pair.x else pair.x
+				if lowlink[u] < lowlink[p]:
+					lowlink[p] = lowlink[u]
+				if lowlink[u] > disc[p] and low[pe] == 0:
+					low[pe] = 1
+					forced = true
+					for other: int in crossings[pe]:
+						if low[other] > 0:
+							return -1
+						high[other] = 0
+	if timer < n:
+		return -1
+	return 1 if forced else 0

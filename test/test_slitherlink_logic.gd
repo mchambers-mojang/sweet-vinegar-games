@@ -9,16 +9,21 @@ const STARTER := [
 
 
 func test_seeded_loops_are_distinct_and_rebuilt_from_json_clues_alone() -> void:
-	for tier in 2:
+	for tier in SlitherlinkLogic.SIZES.size():
+		var reserve := SlitherlinkLogic.from_puzzle({"clues": SlitherlinkGenerator.FALLBACK[tier]}, tier)
+		assert_not_null(reserve, "Slitherlink fallback tier %d must solve uniquely" % tier)
 		var layouts := []
 		for puzzle_seed in [1, 42, 982451653]:
 			var model := SlitherlinkGenerator.generate(tier, puzzle_seed)
+			assert_not_null(model)
+			assert_eq(model.size, SlitherlinkLogic.SIZES[tier])
 			assert_eq(model.clues, SlitherlinkGenerator.generate(tier, puzzle_seed).clues)
 			assert_false(layouts.has(model.clues))
 			layouts.append(model.clues)
 			var data: Dictionary = JSON.parse_string(JSON.stringify(model.puzzle_data()))
 			assert_eq(data.keys(), ["clues"])
 			var restored := SlitherlinkLogic.from_puzzle(data, tier)
+			assert_not_null(restored)
 			assert_eq(restored.solution, model.solution)
 			# Independently check that the answer is one connected 2-regular graph.
 			var neighbors := {}
@@ -36,6 +41,8 @@ func test_seeded_loops_are_distinct_and_rebuilt_from_json_clues_alone() -> void:
 					pending.append_array(neighbors[dot])
 					neighbors.erase(dot)
 			assert_true(neighbors.is_empty())
+	assert_null(SlitherlinkGenerator.generate(SlitherlinkLogic.SIZES.size(), 1))
+	assert_null(SlitherlinkLogic.from_puzzle({"clues": STARTER}, SlitherlinkLogic.SIZES.size()))
 
 
 func test_invalid_ambiguous_empty_and_disconnected_loops_are_rejected() -> void:

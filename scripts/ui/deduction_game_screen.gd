@@ -61,7 +61,7 @@ func launch(params: LaunchParams) -> void:
 
 func start_new_game(tier: int, preset_seed := -1) -> void:
 	_suppress_auto_resume = true
-	if tier < 0 or tier >= DeductionPuzzle.MODES.size():
+	if tier < 0 or tier >= config.leaderboard_modes.size():
 		push_warning("%s: unknown difficulty %d" % [config.display_name, tier])
 		status.text = "Unknown difficulty. Choose a puzzle from the menu."
 		return
@@ -186,7 +186,7 @@ func _refresh() -> void:
 		return
 	var counts := logic.progress()
 	%Layout.set_progress("%d / %d %s" % [counts.x, counts.y, progress_unit], counts.x, counts.y,
-			DeductionPuzzle.MODES[logic.tier].capitalize())
+			DeductionPuzzle.mode_name(config.leaderboard_modes, logic.tier))
 	if is_paused:
 		status.text = "Tap Resume to continue."
 	elif logic.is_completed:
@@ -229,7 +229,7 @@ func _handle_win() -> void:
 func _show_win_dialog() -> void:
 	var tier := logic.tier
 	var body := "%s solved in %s\nHints used: %d" % [
-			DeductionPuzzle.MODES[tier].capitalize(), TimeFormat.format_time(elapsed_time, true), logic.hints_used]
+			DeductionPuzzle.mode_name(config.leaderboard_modes, tier), TimeFormat.format_time(elapsed_time, true), logic.hints_used]
 	show_completion_dialog("Puzzle solved!", body, config.menu_scene_path, func() -> void:
 		SceneTransition.navigate(config.game_scene_path, func(scene: Node) -> void:
 			scene.start_new_game(tier)

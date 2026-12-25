@@ -5,12 +5,13 @@ const ATTEMPTS := 20
 
 
 static func generate(tier: int, puzzle_seed: int) -> SkyscrapersLogic:
-	if tier not in [0, 1]:
+	if tier < 0 or tier >= SkyscrapersLogic.SIZES.size():
 		return null
 	var rng := RandomNumberGenerator.new()
 	rng.seed = puzzle_seed
-	var game := SkyscrapersLogic.new(4 + tier)
+	var game := SkyscrapersLogic.new(SkyscrapersLogic.SIZES[tier])
 	var solver := SkyscrapersLogic.Solver.new(game)
+	var min_clues := 12 if tier <= 1 else 14
 	for attempt in ATTEMPTS + 1:
 		var answer: Array[int] = []
 		if attempt == ATTEMPTS:
@@ -39,7 +40,7 @@ static func generate(tier: int, puzzle_seed: int) -> SkyscrapersLogic:
 		_shuffle(order, rng)
 		var remaining := order.size()
 		for i: int in order:
-			if remaining <= 12:
+			if remaining <= min_clues:
 				break
 			var clue := game.clues[i]
 			game.clues[i] = 0

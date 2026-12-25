@@ -21,9 +21,9 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"aquarium": ["5", "7", "9", "11"],
 	"domino_weave": ["8", "9", "10", "11", "12"],
 	"charge_grid": ["easy", "medium", "hard"],
-	"bridges": ["starter", "challenge"],
-	"slitherlink": ["starter", "challenge"],
-	"skyscrapers": ["starter", "challenge"],
+	"bridges": ["starter", "challenge", "hard", "expert"],
+	"slitherlink": ["starter", "challenge", "hard", "expert"],
+	"skyscrapers": ["starter", "challenge", "hard"],
 }
 
 var _settings_path: String
