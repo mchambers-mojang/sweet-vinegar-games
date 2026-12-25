@@ -314,6 +314,7 @@ func _on_cell_entered(cell: Vector2i) -> void:
 	if path_idx >= 0 and cell != head:
 		var trunc := logic.try_truncate(cell)
 		if trunc.truncated:
+			start_timer()
 			_sound.play_erase()
 			board.set_path(logic.current_path)
 			_recorder.record_input(elapsed_time, "path_truncated", {"length": trunc.new_length})
@@ -324,6 +325,7 @@ func _on_cell_entered(cell: Vector2i) -> void:
 	# Forward extension
 	var extend := logic.try_extend(cell)
 	if extend.accepted:
+		start_timer()
 		_sound.play_pencil()
 		board.set_path(logic.current_path)
 		_recorder.record_input(elapsed_time, "path_extended", {"x": cell.x, "y": cell.y})
@@ -393,6 +395,7 @@ func _on_hint() -> void:
 		return
 	if not result.valid:
 		return
+	start_timer()
 	_sound.play_cue(&"hint")
 	board.set_path(logic.current_path)
 	board.flash_hint(result.cell)

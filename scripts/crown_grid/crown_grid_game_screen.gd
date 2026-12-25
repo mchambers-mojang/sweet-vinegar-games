@@ -346,6 +346,7 @@ func _on_cell_tapped(cell: Vector2i, direct_crown := false) -> void:
 			_haptic.vibrate_light()
 		return
 
+	start_timer()
 	_recorder.record_input(elapsed_time, "cell_state_changed", {
 		"col": cell.x,
 		"row": cell.y,
@@ -387,6 +388,7 @@ func _on_cells_dragged(paint_cells: Array[Vector2i]) -> void:
 	var result := logic.paint_excluded(paint_cells)
 	if result.changed_cells.is_empty():
 		return
+	start_timer()
 	if result.new_state == CrownGridLogic.CELL_EMPTY:
 		_sound.play_erase()
 	else:
@@ -431,6 +433,7 @@ func _on_hint() -> void:
 	var result := logic.use_hint()
 	if not result.applied:
 		return
+	start_timer()
 	_sound.play_cue(&"hint")
 
 	if board:

@@ -194,6 +194,7 @@ func _on_hint() -> void:
 	var tank := logic.use_hint()
 	if tank < 0:
 		return
+	start_timer()
 	_recorder.record_input(elapsed_time, "level_changed", {"tank": tank, "level": logic.levels[tank]})
 	board.highlight_tank = -1 if logic.is_completed else tank
 	board.update_level(tank)
@@ -210,6 +211,7 @@ func _on_hint() -> void:
 func _after_move(tank: int) -> void:
 	if tank < 0:
 		return
+	start_timer()
 	board.highlight_tank = -1
 	_recorder.record_input(elapsed_time, "level_changed", {"tank": tank, "level": logic.levels[tank]})
 	board.update_level(tank)
