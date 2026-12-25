@@ -16,33 +16,18 @@ int region_at(ivec2 cell) {
 }
 
 #include "res://shaders/glass_edge.gdshaderinc"
+#include "res://shaders/organic_water.gdshaderinc"
 
-// Sparse, drifting pockets of air. Their coordinates are independent of the grid.
-float air(vec2 p, float time) {
-	vec2 q = p * vec2(1.39, 0.87) + vec2(0.043 * sin(time + p.y * 3.0), time * 0.34);
-	vec2 id = floor(q);
-	float seed = fract(52.982 * fract(dot(id, vec2(0.06711, 0.00584))));
-	vec2 center = vec2(0.2 + 0.6 * seed, 0.2 + 0.6 * fract(seed * 13.0));
-	vec2 delta = (fract(q) - center) / vec2(1.39, 0.87);
-	float radius = 0.018 + 0.04 * fract(seed * 5.0);
-	float rim = 1.0 - smoothstep(0.0, 0.014, abs(length(delta) - radius));
-	float glint = 1.0 - smoothstep(0.0, radius * 0.7, length(delta + radius * 0.45));
-	return (rim * 0.36 + glint * 0.8) * smoothstep(0.08, 0.56, seed);
-}
-
-vec3 water(vec2 p, float depth, float time) {
-	float x = p.x - p.y * 0.26 + 0.07 * sin(p.y * 2.0 + time);
-	float rays = sin(x * 5.1 + sin(x * 3.7 + time)) + sin(x * 14.0 + time * 0.7);
+vec3 water(vec2 uv, float depth, float time) {
+	float rays = organic_water_rays(uv, time);
 	vec3 body = mix(vec3(0.015, 0.16, 0.39), vec3(0.01, 0.65, 0.83), exp(-4.2 * depth));
-	body += vec3(0.0, 0.035, 0.06) * (0.5 + 0.5 * rays);
+	body += vec3(0.0, 0.042, 0.072) * rays;
 	body += vec3(0.0, 0.14, 0.22) * exp(-28.0 * depth);
-	// Light refracted by the ripples forms drifting, intersecting threads at depth.
-	vec2 q = p * vec2(5.5, 10.0) + sin(p.yx * 4.0 + time * 0.73);
-	float folds = sin(q.x + time * 0.5) + sin(q.y - time * 0.61) + 0.55 * sin(q.x + q.y);
-	float caustic = 1.0 - smoothstep(0.0, 0.44, abs(folds));
-	body += vec3(0.01, 0.065, 0.085) * caustic * smoothstep(0.25, 1.3, depth);
+	// Large, non-repeating organic caustic web spanning the whole board (not per tile).
+	float caustic = organic_water_caustics(uv, time * 0.75, 3.0);
+	body += vec3(0.015, 0.085, 0.115) * caustic * smoothstep(0.20, 1.25, depth);
 	if (bubbles) {
-		body += air(p, time) * vec3(0.68, 0.97, 1.0) * smoothstep(0.06, 0.16, depth);
+		body += organic_water_bubbles(uv, time, 4.6, 0.24) * vec3(0.68, 0.97, 1.0) * smoothstep(0.06, 0.16, depth);
 	}
 	return body;
 }
@@ -73,7 +58,7 @@ void fragment() {
 	float inside = smoothstep(0.093 - pixel, 0.093, edge);
 	vec3 fill = mix(glass, vec3(0.14, 0.78, 0.92), smoothstep(-pixel, pixel, rear) * 0.77);
 	if (depth > -pixel) {
-		vec3 liquid = water(p, max(depth, 0.0), time);
+		vec3 liquid = water(UV, max(depth, 0.0), time);
 		liquid *= (neon ? 0.79 : 1.0) * (0.78 + 0.22 * smoothstep(0.09, 0.17, edge));
 		float foam = 1.0 - smoothstep(0.018, 0.018 + pixel, abs(depth));
 		liquid = mix(liquid, vec3(0.79, 1.0, 1.0), foam);
