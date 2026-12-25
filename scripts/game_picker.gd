@@ -121,9 +121,15 @@ func _build_resume() -> void:
 
 
 func _collect_resumable_saves() -> Array[Dictionary]:
-	var by_id: Dictionary = {}
-	var registry_ids: Array[String] = []
-	for entry: GameEntry in GameRegistry.ENTRIES:
+	var recent := GameSaveManager.get_recent_played()
+	if recent.is_empty():
+		return []
+	var ordered: Array[Dictionary] = []
+	var seen: Dictionary = {}
+	for game_id: String in recent:
+		if seen.has(game_id):
+			continue
+		var entry := GameRegistry.get_entry(game_id)
 		if not entry or not entry.unlock_rule.is_empty() or not entry.menu_config or not entry.menu_config.has_save_support:
 			continue
 		var adapter := GameRegistry.create_save_adapter(entry.id)
@@ -132,19 +138,8 @@ func _collect_resumable_saves() -> Array[Dictionary]:
 		var data := adapter.restore_if_resumable()
 		if data.is_empty():
 			continue
-		by_id[entry.id] = {"entry": entry, "data": data}
-		registry_ids.append(entry.id)
-
-	var ordered: Array[Dictionary] = []
-	var seen: Dictionary = {}
-	for game_id: String in GameSaveManager.get_recent_played():
-		if by_id.has(game_id) and not seen.has(game_id):
-			ordered.append(by_id[game_id])
-			seen[game_id] = true
-	for game_id: String in registry_ids:
-		if not seen.has(game_id):
-			ordered.append(by_id[game_id])
-			seen[game_id] = true
+		ordered.append({"entry": entry, "data": data})
+		seen[game_id] = true
 	return ordered
 
 

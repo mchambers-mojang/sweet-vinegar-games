@@ -61,6 +61,8 @@ func configure_for_spec(p_spec: SudokuGridSpec) -> void:
 
 
 func _create_cells() -> void:
+	if not cells.is_empty():
+		return
 	for i in spec.cell_count:
 		var cell := SudokuCell.new()
 		cell.setup(i, spec)
@@ -115,6 +117,8 @@ func _update_highlighting() -> void:
 
 
 func load_puzzle(puzzle: Array[int]) -> void:
+	if cells.is_empty():
+		_create_cells()
 	for i in spec.cell_count:
 		cells[i].pencil_marks.clear()
 		cells[i].cell_color = Color.TRANSPARENT
@@ -130,6 +134,8 @@ func load_puzzle(puzzle: Array[int]) -> void:
 
 
 func load_state(current_grid: Array[int], puzzle: Array[int], pencil_marks: Dictionary, cell_colors: Dictionary) -> void:
+	if cells.is_empty():
+		_create_cells()
 	for i in spec.cell_count:
 		var is_given := puzzle[i] != 0
 		cells[i].is_given = is_given
