@@ -22,6 +22,7 @@ const PIPES_SCENE := preload("res://scenes/pipes_game.tscn")
 const ISLANDS_SCENE := preload("res://scenes/islands_game.tscn")
 const TENTS_SCENE := preload("res://scenes/tents_game.tscn")
 const CALCUDOKU_SCENE := preload("res://scenes/calcudoku_game.tscn")
+const COLLECTION_STATS_SCENE := preload("res://scenes/collection_stats.tscn")
 const SETTINGS_PATH := "user://settings.cfg"
 
 var _settings_existed: bool = false
@@ -247,6 +248,10 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		var setup := _setup_calcudoku_scenario(container, opts)
 		meta = setup["meta"]
 		rois = setup["rois"]
+	elif str(opts["scenario"]) == "collection_stats":
+		var setup := _setup_collection_stats_scenario(container, opts)
+		meta = setup["meta"]
+		rois = setup["rois"]
 	else:
 		push_error("VisualVerify: unknown scenario '%s'" % str(opts["scenario"]))
 
@@ -349,6 +354,10 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 			"h": rect.size.y,
 			"cell_size": rect.size.x / float(board_node.logic.grid_size),
 		}
+	elif str(opts["scenario"]) == "collection_stats" and meta.has("_screen_ref"):
+		var stats_screen: CollectionStatsScreen = meta["_screen_ref"]
+		meta.erase("_screen_ref")
+		rois = _collect_collection_stats_rois(stats_screen)
 
 	var img := get_viewport().get_texture().get_image()
 	img.convert(Image.FORMAT_RGBA8)
@@ -385,7 +394,7 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 	var thresholds := {"min_contrast": float(opts["min_contrast"])}
 	if str(opts["scenario"]) in ["nonograms", "minesweeper", "pipes", "calcudoku"]:
 		thresholds["min_badge_cell_contrast"] = 1.0
-	elif str(opts["scenario"]) in ["islands", "tents"]:
+	elif str(opts["scenario"]) in ["islands", "tents", "collection_stats"]:
 		thresholds["min_badge_cell_contrast"] = 0.0
 	var roi_reports: Array = []
 	var min_contrast := 999.0
@@ -1112,6 +1121,125 @@ func _collect_calcudoku_rois(board: CalcudokuBoard) -> Array:
 			"cx": snappedf(screen_k.x, 0.01),
 			"cy": snappedf(screen_k.y, 0.01),
 			"radius": snappedf(key_r, 0.01),
+		})
+	return rois
+
+
+class _VisualMockStatsStore:
+	var counters: Dictionary = {}
+	var histories: Dictionary = {}
+
+	func set_counter(game_id: String, key: String, value: int) -> void:
+		if not counters.has(game_id):
+			counters[game_id] = {}
+		counters[game_id][key] = value
+
+	func get_counter(game_id: String, key: String) -> int:
+		return int(counters.get(game_id, {}).get(key, 0))
+
+	func get_counters(game_id: String) -> Dictionary:
+		return (counters.get(game_id, {}) as Dictionary).duplicate()
+
+	func record(game_id: String, entry: Dictionary) -> void:
+		if not histories.has(game_id):
+			histories[game_id] = []
+		histories[game_id].append(entry)
+
+	func get_history(game_id: String) -> Array:
+		return (histories.get(game_id, []) as Array).duplicate()
+
+
+func _setup_collection_stats_scenario(container: Control, opts: Dictionary) -> Dictionary:
+	var preset := str(opts["preset"]).to_lower()
+	var store := _VisualMockStatsStore.new()
+	if preset != "empty":
+		store.set_counter("sudoku", "games_started", 14)
+		store.set_counter("sudoku", "games_won", 12)
+		store.set_counter("sudoku", "best_streak", 7)
+		store.set_counter("sudoku", "best_d0", 48200)
+		store.record("sudoku", {"type": "completion", "difficulty": 0, "rule_set": 0, "time": 48.2})
+		store.record("sudoku", {"type": "completion", "difficulty": 2, "rule_set": 0, "time": 134.8})
+		store.record("sudoku", {"type": "completion", "difficulty": 1, "rule_set": 0, "time": 92.4})
+
+		store.set_counter("minesweeper", "games_started", 11)
+		store.set_counter("minesweeper", "games_won", 9)
+		store.set_counter("minesweeper", "unassisted_wins", 7)
+		store.set_counter("minesweeper", "best_streak", 5)
+		store.set_counter("minesweeper", "best_s6", 29500)
+		store.record("minesweeper", {"type": "completion", "size": 6, "time": 29.5, "hints_used": 0})
+		store.record("minesweeper", {"type": "completion", "size": 9, "time": 64.1, "hints_used": 0})
+
+		store.set_counter("akari", "games_started", 7)
+		store.set_counter("akari", "games_won", 6)
+		store.set_counter("akari", "unassisted_wins", 5)
+		store.set_counter("akari", "best_streak", 4)
+		store.set_counter("akari", "best_s7", 41200)
+		store.record("akari", {"type": "completion", "size": 7, "time": 53.0, "hints_used": 1})
+		store.record("akari", {"type": "completion", "size": 7, "time": 41.2, "hints_used": 0})
+
+		store.set_counter("crown_grid", "games_started", 6)
+		store.set_counter("crown_grid", "games_won", 5)
+		store.set_counter("crown_grid", "best_streak", 3)
+		store.set_counter("crown_grid", "best_t1", 58000)
+		store.record("crown_grid", {"type": "completion", "tier": 1, "rule_set": 0, "time": 58.0})
+
+		store.set_counter("blockudoku", "games_played", 5)
+		store.set_counter("blockudoku", "games_completed", 5)
+		store.set_counter("blockudoku", "high_score", 480)
+		store.set_counter("blockudoku", "best_turns", 38)
+		store.record("blockudoku", {"type": "game_over", "score": 480, "turns": 38})
+
+	var screen := COLLECTION_STATS_SCENE.instantiate() as CollectionStatsScreen
+	screen._stats = store
+	container.add_child(screen)
+	return {
+		"meta": {
+			"scenario": "collection_stats",
+			"preset": preset,
+			"_screen_ref": screen,
+		},
+		"rois": [],
+	}
+
+
+func _collect_collection_stats_rois(screen: CollectionStatsScreen) -> Array:
+	var rois: Array = []
+	var vp_rect := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	var candidates: Array[Control] = []
+	if screen.title_label != null:
+		candidates.append(screen.title_label)
+	var hero := screen.find_child("HeroSolvedValue", true, false) as Control
+	if hero != null:
+		candidates.append(hero)
+	var hero_started := screen.find_child("HeroStartedValue", true, false) as Control
+	if hero_started != null:
+		candidates.append(hero_started)
+	var metrics := screen.find_child("HeadlineMetrics", true, false)
+	if metrics != null:
+		for tile in metrics.get_children():
+			var labels := tile.find_children("*", "Label", true, false)
+			if labels.size() >= 2:
+				candidates.append(labels[1] as Control)
+	for ctrl in candidates:
+		var r := ctrl.get_global_rect()
+		if r.size.x < 8.0 or r.size.y < 8.0 or not vp_rect.encloses(r):
+			continue
+		var lbl := ctrl as Label
+		var text_w := r.size.x
+		if lbl != null:
+			var font := lbl.get_theme_font("font")
+			var fsize := lbl.get_theme_font_size("font_size")
+			text_w = minf(r.size.x, font.get_string_size(lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x)
+		var cx := r.position.x + maxf(10.0, text_w * 0.5)
+		if lbl != null and lbl.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT:
+			cx = r.end.x - maxf(10.0, text_w * 0.5)
+		var cy := r.get_center().y
+		var radius := clampf(minf(r.size.y * 0.65, maxf(text_w * 0.5, 14.0)), 10.0, 26.0)
+		rois.append({
+			"label": (lbl.text if lbl != null else ctrl.name).replace(" ", "_"),
+			"cx": snappedf(cx, 0.01),
+			"cy": snappedf(cy, 0.01),
+			"radius": snappedf(radius, 0.01),
 		})
 	return rois
 

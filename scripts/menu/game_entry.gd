@@ -18,6 +18,11 @@ extends Resource
 	get:
 		return menu_config.menu_scene_path if menu_config else menu_scene_path
 
+## Optional stats screen path delegated to MenuConfig when present.
+@export var stats_scene_path: String = "":
+	get:
+		return menu_config.stats_scene_path if menu_config else stats_scene_path
+
 ## Text-free artwork for the gallery and the wide in-progress card.
 @export var cover: Texture2D
 @export var banner: Texture2D
