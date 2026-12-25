@@ -75,6 +75,11 @@ const SKYSCRAPERS_MENU := "res://scenes/skyscrapers_menu.tscn"
 const SKYSCRAPERS_GAME := "res://scenes/skyscrapers_game.tscn"
 const SKYSCRAPERS_STATS := "res://scenes/skyscrapers_stats.tscn"
 
+# Nonograms
+const NONOGRAMS_MENU := "res://scenes/nonograms_menu.tscn"
+const NONOGRAMS_GAME := "res://scenes/nonograms_game.tscn"
+const NONOGRAMS_STATS := "res://scenes/nonograms_stats.tscn"
+
 # Carom
 const CAROM_MENU := "res://scenes/carom_menu.tscn"
 const CAROM_ONLINE_MENU := "res://carom/scenes/carom_online_menu.tscn"

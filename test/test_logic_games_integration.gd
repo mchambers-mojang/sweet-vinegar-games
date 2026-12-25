@@ -460,6 +460,7 @@ func test_registry_save_adapter_types_for_all_puzzle_games() -> void:
 	assert_true(GameRegistry.create_save_adapter("bridges") is BridgesSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("slitherlink") is SlitherlinkSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("skyscrapers") is SkyscrapersSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("nonograms") is NonogramsSaveAdapter)
 	assert_null(GameRegistry.create_save_adapter("carom"))
 
 
@@ -478,6 +479,7 @@ func test_all_puzzle_game_screens_resolve_matching_save_adapter() -> void:
 		"bridges": "res://scripts/bridges/bridges_game_screen.gd",
 		"slitherlink": "res://scripts/slitherlink/slitherlink_game_screen.gd",
 		"skyscrapers": "res://scripts/skyscrapers/skyscrapers_game_screen.gd",
+		"nonograms": "res://scripts/nonograms/nonograms_game_screen.gd",
 	}
 	for expected_id: String in game_screens.keys():
 		var screen: GameScreen = load(game_screens[expected_id]).new()
@@ -507,6 +509,7 @@ func test_scene_constants_point_to_existing_scenes() -> void:
 		Scenes.BRIDGES_MENU, Scenes.BRIDGES_GAME, Scenes.BRIDGES_STATS,
 		Scenes.SLITHERLINK_MENU, Scenes.SLITHERLINK_GAME, Scenes.SLITHERLINK_STATS,
 		Scenes.SKYSCRAPERS_MENU, Scenes.SKYSCRAPERS_GAME, Scenes.SKYSCRAPERS_STATS,
+		Scenes.NONOGRAMS_MENU, Scenes.NONOGRAMS_GAME, Scenes.NONOGRAMS_STATS,
 	]
 	for path: String in paths:
 		assert_true(ResourceLoader.exists(path), "Scene constant path must exist: %s" % path)
@@ -648,6 +651,7 @@ func test_replay_factory_returns_correct_adapter_types() -> void:
 	assert_true(player._create_adapter("bridges") is BridgesReplayAdapter)
 	assert_true(player._create_adapter("slitherlink") is SlitherlinkReplayAdapter)
 	assert_true(player._create_adapter("skyscrapers") is SkyscrapersReplayAdapter)
+	assert_true(player._create_adapter("nonograms") is NonogramsReplayAdapter)
 	player.free()
 
 
@@ -666,7 +670,7 @@ func test_replay_factory_rejects_unknown_mode() -> void:
 func test_help_resources_load_for_all_hub_games() -> void:
 	var topics := ["sudoku", "shikaku", "blockudoku", "carom",
 		"crown_grid", "crown_grid_double", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid",
-		"bridges", "slitherlink", "skyscrapers",
+		"bridges", "slitherlink", "skyscrapers", "nonograms",
 		"sudoku_mini", "sudoku_variants", "shikaku_shapes"]
 	for topic: String in topics:
 		var path := "res://assets/help/%s_help.tres" % topic
@@ -695,6 +699,7 @@ func test_save_adapters_have_distinct_game_ids() -> void:
 		"bridges": BridgesSaveAdapter.new(),
 		"slitherlink": SlitherlinkSaveAdapter.new(),
 		"skyscrapers": SkyscrapersSaveAdapter.new(),
+		"nonograms": NonogramsSaveAdapter.new(),
 	}
 	var seen: Dictionary = {}
 	for expected_id in adapters.keys():
@@ -724,6 +729,7 @@ func test_saves_coexist_in_distinct_sections() -> void:
 		"bridges": BridgesSaveAdapter.new(),
 		"slitherlink": SlitherlinkSaveAdapter.new(),
 		"skyscrapers": SkyscrapersSaveAdapter.new(),
+		"nonograms": NonogramsSaveAdapter.new(),
 	}
 	var sentinel := 1
 	for game_id in adapters:
@@ -765,7 +771,7 @@ func test_achievement_ids_unique_and_match_dict_key() -> void:
 
 func test_new_game_achievement_categories_registered() -> void:
 	for category in ["Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave",
-			"Charge Grid", "Bridges", "Slitherlink", "Skyscrapers"]:
+			"Charge Grid", "Bridges", "Slitherlink", "Skyscrapers", "Nonograms"]:
 		assert_true(AchievementCatalog.CATEGORY_ORDER.has(category),
 			"CATEGORY_ORDER must include %s" % category)
 
@@ -818,6 +824,10 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"skyscrapers_first_win": "skyscrapers.games_won",
 		"skyscrapers_challenge_win": "skyscrapers.completed_t1",
 		"skyscrapers_streak_5": "skyscrapers.current_streak",
+		"nonograms_first_win": "nonograms.games_won",
+		"nonograms_unassisted": "nonograms.unassisted_wins",
+		"nonograms_challenge_win": "nonograms.completed_s10",
+		"nonograms_streak_5": "nonograms.current_streak",
 		"sudoku_mini_win": "sudoku.completed_mini",
 		"shikaku_shapes_win": "shikaku.completed_shapes_s5",
 		"shikaku_shapes_15_win": "shikaku.completed_shapes_s15",
