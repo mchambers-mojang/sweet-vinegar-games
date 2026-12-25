@@ -7,13 +7,16 @@ var _save_path: String
 var _stats_path: String
 var _submission_enabled: bool
 var _orig_auto_grass: bool
+var _orig_reduce_motion: bool
 var _replay: Node
 
 
 func before_each() -> void:
 	PuzzlePrefetchCache.clear()
 	_orig_auto_grass = bool(GameRulesRegistry.get_rule("tents", "auto_grass", false))
+	_orig_reduce_motion = PlatformSettings.reduce_motion
 	GameRulesRegistry.set_rule("tents", "auto_grass", false)
+	PlatformSettings.reduce_motion = false
 	_save_path = GameSaveManager.save_path
 	_stats_path = GameStatsManager.save_path
 	_submission_enabled = PlayerIdentity.leaderboard_data_enabled
@@ -32,6 +35,7 @@ func before_each() -> void:
 func after_each() -> void:
 	PuzzlePrefetchCache.clear()
 	GameRulesRegistry.set_rule("tents", "auto_grass", _orig_auto_grass)
+	PlatformSettings.reduce_motion = _orig_reduce_motion
 	PlayerIdentity.leaderboard_data_enabled = _submission_enabled
 	GameStatsManager.clear_all()
 	GameSaveManager.save_path = _save_path
@@ -313,3 +317,164 @@ func test_auto_grass_rule_applies_on_start_resume_and_live_toggle_with_atomic_un
 	assert_eq(resumed.logic.cells[1 * 5 + 1], TentsLogic.GRASS, "Resuming with auto_grass=true must mark 0-clue rows")
 	resumed.undo_button.pressed.emit()
 	assert_eq(resumed.logic.cells[3], TentsLogic.EMPTY, "Undo after resume auto-grass must cleanly revert it")
+
+
+func test_meadow_shader_mounts_and_syncs_across_all_five_palettes() -> void:
+	var palette := AppTheme.palette
+	var original_mode := palette.get_mode()
+	var original_index := palette.active_custom_palette_index
+
+	var trees := PackedByteArray()
+	trees.resize(25)
+	trees[0] = 1
+	trees[24] = 1
+	var puzzle := TentsPuzzle.new(5, trees, PackedInt32Array([1, 0, 0, 0, 1]), PackedInt32Array([0, 1, 0, 1, 0]))
+	var screen = _screen()
+	screen.logic = TentsLogic.new(puzzle)
+	screen.logic.toggle_tent(1)
+	screen.logic.toggle_grass(6)
+	screen._setup_game({})
+
+	var board: TentsBoard = screen.board
+	assert_eq(board._surface.shader, TentsBoard.MEADOW_SHADER, "TentsBoard must mount tents_meadow.gdshader")
+	assert_eq(board._surface.get_shader_parameter("side"), 5)
+	var tree_mask: PackedInt32Array = board._surface.get_shader_parameter("tree_mask")
+	var tent_mask: PackedInt32Array = board._surface.get_shader_parameter("tent_mask")
+	var grass_mask: PackedInt32Array = board._surface.get_shader_parameter("grass_mask")
+	var row_met: PackedInt32Array = board._surface.get_shader_parameter("row_met")
+	assert_eq(tree_mask[0], 1)
+	assert_eq(tent_mask[1], 1)
+	assert_eq(grass_mask[6], 1)
+	assert_eq(row_met[0], 1)
+
+	var dark_err := Color(0.95, 0.15, 0.25)
+	var dark_idx := palette.add_custom_palette("TentsMeadowDark", Color("0b0618"), Color(2.0, 1.4, 0.0), Color(2.0, 0.2, 1.6), dark_err)
+	var light_err := Color("b51232")
+	var light_idx := palette.add_custom_palette("TentsMeadowLight", Color("f6f7fc"), Color("122973"), Color("6b1a8f"), light_err)
+
+	var modes := [
+		{"name": "neon", "mode": "neon", "idx": -1, "dark": true, "glow": true, "custom": false},
+		{"name": "dark", "mode": "dark", "idx": -1, "dark": true, "glow": false, "custom": false},
+		{"name": "light", "mode": "light", "idx": -1, "dark": false, "glow": false, "custom": false},
+		{"name": "custom", "mode": "custom", "idx": dark_idx, "dark": true, "glow": true, "custom": true},
+		{"name": "custom_light", "mode": "custom", "idx": light_idx, "dark": false, "glow": false, "custom": true},
+	]
+	for cfg in modes:
+		if int(cfg["idx"]) >= 0:
+			palette.active_custom_palette_index = int(cfg["idx"])
+		AppTheme.set_theme_mode(str(cfg["mode"]))
+		assert_eq(board._surface.get_shader_parameter("dark_mode"), bool(cfg["dark"]), cfg["name"])
+		assert_eq(board._surface.get_shader_parameter("uses_glow"), bool(cfg["glow"]), cfg["name"])
+		assert_eq(board._surface.get_shader_parameter("custom_palette"), bool(cfg["custom"]), cfg["name"])
+		var pal := board._palette_colors()
+		var min_c := 9.0 if bool(cfg["glow"]) else 6.5
+		assert_gte(ThemePalette.contrast_ratio(pal["clue_ink"], pal["clue_bg"]), min_c, cfg["name"] + " clue contrast")
+		assert_gte(ThemePalette.contrast_ratio(pal["met_ink"], pal["met_bg"]), min_c, cfg["name"] + " met contrast")
+		assert_gte(ThemePalette.contrast_ratio(pal["over_ink"], pal["over_bg"]), min_c, cfg["name"] + " over contrast")
+		if str(cfg["name"]) == "custom_light":
+			assert_true(ThemePalette.is_dark_color(pal["tree_outline"]), "custom_light tree outline must stay dark on light paper")
+			assert_true(ThemePalette.is_dark_color(pal["tent_outline"]), "custom_light tent outline must stay dark on light paper")
+			assert_eq(pal["err"], light_err)
+		elif str(cfg["name"]) == "custom":
+			assert_eq(pal["err"], dark_err)
+
+	palette.remove_custom_palette(light_idx)
+	palette.remove_custom_palette(dark_idx)
+	palette.active_custom_palette_index = original_index
+	AppTheme.set_theme_mode(original_mode)
+
+
+func test_reduce_motion_halts_idle_meadow_animation_and_pause_gates_processing() -> void:
+	var trees := PackedByteArray()
+	trees.resize(25)
+	trees[0] = 1
+	var puzzle := TentsPuzzle.new(5, trees, PackedInt32Array([1, 0, 0, 0, 0]), PackedInt32Array([0, 1, 0, 0, 0]))
+
+	PlatformSettings.reduce_motion = false
+	var screen = _screen()
+	screen.logic = TentsLogic.new(puzzle)
+	screen._setup_game({})
+	var board: TentsBoard = screen.board
+	assert_true(board._surface.get_shader_parameter("animate_meadow"))
+	assert_true(board.is_processing())
+
+	# Enabling Reduce Motion freezes shader sway and stops idle _process ticks.
+	PlatformSettings.reduce_motion = true
+	PlatformSettings.settings_changed.emit()
+	assert_false(board._surface.get_shader_parameter("animate_meadow"))
+	assert_false(board.is_processing())
+
+	# Re-enabling motion restores meadow animation cleanly.
+	PlatformSettings.reduce_motion = false
+	PlatformSettings.settings_changed.emit()
+	assert_true(board._surface.get_shader_parameter("animate_meadow"))
+	assert_true(board.is_processing())
+
+	# Pausing hides the board and halts idle processing.
+	screen.pause_button.pressed.emit()
+	assert_false(board.visible)
+	assert_false(board.is_processing())
+	screen.pause_button.pressed.emit()
+	assert_true(board.visible)
+	assert_true(board.is_processing())
+
+
+func test_replay_preview_safety_and_keyboard_focus_controls() -> void:
+	var trees := PackedByteArray()
+	trees.resize(25)
+	trees[0] = 1
+	trees[24] = 1
+	var puzzle := TentsPuzzle.new(5, trees, PackedInt32Array([1, 0, 0, 0, 1]), PackedInt32Array([0, 1, 0, 1, 0]))
+	var model := TentsLogic.new(puzzle)
+
+	# 1. Replay preview board (MOUSE_FILTER_IGNORE) mounts meadow shader statically,
+	# refuses focus/input, and never spins idle processing.
+	var adapter := TentsReplayAdapter.new()
+	var preview := adapter.setup_playback(model.board_state()) as TentsBoard
+	add_child_autofree(preview)
+	adapter.reset_to_state(model.board_state(), preview)
+	await wait_process_frames(1)
+	assert_eq(preview._surface.shader, TentsBoard.MEADOW_SHADER)
+	assert_eq(preview.focus_mode, Control.FOCUS_NONE)
+	assert_false(preview.is_processing(), "Replay preview must not run idle meadow redraw loop")
+	assert_false(preview._surface.get_shader_parameter("animate_meadow"))
+
+	watch_signals(preview)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = _cell_center(preview, 1)
+	preview._gui_input(click)
+	var key_t := InputEventKey.new()
+	key_t.keycode = KEY_T
+	key_t.pressed = true
+	preview._gui_input(key_t)
+	assert_signal_not_emitted(preview, "cell_tapped")
+	assert_signal_not_emitted(preview, "tent_toggled")
+
+	# 2. Interactive board supports keyboard focus navigation and Tent/Grass/Cycle actions.
+	var screen = _screen()
+	screen.logic = TentsLogic.new(puzzle)
+	screen._setup_game({})
+	var board: TentsBoard = screen.board
+	assert_eq(board.focus_mode, Control.FOCUS_ALL)
+	board.grab_focus()
+	assert_true(board.has_focus())
+
+	var right_key := InputEventKey.new()
+	right_key.keycode = KEY_RIGHT
+	right_key.pressed = true
+	board._gui_input(right_key)  # Moves focus from tree (0,0) -> editable cell (1,0) = idx 1
+	board._gui_input(key_t)
+	assert_eq(screen.logic.cells[1], TentsLogic.TENT)
+
+	var down_key := InputEventKey.new()
+	down_key.keycode = KEY_DOWN
+	down_key.pressed = true
+	board._gui_input(down_key)  # Moves focus from (1,0) -> (1,1) = idx 6
+	var key_g := InputEventKey.new()
+	key_g.keycode = KEY_G
+	key_g.pressed = true
+	board._gui_input(key_g)
+	assert_eq(screen.logic.cells[6], TentsLogic.GRASS)
+
