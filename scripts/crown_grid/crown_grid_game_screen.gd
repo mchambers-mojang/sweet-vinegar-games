@@ -361,9 +361,14 @@ func _on_cell_tapped(cell: Vector2i, direct_crown := false) -> void:
 			auto_rows.append(ac.y)
 		_recorder.record_input(elapsed_time, "exclusions_painted", {"cols": auto_cols, "rows": auto_rows})
 
+	_refresh_board()
 	if result.new_state == CrownGridLogic.CELL_CROWN:
-		_sound.play_place()
-		_haptic.vibrate_light()
+		if board.violation_cells.has(cell):
+			_sound.play_error()
+			_haptic.vibrate_error()
+		else:
+			_sound.play_place()
+			_haptic.vibrate_light()
 		if AppTheme.is_neon:
 			EffectFactory.neon_ring(board, board.get_cell_center(cell.x, cell.y),
 					Color(1.5, 1.2, 0.0), board._get_cell_size() * 2.0, 0.2, 0.3)
@@ -374,7 +379,6 @@ func _on_cell_tapped(cell: Vector2i, direct_crown := false) -> void:
 			_sound.play_pencil()
 		_haptic.vibrate_light()
 
-	_refresh_board()
 	if result.game_won:
 		_handle_win()
 	else:

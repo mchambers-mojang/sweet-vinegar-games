@@ -15,6 +15,10 @@ func _on_game_screen_ready() -> void:
 	notes_button.toggled.connect(_on_notes_toggled)
 
 
+func _get_place_cue() -> StringName:
+	return &"stone"
+
+
 func _generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> DeductionPuzzle:
 	return SkyscrapersGenerator.generate(tier, puzzle_seed, cancel_check)
 

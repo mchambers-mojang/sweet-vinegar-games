@@ -29,6 +29,10 @@ const SOUNDS := {
 	&"goal": [preload("res://assets/audio/goal_1.wav")],
 	&"loss": [preload("res://assets/audio/loss_1.wav")],
 	&"water": [preload("res://assets/audio/water_1.wav"), preload("res://assets/audio/water_2.wav")],
+	&"electric": [preload("res://assets/audio/electric_1.wav"), preload("res://assets/audio/electric_2.wav")],
+	&"wood": [preload("res://assets/audio/wood_1.wav"), preload("res://assets/audio/wood_2.wav")],
+	&"pop": [preload("res://assets/audio/pop_1.wav"), preload("res://assets/audio/pop_2.wav")],
+	&"stone": [preload("res://assets/audio/stone_1.wav"), preload("res://assets/audio/stone_2.wav")],
 }
 # Gain, pitch spread, minimum interval (ms), priority. All sources are -18 dBFS RMS.
 const PROFILES := {
@@ -47,6 +51,10 @@ const PROFILES := {
 	&"goal": [-10.0, 0.015, 250, 2],
 	&"loss": [-11.0, 0.0, 600, 3],
 	&"water": [-15.0, 0.06, 45, 1],
+	&"electric": [-14.0, 0.055, 35, 1],
+	&"wood": [-12.5, 0.055, 35, 1],
+	&"pop": [-13.5, 0.06, 30, 1],
+	&"stone": [-12.5, 0.05, 30, 1],
 }
 
 var _rng := RandomNumberGenerator.new()

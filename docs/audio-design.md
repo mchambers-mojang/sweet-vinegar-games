@@ -1,13 +1,16 @@
 # Collection audio
 
 The Collection uses an original, reusable tactile palette rather than runtime
-beeps: felt/glass taps, brushed pencil/erase textures, liquid Aquarium drops,
+beeps: felt/glass taps, brushed pencil/erase textures, liquid Aquarium/Islands
+drops, electric conduit snaps (`Pipes`, `Charge Grid`), hollow wood knocks
+(`Tents & Trees`, `Bridges`), crisp tile pops (`Minesweeper`, `Nonograms`),
+grounded stone clicks (`Calcudoku`, `Skyscrapers`, `Sudoku`, `Blockudoku`),
 muted mechanical Carom transients, and layered musical milestone chimes.
 There are no third-party recordings or asset-pack license requirements.
 
 ## Loudness and repetition
 
-All 23 source WAVs are mono, 44.1 kHz, 16-bit PCM, normalized to **-18 dBFS RMS**
+All 31 source WAVs are mono, 44.1 kHz, 16-bit PCM, normalized to **-18 dBFS RMS**
 (within 0.01 dB), with at least 1 dB of peak headroom and smooth, zero-valued
 boundaries. Godot imports/compresses them using its standard WAV importer.
 Do not enable importer normalization: it would undo the shared source level.
@@ -38,14 +41,25 @@ events cannot overload the output.
 | Interaction | Feedback |
 |---|---|
 | Hub, menus, settings, dialogs, replay controls | Shared quiet button/select cue; user-operated sliders and option selections also tick |
-| Sudoku | Selection, number/color/note input, erase, undo/redo, hints, rejection, unit completion, win/failure |
+| Sudoku | Selection, stone number placement, color/note input, erase, undo/redo, hints, rejection, unit completion, win/failure |
 | Shikaku | Quiet changing drag dimensions, placement, rejection, rectangle removal, undo/redo, hints, completion |
-| Crown Grid | Inspect/select, crown placement, mark/erase strokes, rejection, undo/redo, hints, completion |
-| Eclipse Grid | Glyph placement/removal, strict rejection, undo/redo, hints, completion |
+| Crown Grid | Inspect/select, crown placement, mark/erase strokes, strict & free-assist conflict errors, undo/redo, hints, completion |
+| Eclipse Grid | Glyph placement/removal, strict & free-assist conflict errors, undo/redo, hints, completion |
 | Number Path | Drag selection, accepted path steps, truncation, contradiction, undo/redo, hints, completion |
-| Akari | Bulbs, exclusion marks, erase, conflicts, undo/redo, hints, completion |
-| Aquarium | Reusable liquid placement/level-change cue, including undo/redo, plus completion |
-| Blockudoku | Grab, quiet grid preview, rotation, placement/rejection, undo/redo, smaller clear chime, game-over cadence |
+| Akari | Bulbs, exclusion marks, erase, bulb & clue conflicts, undo/redo, hints, completion |
+| Aquarium | Liquid placement/level-change cue, row/column overflow errors, undo/redo, hints, completion |
+| Blockudoku | Grab, quiet grid preview, rotation, stone placement/rejection, undo/redo, clear chime, game-over cadence |
+| Domino Weave | Tile placement, tray return/erase, conflict errors, undo/redo, hints, completion |
+| Charge Grid | Electric conduit moves, dead-end & rejected move errors, undo/redo/reset, hints, completion |
+| Bridges | Wood bridge placement, blocked/full route errors, checkpoint/revert, undo/redo/reset, hints, completion |
+| Slitherlink | Edge placement, X-mark pencil, clear/undo/reset, dot/clue conflict errors, checkpoint/revert, hints, completion |
+| Skyscrapers | Stone tower placement, notes toggle & pencil, locked/conflict errors, checkpoint/revert, undo/redo/reset, hints, completion |
+| Minesweeper | Crisp pop reveals/chords, flag pencil, unflag/undo erase, conflict & over-flagged chord errors, hints, win/loss |
+| Pipes | Electric conduit rotation, lock/unlock, locked-tile select, closed-loop errors, undo/redo, hints, completion |
+| Islands | Liquid Sea paint, Land dot pencil, erase, conflict errors, undo/redo, hints, completion |
+| Tents & Trees | Wood tent placement, grass pencil, erase, conflict errors, undo/redo, hints, completion |
+| Calcudoku | Selection, stone digit placement, notes pencil, erase/undo, cage completion, conflict & invalid-note errors, hints, completion |
+| Nonograms | Crisp pop fills/redo, X-mark pencil, erase/undo, line conflict errors, hints, completion |
 | Carom, offline and online | Shots, projectile and puck collisions, reload start/ready, goals, win/loss and opponent-forfeit win |
 | Achievements | Completion chime when the toast appears |
 

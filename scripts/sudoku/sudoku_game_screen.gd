@@ -577,7 +577,7 @@ func _on_redo_pressed() -> void:
 	_crash.register_user_action("sudoku_redo")
 	var result := logic.redo()
 	if result.success:
-		_sound.play_place()
+		_sound.play_cue(&"stone")
 		_sync_move_display(result)
 	interaction.clear_multi_selection()
 	_update_button_states()
@@ -758,7 +758,7 @@ func _apply_interaction_result(res: SudokuInteraction.ActionResult) -> void:
 		_flash_constraint_conflicts(res.constraint_conflicts)
 
 	if res.play_place_sound:
-		_sound.play_place()
+		_sound.play_cue(&"stone")
 	if res.play_pencil_sound:
 		_sound.play_pencil()
 	if res.play_erase_sound:

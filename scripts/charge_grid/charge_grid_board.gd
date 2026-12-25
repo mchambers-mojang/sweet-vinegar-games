@@ -2,6 +2,7 @@ class_name ChargeGridBoard
 extends GlassBoard
 
 signal move_requested(source: int, target: int)
+signal move_rejected
 signal selection_changed
 
 const MINT := Color("78f4d6")
@@ -154,8 +155,10 @@ func _start_at(cell: int) -> void:
 	elif logic.initial[cell] < 0:
 		_select(-1, -1, false, "Battery %s needs %d more. Start on a number." % [
 				"A" if cell == 0 else "B", -logic.values[cell]])
+		move_rejected.emit()
 	else:
 		_select(-1, -1, false, "Start on a number. Dark squares cannot carry charge.")
+		move_rejected.emit()
 
 
 func _send(source: int, destination: int) -> void:
@@ -163,6 +166,7 @@ func _send(source: int, destination: int) -> void:
 		move_requested.emit(source, destination)
 	else:
 		_preview(source, destination)
+		move_rejected.emit()
 
 
 func _preview(source: int, destination: int) -> void:

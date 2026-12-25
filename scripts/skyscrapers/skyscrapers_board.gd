@@ -104,7 +104,7 @@ func _gui_input(event: InputEvent) -> void:
 		highlight = -1
 		if _city.initial[index] != 0:
 			_selected = -1
-			set_notice("That tower is locked. Choose another square.")
+			set_notice("That tower is locked. Choose another square.", "text_error")
 		else:
 			_selected = index
 			set_notice("")
@@ -128,7 +128,7 @@ func _enter(height: int) -> void:
 			elif _city.can_set(_selected, 0):
 				move_requested.emit(_selected, 0)
 		elif _city.values[_selected] != 0:
-			set_notice("Clear this tower before adding notes.")
+			set_notice("Clear this tower before adding notes.", "text_error")
 		elif _city.can_toggle_note(_selected, height):
 			note_requested.emit(_selected, _city.notes[_selected] ^ (1 << (height - 1)))
 		return

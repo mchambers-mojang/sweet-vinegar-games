@@ -46,7 +46,7 @@ func _should_tick_timer() -> bool:
 
 func _on_game_screen_ready() -> void:
 	board.move_requested.connect(_on_move)
-	board.notice_changed.connect(_refresh)
+	board.notice_changed.connect(_on_notice_changed)
 	%BackButton.pressed.connect(_on_back)
 	%PauseButton.pressed.connect(_on_pause)
 	%UndoButton.pressed.connect(_act.bind("undo_applied"))
@@ -184,6 +184,17 @@ func _handle_shortcut_key(_event: InputEvent) -> bool:
 	return false
 
 
+func _get_place_cue() -> StringName:
+	return &"place"
+
+
+func _on_notice_changed() -> void:
+	_refresh()
+	if _should_tick_timer() and board.notice_role == "text_error":
+		_sound.play_error()
+		_haptic.vibrate_error()
+
+
 func _on_hint() -> void:
 	if not _should_tick_timer():
 		return
@@ -193,6 +204,8 @@ func _on_hint() -> void:
 	if index < 0:
 		push_error("%s: no hint available for unfinished puzzle" % config.display_name)
 		%Layout.set_status("No hint available. Undo your last move and try again.", "text_error")
+		_sound.play_error()
+		_haptic.vibrate_error()
 		return
 	var reason := str(info.get("reason", ""))
 	_act("hint_applied", {"index": index, "value": value}, reason)
@@ -253,15 +266,23 @@ func _act(event: String, payload: Dictionary = {}, hint_reason := "") -> void:
 	if logic.is_completed:
 		_handle_win()
 		return
-	if event == "note_edit":
+	if event == "hint_applied":
+		_sound.play_cue(&"hint")
+		_haptic.vibrate_medium()
+	elif event == "note_edit":
 		_sound.play_pencil()
+		_haptic.vibrate_light()
 	elif event in ["undo_applied", "board_reset"] or payload.get("value", 1) == 0:
 		_sound.play_erase()
+		_haptic.vibrate_light()
+	elif logic.status_role() == "text_error":
+		_sound.play_error()
+		_haptic.vibrate_error()
+	elif int(payload.get("value", 1)) < 0:
+		_sound.play_pencil()
+		_haptic.vibrate_light()
 	else:
-		_sound.play_place()
-	if event == "hint_applied":
-		_haptic.vibrate_medium()
-	else:
+		_sound.play_cue(_get_place_cue())
 		_haptic.vibrate_light()
 	_save_current_state()
 

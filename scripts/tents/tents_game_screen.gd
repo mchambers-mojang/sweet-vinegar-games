@@ -215,7 +215,7 @@ func _after_changes(
 	else:
 		var last_to := int(applied[applied.size() - 1]["to"])
 		match last_to:
-			TentsLogic.TENT: _sound.play_place()
+			TentsLogic.TENT: _sound.play_cue(&"wood")
 			TentsLogic.GRASS: _sound.play_pencil()
 			TentsLogic.EMPTY: _sound.play_erase()
 		_haptic.vibrate_light()

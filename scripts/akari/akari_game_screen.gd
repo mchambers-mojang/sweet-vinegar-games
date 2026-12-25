@@ -172,6 +172,8 @@ func _after_move(index: int, event_type: String) -> void:
 	if logic.is_completed:
 		_handle_win()
 		return
+	var has_conflict := logic.conflicts[index] != 0 \
+			or ((logic.bulb_conflict or logic.clue_conflict) and event_type != "undo_applied" and value != AkariLogic.EMPTY)
 	if event_type == "hint_applied":
 		_sound.play_cue(&"hint")
 		var message := logic.last_hint_reason
@@ -179,12 +181,11 @@ func _after_move(index: int, event_type: String) -> void:
 			message = "Hint: removed an incorrect bulb." if value == AkariLogic.EMPTY else "Hint: placed a bulb."
 		%Layout.set_status(message, "text_secondary")
 		_haptic.vibrate_medium()
-	elif logic.conflicts[index]:
+	elif has_conflict:
 		_sound.play_error()
 		_haptic.vibrate_error()
 	else:
 		_haptic.vibrate_light()
-	if event_type != "hint_applied" and not logic.conflicts[index]:
 		match value:
 			AkariLogic.BULB: _sound.play_place()
 			AkariLogic.MARK: _sound.play_pencil()
