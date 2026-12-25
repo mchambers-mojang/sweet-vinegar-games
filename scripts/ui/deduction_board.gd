@@ -7,6 +7,7 @@ signal notice_changed
 var puzzle: DeductionPuzzle
 var highlight := -1
 var notice := ""
+var notice_role := ""
 var keyboard_link := 0
 
 
@@ -40,12 +41,16 @@ func handle_link_key(event: InputEventKey, cycle: Callable) -> void:
 	accept_event()
 
 
-func refresh(highlight_index := -1) -> void:
+func refresh(highlight_index := -1, hint_reason := "") -> void:
 	highlight = highlight_index
-	set_notice("")
+	if highlight >= 0 and not hint_reason.is_empty():
+		set_notice(hint_reason, "text_secondary")
+	else:
+		set_notice("")
 
 
-func set_notice(message: String) -> void:
+func set_notice(message: String, role := "") -> void:
 	notice = message
+	notice_role = role
 	queue_redraw()
 	notice_changed.emit()

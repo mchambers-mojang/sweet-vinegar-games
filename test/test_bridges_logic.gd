@@ -115,3 +115,71 @@ func test_drag_and_route_tap_request_moves_without_mutating_the_model() -> void:
 	board._gui_input(GutInputFactory.mouse_left_button_down(midpoint))
 	board._gui_input(GutInputFactory.mouse_left_button_up(midpoint))
 	assert_eq(requests.back(), Vector2i(0, 2))
+
+
+func test_explainable_hints_cover_blocking_capacity_neighbor_and_network_rules() -> void:
+	# 1. Blocking / crossing bridge removal.
+	var reserve := BridgesLogic.from_puzzle({"clues": BridgesGenerator.RESERVE[0]}, 0)
+	reserve.move(5, 1)
+	var blocking := reserve.hint_with_reason()
+	assert_eq(Vector2i(blocking.index, blocking.value), Vector2i(5, 0))
+	assert_string_contains(blocking.reason.to_lower(), "block")
+	assert_eq(reserve.last_hint_reason, blocking.reason)
+
+	# 2. Single remaining neighbor forces remaining bridges.
+	var two_islands := BridgesLogic.from_puzzle({"clues": [
+		2, 0, 2, 0, 0,
+		0, 0, 0, 0, 0,
+		0, 0, 0, 0, 0,
+		0, 0, 0, 0, 0,
+		0, 0, 0, 0, 0,
+	]}, 0)
+	var single := two_islands.hint_with_reason()
+	assert_eq(Vector2i(single.index, single.value), Vector2i(0, 2))
+	assert_string_contains(single.reason.to_lower(), "one open neighbor")
+
+	# 3. Remaining capacity equals remaining need (island 4 with 2 open routes = 4 slots).
+	var full_cap := BridgesLogic.from_puzzle({"clues": [
+		4, 0, 2, 0, 0,
+		0, 0, 0, 0, 0,
+		2, 0, 0, 0, 0,
+		0, 0, 0, 0, 0,
+		0, 0, 0, 0, 0,
+	]}, 0)
+	var cap_hint := full_cap.hint_with_reason()
+	assert_eq(cap_hint.value, 2)
+	assert_string_contains(cap_hint.reason.to_lower(), "4 open slots")
+
+	# 4. Avoiding an isolated 2-island sub-network on a square of 2s.
+	var square := BridgesLogic.from_puzzle(_square(2), 0)
+	var net_hint := square.hint_with_reason()
+	assert_eq(net_hint.value, 1)
+	assert_string_contains(net_hint.reason.to_lower(), "sub-network")
+
+	# 5. Cut-bridge detection (bridge between left and right halves).
+	var bridge_graph := BridgesLogic.from_puzzle({"clues": [
+		2, 0, 2, 0, 1,
+		0, 0, 0, 0, 0,
+		2, 0, 1, 0, 0,
+		0, 0, 0, 0, 0,
+		0, 0, 0, 0, 0,
+	]}, 0)
+	assert_not_null(bridge_graph)
+	# Satisfy the single-neighbor island first so cut-bridge/capacity still produces crisp reasons.
+	for _i in bridge_graph.routes.size():
+		if bridge_graph.is_completed:
+			break
+		var step := bridge_graph.hint_with_reason()
+		assert_false(step.reason.is_empty())
+		assert_true(bridge_graph.move(step.index, step.value))
+	assert_true(bridge_graph.is_completed)
+
+
+func test_generator_honors_cooperative_cancel_check() -> void:
+	var checks := {"count": 0}
+	var cancelled := BridgesGenerator.generate(3, 42, func() -> bool:
+		checks.count += 1
+		return true
+	)
+	assert_null(cancelled)
+	assert_gt(checks.count, 0)

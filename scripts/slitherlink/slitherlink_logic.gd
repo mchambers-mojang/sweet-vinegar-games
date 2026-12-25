@@ -114,17 +114,170 @@ func solved() -> bool:
 	return not values.is_empty()
 
 
-func hint() -> Vector2i:
-	var missing := -1
+func hint_with_reason() -> Dictionary:
+	if solved():
+		return _make_hint(-1, 0, "")
+	# 1. Clear conflicting or incorrect lines first.
 	for i in values.size():
 		if values[i] == LINE and solution[i] == EMPTY:
-			return Vector2i(i, EMPTY)
-		if solution[i] == LINE:
-			if values[i] == CROSS:
-				return Vector2i(i, LINE)
-			if values[i] == EMPTY and missing == -1:
-				missing = i
-	return Vector2i(missing, LINE if missing >= 0 else EMPTY)
+			var adj := _edge_cells[i]
+			for c: int in [adj.x, adj.y]:
+				if c >= 0 and clue_check(c) == Check.CONFLICT:
+					return _make_hint(i, EMPTY, "Too many lines around clue %d. Clear this edge." % clues[c])
+			var pair := edges[i]
+			if dot_conflict(pair.x) or dot_conflict(pair.y):
+				return _make_hint(i, EMPTY, "A dot can have at most two lines. Clear this edge.")
+			return _make_hint(i, EMPTY, "This line isn't part of the loop. Clear it.")
+
+	# 2. Repair misplaced X marks blocking the loop.
+	for i in values.size():
+		if values[i] == CROSS and solution[i] == LINE:
+			var adj := _edge_cells[i]
+			for c: int in [adj.x, adj.y]:
+				if c >= 0 and clue_check(c) == Check.CONFLICT:
+					return _make_hint(i, LINE,
+							"Clue %d doesn't have enough open edges left. Replace this X with a line." % clues[c])
+			var pair := edges[i]
+			if dot_conflict(pair.x) or dot_conflict(pair.y):
+				return _make_hint(i, LINE, "This dead-end line must continue. Replace the X with a line.")
+			return _make_hint(i, LINE, "This X blocks the loop. Replace it with a line.")
+
+	# 3. Clue where remaining open edges equal remaining needed lines.
+	for cell in clues.size():
+		var clue := clues[cell]
+		if clue <= 0:
+			continue
+		var lines := 0
+		var open := 0
+		var target := -1
+		for e in sides[cell]:
+			if values[e] == LINE:
+				lines += 1
+			elif values[e] == EMPTY:
+				open += 1
+				if target < 0 and solution[e] == LINE:
+					target = e
+		var needed := clue - lines
+		if needed > 0 and needed == open and target >= 0:
+			if clue == 3 and lines == 0:
+				return _make_hint(target, LINE,
+						"Clue 3 has only 3 open edges left, so all of them must be lines.")
+			return _make_hint(target, LINE,
+					"Clue %d needs %d more line%s and has only %d open edge%s left." % [
+							clue, needed, "" if needed == 1 else "s", open, "" if open == 1 else "s"])
+
+	# 4. Dot with 1 line and 1 open edge must continue the loop.
+	for dot in dots.size():
+		var lines := 0
+		var open := 0
+		var target := -1
+		for e in dots[dot]:
+			if values[e] == LINE:
+				lines += 1
+			elif values[e] == EMPTY:
+				open += 1
+				target = e
+		if lines == 1 and open == 1 and target >= 0 and solution[target] == LINE:
+			return _make_hint(target, LINE,
+					"A line enters this dot with only one open exit, so the loop must continue here.")
+
+	# 5. Corner deductions for clue 3.
+	for cell in clues.size():
+		if clues[cell] != 3:
+			continue
+		for corner: Array in _cell_corners[cell]:
+			var out_lines := 0
+			var out_open := 0
+			for e: int in corner[4]:
+				if values[e] == LINE:
+					out_lines += 1
+				elif values[e] == EMPTY:
+					out_open += 1
+			if out_lines == 0 and out_open == 0:
+				for e: int in [corner[0], corner[1]]:
+					if values[e] == EMPTY and solution[e] == LINE:
+						return _make_hint(e, LINE,
+								"Clue 3 in a closed corner forces lines along its two corner edges.")
+			elif out_lines == 1:
+				for e: int in [corner[2], corner[3]]:
+					if values[e] == EMPTY and solution[e] == LINE:
+						return _make_hint(e, LINE,
+								"A line entering a corner of clue 3 forces lines on its two opposite edges.")
+
+	# 6. Clue 0 bans all surrounding edges.
+	for cell in clues.size():
+		if clues[cell] == 0:
+			for e in sides[cell]:
+				if values[e] == EMPTY and solution[e] == EMPTY:
+					return _make_hint(e, CROSS, "Clue 0 allows no lines around it, so mark this edge X.")
+
+	# 7. Satisfied clue bans its remaining open edges.
+	for cell in clues.size():
+		var clue := clues[cell]
+		if clue <= 0:
+			continue
+		var lines := 0
+		var target := -1
+		for e in sides[cell]:
+			if values[e] == LINE:
+				lines += 1
+			elif values[e] == EMPTY and target < 0 and solution[e] == EMPTY:
+				target = e
+		if lines == clue and target >= 0:
+			return _make_hint(target, CROSS,
+					"Clue %d already has all %d line%s, so mark this remaining edge X." % [
+							clue, lines, "" if lines == 1 else "s"])
+
+	# 8. Dot with 2 lines bans remaining edges; dead-end dot with 0 lines and 1 open edge bans it.
+	for dot in dots.size():
+		var lines := 0
+		var target := -1
+		for e in dots[dot]:
+			if values[e] == LINE:
+				lines += 1
+			elif values[e] == EMPTY and target < 0 and solution[e] == EMPTY:
+				target = e
+		if lines == 2 and target >= 0:
+			return _make_hint(target, CROSS, "This dot already has 2 lines, so mark its remaining edge X.")
+
+	for dot in dots.size():
+		var lines := 0
+		var open := 0
+		var target := -1
+		for e in dots[dot]:
+			if values[e] == LINE:
+				lines += 1
+			elif values[e] == EMPTY:
+				open += 1
+				if target < 0 and solution[e] == EMPTY:
+					target = e
+		if lines == 0 and open == 1 and target >= 0:
+			return _make_hint(target, CROSS,
+					"This dot has only one open edge left and can't form a loop — mark X.")
+
+	# 9. Corner deduction for clue 1.
+	for cell in clues.size():
+		if clues[cell] != 1:
+			continue
+		for corner: Array in _cell_corners[cell]:
+			var out_lines := 0
+			var out_open := 0
+			for e: int in corner[4]:
+				if values[e] == LINE:
+					out_lines += 1
+				elif values[e] == EMPTY:
+					out_open += 1
+			if out_lines == 0 and out_open == 0:
+				for e: int in [corner[0], corner[1]]:
+					if values[e] == EMPTY and solution[e] == EMPTY:
+						return _make_hint(e, CROSS,
+								"Clue 1 at a closed corner can't turn there, so mark this edge X.")
+
+	# 10. Fallback to a forced loop line.
+	for i in values.size():
+		if values[i] == EMPTY and solution[i] == LINE:
+			return _make_hint(i, LINE, "This edge is forced to satisfy the clues in one single loop.")
+	return _make_hint(-1, 0, "")
 
 
 func clue_check(cell: int) -> Check:
@@ -161,6 +314,18 @@ func progress() -> Vector2i:
 			if clue_check(cell) == Check.MET:
 				result.x += 1
 	return result
+
+
+func status_role() -> String:
+	if solved():
+		return ""
+	for dot in dots.size():
+		if dot_conflict(dot):
+			return "text_error"
+	for cell in clues.size():
+		if clue_check(cell) == Check.CONFLICT:
+			return "text_error"
+	return ""
 
 
 func status_text() -> String:

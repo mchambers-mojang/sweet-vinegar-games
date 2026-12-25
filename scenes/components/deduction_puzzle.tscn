@@ -2,6 +2,7 @@
 
 [ext_resource type="PackedScene" path="res://scenes/components/glass_puzzle.tscn" id="1"]
 [ext_resource type="Texture2D" path="res://assets/icons/charge_reset.svg" id="2"]
+[ext_resource type="Texture2D" path="res://assets/icons/replays/bookmark.svg" id="3"]
 
 [node name="DeductionPuzzle" instance=ExtResource("1")]
 
@@ -21,4 +22,10 @@ text = "Reset"
 icon = ExtResource("2")
 
 [node name="SecondTool" parent="MarginContainer/Layout/Deck/Tools" index=1]
-visible = false
+visible = true
+toggle_mode = false
+button_group = null
+button_pressed = false
+tooltip_text = "Bookmark this board state to revert back later"
+text = "Checkpoint"
+icon = ExtResource("3")

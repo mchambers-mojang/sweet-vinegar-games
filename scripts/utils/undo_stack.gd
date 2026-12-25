@@ -6,10 +6,15 @@ extends RefCounted
 
 var _undo: Array[Dictionary] = []
 var _redo: Array[Dictionary] = []
+var _checkpoint_depth: int = -1
 
 
 ## Record a snapshot for undo and clear the redo history.
+## Automatically clears any checkpoint ahead of the current undo depth because
+## pushing starts a diverging branch.
 func push(snapshot: Dictionary) -> void:
+	if _checkpoint_depth >= 0 and _undo.size() < _checkpoint_depth:
+		_checkpoint_depth = -1
 	_undo.append(snapshot)
 	_redo.clear()
 
@@ -74,12 +79,53 @@ func redo_size() -> int:
 func clear() -> void:
 	_undo.clear()
 	_redo.clear()
+	_checkpoint_depth = -1
 
 
 ## Clear only the redo stack (e.g. a game-over path that invalidates redo
 ## without recording a new undo entry).
 func clear_redo() -> void:
+	if _checkpoint_depth >= 0 and _undo.size() < _checkpoint_depth:
+		_checkpoint_depth = -1
 	_redo.clear()
+
+
+## Bookmark the current undo depth as a branch checkpoint.
+func set_checkpoint() -> void:
+	_checkpoint_depth = _undo.size()
+
+
+## Remove the active branch checkpoint, if any.
+func clear_checkpoint() -> void:
+	_checkpoint_depth = -1
+
+
+## True if a branch checkpoint is currently set.
+func has_checkpoint() -> bool:
+	return _checkpoint_depth >= 0
+
+
+## True if a checkpoint is set and at least one move has been made past it.
+func can_revert_to_checkpoint() -> bool:
+	return _checkpoint_depth >= 0 and _undo.size() > _checkpoint_depth
+
+
+## Current checkpoint depth, or -1 if no checkpoint is set.
+func checkpoint_depth() -> int:
+	return _checkpoint_depth
+
+
+## Return the stored checkpoint depth for serialization (-1 if unset).
+func get_checkpoint_depth() -> int:
+	return _checkpoint_depth
+
+
+## Restore a serialized checkpoint depth, clearing it if out of bounds.
+func set_checkpoint_depth(depth: int) -> void:
+	if depth < 0 or depth > _undo.size() + _redo.size():
+		_checkpoint_depth = -1
+	else:
+		_checkpoint_depth = depth
 
 
 ## Return the internal undo entries array (for serialization).
@@ -96,3 +142,4 @@ func get_redo_entries() -> Array[Dictionary]:
 func load_entries(undo_entries: Array[Dictionary], redo_entries: Array[Dictionary]) -> void:
 	_undo = undo_entries
 	_redo = redo_entries
+	_checkpoint_depth = -1

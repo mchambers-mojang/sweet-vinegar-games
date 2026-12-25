@@ -55,7 +55,7 @@ const RESERVE := [
 ]
 
 
-static func generate(tier: int, puzzle_seed: int) -> BridgesLogic:
+static func generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> BridgesLogic:
 	if tier < 0 or tier >= BridgesLogic.SIZES.size():
 		return null
 	var rng := RandomNumberGenerator.new()
@@ -63,13 +63,19 @@ static func generate(tier: int, puzzle_seed: int) -> BridgesLogic:
 	var min_islands: int = ISLAND_RANGES[tier].x if tier >= 1 else 0
 	var attempts := 64 if tier <= 1 else 96
 	for _attempt in attempts:
+		if cancel_check.is_valid() and cancel_check.call():
+			return null
 		var model := BridgesLogic.new(tier, _layout(tier, rng))
 		var extra := model.routes.size() - model.points.size()
 		if extra < MIN_EXTRA_ROUTES[tier] or (tier >= 1 and model.points.size() < min_islands):
 			continue
 		for _trial in 4:
+			if cancel_check.is_valid() and cancel_check.call():
+				return null
 			if _plant_network(model, rng) and model.solve_unique(SOLVE_BUDGETS[tier]):
 				return model
+	if cancel_check.is_valid() and cancel_check.call():
+		return null
 	return BridgesLogic.from_puzzle({"clues": RESERVE[tier]}, tier)
 
 

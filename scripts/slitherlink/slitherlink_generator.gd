@@ -29,7 +29,7 @@ const FALLBACK := [
 ]
 
 
-static func generate(tier: int, puzzle_seed: int) -> SlitherlinkLogic:
+static func generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> SlitherlinkLogic:
 	if tier < 0 or tier >= SlitherlinkLogic.SIZES.size():
 		return null
 	var rng := RandomNumberGenerator.new()
@@ -38,6 +38,8 @@ static func generate(tier: int, puzzle_seed: int) -> SlitherlinkLogic:
 	var min_loop := 4 * model.size + (0 if tier <= 1 else (4 if tier == 2 else 8))
 	var attempts := 32 if tier <= 1 else 24
 	for _attempt in attempts:
+		if cancel_check.is_valid() and cancel_check.call():
+			return null
 		if tier <= 1:
 			_grow(model, rng)
 		else:
@@ -50,6 +52,8 @@ static func generate(tier: int, puzzle_seed: int) -> SlitherlinkLogic:
 		var removed := 0
 		if tier <= 1:
 			while remaining > 0 and not cells.is_empty():
+				if cancel_check.is_valid() and cancel_check.call():
+					return null
 				var cell: int = cells.pop_at(rng.randi_range(0, cells.size() - 1))
 				var clue := model.clues[cell]
 				model.clues[cell] = SlitherlinkLogic.BLANK
@@ -61,6 +65,8 @@ static func generate(tier: int, puzzle_seed: int) -> SlitherlinkLogic:
 		else:
 			# Try pairs first on larger boards to cut solver calls nearly in half.
 			while remaining > 0 and not cells.is_empty():
+				if cancel_check.is_valid() and cancel_check.call():
+					return null
 				if remaining >= 2 and cells.size() >= 2:
 					var c1: int = cells.pop_at(rng.randi_range(0, cells.size() - 1))
 					var c2: int = cells.pop_at(rng.randi_range(0, cells.size() - 1))
@@ -96,6 +102,8 @@ static func generate(tier: int, puzzle_seed: int) -> SlitherlinkLogic:
 						model.clues[cell] = clue
 		if tier <= 1 or removed >= BLANKS[tier] / 2:
 			return model
+	if cancel_check.is_valid() and cancel_check.call():
+		return null
 	# The playtest layouts also pass through the uniqueness check.
 	return SlitherlinkLogic.from_puzzle({"clues": FALLBACK[tier]}, tier)
 
