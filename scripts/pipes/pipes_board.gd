@@ -171,34 +171,36 @@ func _draw() -> void:
 	var seam := Color(1, 1, 1, 0.14) if dark else Color(0.08, 0.16, 0.28, 0.20)
 	var pad := maxf(1.2, side * 0.038)
 
+	var lock_col := _ensure_contrast(
+		Color("c8dbf5") if dark else Color("2b3e58"),
+		tile_bg,
+		5.5
+	)
+	var locked_bg_ref := tile_bg.lerp(lock_col, 0.11 if dark else 0.08)
 	var powered_col := _ensure_contrast(
 		AppTheme.custom_color("text_primary", Color("4df0ff") if dark else Color("005ea8")),
-		tile_bg,
-		5.2
+		locked_bg_ref,
+		5.5
 	)
 	var core_col := Color("f4ffff") if dark else Color("e8f6ff")
 	if not dark and ThemePalette.contrast_ratio(core_col, powered_col) < 3.2:
 		core_col = Color.WHITE
 	var unpowered_col := _ensure_contrast(
-		Color("647b9c") if dark else Color("6c7f96"),
-		tile_bg,
-		3.2
+		Color("8da6c8") if dark else Color("4a5d75"),
+		locked_bg_ref,
+		5.2
 	)
 	var error_col := _ensure_contrast(
 		AppTheme.custom_color("text_error", Color("ff5c72") if dark else Color("c4162d")),
-		tile_bg,
-		5.0
+		locked_bg_ref,
+		5.5
 	)
 	var sec_col := _ensure_contrast(
 		AppTheme.custom_color("text_secondary", Color("ffe066") if dark else Color("9e4f00")),
-		tile_bg,
-		5.0
+		locked_bg_ref,
+		5.5
 	)
-	var lock_col := _ensure_contrast(
-		Color("c8dbf5") if dark else Color("2b3e58"),
-		tile_bg,
-		5.0
-	)
+	var is_torus := logic.puzzle.is_torus()
 
 	for i in logic.masks.size():
 		var pos := grid.position + Vector2(i % n, i / n) * side
@@ -223,6 +225,10 @@ func _draw() -> void:
 		var angle := _visual_angles[i] if i < _visual_angles.size() else 0.0
 		var mask := logic.masks[i]
 		_draw_conduit(center, side, mask, angle, is_powered, is_cycle, is_source, glow, bg, powered_col, core_col, unpowered_col, error_col, sec_col)
+
+		# Torus wrap-around portal ticks & chevrons along outer boundary conduits.
+		if is_torus:
+			_draw_torus_portals(i, n, center, side, mask, angle, is_powered, is_cycle, bg, powered_col, core_col, unpowered_col, error_col, sec_col, lock_col)
 
 		# Locked tile corner clamps (non-color cue visible in monochrome).
 		if is_locked:
@@ -338,6 +344,79 @@ func _draw_conduit(
 			center + Vector2(-inner_r, 0),
 		])
 		draw_colored_polygon(inner_diamond, core_col)
+
+
+func _draw_torus_portals(
+	index: int,
+	n: int,
+	center: Vector2,
+	side: float,
+	mask: int,
+	angle: float,
+	is_powered: bool,
+	is_cycle: bool,
+	tile_bg: Color,
+	powered_col: Color,
+	core_col: Color,
+	unpowered_col: Color,
+	error_col: Color,
+	sec_col: Color,
+	lock_col: Color
+) -> void:
+	for d in PipesPuzzle.DIRS:
+		if not PipesPuzzle.is_border_edge(index, d, n):
+			continue
+		var dir_v := _dir_vector(d)
+		var perp_v := Vector2(-dir_v.y, dir_v.x)
+		var edge_mid := center + dir_v * (side * 0.48)
+
+		# Subtle twin notch marks on every outer Torus boundary slot so wrap-around
+		# rules are unmistakable at a glance, even without an active conduit facing the rim.
+		var passive_w := maxf(1.3, side * 0.036)
+		var passive_col := Color(lock_col, 0.42)
+		var has_arm := (mask & d) != 0 and absf(angle) < 0.25
+		if not has_arm:
+			var notch_off := side * 0.11
+			var notch_len := side * 0.06
+			for sign_v: float in [-1.0, 1.0]:
+				var p0: Vector2 = edge_mid + perp_v * (sign_v * notch_off)
+				draw_line(p0, p0 - dir_v * notch_len, passive_col, passive_w, true)
+			continue
+
+		var nb := PipesPuzzle.neighbor_index(index, d, n, true)
+		var matched := nb >= 0 and (logic.masks[nb] & PipesPuzzle.opposite(d)) != 0
+		var edge_in_cycle := is_cycle and nb >= 0 and logic.cycle_edges.has(PipesLogic.edge_key(index, nb))
+
+		# High-contrast flanking portal jamb ticks sitting on tile_bg outside the conduit arm.
+		var jamb_col := error_col if edge_in_cycle else (sec_col if matched else (powered_col if is_powered else lock_col))
+		jamb_col = _ensure_contrast(jamb_col, tile_bg, 6.2)
+		var jamb_offset := side * 0.225
+		var jamb_len := side * (0.14 if matched else 0.095)
+		var jamb_w := maxf(2.0, side * 0.058)
+		for sign_v: float in [-1.0, 1.0]:
+			var outer_pt: Vector2 = edge_mid + perp_v * (sign_v * jamb_offset)
+			var inner_pt: Vector2 = outer_pt - dir_v * jamb_len
+			draw_line(outer_pt, inner_pt, jamb_col, jamb_w, true)
+			# Small inward lip turns each jamb into a crisp portal gate bracket.
+			if matched:
+				draw_line(outer_pt, outer_pt - perp_v * (sign_v * side * 0.055), jamb_col, jamb_w, true)
+
+		# Outward portal chevron(s) right over the conduit edge with a contrasting backing stroke
+		# so both linked (double chevron >>) and open (single chevron >) portals stay razor-sharp
+		# across all 5 palettes and in Rec. 709 monochrome.
+		var chev_col := core_col if (is_powered or edge_in_cycle) else jamb_col
+		var chev_half := side * 0.135
+		var chev_depth := side * 0.098
+		var chev_w := maxf(2.0, side * 0.056)
+		var back_w := chev_w + maxf(2.2, side * 0.06)
+		var offsets: PackedFloat32Array = PackedFloat32Array([0.035, 0.155]) if matched else PackedFloat32Array([0.055])
+		for off: float in offsets:
+			var tip := edge_mid - dir_v * (side * off)
+			var left_wing := tip - dir_v * chev_depth + perp_v * chev_half
+			var right_wing := tip - dir_v * chev_depth - perp_v * chev_half
+			var pts := PackedVector2Array([left_wing, tip, right_wing])
+			draw_polyline(pts, tile_bg, back_w, true)
+			draw_polyline(pts, chev_col, chev_w, true)
 
 
 func _draw_lock_clamps(inner: Rect2, side: float, color: Color) -> void:

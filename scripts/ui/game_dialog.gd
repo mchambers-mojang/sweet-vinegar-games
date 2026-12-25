@@ -85,6 +85,12 @@ func set_result(text: String) -> void:
 		_message.text = text
 
 
+func add_custom_content(control: Control, at_top := false) -> void:
+	_content.add_child(control)
+	if at_top:
+		_content.move_child(control, 0)
+
+
 func add_action(text: String, action: StringName) -> void:
 	var button := Button.new()
 	button.text = text

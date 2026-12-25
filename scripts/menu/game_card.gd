@@ -176,6 +176,8 @@ static func save_details(data: Dictionary, config: MenuConfig = null) -> String:
 		details = DeductionPuzzle.mode_name(config.leaderboard_modes, int(data.tier))
 	if config and config.game_id == "crown_grid" and data.get("rule_set", 0) == CrownGridLogic.RULE_DOUBLE:
 		details = "Double " + details
+	if config and config.game_id == "pipes" and int(data.get("rule_set", 0)) == PipesPuzzle.RULE_TORUS:
+		details = "Torus " + details
 	if data.has("score"):
 		details = "Score: %d" % data.score
 	if PlatformSettings.show_timer and data.has("elapsed_time"):

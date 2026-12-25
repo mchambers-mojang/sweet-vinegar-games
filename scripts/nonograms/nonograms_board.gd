@@ -15,6 +15,7 @@ const FILL_LIGHT := Color("1a4a68")
 const HINT_FALLBACK := Color("ffe082")
 const ERROR_DARK := Color("ff5573")
 const ERROR_LIGHT := Color("b81434")
+const REVEAL_DURATION := 0.45
 
 var logic: NonogramsLogic
 var _bold := MenuStyle.bold()
@@ -26,6 +27,10 @@ var _pulse: float = 0.0
 var _pulse_tween: Tween
 var _active_cell: Vector2i = Vector2i(-1, -1)
 
+# Clean picture reveal state (0.0 = gameplay board, 1.0 = framed pixel-art reveal)
+var _reveal_progress: float = 0.0
+var _reveal_tween: Tween
+
 # Drag-paint state
 var _dragging: bool = false
 var _drag_pointer: int = -1
@@ -33,6 +38,48 @@ var _last_drag_cell: Vector2i = Vector2i(-1, -1)
 
 const POINTER_MOUSE_LEFT := -100
 const POINTER_MOUSE_RIGHT := -101
+
+
+class ArtworkPreview extends Control:
+	var grid_size: int = 0
+	var filled_cells: PackedByteArray = PackedByteArray()
+
+	func _init(p_size: int, p_cells: PackedByteArray, preview_side: float = 136.0) -> void:
+		grid_size = p_size
+		filled_cells = p_cells.duplicate()
+		custom_minimum_size = Vector2(preview_side, preview_side)
+		size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_PASS
+		accessibility_name = "Revealed %d by %d pixel picture" % [grid_size, grid_size]
+
+	func _ready() -> void:
+		AppTheme.bind_theme_changed(self, queue_redraw)
+
+	func _draw() -> void:
+		if grid_size <= 0 or filled_cells.size() < grid_size * grid_size:
+			return
+		var side := minf(size.x, size.y)
+		if side < 16.0:
+			return
+		var mat_pad := maxf(8.0, floorf(side * 0.095))
+		var outer := Rect2(((size - Vector2(side, side)) * 0.5).floor(), Vector2(side, side))
+		var canvas_max := maxf(4.0, side - mat_pad * 2.0)
+		var cs := floorf(canvas_max / float(grid_size))
+		var art_side := cs * float(grid_size)
+		var art_rect := Rect2(((size - Vector2(art_side, art_side)) * 0.5).floor(), Vector2(art_side, art_side))
+		NonogramsBoard._draw_framed_artwork(self, outer, art_rect, grid_size, filled_cells, 1.0)
+
+
+static func create_artwork_preview(p_logic: NonogramsLogic, preview_side: float = 136.0) -> Control:
+	var n := p_logic.size if p_logic != null else 0
+	var filled := PackedByteArray()
+	if p_logic != null and n > 0:
+		filled.resize(n * n)
+		for i in n * n:
+			var is_filled := p_logic.cells[i] == NonogramsLogic.FILLED \
+					or (p_logic.is_completed and i < p_logic.solution.size() and p_logic.solution[i] == 1)
+			filled[i] = 1 if is_filled else 0
+	return ArtworkPreview.new(n, filled, preview_side)
 
 
 func _init() -> void:
@@ -52,6 +99,7 @@ func _notification(what: int) -> void:
 func setup(model: NonogramsLogic) -> void:
 	cancel_drag()
 	_kill_pulse()
+	reset_picture_reveal()
 	logic = model
 	_highlight_index = -1
 	_hint_index = -1
@@ -63,6 +111,47 @@ func setup(model: NonogramsLogic) -> void:
 	_setup_tiles(logic.size, logic.size, _board_tint())
 	_apply_glass_theme()
 	queue_redraw()
+
+
+func get_reveal_progress() -> float:
+	return _reveal_progress
+
+
+func is_picture_revealed() -> bool:
+	return _reveal_progress >= 0.99
+
+
+func start_picture_reveal(animate := true) -> void:
+	cancel_drag()
+	clear_hint()
+	_kill_pulse()
+	_pulse = 0.0
+	_kill_reveal_tween()
+	var should_animate := animate and is_inside_tree() and not PlatformSettings.reduce_motion
+	if not should_animate:
+		_set_reveal_progress(1.0)
+		return
+	_reveal_tween = create_tween()
+	_reveal_tween.tween_method(_set_reveal_progress, _reveal_progress, 1.0, REVEAL_DURATION) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func reset_picture_reveal() -> void:
+	_kill_reveal_tween()
+	_set_reveal_progress(0.0)
+
+
+func _set_reveal_progress(value: float) -> void:
+	_reveal_progress = clampf(value, 0.0, 1.0)
+	if is_instance_valid(_tray):
+		_tray.modulate.a = clampf(1.0 - _reveal_progress * 1.45, 0.0, 1.0)
+	queue_redraw()
+
+
+func _kill_reveal_tween() -> void:
+	if _reveal_tween != null:
+		_reveal_tween.kill()
+		_reveal_tween = null
 
 
 func refresh(index: int = -1) -> void:
@@ -182,6 +271,27 @@ func grid_rect() -> Rect2:
 	return _compute_layout()["grid"]
 
 
+func _compute_reveal_grid() -> Rect2:
+	var n := logic.size if (logic != null and logic.size > 0) else 5
+	var min_dim := minf(size.x, size.y)
+	var frame_margin := maxf(22.0, min_dim * 0.09)
+	var avail_side := maxf(0.0, min_dim - frame_margin * 2.0)
+	var cs := floorf(avail_side / float(n))
+	if cs < 1.0:
+		return grid_rect()
+	var side := cs * float(n)
+	var pos := ((size - Vector2(side, side)) * 0.5).floor()
+	return Rect2(pos, Vector2(side, side))
+
+
+func get_reveal_frame_rect() -> Rect2:
+	var rev_grid := _compute_reveal_grid()
+	var n := logic.size if (logic != null and logic.size > 0) else 5
+	var cs := rev_grid.size.x / float(maxi(1, n))
+	var mat_pad := maxf(10.0, floorf(cs * 0.42))
+	return rev_grid.grow(mat_pad)
+
+
 func get_cell_size() -> float:
 	return float(_compute_layout()["cs"])
 
@@ -228,7 +338,7 @@ func _pos_to_cell(pos: Vector2) -> Vector2i:
 # ---------------------------------------------------------------------------
 
 func _gui_input(event: InputEvent) -> void:
-	if logic == null or logic.size <= 0 or mouse_filter == MOUSE_FILTER_IGNORE:
+	if logic == null or logic.size <= 0 or logic.is_completed or _reveal_progress > 0.0 or mouse_filter == MOUSE_FILTER_IGNORE:
 		return
 	if event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
@@ -351,18 +461,38 @@ func _draw() -> void:
 	var cs: float = layout["cs"]
 	if cs < 4.0:
 		return
-	var grid: Rect2 = layout["grid"]
+	var play_grid: Rect2 = layout["grid"]
 	var n := logic.size
 
-	_draw_clue_headers(cs, grid)
-	_draw_cells(cs, grid)
-	if n >= 10:
-		_draw_subdivisions(cs, grid)
-	if _hint_index >= 0 and _hint_index < n * n:
+	var active_grid := play_grid
+	var active_cs := cs
+	if _reveal_progress > 0.001:
+		var rev_grid := _compute_reveal_grid()
+		active_grid = Rect2(
+			play_grid.position.lerp(rev_grid.position, _reveal_progress),
+			play_grid.size.lerp(rev_grid.size, _reveal_progress)
+		)
+		active_cs = active_grid.size.x / float(n)
+
+	var clue_alpha := clampf(1.0 - _reveal_progress * 2.1, 0.0, 1.0)
+	if clue_alpha > 0.01:
+		_draw_clue_headers(cs, play_grid, clue_alpha)
+
+	var frame_alpha := clampf((_reveal_progress - 0.10) / 0.90, 0.0, 1.0)
+	if frame_alpha > 0.01:
+		var mat_pad := maxf(10.0, floorf(active_cs * 0.42))
+		_draw_reveal_frame_chrome(self, active_grid.grow(mat_pad), active_grid, frame_alpha)
+
+	_draw_cells(active_cs, active_grid)
+
+	var subdiv_alpha := clampf(1.0 - _reveal_progress * 2.0, 0.0, 1.0)
+	if n >= 10 and subdiv_alpha > 0.01:
+		_draw_subdivisions(cs, play_grid, subdiv_alpha)
+	if _hint_index >= 0 and _hint_index < n * n and _reveal_progress < 0.01:
 		_draw_hint_ring(cs)
 
 
-func _draw_clue_headers(cs: float, grid: Rect2) -> void:
+func _draw_clue_headers(cs: float, grid: Rect2, alpha: float = 1.0) -> void:
 	var n := logic.size
 	var font_size := roundi(clampf(cs * 0.44, 11.0, 21.0))
 
@@ -371,14 +501,14 @@ func _draw_clue_headers(cs: float, grid: Rect2) -> void:
 		var sat := logic.row_satisfied[r] != 0
 		var err := logic.row_conflict[r] != 0
 		var hovered := _dragging and _active_cell.y == r
-		_draw_clue_strip(rect, logic.row_clues[r], true, sat, err, hovered, r, cs, font_size)
+		_draw_clue_strip(rect, logic.row_clues[r], true, sat, err, hovered, r, cs, font_size, alpha)
 
 	for c in n:
 		var rect := get_col_clue_rect(c)
 		var sat := logic.col_satisfied[c] != 0
 		var err := logic.col_conflict[c] != 0
 		var hovered := _dragging and _active_cell.x == c
-		_draw_clue_strip(rect, logic.col_clues[c], false, sat, err, hovered, c, cs, font_size)
+		_draw_clue_strip(rect, logic.col_clues[c], false, sat, err, hovered, c, cs, font_size, alpha)
 
 	# Subtle corner emblem anchoring the header axes.
 	var corner_size := minf(grid.position.x - _compute_layout()["origin"].x,
@@ -388,10 +518,10 @@ func _draw_clue_headers(cs: float, grid: Rect2) -> void:
 		var accent := _divider_color()
 		var center := corner.get_center()
 		var s := minf(corner.size.x * 0.22, 10.0)
-		draw_rect(Rect2(center - Vector2(s, s), Vector2(s * 0.85, s * 0.85)), Color(accent, 0.35), true)
-		draw_rect(Rect2(center + Vector2(s * 0.15, s * 0.15), Vector2(s * 0.85, s * 0.85)), Color(accent, 0.35), true)
-		draw_rect(Rect2(center + Vector2(s * 0.15, -s), Vector2(s * 0.85, s * 0.85)), Color(accent, 0.18), false, 1.5)
-		draw_rect(Rect2(center + Vector2(-s, s * 0.15), Vector2(s * 0.85, s * 0.85)), Color(accent, 0.18), false, 1.5)
+		draw_rect(Rect2(center - Vector2(s, s), Vector2(s * 0.85, s * 0.85)), Color(accent, 0.35 * alpha), true)
+		draw_rect(Rect2(center + Vector2(s * 0.15, s * 0.15), Vector2(s * 0.85, s * 0.85)), Color(accent, 0.35 * alpha), true)
+		draw_rect(Rect2(center + Vector2(s * 0.15, -s), Vector2(s * 0.85, s * 0.85)), Color(accent, 0.18 * alpha), false, 1.5)
+		draw_rect(Rect2(center + Vector2(-s, s * 0.15), Vector2(s * 0.85, s * 0.85)), Color(accent, 0.18 * alpha), false, 1.5)
 
 
 func _draw_clue_strip(
@@ -403,12 +533,16 @@ func _draw_clue_strip(
 	hovered: bool,
 	line_idx: int,
 	cs: float,
-	font_size: int
+	font_size: int,
+	alpha: float = 1.0
 ) -> void:
 	var colors := _clue_strip_colors(satisfied, conflict, hovered, line_idx)
 	var bg: Color = colors["bg"]
 	var border: Color = colors["border"]
 	var ink: Color = colors["ink"]
+	bg.a *= alpha
+	border.a *= alpha
+	ink.a *= alpha
 
 	var box := StyleBoxFlat.new()
 	box.bg_color = bg
@@ -462,7 +596,7 @@ func _draw_clue_strip(
 			draw_line(
 				Vector2(start_x + 1.0, strike_y),
 				Vector2(usable_right - 1.0, strike_y),
-				Color(ink, 0.52),
+				Color(ink.r, ink.g, ink.b, 0.52 * alpha),
 				maxf(1.2, cs * 0.045),
 				true
 			)
@@ -486,7 +620,7 @@ func _draw_clue_strip(
 				draw_line(
 					Vector2(cx - half_w, cy),
 					Vector2(cx + half_w, cy),
-					Color(ink, 0.52),
+					Color(ink.r, ink.g, ink.b, 0.52 * alpha),
 					maxf(1.2, cs * 0.045),
 					true
 				)
@@ -531,15 +665,21 @@ func _draw_conflict_badge(center: Vector2, radius: float, color: Color) -> void:
 
 func _draw_cells(cs: float, grid: Rect2) -> void:
 	var n := logic.size
-	var fill_color := _filled_cell_color()
+	var reveal_canvas := _reveal_canvas_bg()
+	var fill_color := _readable_ink(_filled_cell_color(), reveal_canvas) if _reveal_progress > 0.5 else _filled_cell_color()
 	var fill_border := _filled_cell_border(fill_color)
 	var mark_color := _mark_color()
 	var err_color := _error_color()
-	var inset := maxf(1.5, cs * 0.085)
-	var radius := clampi(roundi(cs * 0.16), 3, 9)
+	var play_inset := maxf(1.5, cs * 0.085)
+	var inset := lerpf(play_inset, 0.0, _reveal_progress)
+	var play_radius := float(clampi(roundi(cs * 0.16), 3, 9))
+	var radius := roundi(lerpf(play_radius, 0.0, _reveal_progress))
+	var x_alpha := clampf(1.0 - _reveal_progress * 2.4, 0.0, 1.0)
+	var detail_alpha := clampf(1.0 - _reveal_progress * 1.4, 0.0, 1.0)
+	var seamless := _reveal_progress >= 0.99
 
 	# Subtle crosshair tint on active drag row/column.
-	if _dragging and _active_cell.x >= 0:
+	if _dragging and _active_cell.x >= 0 and _reveal_progress < 0.01:
 		var band_tint := Color(fill_color, 0.09 if AppTheme.is_dark else 0.08)
 		draw_rect(Rect2(grid.position.x, grid.position.y + _active_cell.y * cs, grid.size.x, cs), band_tint)
 		draw_rect(Rect2(grid.position.x + _active_cell.x * cs, grid.position.y, cs, grid.size.y), band_tint)
@@ -551,27 +691,36 @@ func _draw_cells(cs: float, grid: Rect2) -> void:
 		var state := logic.cells[i]
 
 		if state == NonogramsLogic.FILLED:
-			var tile_rect := rect.grow(-inset)
-			var box := MenuStyle.panel(fill_color, radius, fill_border)
-			box.set_border_width_all(1)
-			draw_style_box(box, tile_rect)
-			# Crisp top bevel highlight for glass depth without triggering HDR bloom.
-			var sheen_h := maxf(1.5, tile_rect.size.y * 0.14)
-			var sheen_color := Color.WHITE if not AppTheme.uses_glow() else Color(0.95, 0.98, 1.0)
-			draw_rect(
-				Rect2(tile_rect.position + Vector2(radius * 0.45, 1.5),
-					Vector2(maxf(0.0, tile_rect.size.x - radius * 0.9), sheen_h)),
-				Color(sheen_color, 0.20)
-			)
-			if logic.row_conflict[r] != 0 or logic.col_conflict[c] != 0:
-				var warn_box := MenuStyle.panel(Color.TRANSPARENT, radius, err_color)
-				warn_box.set_border_width_all(maxi(2, roundi(cs * 0.065)))
-				draw_style_box(warn_box, tile_rect)
-		elif state == NonogramsLogic.MARKED_X:
-			var alpha := 0.22 if logic.is_completed else 1.0
-			_draw_x_mark(rect.get_center(), cs, Color(mark_color, mark_color.a * alpha))
+			if seamless:
+				var x0 := floorf(grid.position.x + c * cs)
+				var y0 := floorf(grid.position.y + r * cs)
+				var x1 := floorf(grid.position.x + (c + 1) * cs)
+				var y1 := floorf(grid.position.y + (r + 1) * cs)
+				draw_rect(Rect2(x0, y0, maxf(1.0, x1 - x0), maxf(1.0, y1 - y0)), fill_color, true)
+			else:
+				var tile_rect := rect.grow(-inset)
+				var border_col := Color(fill_border, detail_alpha)
+				var box := MenuStyle.panel(fill_color, radius, border_col)
+				box.set_border_width_all(1 if detail_alpha > 0.05 else 0)
+				draw_style_box(box, tile_rect)
+				if detail_alpha > 0.05:
+					# Crisp top bevel highlight for glass depth without triggering HDR bloom.
+					var sheen_h := maxf(1.5, tile_rect.size.y * 0.14)
+					var sheen_color := Color.WHITE if not AppTheme.uses_glow() else Color(0.95, 0.98, 1.0)
+					draw_rect(
+						Rect2(tile_rect.position + Vector2(radius * 0.45, 1.5),
+							Vector2(maxf(0.0, tile_rect.size.x - radius * 0.9), sheen_h)),
+						Color(sheen_color, 0.20 * detail_alpha)
+					)
+				if _reveal_progress < 0.01 and (logic.row_conflict[r] != 0 or logic.col_conflict[c] != 0):
+					var warn_box := MenuStyle.panel(Color.TRANSPARENT, radius, err_color)
+					warn_box.set_border_width_all(maxi(2, roundi(cs * 0.065)))
+					draw_style_box(warn_box, tile_rect)
+		elif state == NonogramsLogic.MARKED_X and x_alpha > 0.01:
+			var base_a := 0.22 if (logic.is_completed and _reveal_progress <= 0.001) else 1.0
+			_draw_x_mark(rect.get_center(), cs, Color(mark_color, mark_color.a * base_a * x_alpha))
 
-		if i == _highlight_index and _pulse > 0.0 and i != _hint_index:
+		if _reveal_progress < 0.01 and i == _highlight_index and _pulse > 0.0 and i != _hint_index:
 			var ring_col := _readable_ink(fill_color, _board_tint())
 			draw_rect(rect.grow(-2.0), Color(ring_col, _pulse * 0.85), false, 2.0)
 
@@ -585,9 +734,10 @@ func _draw_x_mark(center: Vector2, side: float, color: Color) -> void:
 	draw_line(center - b, center + b, color, stroke, true)
 
 
-func _draw_subdivisions(cs: float, grid: Rect2) -> void:
+func _draw_subdivisions(cs: float, grid: Rect2, alpha: float = 1.0) -> void:
 	var n := logic.size
 	var color := _divider_color()
+	color.a *= alpha
 	var width := maxf(2.4, cs * 0.095)
 	var layout := _compute_layout()
 	var gw: float = layout["gutter_w"]
@@ -600,8 +750,88 @@ func _draw_subdivisions(cs: float, grid: Rect2) -> void:
 		draw_line(Vector2(x, grid.position.y), Vector2(x, grid.end.y), color, width, false)
 		draw_line(Vector2(grid.position.x, y), Vector2(grid.end.x, y), color, width, false)
 		# Subtle guide extension into clue headers so groups of 5 align visually
-		draw_line(Vector2(x, grid.position.y - gh), Vector2(x, grid.position.y), Color(color, 0.42), 1.5, false)
-		draw_line(Vector2(grid.position.x - gw, y), Vector2(grid.position.x, y), Color(color, 0.42), 1.5, false)
+		draw_line(Vector2(x, grid.position.y - gh), Vector2(x, grid.position.y), Color(color.r, color.g, color.b, 0.42 * alpha), 1.5, false)
+		draw_line(Vector2(grid.position.x - gw, y), Vector2(grid.position.x, y), Color(color.r, color.g, color.b, 0.42 * alpha), 1.5, false)
+
+
+static func _reveal_canvas_bg() -> Color:
+	if AppTheme.palette.is_custom():
+		var bg := AppTheme.get_color("background").clamp()
+		return bg.darkened(0.18) if AppTheme.is_dark else bg.lerp(Color.WHITE, 0.45)
+	if AppTheme.is_neon:
+		return Color("091024")
+	if AppTheme.is_dark:
+		return Color("121826")
+	return Color("f8fbff")
+
+
+static func _reveal_fill_color(canvas_bg: Color) -> Color:
+	var preferred: Color
+	if AppTheme.palette.is_custom():
+		preferred = AppTheme.custom_color("text_primary", FILL_NEON)
+	elif AppTheme.is_neon:
+		preferred = FILL_NEON
+	elif AppTheme.is_dark:
+		preferred = FILL_DARK
+	else:
+		preferred = FILL_LIGHT
+	return _readable_ink(preferred, canvas_bg)
+
+
+static func _draw_reveal_frame_chrome(
+	canvas: CanvasItem,
+	outer: Rect2,
+	art_rect: Rect2,
+	alpha: float
+) -> void:
+	var canvas_bg := _reveal_canvas_bg()
+	var mat_bg := canvas_bg.lightened(0.09) if ThemePalette.is_dark_color(canvas_bg) else canvas_bg.darkened(0.06)
+	var accent := _reveal_fill_color(canvas_bg)
+	var border_col := _readable_ink(accent, mat_bg)
+	var radius := clampi(roundi(minf(outer.size.x, outer.size.y) * 0.065), 8, 16)
+
+	var outer_box := StyleBoxFlat.new()
+	outer_box.bg_color = Color(mat_bg, alpha)
+	outer_box.set_corner_radius_all(radius)
+	outer_box.set_border_width_all(2)
+	outer_box.border_color = Color(border_col, alpha)
+	if AppTheme.uses_glow():
+		outer_box.shadow_color = Color(border_col, 0.16 * alpha)
+		outer_box.shadow_size = 10
+	else:
+		outer_box.shadow_color = Color(0.0, 0.0, 0.0, 0.16 * alpha)
+		outer_box.shadow_size = 8
+		outer_box.shadow_offset = Vector2(0, 3)
+	canvas.draw_style_box(outer_box, outer)
+
+	# Clean solid pixel canvas inside the gallery mat (zero gridlines).
+	canvas.draw_rect(art_rect.grow(2.0), Color(canvas_bg, alpha), true)
+	canvas.draw_rect(art_rect.grow(2.0), Color(border_col, 0.42 * alpha), false, 1.5)
+
+
+static func _draw_framed_artwork(
+	canvas: CanvasItem,
+	outer: Rect2,
+	art_rect: Rect2,
+	n: int,
+	filled: PackedByteArray,
+	alpha: float
+) -> void:
+	_draw_reveal_frame_chrome(canvas, outer, art_rect, alpha)
+	var canvas_bg := _reveal_canvas_bg()
+	var fill_col := _reveal_fill_color(canvas_bg)
+	fill_col.a *= alpha
+	var cs := art_rect.size.x / float(maxi(1, n))
+	for i in mini(n * n, filled.size()):
+		if filled[i] == 0:
+			continue
+		var r := i / n
+		var c := i % n
+		var x0 := floorf(art_rect.position.x + c * cs)
+		var y0 := floorf(art_rect.position.y + r * cs)
+		var x1 := floorf(art_rect.position.x + (c + 1) * cs)
+		var y1 := floorf(art_rect.position.y + (r + 1) * cs)
+		canvas.draw_rect(Rect2(x0, y0, maxf(1.0, x1 - x0), maxf(1.0, y1 - y0)), fill_col, true)
 
 
 func _draw_hint_ring(cs: float) -> void:

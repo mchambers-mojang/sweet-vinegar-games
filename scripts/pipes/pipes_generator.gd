@@ -9,8 +9,15 @@ extends RefCounted
 const MAX_TREE_ATTEMPTS := 120
 
 
-static func generate(size: int, seed_value: int, cancel_check := Callable()) -> PipesPuzzle:
+static func generate(
+	size: int,
+	seed_value: int,
+	cancel_check := Callable(),
+	rule_set: int = PipesPuzzle.RULE_CLASSIC
+) -> PipesPuzzle:
 	var n := size if size in PipesPuzzle.SIZES else 4
+	var rs := PipesPuzzle.RULE_TORUS if rule_set == PipesPuzzle.RULE_TORUS else PipesPuzzle.RULE_CLASSIC
+	var wrap := rs == PipesPuzzle.RULE_TORUS
 	var total := n * n
 	var source_index := (n / 2) * n + (n / 2)
 	var rng := RandomNumberGenerator.new()
@@ -20,8 +27,8 @@ static func generate(size: int, seed_value: int, cancel_check := Callable()) -> 
 	for _attempt in MAX_TREE_ATTEMPTS:
 		if cancel_check.is_valid() and cancel_check.call():
 			return null
-		var candidate := _grow_degree3_tree(n, source_index, rng)
-		if candidate.size() == total and _is_interesting_tree(n, source_index, candidate):
+		var candidate := _grow_degree3_tree(n, source_index, rng, wrap)
+		if candidate.size() == total and _is_interesting_tree(n, source_index, candidate, wrap):
 			solution = candidate
 			break
 
@@ -30,13 +37,18 @@ static func generate(size: int, seed_value: int, cancel_check := Callable()) -> 
 
 	# Guaranteed deterministic fallback if all random trees missed the variety threshold.
 	if solution.size() != total:
-		solution = _build_fallback_tree(n, source_index)
+		solution = _build_fallback_tree(n, source_index, wrap)
 
-	var initial := _scramble(n, source_index, solution, rng)
-	return PipesPuzzle.new(n, source_index, solution, initial)
+	var initial := _scramble(n, source_index, solution, rng, wrap)
+	return PipesPuzzle.new(n, source_index, solution, initial, rs)
 
 
-static func _grow_degree3_tree(n: int, source_index: int, rng: RandomNumberGenerator) -> PackedByteArray:
+static func _grow_degree3_tree(
+	n: int,
+	source_index: int,
+	rng: RandomNumberGenerator,
+	wrap: bool = false
+) -> PackedByteArray:
 	var total := n * n
 	var masks := PackedByteArray()
 	masks.resize(total)
@@ -48,8 +60,20 @@ static func _grow_degree3_tree(n: int, source_index: int, rng: RandomNumberGener
 	visited.resize(total)
 	visited.fill(0)
 
-	visited[source_index] = 1
-	var active: Array[int] = [source_index]
+	# In Torus mode, seed growth from a random border tile so branches immediately cross
+	# wrapped seams before interior tiles saturate the opposite edge.
+	var start_idx := source_index
+	if wrap:
+		var edge_pick := rng.randi_range(0, 3)
+		var pos := rng.randi_range(0, n - 1)
+		match edge_pick:
+			0: start_idx = pos
+			1: start_idx = (n - 1) * n + pos
+			2: start_idx = pos * n
+			_: start_idx = pos * n + (n - 1)
+
+	visited[start_idx] = 1
+	var active: Array[int] = [start_idx]
 	var visited_count := 1
 
 	while not active.is_empty():
@@ -62,9 +86,12 @@ static func _grow_degree3_tree(n: int, source_index: int, rng: RandomNumberGener
 
 		var candidates: Array[Array] = []
 		for d in PipesPuzzle.DIRS:
-			var v := PipesPuzzle.neighbor_index(u, d, n)
+			var v := PipesPuzzle.neighbor_index(u, d, n, wrap)
 			if v >= 0 and visited[v] == 0:
 				candidates.append([v, d])
+				# Bias Torus growth toward wrap-around boundary transitions.
+				if wrap and PipesPuzzle.is_border_edge(u, d, n):
+					candidates.append([v, d])
 
 		if candidates.is_empty():
 			active.remove_at(pick_idx)
@@ -86,12 +113,19 @@ static func _grow_degree3_tree(n: int, source_index: int, rng: RandomNumberGener
 	return masks
 
 
-static func _is_interesting_tree(n: int, source_index: int, masks: PackedByteArray) -> bool:
+static func _is_interesting_tree(
+	n: int,
+	source_index: int,
+	masks: PackedByteArray,
+	wrap: bool = false
+) -> bool:
 	var total := n * n
 	if PipesPuzzle.bit_count(masks[source_index]) < 2:
 		return false
 	var tees := 0
 	var elbows := 0
+	var wrap_h := 0
+	var wrap_v := 0
 	for i in total:
 		var m := masks[i]
 		var deg := PipesPuzzle.bit_count(m)
@@ -101,16 +135,46 @@ static func _is_interesting_tree(n: int, source_index: int, masks: PackedByteArr
 			tees += 1
 		elif deg == 2 and not PipesPuzzle.is_straight(m):
 			elbows += 1
+		if wrap:
+			if (i % n) == (n - 1) and (m & PipesPuzzle.EAST) != 0:
+				wrap_h += 1
+			if (i / n) == (n - 1) and (m & PipesPuzzle.SOUTH) != 0:
+				wrap_v += 1
+	if wrap and (wrap_h < 1 or wrap_v < 1 or (wrap_h + wrap_v) < maxi(2, n / 2)):
+		return false
 	return tees >= maxi(1, n / 2) and elbows >= maxi(2, n)
 
 
 ## Deterministic comb-like spanning tree (max degree 3) used only as a safety fallback.
-static func _build_fallback_tree(n: int, _source_index: int) -> PackedByteArray:
+static func _build_fallback_tree(
+	n: int,
+	_source_index: int,
+	wrap: bool = false
+) -> PackedByteArray:
 	var total := n * n
 	var masks := PackedByteArray()
 	masks.resize(total)
 	masks.fill(0)
 	var spine_col := n / 2
+	if wrap:
+		# Vertical spine wraps SOUTH from bottom row to row 0 (break between row 0 and row 1).
+		for y in range(1, n):
+			var spine := y * n + spine_col
+			var next_y := (y + 1) % n
+			var below := next_y * n + spine_col
+			masks[spine] |= PipesPuzzle.SOUTH
+			masks[below] |= PipesPuzzle.NORTH
+		# Each row extends EAST from spine_col, wrapping across right<->left to spine_col - 1.
+		for y in n:
+			var x := spine_col
+			for _step in n - 1:
+				var next_x := (x + 1) % n
+				var u := y * n + x
+				var v := y * n + next_x
+				masks[u] |= PipesPuzzle.EAST
+				masks[v] |= PipesPuzzle.WEST
+				x = next_x
+		return masks
 	for y in n:
 		var spine := y * n + spine_col
 		if y + 1 < n:
@@ -157,7 +221,8 @@ static func _scramble(
 	n: int,
 	source_index: int,
 	solution: PackedByteArray,
-	rng: RandomNumberGenerator
+	rng: RandomNumberGenerator,
+	wrap: bool = false
 ) -> PackedByteArray:
 	var total := n * n
 	var initial := PackedByteArray()
@@ -173,7 +238,7 @@ static func _scramble(
 			initial[i] = rot
 			if rot != sol:
 				changed += 1
-		if changed >= min_changed and not PipesPuzzle.is_spanning_tree(n, source_index, initial):
+		if changed >= min_changed and not PipesPuzzle.is_spanning_tree(n, source_index, initial, wrap):
 			return initial
 
 	# Guarantee scrambled and unsolved.

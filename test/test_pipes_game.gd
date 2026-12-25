@@ -5,17 +5,21 @@ const TEST_ROOT := "user://test_pipes/"
 
 var _save_path: String
 var _stats_path: String
+var _settings_path: String
 var _submission_enabled: bool
 var _replay: Node
 
 
 func before_each() -> void:
+	PuzzlePrefetchCache.clear()
 	_save_path = GameSaveManager.save_path
 	_stats_path = GameStatsManager.save_path
+	_settings_path = PlatformSettings.save_path
 	_submission_enabled = PlayerIdentity.leaderboard_data_enabled
 	PlayerIdentity.leaderboard_data_enabled = false
 	GameSaveManager.save_path = TEST_ROOT + "saves.cfg"
 	GameStatsManager.save_path = TEST_ROOT + "stats.cfg"
+	PlatformSettings.save_path = TEST_ROOT + "settings.cfg"
 	GameStatsManager.clear_all()
 	_replay = preload("res://scripts/autoload/replay_system.gd").new()
 	_replay.active_replay_path = TEST_ROOT + "active.json"
@@ -26,10 +30,12 @@ func before_each() -> void:
 
 
 func after_each() -> void:
+	PuzzlePrefetchCache.clear()
 	PlayerIdentity.leaderboard_data_enabled = _submission_enabled
 	GameStatsManager.clear_all()
 	GameSaveManager.save_path = _save_path
 	GameStatsManager.save_path = _stats_path
+	PlatformSettings.save_path = _settings_path
 	GameStatsManager._load_all()
 	var dir := DirAccess.open(TEST_ROOT)
 	if dir:
@@ -225,3 +231,132 @@ func test_resume_win_leaderboard_stats_and_replay_seek() -> void:
 	assert_eq(visual._visual_angles[0], 0.0)
 	await wait_seconds(0.6)
 	assert_eq(screen.find_children("*", "AcceptDialog", true, false).size(), 1)
+
+
+func test_torus_menu_persists_variant_updates_help_leaderboards_abandons_and_prefetch() -> void:
+	var menu := load(Scenes.PIPES_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	await wait_process_frames(2)
+
+	var mode_choices := menu.get_node("%ModeButton") as MenuChoices
+	var size_choices := menu.get_node("%SizeButton") as MenuChoices
+	assert_eq(mode_choices.selected, PipesPuzzle.RULE_CLASSIC)
+	assert_eq(menu._get_help_topic(), "pipes")
+
+	# Switch to Wrap-Around (Torus) and 6x6
+	mode_choices.get_child(PipesPuzzle.RULE_TORUS).pressed.emit()
+	size_choices.get_child(1).pressed.emit()
+	assert_eq(menu._get_help_topic(), "pipes_torus")
+	assert_not_null(HowToPlay._load_help(menu._get_help_topic()))
+	var params: LaunchParams = menu._build_launch_params(menu._get_current_option_value())
+	assert_eq(params.option_value, 6)
+	assert_eq(params.rule_set, PipesPuzzle.RULE_TORUS)
+
+	var lb: Dictionary = menu._get_leaderboard_entries()
+	assert_eq(Array(lb.modes), ["4", "6", "8", "torus_4", "torus_6", "torus_8"])
+	assert_eq(lb.modes[lb.selected_index], "torus_6")
+
+	# Prefetch cache warms keyed by (size, rule_set)
+	var expected_key := PuzzlePrefetchCache.make_key("pipes", 6, PipesPuzzle.RULE_TORUS)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(expected_key), 4.0)
+	assert_true(PuzzlePrefetchCache.has_ready(expected_key), "PipesMenu must prefetch active (size, rule_set)")
+
+	# Re-opening PipesMenu restores persisted Torus choice from PlatformSettings
+	menu.queue_free()
+	await wait_process_frames(1)
+	var reopened := load(Scenes.PIPES_MENU).instantiate() as GameMenu
+	add_child_autofree(reopened)
+	await wait_process_frames(2)
+	assert_eq((reopened.get_node("%ModeButton") as MenuChoices).selected, PipesPuzzle.RULE_TORUS)
+	assert_eq(reopened._get_help_topic(), "pipes_torus")
+
+	# Abandoning a saved Torus board increments abandoned_torus_s* (not Classic abandoned_s*)
+	var torus_save := PipesLogic.new(PipesGenerator.generate(6, 77, Callable(), PipesPuzzle.RULE_TORUS)).serialize()
+	torus_save.merge({"elapsed_time": 12.0, "random_seed": 77})
+	PipesSaveAdapter.new().save(torus_save)
+	reopened._on_abandon_confirmed()
+	assert_eq(GameStatsManager.get_counter("pipes", "abandoned_torus_s6"), 1)
+	assert_eq(GameStatsManager.get_counter("pipes", "abandoned_s6"), 0)
+
+	# GameCard save_details reflects Torus vs Classic
+	const GameCardScript := preload("res://scripts/menu/game_card.gd")
+	assert_string_contains(GameCardScript.save_details(torus_save, reopened.config), "Torus 6×6")
+
+
+func test_torus_launch_prefetch_bypass_on_seed_resume_win_stats_and_replay() -> void:
+	# 1. Warm cache for (4, RULE_TORUS) and confirm explicit seed bypasses cache while normal launch consumes it.
+	var key := PuzzlePrefetchCache.make_key("pipes", 4, PipesPuzzle.RULE_TORUS)
+	var cached_puzzle := PipesGenerator.generate(4, 9001, Callable(), PipesPuzzle.RULE_TORUS)
+	PuzzlePrefetchCache.prefetch(key, 9001, func(_c: Callable) -> PipesPuzzle: return cached_puzzle)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key), 3.0)
+
+	var seeded_screen = _screen()
+	seeded_screen.start_new_game(4, 42, PipesPuzzle.RULE_TORUS)
+	await wait_until(func() -> bool: return seeded_screen._is_initialized(), 4.0)
+	assert_eq(seeded_screen.random_seed, 42, "Explicit seed must bypass prefetch cache")
+	assert_true(PuzzlePrefetchCache.has_ready(key), "Explicit seed must leave cached entry untouched")
+	seeded_screen.queue_free()
+	await wait_process_frames(1)
+
+	# 2. Normal launch via LaunchParams consumes prefetch cache immediately.
+	var params := LaunchParams.new()
+	params.option_value = 4
+	params.rule_set = PipesPuzzle.RULE_TORUS
+	var screen = _screen()
+	screen.launch(params)
+	assert_true(screen._is_initialized(), "Cache hit must initialize Pipes Torus immediately")
+	assert_eq(screen.random_seed, 9001)
+	assert_eq(screen.logic.puzzle.rule_set, PipesPuzzle.RULE_TORUS)
+	assert_eq(screen._get_help_topic(), "pipes_torus")
+	assert_string_contains(screen.get_node("%Title").text, "Torus")
+	assert_eq(GameStatsManager.get_counter("pipes", "started_torus_s4"), 2)
+	assert_eq(GameStatsManager.get_counter("pipes", "started_s4"), 0)
+
+	# 3. Save, Resume, complete, and verify isolated Torus stats & leaderboard key.
+	screen.elapsed_time = 23.75
+	screen._on_tile_tapped(0, true)
+	screen._on_hint()
+	var saved := PipesSaveAdapter.new().restore_if_resumable()
+	assert_eq(int(saved.get("rule_set", -1)), PipesPuzzle.RULE_TORUS)
+
+	screen.queue_free()
+	await wait_process_frames(1)
+	screen = _screen()
+	screen.resume_game(saved)
+	assert_eq(screen.logic.puzzle.rule_set, PipesPuzzle.RULE_TORUS)
+	assert_eq(screen._get_help_topic(), "pipes_torus")
+
+	watch_signals(GameEvents)
+	var guard := 0
+	while not screen.logic.is_completed and guard < 32:
+		screen._on_hint()
+		guard += 1
+	assert_true(screen.logic.is_completed)
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["pipes", "torus_4", 23.75])
+	assert_eq(GameStatsManager.get_counter("pipes", "completed_torus_s4"), 1)
+	assert_eq(GameStatsManager.get_counter("pipes", "best_torus_s4"), 23750)
+	assert_eq(GameStatsManager.get_counter("pipes", "completed_s4"), 0)
+
+	# 4. Replay details & playback preserve Torus rule_set.
+	var replay: Dictionary = _replay.get_replay_by_id(screen.replay_id)
+	assert_string_contains(ReplayUI.details(replay), "Torus")
+	var player := PipesReplayAdapter.new()
+	var initial := player.get_initial_state(replay)
+	var visual := player.setup_playback(initial) as PipesBoard
+	add_child_autofree(visual)
+	player.reset_to_state(initial, visual)
+	assert_true(visual.logic.puzzle.is_torus())
+	for frame in replay.frames:
+		player.apply_frame(frame, visual, true)
+	assert_true(visual.logic.is_completed)
+
+	# 5. Stats screen instantiates with both Classic and Torus buckets cleanly.
+	var stats_screen := (load(Scenes.PIPES_STATS) as PackedScene).instantiate() as Control
+	add_child_autofree(stats_screen)
+	await wait_process_frames(2)
+	var headings: Array[String] = []
+	for lbl: Label in stats_screen.find_children("*", "Label", true, false):
+		headings.append(lbl.text)
+	var joined := "\n".join(headings)
+	assert_string_contains(joined, "Torus Quick (4×4)")
+	assert_string_contains(joined, "Quick (4×4)")

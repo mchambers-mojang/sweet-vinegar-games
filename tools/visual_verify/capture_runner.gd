@@ -710,38 +710,52 @@ func _setup_nonograms_scenario(container: Control, opts: Dictionary) -> Dictiona
 	container.add_child(screen)
 
 	var preset := str(opts["preset"]).to_lower()
+	var is_reveal := preset in ["reveal", "reveal_dialog"]
 	var n := 10 if preset in ["challenge", "10", "10x10"] else (5 if preset in ["quick", "5", "5x5"] else 7)
 	var puzzle := NonogramsGenerator.fallback_puzzle(n)
 	var logic := NonogramsLogic.new(n, puzzle["row_clues"], puzzle["col_clues"], puzzle["solution"])
 	var sol: PackedByteArray = puzzle["solution"]
 
-	for c in n:
-		logic.cells[c] = NonogramsLogic.FILLED if sol[c] == 1 else NonogramsLogic.MARKED_X
-	for c in n:
-		var idx := n + c
-		if sol[idx] == 1:
-			logic.cells[idx] = NonogramsLogic.FILLED
-		elif c < 2:
-			logic.cells[idx] = NonogramsLogic.MARKED_X
-	var forced_conflict := false
-	for c in n:
-		var idx := 2 * n + c
-		if sol[idx] == 1:
-			logic.cells[idx] = NonogramsLogic.FILLED
-		elif not forced_conflict:
-			logic.cells[idx] = NonogramsLogic.FILLED
-			forced_conflict = true
-	for c in mini(4, n):
-		var idx := 3 * n + c
-		logic.cells[idx] = NonogramsLogic.FILLED if sol[idx] == 1 else NonogramsLogic.MARKED_X
-	logic._recompute_status()
+	if is_reveal:
+		for i in n * n:
+			logic.cells[i] = NonogramsLogic.FILLED if sol[i] == 1 else NonogramsLogic.MARKED_X
+		logic._recompute_status()
+		screen.logic = logic
+		screen.elapsed_time = 64.2
+		screen._setup_game({})
+		screen.timer_label.text = "01:04"
+		screen.board.start_picture_reveal(false)
+		screen._refresh_controls()
+		if preset == "reveal_dialog":
+			screen._show_win_dialog()
+	else:
+		for c in n:
+			logic.cells[c] = NonogramsLogic.FILLED if sol[c] == 1 else NonogramsLogic.MARKED_X
+		for c in n:
+			var idx := n + c
+			if sol[idx] == 1:
+				logic.cells[idx] = NonogramsLogic.FILLED
+			elif c < 2:
+				logic.cells[idx] = NonogramsLogic.MARKED_X
+		var forced_conflict := false
+		for c in n:
+			var idx := 2 * n + c
+			if sol[idx] == 1:
+				logic.cells[idx] = NonogramsLogic.FILLED
+			elif not forced_conflict:
+				logic.cells[idx] = NonogramsLogic.FILLED
+				forced_conflict = true
+		for c in mini(4, n):
+			var idx := 3 * n + c
+			logic.cells[idx] = NonogramsLogic.FILLED if sol[idx] == 1 else NonogramsLogic.MARKED_X
+		logic._recompute_status()
 
-	screen.logic = logic
-	screen._setup_game({})
-	screen.timer_label.text = "01:42"
-	var hint_cell := (n - 1) * n + (n / 2)
-	screen.board.show_hint(hint_cell)
-	screen._refresh_controls()
+		screen.logic = logic
+		screen._setup_game({})
+		screen.timer_label.text = "01:42"
+		var hint_cell := (n - 1) * n + (n / 2)
+		screen.board.show_hint(hint_cell)
+		screen._refresh_controls()
 
 	return {
 		"meta": {
@@ -758,6 +772,28 @@ func _collect_nonograms_rois(board: NonogramsBoard) -> Array:
 	var rois: Array = []
 	var xform := board.get_global_transform_with_canvas()
 	var n := board.logic.size
+	if board.is_picture_revealed():
+		var rev := board._compute_reveal_grid()
+		var cs := rev.size.x / float(n)
+		var radius := maxf(10.0, cs * 0.55)
+		# Sample boundary transitions between filled pixels and clean blank canvas.
+		for r in n:
+			for c in n - 1:
+				var a := board.logic.cells[r * n + c] == NonogramsLogic.FILLED
+				var b := board.logic.cells[r * n + c + 1] == NonogramsLogic.FILLED
+				if a != b:
+					var edge_pt := Vector2(rev.position.x + (c + 1) * cs, rev.position.y + (r + 0.5) * cs)
+					var pt := xform * edge_pt
+					rois.append({
+						"label": "reveal_edge_r%dc%d" % [r, c],
+						"cx": snappedf(pt.x, 0.01),
+						"cy": snappedf(pt.y, 0.01),
+						"radius": snappedf(radius, 0.01),
+					})
+					if rois.size() >= 10:
+						return rois
+		return rois
+
 	var cs := board.get_cell_size()
 	var radius := maxf(8.0, cs * 0.44)
 
@@ -864,10 +900,16 @@ func _setup_pipes_scenario(container: Control, opts: Dictionary) -> Dictionary:
 	screen._suppress_auto_resume = true
 	container.add_child(screen)
 
-	var puzzle := PipesGenerator.generate(6, 202)
+	var preset := str(opts["preset"]).to_lower()
+	var is_torus := preset == "torus"
+	var rule_set := PipesPuzzle.RULE_TORUS if is_torus else PipesPuzzle.RULE_CLASSIC
+	var puzzle := PipesGenerator.generate(6, 202, Callable(), rule_set)
 	var model := PipesLogic.new(puzzle)
 	var last_res: Dictionary = {}
-	for _step in 6:
+	var steps := 14 if is_torus else 6
+	for _step in steps:
+		if model.is_completed:
+			break
 		last_res = model.use_hint()
 
 	screen.logic = model
@@ -885,6 +927,7 @@ func _setup_pipes_scenario(container: Control, opts: Dictionary) -> Dictionary:
 			"scenario": "pipes",
 			"preset": str(opts["preset"]),
 			"size": puzzle.size,
+			"rule_set": rule_set,
 			"_board_ref": screen.board,
 		},
 		"rois": [],
@@ -906,6 +949,23 @@ func _collect_pipes_rois(board: PipesBoard) -> Array:
 		"cy": snappedf(src_center.y, 0.01),
 		"radius": snappedf(radius, 0.01),
 	})
+	if board.logic.puzzle.is_torus():
+		for i in board.logic.masks.size():
+			var m := board.logic.masks[i]
+			for d in PipesPuzzle.DIRS:
+				if (m & d) != 0 and PipesPuzzle.is_border_edge(i, d, n):
+					var dir_v := PipesBoard._dir_vector(d)
+					var portal_local := board.cell_rect(i).get_center() + dir_v * (side * 0.26)
+					var center := xform * portal_local
+					rois.append({
+						"label": "torus_portal_r%dc%d" % [i / n, i % n],
+						"cx": snappedf(center.x, 0.01),
+						"cy": snappedf(center.y, 0.01),
+						"radius": snappedf(side * 0.34, 0.01),
+					})
+					break
+			if rois.size() >= 6:
+				break
 	for i in board.logic.masks.size():
 		if i == src:
 			continue
