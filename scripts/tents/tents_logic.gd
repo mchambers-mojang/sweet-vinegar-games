@@ -57,13 +57,6 @@ static func swipe_grass_target(start_state: int) -> int:
 	return EMPTY if start_state == GRASS else GRASS
 
 
-func cycle_cell(index: int) -> Array[Dictionary]:
-	if not can_edit(index) or is_completed:
-		return []
-	var next_val := (cells[index] + 1) % 3  # EMPTY -> GRASS -> TENT -> EMPTY
-	return apply_stroke([{"index": index, "to": next_val}])
-
-
 func toggle_tent(index: int) -> Array[Dictionary]:
 	if not can_edit(index) or is_completed:
 		return []

@@ -106,7 +106,7 @@ func test_conflicts_detect_touching_diagonal_orphan_and_overcount() -> void:
 	assert_eq(logic.row_met[0], 1)
 
 
-func test_tap_cycle_and_grass_swipe_preserves_tents_with_single_undo() -> void:
+func test_grass_swipe_preserves_tents_with_single_undo() -> void:
 	var puzzle := TentsGenerator.generate(5, 42)
 	var logic := TentsLogic.new(puzzle)
 
@@ -115,15 +115,6 @@ func test_tap_cycle_and_grass_swipe_preserves_tents_with_single_undo() -> void:
 		if logic.can_edit(i):
 			open_cells.append(i)
 	assert_gte(open_cells.size(), 4)
-
-	# Tap cycle: EMPTY -> GRASS -> TENT -> EMPTY
-	var c0 := open_cells[0]
-	logic.cycle_cell(c0)
-	assert_eq(logic.cells[c0], TentsLogic.GRASS)
-	logic.cycle_cell(c0)
-	assert_eq(logic.cells[c0], TentsLogic.TENT)
-	logic.cycle_cell(c0)
-	assert_eq(logic.cells[c0], TentsLogic.EMPTY)
 
 	# Place a tent on open_cells[1], then swipe Grass across open_cells[0..3].
 	logic.toggle_tent(open_cells[1])

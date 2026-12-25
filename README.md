@@ -67,7 +67,7 @@ Build a skyline with each height exactly once per row and column. Each arrow cou
 Draw a single loop without branches. Each number counts the edges of its square used by the loop. Tap between dots to cycle through line, X, and blank, or right-click to toggle an optional X. Choose Starter (4×4), Challenge (5×5), Hard (7×7) or Expert (9×9).
 
 ### Tents & Trees
-Pitch one orthogonal tent beside every tree so no two tents touch (even diagonally) and every row and column matches its tent count, with an opt-in **Auto-Grass** assist (off by default). Choose Quick (5×5), Classic (7×7), or Challenge (9×9).
+Pitch one orthogonal tent beside every tree so no two tents touch (even diagonally) and every row and column matches its tent count. Tap to pitch or remove a tent. Drag or select **Grass** to mark squares you've ruled out. Grass is optional, and **Auto-Mark Grass** is off by default. Choose Quick (5×5), Classic (7×7), or Challenge (9×9).
 
 ### Blockudoku
 Block-placement puzzle combining Sudoku grid logic with Tetris-style pieces. Line and region clears with combo scoring.

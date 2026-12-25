@@ -968,7 +968,7 @@ func _setup_tents() -> void:
 	_host.mount_board(board, model)
 	board.setup(model)
 	board.cell_tapped.connect(_on_tents_tap)
-	board.tent_toggled.connect(_on_tents_right_click)
+	board.tent_toggled.connect(_on_tents_tap)
 	board.grass_swiped.connect(func(_indices: PackedInt32Array, _state: int) -> void:
 		if not _host.is_completed and _host.step_index < _host.steps.size():
 			_host.show_nudge(str(_host.steps[_host.step_index]["nudge"]))
@@ -977,26 +977,26 @@ func _setup_tents() -> void:
 	_host.steps = [
 		{
 			"cell": 3,
-			"instruction": "Pitch a Tent beside the top-right Tree.",
-			"why": "Row 1 needs 2 tents, and Row 2 needs 0 — so this tree's tent must go to its left. Tap twice (or right-click).",
-			"nudge": "Tap the pulsing square left of the top-right Tree twice (or right-click) to pitch a Tent.",
+			"instruction": "Pitch a tent beside the top-right tree.",
+			"why": "Row 2 needs no tents, so this tree's tent must go to its left.",
+			"nudge": "Tap the highlighted square to the left of the top-right tree.",
 		},
 		{
 			"cell": 13,
-			"instruction": "Pitch a Tent to the right of the center Tree.",
-			"why": "Column 4 still needs its second tent, and tents can never touch each other — not even diagonally.",
-			"nudge": "Tap the pulsing square right of the middle Tree twice (or right-click) to pitch a Tent.",
+			"instruction": "Pitch a tent to the right of the center tree.",
+			"why": "Column 4 needs a second tent. Tents can't touch, even diagonally.",
+			"nudge": "Tap the highlighted square to the right of the center tree.",
 		},
 		{
 			"cell": 22,
-			"instruction": "Pitch the final Tent beside the bottom Tree.",
-			"why": "Every tree now has its own orthogonal tent, no tents touch, and every row & column badge is green!",
-			"nudge": "Tap the pulsing square right of the bottom Tree twice (or right-click) to finish.",
+			"instruction": "Pitch the last tent beside the bottom tree.",
+			"why": "Column 1 already has its tent. Column 3 still needs one.",
+			"nudge": "Tap the highlighted square to the right of the bottom tree.",
 		},
 	]
 	_host.set_copy(
-		"Every tree has a tent and zero tents touch! Use Grass mode to swipe-clear 0 rows and columns fast.",
-		"Tap cycles Empty → Grass → Tent; right-click places a Tent directly."
+		"Every tree has a tent! Grass is optional. Use it to rule out squares, like those in a row marked 0.",
+		"Tap the highlighted square to pitch a tent."
 	)
 
 
@@ -1010,26 +1010,8 @@ func _on_tents_tap(index: int) -> void:
 	if index != target:
 		_host.show_nudge(str(step["nudge"]))
 		return
-	model.cycle_cell(index)
-	board.refresh(index)
-	if model.cells[index] == TentsLogic.TENT:
-		var n := model.puzzle.size
-		_host.advance_step(board.cell_rect(index % n, index / n).get_center())
-	else:
-		_host.show_nudge("Grass placed! Tap once more to pitch the Tent (or right-click to jump straight to Tent).")
-
-
-func _on_tents_right_click(index: int) -> void:
-	if _host.is_completed or _host.step_index >= _host.steps.size():
+	if model.toggle_tent(index).is_empty():
 		return
-	var step := _host.steps[_host.step_index]
-	var target := int(step["cell"])
-	var model := _host.active_logic as TentsLogic
-	var board := _host.active_board as TentsBoard
-	if index != target:
-		_host.show_nudge(str(step["nudge"]))
-		return
-	model.apply_stroke([{"index": index, "to": TentsLogic.TENT}])
 	board.refresh(index)
 	var n := model.puzzle.size
 	_host.advance_step(board.cell_rect(index % n, index / n).get_center())

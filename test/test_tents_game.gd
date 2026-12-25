@@ -113,7 +113,7 @@ func test_custom_light_and_dark_palettes_update_live_and_preserve_tool() -> void
 	AppTheme.set_theme_mode(original_mode)
 
 
-func test_menu_launch_tap_cycle_grass_swipe_right_click_and_emulation_guard() -> void:
+func test_menu_launch_tent_taps_grass_swipe_right_click_and_emulation_guard() -> void:
 	var menu := load(Scenes.TENTS_MENU).instantiate() as GameMenu
 	add_child_autofree(menu)
 	var options := menu.get_node("%SizeButton") as MenuChoices
@@ -147,9 +147,8 @@ func test_menu_launch_tap_cycle_grass_swipe_right_click_and_emulation_guard() ->
 			break
 	assert_gte(c_a, 0)
 
-	# Tap cycles Blank -> Grass -> Tent -> Blank.
 	var pos_a := _cell_center(board, c_a)
-	for expected: int in [TentsLogic.GRASS, TentsLogic.TENT, TentsLogic.EMPTY]:
+	for expected: int in [TentsLogic.TENT, TentsLogic.EMPTY]:
 		var down := InputEventScreenTouch.new()
 		down.index = 0
 		down.pressed = true
@@ -161,6 +160,21 @@ func test_menu_launch_tap_cycle_grass_swipe_right_click_and_emulation_guard() ->
 		up.position = pos_a
 		board._gui_input(up)
 		assert_eq(logic.cells[c_a], expected)
+
+	screen.grass_button.button_pressed = true
+	screen.grass_button.pressed.emit()
+	board._gui_input(GutInputFactory.mouse_left_button_down(pos_a))
+	board._gui_input(GutInputFactory.mouse_left_button_up(pos_a))
+	assert_eq(logic.cells[c_a], TentsLogic.GRASS)
+	screen.play_button.button_pressed = true
+	screen.play_button.pressed.emit()
+	board._gui_input(GutInputFactory.mouse_left_button_down(pos_a))
+	board._gui_input(GutInputFactory.mouse_left_button_up(pos_a))
+	assert_eq(logic.cells[c_a], TentsLogic.TENT)
+	screen.undo_button.pressed.emit()
+	assert_eq(logic.cells[c_a], TentsLogic.GRASS)
+	screen.undo_button.pressed.emit()
+	assert_eq(logic.cells[c_a], TentsLogic.EMPTY)
 
 	# Drag from Blank across c_a -> c_b paints Grass in one stroke.
 	var d_down := InputEventMouseButton.new()
@@ -284,7 +298,7 @@ func test_auto_grass_rule_applies_on_start_resume_and_live_toggle_with_atomic_un
 	assert_true(screen.undo_button.disabled)
 
 	# Placing a tent at (0,1)=1 satisfies row 0 & col 1 and marks (0,3)=3 and (4,1)=21 as Grass atomically.
-	screen._on_tent_toggled(1)
+	screen.board.cell_tapped.emit(1)
 	assert_eq(screen.logic.cells[1], TentsLogic.TENT)
 	assert_eq(screen.logic.cells[3], TentsLogic.GRASS)
 	assert_eq(screen.logic.cells[4 * 5 + 1], TentsLogic.GRASS)
@@ -452,7 +466,7 @@ func test_replay_preview_safety_and_keyboard_focus_controls() -> void:
 	assert_signal_not_emitted(preview, "cell_tapped")
 	assert_signal_not_emitted(preview, "tent_toggled")
 
-	# 2. Interactive board supports keyboard focus navigation and Tent/Grass/Cycle actions.
+	# 2. Keyboard focus, selected tool and direct Tent/Grass shortcuts.
 	var screen = _screen()
 	screen.logic = TentsLogic.new(puzzle)
 	screen._setup_game({})
@@ -477,4 +491,13 @@ func test_replay_preview_safety_and_keyboard_focus_controls() -> void:
 	key_g.pressed = true
 	board._gui_input(key_g)
 	assert_eq(screen.logic.cells[6], TentsLogic.GRASS)
+	var space := InputEventKey.new()
+	space.keycode = KEY_SPACE
+	space.pressed = true
+	board._gui_input(space)
+	assert_eq(screen.logic.cells[6], TentsLogic.TENT)
+	board._gui_input(space)
+	assert_eq(screen.logic.cells[6], TentsLogic.EMPTY)
+	board._gui_input(space)
+	assert_eq(screen.logic.cells[6], TentsLogic.TENT)
 

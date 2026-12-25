@@ -481,7 +481,7 @@ func test_all_expanded_guides_complete_in_three_moves_with_nudges() -> void:
 	assert_true(pp_logic.is_completed, "Pipes logic must complete after 3 moves")
 	assert_true(pp.is_completed)
 
-	# 4. Tents & Trees (double-tap cycle + right-click direct tent)
+	# 4. Tents & Trees (one tent per click or tap)
 	var tn := _mount_tutorial("tents")
 	await wait_process_frames(3)
 	var tn_board := tn.active_board as TentsBoard
@@ -490,15 +490,11 @@ func test_all_expanded_guides_complete_in_three_moves_with_nudges() -> void:
 	await wait_process_frames(1)
 	assert_eq(tn.step_index, 0)
 	assert_true(tn.get_node("%NudgeCard").visible)
-	# Move 1 via double-tap cycle (Empty -> Grass -> Tent)
 	_click(tn_board, tn_board.cell_rect(3, 0).get_center())
 	await wait_process_frames(1)
-	assert_eq(tn.step_index, 0, "First tap places Grass and prompts second tap")
-	_click(tn_board, tn_board.cell_rect(3, 0).get_center())
-	await wait_process_frames(1)
+	assert_eq(tn_logic.cells[3], TentsLogic.TENT)
 	assert_eq(tn.step_index, 1)
-	# Moves 2 & 3 via right-click direct Tent
-	_right_click(tn_board, tn_board.cell_rect(3, 2).get_center())
+	_touch_tap(tn_board, tn_board.cell_rect(3, 2).get_center())
 	await wait_process_frames(1)
 	assert_eq(tn.step_index, 2)
 	_right_click(tn_board, tn_board.cell_rect(2, 4).get_center())

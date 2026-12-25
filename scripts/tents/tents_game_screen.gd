@@ -182,7 +182,7 @@ func _on_tool_changed() -> void:
 func _on_cell_tapped(index: int) -> void:
 	if not _should_tick_timer():
 		return
-	var applied := logic.toggle_grass(index) if grass_button.button_pressed else logic.cycle_cell(index)
+	var applied := logic.toggle_grass(index) if grass_button.button_pressed else logic.toggle_tent(index)
 	_after_changes(applied, "stroke_applied")
 
 
@@ -304,11 +304,11 @@ func _refresh_controls() -> void:
 	elif logic.has_pairing_conflict or logic.has_unmatched_complete_conflict:
 		%Layout.set_status("Every tent must pair with its own adjacent tree.", "text_error")
 	elif grass_button.button_pressed:
-		%Layout.set_status("Tap or drag to mark or clear Grass.")
+		%Layout.set_status("Tap or drag to mark or clear ruled-out squares.")
 	elif logic.tent_count == 0:
-		%Layout.set_status("Tap to cycle Grass and Tent. Drag to paint Grass.")
+		%Layout.set_status("Tap to pitch a tent. Drag to mark grass.")
 	else:
-		%Layout.set_status("Pair each tree with an adjacent tent. Right-click toggles Tent.")
+		%Layout.set_status("Pair each tree with a tent. Tap a tent to remove it.")
 
 
 func _on_pause() -> void:
