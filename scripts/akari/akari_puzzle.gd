@@ -37,6 +37,19 @@ func _init(grid_size: int, layout: PackedInt32Array) -> void:
 ## reaching a complete grid proves uniqueness. A stall is NOT a proof: reject
 ## that puzzle even if a deeper search could eventually solve it.
 func solve() -> PackedInt32Array:
+	return _solve_impl(null)
+
+
+## Return ordered deduction steps with {"cell": int, "source": int, "clue": int}.
+## Empty when the puzzle cannot be solved by pure forced deductions.
+func solve_steps() -> Array[Dictionary]:
+	var steps: Array[Dictionary] = []
+	if _solve_impl(steps).is_empty():
+		return []
+	return steps
+
+
+func _solve_impl(steps: Variant) -> PackedInt32Array:
 	# 0 = undecided, -1 = excluded, 1 = forced bulb.
 	var state := PackedInt32Array()
 	state.resize(tiles.size())
@@ -73,6 +86,8 @@ func solve() -> PackedInt32Array:
 					state[cell] = -1
 					continue
 				bulbs.append(cell)
+				if steps != null:
+					steps.append({"cell": cell, "source": i, "clue": tiles[i]})
 				for lit in sources[cell]:
 					state[lit] = -1
 				state[cell] = 1

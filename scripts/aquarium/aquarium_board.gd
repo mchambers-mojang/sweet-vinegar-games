@@ -16,7 +16,12 @@ const TINTS: Array[Color] = [
 const WALL := Color("08192d")
 
 var logic: AquariumLogic
+var highlight_tank := -1:
+	set(value):
+		highlight_tank = value
+		_overlay.queue_redraw()
 var _glass := ColorRect.new()
+var _overlay := Control.new()
 var _surface := ShaderMaterial.new()
 var _levels := PackedFloat32Array()
 var _tweens: Array[Tween] = []
@@ -29,6 +34,10 @@ func _init() -> void:
 	_glass.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_glass.hide()
 	add_child(_glass)
+	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_overlay.draw.connect(_draw_highlight)
+	add_child(_overlay)
 	resized.connect(_layout_grid)
 
 
@@ -41,6 +50,7 @@ func _apply_theme() -> void:
 	_surface.set_shader_parameter("neon", AppTheme.is_neon)
 	_surface.set_shader_parameter("bubbles", PlatformSettings.particle_effects_enabled)
 	queue_redraw()
+	_overlay.queue_redraw()
 
 
 func setup(model: AquariumLogic) -> void:
@@ -48,6 +58,7 @@ func setup(model: AquariumLogic) -> void:
 		if tween:
 			tween.kill()
 	logic = model
+	highlight_tank = -1
 	_tweens.clear()
 	_tweens.resize(logic.levels.size())
 	_levels = PackedFloat32Array(logic.levels)
@@ -60,6 +71,7 @@ func setup(model: AquariumLogic) -> void:
 	_surface.set_shader_parameter("levels", _levels)
 	_layout_grid()
 	queue_redraw()
+	_overlay.queue_redraw()
 
 
 func _layout_grid() -> void:
@@ -68,6 +80,7 @@ func _layout_grid() -> void:
 		_glass.position = grid.position
 		_glass.size = grid.size
 		_glass.visible = grid.has_area()
+		_overlay.queue_redraw()
 
 
 func update_level(tank: int, animate: bool = true) -> void:
@@ -173,3 +186,47 @@ func _draw_count(center: Vector2, cs: float, current: int, target: int) -> void:
 		return
 	draw_string(font, (center + Vector2(-cs * 0.5, baseline)).round(), text,
 			HORIZONTAL_ALIGNMENT_CENTER, cs, font_size, ink)
+
+
+func _draw_highlight() -> void:
+	if not logic or highlight_tank < 0 or highlight_tank >= logic.levels.size():
+		return
+	var cs := _get_cell_size()
+	if cs <= 0.0:
+		return
+	var grid := grid_rect()
+	var n := logic.size
+	var segments := PackedVector2Array()
+	for i in logic.tanks.size():
+		if logic.tanks[i] != highlight_tank:
+			continue
+		var r := i / n
+		var c := i % n
+		var top_left := grid.position + Vector2(c, r) * cs
+		var top_right := top_left + Vector2(cs, 0.0)
+		var bottom_left := top_left + Vector2(0.0, cs)
+		var bottom_right := top_left + Vector2(cs, cs)
+		if r == 0 or logic.tanks[i - n] != highlight_tank:
+			segments.append(top_left)
+			segments.append(top_right)
+		if r == n - 1 or logic.tanks[i + n] != highlight_tank:
+			segments.append(bottom_left)
+			segments.append(bottom_right)
+		if c == 0 or logic.tanks[i - 1] != highlight_tank:
+			segments.append(top_left)
+			segments.append(bottom_left)
+		if c == n - 1 or logic.tanks[i + 1] != highlight_tank:
+			segments.append(top_right)
+			segments.append(bottom_right)
+	if segments.is_empty():
+		return
+	var hint := AppTheme.custom_color("text_secondary", Color.WHITE)
+	var outline := MenuStyle.on_accent(hint) if AppTheme.palette.is_custom() else WALL
+	var outer_w := maxf(4.0, cs * 0.13)
+	var inner_w := maxf(2.0, cs * 0.07)
+	_overlay.draw_multiline(segments, outline, outer_w, true)
+	for p in segments:
+		_overlay.draw_circle(p, outer_w * 0.5, outline, true, -1, true)
+	_overlay.draw_multiline(segments, hint, inner_w, true)
+	for p in segments:
+		_overlay.draw_circle(p, inner_w * 0.5, hint, true, -1, true)

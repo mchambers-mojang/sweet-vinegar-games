@@ -410,7 +410,7 @@ static func _try_rank1_singles(size: int, regions: PackedInt32Array, cands: Dict
 	var single := counts.find(1)
 	if single >= 0:
 		var unit: String = ["row", "column", "region"][single / size]
-		return SolveStep.new("Only one candidate cell in %s %d" % [unit, single % size],
+		return SolveStep.new("Only one open square remains in %s %d — place a crown here." % [unit, single % size + 1],
 				[last[single]], CELL_CROWN, RANK_SINGLE)
 	return null
 
@@ -435,7 +435,9 @@ static func _try_rank2_combined(size: int, regions: PackedInt32Array, cands: Dic
 					to_exclude.append(cell)
 			if not to_exclude.is_empty():
 				return SolveStep.new(
-					"Region %d is locked to row %d" % [reg, locked_row],
+					"Region %d's crown must be in row %d — marked the other squares in row %d." % [
+						reg + 1, locked_row + 1, locked_row + 1,
+					],
 					to_exclude, CELL_EXCLUDED, RANK_COMBINED)
 
 	# Region-column lock: all candidates in a region are in the same col
@@ -452,7 +454,9 @@ static func _try_rank2_combined(size: int, regions: PackedInt32Array, cands: Dic
 					to_exclude.append(cell)
 			if not to_exclude.is_empty():
 				return SolveStep.new(
-					"Region %d is locked to column %d" % [reg, locked_col],
+					"Region %d's crown must be in column %d — marked the other squares in column %d." % [
+						reg + 1, locked_col + 1, locked_col + 1,
+					],
 					to_exclude, CELL_EXCLUDED, RANK_COMBINED)
 
 	# Row-region lock: all candidates in a row are in the same region →
@@ -470,7 +474,9 @@ static func _try_rank2_combined(size: int, regions: PackedInt32Array, cands: Dic
 					to_exclude.append(cell)
 			if not to_exclude.is_empty():
 				return SolveStep.new(
-					"Row %d candidates are all in region %d" % [r, locked_reg],
+					"Row %d's crown must be in region %d — marked the other squares in region %d." % [
+						r + 1, locked_reg + 1, locked_reg + 1,
+					],
 					to_exclude, CELL_EXCLUDED, RANK_COMBINED)
 
 	# Col-region lock
@@ -487,7 +493,9 @@ static func _try_rank2_combined(size: int, regions: PackedInt32Array, cands: Dic
 					to_exclude.append(cell)
 			if not to_exclude.is_empty():
 				return SolveStep.new(
-					"Column %d candidates are all in region %d" % [c, locked_reg],
+					"Column %d's crown must be in region %d — marked the other squares in region %d." % [
+						c + 1, locked_reg + 1, locked_reg + 1,
+					],
 					to_exclude, CELL_EXCLUDED, RANK_COMBINED)
 
 	return null
@@ -618,12 +626,12 @@ static func _find_locked_bitmask(
 				if not to_exclude.is_empty():
 					var reason: String
 					match mode:
-						0: reason = "%d regions locked to %d rows" % [k, k]
-						1: reason = "%d regions locked to %d columns" % [k, k]
-						2: reason = "%d rows locked to %d regions" % [k, k]
-						3: reason = "%d columns locked to %d regions" % [k, k]
-						4: reason = "%d rows locked to %d columns" % [k, k]
-						_: reason = "%d columns locked to %d rows" % [k, k]
+						0: reason = "%d regions share only %d rows — marked the other squares in those rows." % [k, k]
+						1: reason = "%d regions share only %d columns — marked the other squares in those columns." % [k, k]
+						2: reason = "%d rows fit inside %d regions — marked the other squares in those regions." % [k, k]
+						3: reason = "%d columns fit inside %d regions — marked the other squares in those regions." % [k, k]
+						4: reason = "%d rows share only %d columns — marked the other squares in those columns." % [k, k]
+						_: reason = "%d columns share only %d rows — marked the other squares in those rows." % [k, k]
 					return SolveStep.new(reason, to_exclude, CELL_EXCLUDED, RANK_LOCKED)
 			var c := sub & -sub
 			var r := sub + c
@@ -769,8 +777,11 @@ static func _search_aic_bfs(
 					for z_v in see_adj[s]:
 						to_exclude.append(cand_list[int(z_v)])
 					if not to_exclude.is_empty():
+						var start_cell := cand_list[s]
 						return SolveStep.new(
-							"X-chain (%d links): Crown forced at %s" % [d, str(cand_list[s])],
+							"A forced chain requires a crown at Row %d, Col %d — marked its conflicting squares." % [
+								start_cell.y + 1, start_cell.x + 1,
+							],
 							to_exclude, CELL_EXCLUDED, RANK_CHAIN)
 				else:
 					var to_exclude: Array[Vector2i] = []
@@ -782,8 +793,11 @@ static func _search_aic_bfs(
 						if _cell_sees(cand_list[zi], u_cell, size, regions):
 							to_exclude.append(cand_list[zi])
 					if not to_exclude.is_empty():
+						var start_cell := cand_list[s]
 						return SolveStep.new(
-							"X-chain (%d links): Crown in %s or %s" % [d, str(cand_list[s]), str(u_cell)],
+							"A forced chain places a crown at Row %d, Col %d or Row %d, Col %d — marked squares seen by both." % [
+								start_cell.y + 1, start_cell.x + 1, u_cell.y + 1, u_cell.x + 1,
+							],
 							to_exclude, CELL_EXCLUDED, RANK_CHAIN)
 
 			if d >= MAX_CHAIN_LINKS:

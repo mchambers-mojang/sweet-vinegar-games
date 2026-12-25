@@ -7,6 +7,7 @@ var puzzle: AkariPuzzle
 var cells := PackedByteArray()
 var history := UndoStack.new()
 var hints_used := 0
+var last_hint_reason := ""
 
 ## Per tile: bulbs lighting it, or bulbs touching a numbered wall.
 var counts := PackedByteArray()
@@ -108,18 +109,45 @@ func redo() -> int:
 func use_hint() -> int:
 	if is_completed:
 		return -1
-	var solution := puzzle.solve()
-	if solution.is_empty():
+	var steps := puzzle.solve_steps()
+	if steps.is_empty():
 		return -1
+	var solution := PackedInt32Array()
+	for step in steps:
+		solution.append(int(step["cell"]))
+	var n := puzzle.size
 	for i in cells.size():
 		if cells[i] == BULB and not solution.has(i):
 			hints_used += 1
+			last_hint_reason = "Removed a conflicting bulb at R%d C%d that cannot be in the solution." % [
+				i / n + 1, i % n + 1,
+			]
 			return _change(i, EMPTY)
-	for i in solution:
-		if cells[i] != BULB:
+	for step in steps:
+		var cell := int(step["cell"])
+		if cells[cell] != BULB:
 			hints_used += 1
-			return _change(i, BULB)
+			last_hint_reason = _format_hint_reason(step)
+			return _change(cell, BULB)
 	return -1
+
+
+func _format_hint_reason(step: Dictionary) -> String:
+	var n := puzzle.size
+	var cell := int(step["cell"])
+	var source := int(step["source"])
+	var clue := int(step["clue"])
+	var cr := cell / n + 1
+	var cc := cell % n + 1
+	var sr := source / n + 1
+	var sc := source % n + 1
+	if clue >= 0:
+		return "Wall %d at R%d C%d needs bulbs on all remaining open sides." % [clue, sr, sc]
+	if clue == AkariPuzzle.OPEN:
+		if source == cell:
+			return "Only R%d C%d can light itself." % [cr, cc]
+		return "Only R%d C%d can light the unlit square at R%d C%d." % [cr, cc, sr, sc]
+	return "Placed a required bulb at R%d C%d." % [cr, cc]
 
 
 func board_state() -> Dictionary:

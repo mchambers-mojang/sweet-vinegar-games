@@ -135,3 +135,51 @@ func test_hint_repairs_bad_bulbs_then_replaces_a_wrong_mark_and_can_be_undone() 
 	logic.undo()
 	logic.toggle(wrong, true)
 	assert_false(logic.history.can_redo())
+
+
+func test_hint_explains_conflicting_bulb_wall_saturation_and_sole_light_source() -> void:
+	# 1. Conflicting bulb removal explanation
+	var puzzle := AkariGenerator.generate(5, 42)
+	var logic := AkariLogic.new(puzzle)
+	var steps := puzzle.solve_steps()
+	var proof := puzzle.solve()
+	assert_eq(steps.size(), proof.size())
+	for idx in steps.size():
+		assert_eq(int(steps[idx]["cell"]), proof[idx])
+
+	var wrong := 0
+	while not logic.can_edit(wrong) or wrong in proof:
+		wrong += 1
+	logic.toggle(wrong)
+	assert_eq(logic.use_hint(), wrong)
+	assert_eq(logic.last_hint_reason,
+		"Removed a conflicting bulb at R%d C%d that cannot be in the solution." % [wrong / 5 + 1, wrong % 5 + 1])
+
+	# 2. Numbered wall saturation explanation (open corners ensure no isolated square fires first)
+	var wall_puzzle := AkariPuzzle.new(3, PackedInt32Array([
+		O, O, O,
+		O, 4, O,
+		O, O, O,
+	]))
+	var wall_logic := AkariLogic.new(wall_puzzle)
+	assert_eq(wall_logic.use_hint(), 1)
+	assert_eq(wall_logic.last_hint_reason, "Wall 4 at R2 C2 needs bulbs on all remaining open sides.")
+
+	# 3. Sole light source explanation (remote square + self-only square)
+	var light_puzzle := AkariPuzzle.new(3, PackedInt32Array([
+		O, O, W,
+		0, W, W,
+		W, W, W,
+	]))
+	var light_logic := AkariLogic.new(light_puzzle)
+	assert_eq(light_logic.use_hint(), 1)
+	assert_eq(light_logic.last_hint_reason, "Only R1 C2 can light the unlit square at R1 C1.")
+
+	var isolated_puzzle := AkariPuzzle.new(3, PackedInt32Array([
+		W, O, W,
+		O, 4, O,
+		W, O, W,
+	]))
+	var isolated_logic := AkariLogic.new(isolated_puzzle)
+	assert_eq(isolated_logic.use_hint(), 1)
+	assert_eq(isolated_logic.last_hint_reason, "Only R1 C2 can light itself.")

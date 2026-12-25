@@ -778,23 +778,24 @@ func test_domino_weave_shortcuts_and_rotate_r() -> void:
 
 
 func test_aquarium_eclipse_grid_and_number_path_shortcuts() -> void:
-	# Aquarium: hidden HintButton cleanly no-ops on H; Undo/Redo/Pause work
+	# Aquarium: H triggers a hint; Undo/Redo/Pause work and H is ignored while paused
 	var aq := _mount_scene("aquarium")
 	aq.start_new_game(5, 42)
 	await wait_process_frames(2)
 	var aq_vp := aq.get_viewport()
-	assert_false(aq.get_node("%HintButton").visible)
-	aq._unhandled_key_input(_key(KEY_H))
-	assert_false(aq_vp.is_input_handled())
-	aq._on_cell_tapped(0)
+	assert_true(aq.get_node("%HintButton").visible)
+	_push_key(aq_vp, KEY_H)
+	assert_eq(aq.logic.hints_used, 1)
 	assert_true(aq.logic.history.can_undo())
-	var levels_after_tap: Array = aq.logic.levels.duplicate()
+	var levels_after_hint: Array = aq.logic.levels.duplicate()
 	_push_key(aq_vp, KEY_Z, true)
 	assert_false(aq.logic.history.can_undo())
 	_push_key(aq_vp, KEY_Y, true)
-	assert_eq(aq.logic.levels, levels_after_tap)
+	assert_eq(aq.logic.levels, levels_after_hint)
 	_push_key(aq_vp, KEY_P)
 	assert_true(aq.is_paused)
+	_push_key(aq_vp, KEY_H)
+	assert_eq(aq.logic.hints_used, 1)
 	_push_key(aq_vp, KEY_ESCAPE)
 	assert_false(aq.is_paused)
 

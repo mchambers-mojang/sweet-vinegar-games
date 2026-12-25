@@ -420,3 +420,115 @@ func test_non_killer_serialize_omits_killer_fields() -> void:
 	var saved: Dictionary = logic.serialize()
 	assert_false(saved.get("is_killer", false), "non-killer saves should not include is_killer=true")
 	assert_false(saved.has("killer_cages"), "non-killer saves should not have killer_cages key")
+
+
+# ---------------------------------------------------------------------------
+# Explainable hints
+# ---------------------------------------------------------------------------
+
+func test_hint_explains_wrong_digit_replacement() -> void:
+	# Cell 2 (Row 1, Col 3) has solution 4; put wrong digit 9 first.
+	logic.current_grid[2] = 9
+	var result := logic.use_hint(2)
+	assert_true(result.success)
+	assert_eq(result.reason, "Replaced incorrect 9 at Row 1, Col 3 with 4.")
+
+
+func test_hint_explains_standard_naked_single() -> void:
+	# Fill all cells in Row 0 except index 2 (solution 4).
+	for c in 9:
+		if c != 2:
+			logic.current_grid[c] = logic.solution[c]
+	var result := logic.use_hint(2)
+	assert_true(result.success)
+	assert_eq(result.reason, "4 is the only legal digit for Row 1, Col 3.")
+
+
+func test_hint_explains_hidden_single_in_box() -> void:
+	# In TEST_PUZZLE, Box 1 (rows 0..2, cols 0..2) has empty cells at 2(4), 10(7), 11(2), 18(1).
+	# Row 1 already has 1 at (1,3), Row 0 has no 1 yet — place 1 at (0,7) so 1 cannot go in row 0
+	# of Box 1 (index 2). Now in Box 1, 1 can only go in index 18 (Row 3, Col 1), while index 18
+	# still has multiple legal candidates (1 and 2).
+	logic.current_grid[7] = 1
+	var result := logic.use_hint(18)
+	assert_true(result.success)
+	assert_eq(result.reason, "1 can only go in Row 3, Col 1 within Box 1.")
+
+
+func test_hint_explains_variant_constraint_naked_single() -> void:
+	# Leave Row 0 missing index 6 (9) and index 7 (1); Box 3 and Col 7 lack both 1 and 9,
+	# so standard candidates at index 7 (Row 1, Col 8) are {1, 9}. Place 9 at knight-peer
+	# index 14 (Row 2, Col 6) so Anti-Knight eliminates 9 and forces 1.
+	for c in 9:
+		if c != 6 and c != 7:
+			logic.current_grid[c] = logic.solution[c]
+	logic.current_grid[13] = 0
+	logic.current_grid[14] = 9
+	logic.constraints = [AntiKnightConstraint.new()]
+	var result := logic.use_hint(7)
+	assert_true(result.success)
+	assert_eq(result.reason, "1 is the only legal digit for Row 1, Col 8 under Anti-Knight rules.")
+
+
+func test_hint_explains_killer_cage_sum_forcing_last_cell() -> void:
+	# Leave index 6 (solution 9) and index 7 (solution 1) empty in Row 0 so standard candidates
+	# at index 6 are {1, 9}. Put a Killer cage on [6, 8] with sum 9+2 = 11 (index 8 holds 2).
+	for c in 9:
+		if c != 6 and c != 7:
+			logic.current_grid[c] = logic.solution[c]
+	logic.is_killer = true
+	logic.killer_cages = [{"cells": [6, 8], "sum": 11}]
+	var result := logic.use_hint(6)
+	assert_true(result.success)
+	assert_eq(result.reason, "Killer cage sum (11) forces 9 at Row 1, Col 7.")
+
+
+func test_use_hint_auto_prefers_deducible_single_when_unselected() -> void:
+	# Fill almost the whole board except index 2 (naked single in row 0) and a 2-cell pair
+	# (indices 50 and 51) that each have 2 candidates — wait: just fill all except index 2,
+	# plus clear two cells in different rows/boxes that share 2 candidates: better yet,
+	# on TEST_PUZZLE itself, index 13 is given; fill Row 0 except index 2 so index 2 is a naked single,
+	# and verify use_hint_auto(-1) picks a naked single with a non-fallback reason!
+	for c in 9:
+		if c != 2:
+			logic.current_grid[c] = logic.solution[c]
+	var result := logic.use_hint_auto(-1)
+	assert_true(result.success)
+	assert_false(result.reason.contains("unique solution"),
+		"use_hint_auto should prefer a deducible single over an arbitrary cell: got '%s'" % result.reason)
+
+
+func test_sudoku_screen_displays_hint_reason_and_preserves_across_palette_switch() -> void:
+	var screen := (load(Scenes.SUDOKU_GAME) as PackedScene).instantiate()
+	add_child_autofree(screen)
+	screen._suppress_auto_resume = true
+	screen.logic = SudokuLogic.new(false, true)
+	screen.logic._setup_from_arrays(0, TEST_PUZZLE, TEST_SOLUTION)
+	for c in 9:
+		if c != 2:
+			screen.logic.current_grid[c] = screen.logic.solution[c]
+	screen.board.configure_for_spec(screen.logic.spec)
+	screen._load_board_from_logic()
+	screen.board.select_cell(2)
+	screen.interaction.set_selected_index(2)
+
+	screen._on_hint_pressed()
+	var status := screen.get_node("%Status") as Label
+	assert_eq(status.text, "4 is the only legal digit for Row 1, Col 3.")
+
+	var palette := AppTheme.palette
+	var original_mode := palette.get_mode()
+	var original_index := palette.active_custom_palette_index
+	var secondary := Color(0.3, 1.2, 0.9)
+	var idx := palette.add_custom_palette("Sudoku hint test", Color("121024"), Color(1.1, 0.9, 0.2), secondary, Color.RED)
+	palette.active_custom_palette_index = idx
+	AppTheme.set_theme_mode("custom")
+	assert_eq(status.text, "4 is the only legal digit for Row 1, Col 3.")
+	assert_eq(status.get_theme_color("font_color"), secondary.clamp())
+	palette.remove_custom_palette(idx)
+	palette.active_custom_palette_index = original_index
+	AppTheme.set_theme_mode(original_mode)
+
+	# Selecting another cell clears the hint explanation.
+	screen._on_cell_selected(0)
+	assert_ne(status.text, "4 is the only legal digit for Row 1, Col 3.")
