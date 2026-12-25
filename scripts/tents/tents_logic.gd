@@ -10,6 +10,7 @@ var cells: PackedByteArray = PackedByteArray()
 var history: UndoStack = UndoStack.new()
 var hints_used: int = 0
 var is_completed: bool = false
+var auto_grass: bool = false
 
 # Live derived metrics & conflicts (recomputed on every edit).
 var tent_count: int = 0
@@ -95,6 +96,7 @@ func apply_stroke(edits: Array) -> Array[Dictionary]:
 		return []
 	var applied: Array[Dictionary] = []
 	var seen: Dictionary = {}
+	var placed_tent := false
 	for edit_var in edits:
 		if not edit_var is Dictionary:
 			continue
@@ -110,12 +112,61 @@ func apply_stroke(edits: Array) -> Array[Dictionary]:
 			continue
 		seen[idx] = true
 		cells[idx] = to_val
+		if to_val == TENT:
+			placed_tent = true
 		applied.append({"index": idx, "from": from_val, "to": to_val})
 	if applied.is_empty():
 		return []
+	if auto_grass and placed_tent:
+		for g_idx in _collect_auto_grass_cells():
+			cells[g_idx] = GRASS
+			applied.append({"index": g_idx, "from": EMPTY, "to": GRASS})
 	history.push({"changes": applied})
 	_recompute()
 	return applied
+
+
+## Auto-mark Grass on 0-clue rows/columns, cells adjacent to placed tents,
+## and remaining empty cells of satisfied rows/columns when auto_grass is enabled.
+func apply_auto_grass(record_undo: bool = true) -> Array[Dictionary]:
+	if is_completed or not auto_grass:
+		return []
+	var targets := _collect_auto_grass_cells()
+	if targets.is_empty():
+		return []
+	var applied: Array[Dictionary] = []
+	for idx in targets:
+		cells[idx] = GRASS
+		applied.append({"index": idx, "from": EMPTY, "to": GRASS})
+	if record_undo:
+		history.push({"changes": applied})
+	_recompute()
+	return applied
+
+
+func _collect_auto_grass_cells() -> PackedInt32Array:
+	var n := puzzle.size
+	var count := n * n
+	var cur_rows := PackedInt32Array()
+	var cur_cols := PackedInt32Array()
+	cur_rows.resize(n)
+	cur_cols.resize(n)
+	for i in count:
+		if cells[i] == TENT:
+			cur_rows[i / n] += 1
+			cur_cols[i % n] += 1
+
+	var targets := PackedInt32Array()
+	for i in count:
+		if not can_edit(i) or cells[i] != EMPTY:
+			continue
+		var r := i / n
+		var c := i % n
+		var zero_line := puzzle.row_clues[r] == 0 or puzzle.col_clues[c] == 0
+		var satisfied_line := cur_rows[r] == puzzle.row_clues[r] or cur_cols[c] == puzzle.col_clues[c]
+		if zero_line or satisfied_line or _touches_placed_tent(i):
+			targets.append(i)
+	return targets
 
 
 func apply_replay_changes(changes: Array) -> Array[int]:
@@ -211,7 +262,7 @@ func use_hint() -> Dictionary:
 			return {}
 		hints_used += 1
 		last_hint_message = wrong_reason
-		return {"index": wrong_idx, "from": from_v, "to": EMPTY, "message": wrong_reason}
+		return {"index": wrong_idx, "from": from_v, "to": EMPTY, "message": wrong_reason, "changes": applied}
 
 	# 2. Place a forced tent with a clear rule explanation.
 	var best_idx := -1
@@ -246,7 +297,7 @@ func use_hint() -> Dictionary:
 		return {}
 	hints_used += 1
 	last_hint_message = best_reason
-	return {"index": best_idx, "from": prev_v, "to": TENT, "message": best_reason}
+	return {"index": best_idx, "from": prev_v, "to": TENT, "message": best_reason, "changes": applied_tent}
 
 
 func _is_sole_tree_spot(cell: int) -> bool:

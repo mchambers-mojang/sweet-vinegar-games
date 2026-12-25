@@ -108,9 +108,13 @@ static func is_purely_solvable(puzzle: MinesweeperPuzzle) -> bool:
 
 ## Finds the clearest next logical step on the player's current board.
 ## Checks wrong flags first, then opening cell, then Rules 1 -> 2 -> 3.
-static func find_hint(puzzle: MinesweeperPuzzle, cells: PackedByteArray) -> Dictionary:
+## When allow_flags is false (No-Flag Mode), simulates virtual mine deductions
+## so hints always reveal a logically proven safe square instead of placing a flag.
+static func find_hint(puzzle: MinesweeperPuzzle, cells: PackedByteArray, allow_flags: bool = true) -> Dictionary:
 	if puzzle == null or cells.size() != puzzle.cell_count():
 		return {"found": false}
+	if not allow_flags:
+		return _find_no_flag_hint(puzzle, cells)
 	var total := puzzle.cell_count()
 
 	# 0. Fix wrong flags first (preferring one that directly over-flags a revealed clue).
@@ -292,6 +296,130 @@ static func find_hint(puzzle: MinesweeperPuzzle, cells: PackedByteArray) -> Dict
 		}
 
 	# Defensive fallback (never reached on generator-certified boards).
+	for i in total:
+		if cells[i] == HIDDEN and puzzle.mines[i] == 0:
+			return {
+				"found": true,
+				"action": "reveal",
+				"index": i,
+				"rule": "fallback",
+				"clues": PackedInt32Array(),
+				"message": "Hint: Revealed a safe square.",
+			}
+	return {"found": false}
+
+
+static func _find_no_flag_hint(puzzle: MinesweeperPuzzle, cells: PackedByteArray) -> Dictionary:
+	var total := puzzle.cell_count()
+	var revealed_count := 0
+	var sim := cells.duplicate()
+	var sim_flagged := 0
+	for i in total:
+		if sim[i] == REVEALED:
+			revealed_count += 1
+		elif sim[i] == FLAGGED:
+			sim_flagged += 1
+
+	if revealed_count == 0:
+		return {
+			"found": true,
+			"action": "reveal",
+			"index": puzzle.start_index,
+			"rule": "opening",
+			"clues": PackedInt32Array(),
+			"message": "Hint: Opened the marked safe starting square (✦).",
+		}
+
+	var safety_guard := 0
+	while safety_guard < total:
+		safety_guard += 1
+		var progressed := false
+
+		for i in total:
+			if sim[i] != REVEALED or puzzle.counts[i] == 0:
+				continue
+			var f_count := 0
+			var unknowns := PackedInt32Array()
+			for nb in puzzle.neighbors[i]:
+				if sim[nb] == FLAGGED:
+					f_count += 1
+				elif sim[nb] == HIDDEN:
+					unknowns.append(nb)
+			if unknowns.is_empty():
+				continue
+			var rem := puzzle.counts[i] - f_count
+			if rem == 0:
+				for u in unknowns:
+					if cells[u] == HIDDEN and puzzle.mines[u] == 0:
+						return {
+							"found": true,
+							"action": "reveal",
+							"index": u,
+							"rule": "single_safe",
+							"clues": PackedInt32Array([i]),
+							"message": "Hint: Clue %d's mines are accounted for — revealed safe square." % puzzle.counts[i],
+						}
+			elif rem == unknowns.size():
+				for u in unknowns:
+					if sim[u] == HIDDEN:
+						sim[u] = FLAGGED
+						sim_flagged += 1
+						progressed = true
+		if progressed:
+			continue
+
+		var constraints := _build_constraints(puzzle, sim)
+		var r2 := _find_overlap_deduction(puzzle, constraints)
+		if not r2.is_empty():
+			for u in r2["safe"]:
+				if cells[u] == HIDDEN and puzzle.mines[u] == 0:
+					return {
+						"found": true,
+						"action": "reveal",
+						"index": u,
+						"rule": "subset_safe",
+						"clues": PackedInt32Array([r2["clue_a"], r2["clue_b"]]),
+						"message": "Hint: Comparing clues %d and %d proves this square is safe." % [
+							puzzle.counts[r2["clue_a"]], puzzle.counts[r2["clue_b"]]
+						],
+					}
+			for u in r2["mines"]:
+				if sim[u] == HIDDEN:
+					sim[u] = FLAGGED
+					sim_flagged += 1
+					progressed = true
+		if progressed:
+			continue
+
+		var r3 := _find_global_deduction(puzzle, sim, constraints, sim_flagged)
+		if not r3.is_empty():
+			for u in r3["safe"]:
+				if cells[u] == HIDDEN and puzzle.mines[u] == 0:
+					return {
+						"found": true,
+						"action": "reveal",
+						"index": u,
+						"rule": "global_safe",
+						"clues": r3["clues"],
+						"message": "Hint: Remaining mine count proves this square is safe — revealed.",
+					}
+			for u in r3["mines"]:
+				if sim[u] == HIDDEN:
+					sim[u] = FLAGGED
+					sim_flagged += 1
+					progressed = true
+		if not progressed:
+			break
+
+	if cells[puzzle.start_index] == HIDDEN:
+		return {
+			"found": true,
+			"action": "reveal",
+			"index": puzzle.start_index,
+			"rule": "opening",
+			"clues": PackedInt32Array(),
+			"message": "Hint: Opened the marked safe starting square (✦).",
+		}
 	for i in total:
 		if cells[i] == HIDDEN and puzzle.mines[i] == 0:
 			return {

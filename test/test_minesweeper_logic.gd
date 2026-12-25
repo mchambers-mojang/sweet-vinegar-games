@@ -169,3 +169,80 @@ func test_hints_can_solve_entire_generated_board() -> void:
 		assert_false(logic.is_failed, "Hint must never hit a mine")
 		steps += 1
 	assert_true(logic.is_completed, "Repeated logical hints must clear the board completely")
+
+
+func test_auto_flag_numbers_flags_saturated_neighbors_atomically_and_undoes_cleanly() -> void:
+	# 6x6 board with 2 mines at (0,0)=0 and (0,1)=6, plus extra distant mine at (5,5)=35.
+	var mines := PackedByteArray()
+	mines.resize(36)
+	mines[0] = 1
+	mines[6] = 1
+	mines[35] = 1
+	var puzzle := MinesweeperPuzzle.new(6, mines, 18)
+
+	# Clue at (1,0)=1 has count 2; reveal safe neighbors (2,0)=2, (1,1)=7, (2,1)=8 so only 0 and 6 remain hidden.
+	var logic_off := MinesweeperLogic.new(puzzle)
+	assert_false(logic_off.auto_flag_numbers)
+	assert_false(logic_off.no_flag_mode)
+	for idx in [1, 2, 7, 8]:
+		logic_off.cells[idx] = MinesweeperLogic.REVEALED
+	logic_off._refresh()
+	var off_res := logic_off.reveal(1)
+	assert_false(off_res["changed"], "Auto-flag must stay off by default")
+	assert_eq(off_res["action"], "chord_incomplete")
+	assert_eq(logic_off.cells[0], MinesweeperLogic.HIDDEN)
+	assert_eq(logic_off.cells[6], MinesweeperLogic.HIDDEN)
+
+	# Enable auto_flag_numbers: tapping clue 2 at index 1 flags BOTH 0 and 6 in one undoable move!
+	var logic := MinesweeperLogic.new(puzzle)
+	logic.auto_flag_numbers = true
+	for idx in [1, 2, 7, 8]:
+		logic.cells[idx] = MinesweeperLogic.REVEALED
+	logic._refresh()
+	var res := logic.reveal(1)
+	assert_true(res["changed"])
+	assert_eq(res["action"], "auto_flag")
+	assert_eq(logic.cells[0], MinesweeperLogic.FLAGGED)
+	assert_eq(logic.cells[6], MinesweeperLogic.FLAGGED)
+	assert_eq(logic.history.undo_size(), 1, "Auto-flagging multiple neighbors must be one undo move")
+
+	# Single Undo clears BOTH flags cleanly; single Redo restores both!
+	var u := logic.undo()
+	assert_true(u["changed"])
+	assert_eq(logic.cells[0], MinesweeperLogic.HIDDEN)
+	assert_eq(logic.cells[6], MinesweeperLogic.HIDDEN)
+	var r := logic.redo()
+	assert_true(r["changed"])
+	assert_eq(logic.cells[0], MinesweeperLogic.FLAGGED)
+	assert_eq(logic.cells[6], MinesweeperLogic.FLAGGED)
+
+	# Unsaturated number (hidden count > remaining) must NOT auto-flag.
+	var l2 := MinesweeperLogic.new(puzzle)
+	l2.auto_flag_numbers = true
+	l2.cells[1] = MinesweeperLogic.REVEALED  # 5 hidden neighbors vs 2 mines -> unsaturated
+	l2._refresh()
+	var unsat := l2.reveal(1)
+	assert_false(unsat["changed"])
+	assert_eq(unsat["action"], "chord_incomplete")
+
+
+func test_no_flag_mode_disables_flagging_suppresses_auto_flag_and_hints_reveal_safely() -> void:
+	var puzzle := MinesweeperGenerator.generate(6, 42)
+	var logic := MinesweeperLogic.new(puzzle)
+	logic.no_flag_mode = true
+	logic.auto_flag_numbers = true
+
+	var target := 0 if puzzle.start_index != 0 else 1
+	var flag_res := logic.toggle_flag(target)
+	assert_false(flag_res["changed"], "toggle_flag must be disabled in no_flag_mode")
+	assert_eq(logic.cells[target], MinesweeperLogic.HIDDEN)
+
+	# Hints in no_flag_mode must reveal safe cells without ever placing a flag.
+	var steps := 0
+	while not logic.is_completed and steps < 80:
+		var h := logic.use_hint()
+		assert_true(h["changed"], "No-Flag hint must still deduce a safe square")
+		assert_eq(logic.flag_count, 0, "No-Flag hint must never place a flag")
+		assert_false(logic.is_failed, "No-Flag hint must never hit a mine")
+		steps += 1
+	assert_true(logic.is_completed)

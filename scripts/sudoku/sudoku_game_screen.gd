@@ -38,6 +38,7 @@ const RULE_SET_MINI := SudokuVariants.MINI
 var is_killer: bool = false
 ## Pre-generated Killer or mixed-rule puzzle consumed by _setup_game().
 var _pending_puzzle: Dictionary = {}
+var _pending_seed: int = -1
 var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 ## Cage constraint checker (nil for standard/AK/AKing Sudoku).
 var _killer_constraint: KillerConstraint = null
@@ -50,6 +51,7 @@ const CHEAT_INTERVAL := 0.5
 # Node references
 @onready var board: SudokuBoard = %Board
 @onready var notes_button: Button = %NotesButton
+@onready var fill_notes_button: Button = %FillNotesButton
 @onready var hint_button: Button = %HintButton
 @onready var undo_button: Button = %UndoButton
 @onready var redo_button: Button = %RedoButton
@@ -138,6 +140,7 @@ func _apply_game_theme() -> void:
 	%VariantLabel.add_theme_constant_override("outline_size", 3)
 	%VariantLabel.add_theme_color_override("font_outline_color", AppTheme.custom_color("background", Color("160d34aa")))
 	_style_toggle(notes_button)
+	_style_fill_notes_button()
 	for btn in _number_buttons:
 		_style_number(btn)
 	_setup_color_buttons()
@@ -146,9 +149,31 @@ func _apply_game_theme() -> void:
 		_style_mistakes()
 
 
+func _style_fill_notes_button() -> void:
+	if fill_notes_button == null:
+		return
+	var neon := AppTheme.is_neon
+	var ink := AppTheme.get_color("button_text") if neon else MenuStyle.ink()
+	var fill := AppTheme.get_color("button_bg").lerp(ink.clamp(), 0.1) if neon else Color(ink, 0.07)
+	var border := Color(ink.clamp(), 0.73 if neon else 0.29)
+	fill_notes_button.expand_icon = true
+	fill_notes_button.add_theme_constant_override("icon_max_width", 16)
+	fill_notes_button.add_theme_constant_override("h_separation", 6)
+	fill_notes_button.add_theme_font_override("font", MenuStyle.bold())
+	fill_notes_button.add_theme_font_size_override("font_size", 13)
+	MenuStyle.button(fill_notes_button, ink, fill, border, 11)
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		var box := fill_notes_button.get_theme_stylebox(state) as StyleBoxFlat
+		if box != null:
+			box.content_margin_left = 10
+			box.content_margin_right = 10
+
+
 func _on_game_screen_ready() -> void:
 	board.cell_selected.connect(_on_cell_selected)
+	GameRulesRegistry.rule_changed.connect(_on_rule_changed)
 	notes_button.pressed.connect(_on_notes_pressed)
+	fill_notes_button.pressed.connect(_on_fill_notes_pressed)
 	hint_button.pressed.connect(_on_hint_pressed)
 	undo_button.pressed.connect(_on_undo_pressed)
 	redo_button.pressed.connect(_on_redo_pressed)
@@ -159,17 +184,40 @@ func _on_game_screen_ready() -> void:
 	_update_button_states()
 
 
-func start_new_game(diff: int) -> void:
-	difficulty = diff
+func start_new_game(diff: int, forced_seed: int = -1) -> void:
+	difficulty = 0 if rule_set == RULE_SET_MINI else diff
 	is_killer = rule_set == RULE_SET_KILLER
 	_can_continue_after_failure = false
 	is_paused = false
+	_pending_puzzle = {}
+	_pending_seed = -1
 	interaction.reset()
+	_async_gen.cancel()
+
+	var use_cache := forced_seed < 0 and (constraints.is_empty() or rule_set != RULE_SET_STANDARD)
+	if use_cache:
+		var cached := PuzzlePrefetchCache.take(SudokuVariants.prefetch_key(difficulty, rule_set))
+		if not cached.is_empty() and cached.get("result") is Dictionary:
+			var data := cached["result"] as Dictionary
+			var expected_cells := SudokuGridSpec.MINI_6X6.cell_count if rule_set == RULE_SET_MINI else SudokuGridSpec.STANDARD_9X9.cell_count
+			if (data.get("puzzle", []) as Array).size() == expected_cells:
+				_suppress_auto_resume = true
+				settings_button.disabled = false
+				pause_button.disabled = false
+				_pending_puzzle = data
+				_pending_seed = int(cached["seed"])
+				begin_session({}, _pending_seed)
+				return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+
 	if is_killer or rule_set >= SudokuVariants.X:
 		_suppress_auto_resume = true
-		_start_generation()
+		_start_generation(forced_seed)
 	else:
-		begin_session()
+		if forced_seed >= 0:
+			_pending_seed = forced_seed
+		begin_session({}, forced_seed if forced_seed >= 0 else 0)
 
 
 func launch(params: LaunchParams) -> void:
@@ -182,11 +230,15 @@ func resume_game(data: Dictionary) -> void:
 	is_killer = data.get("is_killer", false)
 	_can_continue_after_failure = data.get("can_continue_after_failure", false)
 	is_paused = false
+	_pending_puzzle = {}
+	_pending_seed = -1
 	interaction.reset()
 	begin_session(data)
 
 func _exit_tree() -> void:
 	_async_gen.cancel()
+	if is_instance_valid(GameRulesRegistry) and GameRulesRegistry.rule_changed.is_connected(_on_rule_changed):
+		GameRulesRegistry.rule_changed.disconnect(_on_rule_changed)
 	super._exit_tree()
 
 
@@ -194,36 +246,19 @@ func _exit_tree() -> void:
 # Killer and mixed-rule generation (background thread)
 # ---------------------------------------------------------------------------
 
-func _start_generation() -> void:
+func _start_generation(forced_seed: int = -1) -> void:
 	_async_gen.show_overlay(self, "Generating Killer puzzle" if is_killer else "Generating puzzle")
 	settings_button.disabled = true
 	pause_button.disabled = true
 	var diff := difficulty
 	var rules := rule_set
-	var gen_seed := _create_session_seed()
+	var gen_seed := forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	_async_gen.start(
 		func(is_cancelled: Callable) -> Dictionary:
-			if rules == RULE_SET_KILLER:
-				return _generate_killer_puzzle(diff, gen_seed, is_cancelled)
-			return SudokuVariantGenerator.new().generate_variant(diff, gen_seed, rules, is_cancelled),
+			return SudokuVariants.generate_for_mode(diff, rules, gen_seed, is_cancelled),
 		func(result: Variant) -> void:
 			_on_generation_complete(result if result is Dictionary else {}, gen_seed)
 	)
-
-
-## Runs in a background thread: generate a complete Killer Sudoku puzzle with cages.
-## Uses KillerSudokuGenerator which prefers zero-given puzzles and falls back to
-## minimal givens when cage constraints alone cannot ensure uniqueness.
-func _generate_killer_puzzle(diff: int, gen_seed: int, is_cancelled: Callable) -> Dictionary:
-	var gen := KillerSudokuGenerator.new()
-	var result: Dictionary = gen.generate(diff, gen_seed, is_cancelled)
-	return {
-		"puzzle":      result.get("puzzle", []),
-		"solution":    result.get("solution", []),
-		"cages":       result.get("cages", []),
-		"difficulty":  result.get("difficulty", diff),
-		"random_seed": gen_seed,
-	}
 
 
 func _on_generation_complete(result: Dictionary, gen_seed: int) -> void:
@@ -236,12 +271,14 @@ func _on_generation_complete(result: Dictionary, gen_seed: int) -> void:
 		# Treat as a standard generation failure: discard state and navigate back to menu.
 		push_warning("Sudoku generation failed for rule set %d" % rule_set)
 		_pending_puzzle = {}
+		_pending_seed = -1
 		_suppress_auto_resume = true
 		AsyncPuzzleGenerator.run_after_transition(_abort_generation_failure)
 		return
 	settings_button.disabled = false
 	pause_button.disabled = false
 	_pending_puzzle = result
+	_pending_seed = gen_seed
 	begin_session({}, gen_seed)
 
 
@@ -284,9 +321,12 @@ func _get_settings_snapshot() -> Dictionary:
 
 
 func _setup_game(saved_data: Dictionary) -> void:
+	if saved_data.is_empty() and _pending_seed >= 0:
+		random_seed = _pending_seed
+		_pending_seed = -1
 	var strict_mode: bool = GameRulesRegistry.get_rule("sudoku", "error_mode") == "strict"
-	var auto_remove: bool = GameRulesRegistry.get_rule("sudoku", "auto_remove_pencil_marks")
-	logic = SudokuLogic.new(strict_mode, auto_remove)
+	var auto_prune: bool = bool(GameRulesRegistry.get_rule("sudoku", "auto_prune_notes", false))
+	logic = SudokuLogic.new(strict_mode, auto_prune)
 	_killer_constraint = null
 	_active_hint_reason = ""
 	interaction.reset()
@@ -325,6 +365,9 @@ func _setup_game(saved_data: Dictionary) -> void:
 		if saved_data.is_empty():
 			if rule_set >= SudokuVariants.X:
 				logic.init_from_variant_data(_pending_puzzle)
+				_pending_puzzle = {}
+			elif not _pending_puzzle.is_empty():
+				logic.init_from_generated_data(_pending_puzzle)
 				_pending_puzzle = {}
 			elif not logic.init_new_game(difficulty, random_seed):
 				# Generation failed (e.g. unsatisfiable constraints).
@@ -461,6 +504,20 @@ func _on_number_pressed(number: int) -> void:
 	_apply_interaction_result(res)
 
 
+func _on_rule_changed(game_id: String, key: String) -> void:
+	if game_id != _get_game_id() or logic == null:
+		return
+	if key == "auto_prune_notes":
+		logic.auto_remove_pencil_marks = bool(GameRulesRegistry.get_rule("sudoku", "auto_prune_notes", false))
+	elif key == "error_mode":
+		logic.strict_mode = GameRulesRegistry.get_rule("sudoku", "error_mode") == "strict"
+		_update_button_states()
+		_update_number_completion()
+		_refresh_constraint_errors()
+	elif key == "input_mode" or key == "highlight_row_col_box":
+		_sync_keypad()
+
+
 func _on_notes_pressed() -> void:
 	if _is_board_locked():
 		return
@@ -469,6 +526,26 @@ func _on_notes_pressed() -> void:
 	_sound.play_select()
 	_sync_notes_button_ui()
 	_update_button_states()
+
+
+func _on_fill_notes_pressed() -> void:
+	if _is_board_locked() or not notes_mode:
+		return
+	_clear_hint_reason()
+	interaction.clear_multi_selection()
+	var res := logic.fill_notes()
+	if not res.success:
+		_sound.play_select()
+		return
+	start_timer()
+	_sound.play_pencil()
+	_haptic.vibrate_light()
+	_recorder.record_input(elapsed_time, "fill_notes", {"count": res.updated_cells.size()})
+	for idx: int in res.updated_cells:
+		board.cells[idx].set_pencil_marks(logic.pencil_marks[idx])
+	_update_button_states()
+	_sync_board_interaction_state()
+	_save_current_state()
 
 
 func _on_hint_pressed() -> void:
@@ -623,8 +700,23 @@ func _handle_win() -> void:
 		_log_game_over_analytics(false)
 		clear_save()
 	_play_win_celebration()
+	_warm_next_puzzle()
 	if previous_best < 0.0 or elapsed_time < previous_best:
 		_show_new_best_indicator()
+
+
+func _warm_next_puzzle() -> void:
+	if rule_set == RULE_SET_STANDARD and not constraints.is_empty():
+		return
+	var diff := 0 if rule_set == RULE_SET_MINI else difficulty
+	var rules := rule_set
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		SudokuVariants.prefetch_key(diff, rules),
+		next_seed,
+		func(is_cancelled: Callable) -> Dictionary:
+			return SudokuVariants.generate_for_mode(diff, rules, next_seed, is_cancelled)
+	)
 
 
 func _play_win_celebration() -> void:
@@ -662,6 +754,8 @@ func _sync_move_display(result: SudokuLogic.UndoRedoResult) -> void:
 	for peer in result.updated_peers:
 		board.cells[peer].set_pencil_marks(logic.pencil_marks[peer])
 	var cell_index := result.cell_index
+	if cell_index < 0 or cell_index >= board.cells.size():
+		return
 	var cell := board.cells[cell_index]
 	cell.value = logic.current_grid[cell_index]
 	cell.is_error = false
@@ -822,8 +916,11 @@ func _clear_hint_reason() -> void:
 
 func _sync_notes_button_ui() -> void:
 	notes_button.set_pressed_no_signal(notes_mode)
-	color_container.visible = notes_mode and not is_paused
-	%Status.visible = not color_container.visible or not _active_hint_reason.is_empty()
+	var show_notes_bar := notes_mode and not is_paused
+	%NotesRow.visible = show_notes_bar
+	color_container.visible = show_notes_bar
+	fill_notes_button.visible = show_notes_bar
+	%Status.visible = not show_notes_bar or not _active_hint_reason.is_empty()
 	_sync_keypad()
 
 
@@ -957,6 +1054,7 @@ func _update_button_states() -> void:
 	erase_button.visible = GameRulesRegistry.get_rule("sudoku", "error_mode") != "strict"
 	erase_button.disabled = board_locked
 	notes_button.disabled = board_locked
+	fill_notes_button.disabled = board_locked or not notes_mode
 	hint_button.disabled = board_locked or logic.hints_used >= 1
 
 

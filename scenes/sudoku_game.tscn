@@ -35,12 +35,29 @@ script = ExtResource("3")
 [node name="Tools" parent="MarginContainer/Layout/Deck" index=1]
 visible = false
 
-[node name="ColorContainer" type="HBoxContainer" parent="MarginContainer/Layout/Deck" index=1]
+[node name="NotesRow" type="HBoxContainer" parent="MarginContainer/Layout/Deck" index=1]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 custom_minimum_size = Vector2(0, 44)
-theme_override_constants/separation = 6
+theme_override_constants/separation = 8
+
+[node name="ColorContainer" type="HBoxContainer" parent="MarginContainer/Layout/Deck/NotesRow"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 44)
+theme_override_constants/separation = 4
+
+[node name="FillNotesButton" type="Button" parent="MarginContainer/Layout/Deck/NotesRow"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+custom_minimum_size = Vector2(0, 44)
+tooltip_text = "Fill legal candidate notes for all empty cells"
+text = "Fill Notes"
+icon = ExtResource("5")
 
 [node name="NumberContainer" type="HBoxContainer" parent="MarginContainer/Layout/Deck" index=2]
 unique_name_in_owner = true

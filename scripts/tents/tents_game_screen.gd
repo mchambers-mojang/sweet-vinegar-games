@@ -45,6 +45,7 @@ func _on_game_screen_ready() -> void:
 	board.cell_tapped.connect(_on_cell_tapped)
 	board.tent_toggled.connect(_on_tent_toggled)
 	board.grass_swiped.connect(_on_grass_swiped)
+	GameRulesRegistry.rule_changed.connect(_on_rule_changed)
 	%BackButton.pressed.connect(_on_back)
 	pause_button.pressed.connect(_on_pause)
 	play_button.pressed.connect(_on_tool_changed)
@@ -61,8 +62,18 @@ func launch(params: LaunchParams) -> void:
 
 func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
 	var n := grid_size if grid_size in TentsPuzzle.SIZES else 5
-	_generation_seed = forced_seed if forced_seed >= 0 else _create_session_seed()
+	if forced_seed < 0:
+		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), n))
+		if not cached.is_empty() and cached.get("result") is TentsPuzzle:
+			_generation_seed = int(cached["seed"])
+			_on_generated(cached["result"] as TentsPuzzle)
+			return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+
+	_generation_seed = forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	var puzzle_seed := _generation_seed
 	_generator.animate_label(self, status)
 	_generator.start(
@@ -102,11 +113,33 @@ func _serialize_state() -> Dictionary:
 func _setup_game(saved_data: Dictionary) -> void:
 	if saved_data.is_empty():
 		random_seed = _generation_seed
+	logic.auto_grass = bool(GameRulesRegistry.get_rule("tents", "auto_grass", false))
+	if logic.auto_grass and not logic.is_completed:
+		if saved_data.is_empty():
+			logic.apply_auto_grass(false)
+		else:
+			var resumed_grass := logic.apply_auto_grass(true)
+			if not resumed_grass.is_empty() and _recorder.is_recording(replay_id):
+				_recorder.record_input(elapsed_time, "stroke_applied", {"changes": _compact_changes(resumed_grass)})
 	var n := logic.puzzle.size
 	%Title.text = "Tents & Trees  ·  %d×%d" % [n, n]
 	board.active_tool = TentsBoard.TOOL_GRASS if grass_button.button_pressed else TentsBoard.TOOL_PLAY
 	board.setup(logic)
 	_refresh_controls()
+
+
+func _on_rule_changed(game_id: String, key: String) -> void:
+	if game_id != _get_game_id() or key != "auto_grass" or logic == null:
+		return
+	logic.auto_grass = bool(GameRulesRegistry.get_rule("tents", "auto_grass", false))
+	if logic.auto_grass and not logic.is_completed:
+		var applied := logic.apply_auto_grass(true)
+		if not applied.is_empty():
+			if _recorder.is_recording(replay_id):
+				_recorder.record_input(elapsed_time, "stroke_applied", {"changes": _compact_changes(applied)})
+			board.refresh()
+			_refresh_controls()
+			_save_current_state()
 
 
 func _get_initial_state() -> Dictionary:
@@ -181,8 +214,21 @@ func _on_hint() -> void:
 	var res := logic.use_hint()
 	if res.is_empty():
 		return
-	var applied: Array[Dictionary] = [{"index": int(res["index"]), "from": int(res["from"]), "to": int(res["to"])}]
+	var applied: Array[Dictionary] = []
+	var raw_changes: Variant = res.get("changes", [])
+	if raw_changes is Array and not (raw_changes as Array).is_empty():
+		for item in raw_changes:
+			applied.append(item as Dictionary)
+	else:
+		applied.append({"index": int(res["index"]), "from": int(res["from"]), "to": int(res["to"])})
 	_after_changes(applied, "hint_applied", str(res["message"]), int(res["index"]))
+
+
+func _compact_changes(applied: Array[Dictionary]) -> Array[Dictionary]:
+	var compact: Array[Dictionary] = []
+	for item in applied:
+		compact.append({"index": int(item["index"]), "to": int(item["to"])})
+	return compact
 
 
 func _after_changes(
@@ -192,13 +238,10 @@ func _after_changes(
 		highlight_index: int = -1) -> void:
 	if applied.is_empty():
 		return
-	var compact: Array[Dictionary] = []
-	for item in applied:
-		compact.append({"index": int(item["index"]), "to": int(item["to"])})
 	GameEvents.move_made.emit("tents", {
 		"elapsed_time": elapsed_time,
 		"event_type": event_type,
-		"changes": compact,
+		"changes": _compact_changes(applied),
 	})
 	board.refresh(highlight_index)
 	_refresh_controls()
@@ -213,8 +256,13 @@ func _after_changes(
 		_sound.play_error()
 		_haptic.vibrate_error()
 	else:
-		var last_to := int(applied[applied.size() - 1]["to"])
-		match last_to:
+		var sound_state := int(applied[applied.size() - 1]["to"])
+		if event_type != "undo_applied":
+			for item in applied:
+				if int(item["to"]) == TentsLogic.TENT:
+					sound_state = TentsLogic.TENT
+					break
+		match sound_state:
 			TentsLogic.TENT: _sound.play_cue(&"wood")
 			TentsLogic.GRASS: _sound.play_pencil()
 			TentsLogic.EMPTY: _sound.play_erase()
@@ -282,6 +330,8 @@ func _on_back() -> void:
 
 func _exit_tree() -> void:
 	_generator.cancel()
+	if is_instance_valid(GameRulesRegistry) and GameRulesRegistry.rule_changed.is_connected(_on_rule_changed):
+		GameRulesRegistry.rule_changed.disconnect(_on_rule_changed)
 	super._exit_tree()
 
 
@@ -307,7 +357,19 @@ func _handle_win() -> void:
 	})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, Color("f5b642"), grid.size.x * 0.65)
+	_warm_next_puzzle()
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
+
+
+func _warm_next_puzzle() -> void:
+	var n := logic.puzzle.size
+	var next_seed := PuzzlePrefetchCache.create_seed()
+	PuzzlePrefetchCache.prefetch(
+		PuzzlePrefetchCache.make_key(_get_game_id(), n),
+		next_seed,
+		func(is_cancelled: Callable) -> TentsPuzzle:
+			return TentsGenerator.generate(n, next_seed, is_cancelled)
+	)
 
 
 func _show_win_dialog() -> void:

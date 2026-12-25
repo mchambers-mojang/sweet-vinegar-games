@@ -199,3 +199,82 @@ func test_save_validation_rejects_corrupted_state() -> void:
 	var bad_clues := data.duplicate(true)
 	bad_clues["row_clues"][0] = 99
 	assert_null(TentsLogic.from_save(bad_clues))
+
+
+func test_auto_grass_defaults_off_and_marks_zero_lines_neighbors_and_satisfied_lines_atomically() -> void:
+	# 5x5 board:
+	#   Trees at (0,0)=0 and (4,4)=24
+	#   Row clues: [1, 0, 0, 0, 1] -> rows 1, 2, 3 are 0-clue rows
+	#   Col clues: [0, 1, 0, 1, 0] -> cols 0, 2, 4 are 0-clue cols
+	var trees := PackedByteArray()
+	trees.resize(25)
+	trees[0] = 1
+	trees[24] = 1
+	var puzzle := TentsPuzzle.new(5, trees, PackedInt32Array([1, 0, 0, 0, 1]), PackedInt32Array([0, 1, 0, 1, 0]))
+
+	# Default auto_grass is false: placing a tent does not mark any grass.
+	var logic_off := TentsLogic.new(puzzle)
+	assert_false(logic_off.auto_grass)
+	logic_off.toggle_tent(1)  # (0, 1)
+	assert_eq(logic_off.cells[1], TentsLogic.TENT)
+	assert_eq(logic_off.cells[2], TentsLogic.EMPTY)
+	assert_eq(logic_off.cells[3], TentsLogic.EMPTY)
+	assert_eq(logic_off.cells[5], TentsLogic.EMPTY)
+
+	# With auto_grass enabled:
+	var logic := TentsLogic.new(puzzle)
+	logic.auto_grass = true
+	var initial_grass := logic.apply_auto_grass(false)
+	assert_gt(initial_grass.size(), 0)
+	assert_false(logic.history.can_undo(), "Initial 0-clue auto-grass must not pollute undo stack")
+	# Row 1..3 and Col 0, 2, 4 non-tree cells are marked Grass; (0,1), (0,3), (4,1), (4,3) remain EMPTY.
+	assert_eq(logic.cells[1 * 5 + 1], TentsLogic.GRASS, "0-clue row must be auto-marked Grass")
+	assert_eq(logic.cells[0 * 5 + 2], TentsLogic.GRASS, "0-clue col must be auto-marked Grass")
+	assert_eq(logic.cells[0], TentsLogic.EMPTY, "Tree cells must remain EMPTY")
+	assert_eq(logic.cells[1], TentsLogic.EMPTY)
+	assert_eq(logic.cells[3], TentsLogic.EMPTY)
+	assert_eq(logic.cells[4 * 5 + 1], TentsLogic.EMPTY)
+	assert_eq(logic.cells[4 * 5 + 3], TentsLogic.EMPTY)
+
+	# Build a second puzzle where placing a tent triggers BOTH king-neighbor AND satisfied-line grass
+	# while preserving pre-existing manual grass on undo!
+	var trees2 := PackedByteArray()
+	trees2.resize(25)
+	trees2[0] = 1   # (0,0)
+	trees2[14] = 1  # (2,4)
+	trees2[24] = 1  # (4,4)
+	# Row clues: [1, 1, 0, 0, 1], Col clues: [1, 1, 0, 1, 0]
+	var p2 := TentsPuzzle.new(5, trees2, PackedInt32Array([1, 1, 0, 0, 1]), PackedInt32Array([1, 1, 0, 1, 0]))
+	var l2 := TentsLogic.new(p2)
+	l2.auto_grass = true
+	# Pre-mark one manual grass at (0,3)=3 before placing tent at (0,1)=1.
+	l2.toggle_grass(3)
+	assert_eq(l2.cells[3], TentsLogic.GRASS)
+	assert_eq(l2.history.undo_size(), 1)
+
+	# Placing tent at (0,1)=1 satisfies row 0 (clue 1) and col 1 (clue 1) and touches (1,0)=5, (1,1)=6, (1,2)=7.
+	var applied := l2.toggle_tent(1)
+	assert_eq(l2.history.undo_size(), 2, "Tent + all auto-marked grass must be one atomic undo entry")
+	assert_gt(applied.size(), 1)
+	assert_eq(l2.cells[1], TentsLogic.TENT)
+	assert_eq(l2.cells[4], TentsLogic.GRASS, "Remaining empty cell in satisfied row 0 must be Grass")
+	assert_eq(l2.cells[5], TentsLogic.GRASS, "Diagonally adjacent cell (1,0) must be Grass")
+	assert_eq(l2.cells[6], TentsLogic.GRASS, "Orthogonally adjacent cell (1,1) must be Grass")
+	assert_eq(l2.cells[4 * 5 + 1], TentsLogic.GRASS, "Remaining empty cell in satisfied col 1 must be Grass")
+
+	# Single Undo reverts BOTH the tent AND every auto-marked grass cell, keeping manual grass at (0,3)!
+	l2.undo()
+	assert_eq(l2.cells[1], TentsLogic.EMPTY)
+	assert_eq(l2.cells[4], TentsLogic.EMPTY)
+	assert_eq(l2.cells[5], TentsLogic.EMPTY)
+	assert_eq(l2.cells[6], TentsLogic.EMPTY)
+	assert_eq(l2.cells[4 * 5 + 1], TentsLogic.EMPTY)
+	assert_eq(l2.cells[3], TentsLogic.GRASS, "Pre-existing manual grass must survive Undo")
+
+	# Single Redo restores both the tent and all auto-marked grass cells!
+	l2.redo()
+	assert_eq(l2.cells[1], TentsLogic.TENT)
+	assert_eq(l2.cells[4], TentsLogic.GRASS)
+	assert_eq(l2.cells[5], TentsLogic.GRASS)
+	assert_eq(l2.cells[6], TentsLogic.GRASS)
+	assert_eq(l2.cells[4 * 5 + 1], TentsLogic.GRASS)

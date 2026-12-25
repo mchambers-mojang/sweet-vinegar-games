@@ -21,7 +21,7 @@ const FAIL_AT_STRIKES := 4
 
 # Config (set at construction, not read from autoloads)
 var strict_mode: bool = false
-var auto_remove_pencil_marks: bool = true
+var auto_remove_pencil_marks: bool = false
 
 ## Active variant constraints evaluated during placement validation.
 ## Set before calling init_new_game() to enable variant rules;
@@ -102,6 +102,12 @@ class HintResult:
 	var game_won: bool = false
 
 
+## Returned by fill_notes().
+class FillNotesResult:
+	var success: bool = false
+	var updated_cells: Array[int] = []
+
+
 ## Returned by undo() and redo().
 class UndoRedoResult:
 	var success: bool = false
@@ -112,7 +118,7 @@ class UndoRedoResult:
 	var restored_color: Color = Color.TRANSPARENT
 
 
-func _init(p_strict_mode: bool = false, p_auto_remove: bool = true) -> void:
+func _init(p_strict_mode: bool = false, p_auto_remove: bool = false) -> void:
 	strict_mode = p_strict_mode
 	auto_remove_pencil_marks = p_auto_remove
 
@@ -132,6 +138,12 @@ func init_new_game(diff: int, seed_value: int) -> bool:
 		return false
 	_setup_from_arrays(diff, result["puzzle"], result["solution"])
 	return true
+
+
+## Initialise a standard/chess/mini Sudoku game from pre-generated data.
+func init_from_generated_data(data: Dictionary) -> void:
+	var diff := int(data.get("difficulty", 0))
+	_setup_from_arrays(diff, data.get("puzzle", []), data.get("solution", []))
 
 
 ## Initialise a Killer Sudoku game from pre-generated data produced by
@@ -436,6 +448,40 @@ func use_hint_auto(preferred_index: int) -> HintResult:
 	return use_hint(index)
 
 
+## Fill legal candidate pencil marks into every empty cell in one atomic undoable action.
+func fill_notes() -> FillNotesResult:
+	var result := FillNotesResult.new()
+	if is_board_locked() or current_grid.size() != spec.cell_count:
+		return result
+
+	var active := _get_hint_constraints()
+	var changes: Array[Dictionary] = []
+	for i in spec.cell_count:
+		if current_grid[i] != 0:
+			continue
+		var candidates := _legal_candidates(i, active)
+		var current_marks: Array = pencil_marks[i]
+		if current_marks == candidates:
+			continue
+		changes.append({
+			"index": i,
+			"before": current_marks.duplicate(),
+			"after": candidates.duplicate(),
+		})
+		pencil_marks[i] = candidates
+		result.updated_cells.append(i)
+
+	if changes.is_empty():
+		return result
+
+	_undo_stack.push({
+		"type": "fill_notes",
+		"changes": changes,
+	})
+	result.success = true
+	return result
+
+
 ## Revert the most recent undoable action. Returns the restored cell state.
 func undo() -> UndoRedoResult:
 	if not _undo_stack.can_undo():
@@ -452,6 +498,15 @@ func redo() -> UndoRedoResult:
 
 func _restore_move(state: Dictionary, undoing: bool) -> UndoRedoResult:
 	var result := UndoRedoResult.new()
+	if state.get("type", "") == "fill_notes":
+		result.success = true
+		result.cell_index = -1
+		for item: Dictionary in state.get("changes", []):
+			var idx: int = int(item["index"])
+			var target_marks: Array = (item["before"] if undoing else item["after"]).duplicate()
+			pencil_marks[idx] = target_marks
+			result.updated_peers.append(idx)
+		return result
 	var index: int = state["index"]
 	var inverse := _capture_cell_state(index)
 	if state.has("removed_marks"):
