@@ -6,11 +6,14 @@ vec2 _water_hash2(vec2 p) {
 	return fract(sin(p) * 43758.5453);
 }
 
-// Keep narrow threads of light where the two ripples intersect, even at low frequency.
-float organic_water_caustics(vec2 uv, float t, vec2 frequency) {
+float organic_water_fold_distance(vec2 uv, float t, vec2 frequency) {
 	vec2 q = uv * frequency + sin(uv.yx * (frequency.x * 0.8) + t * 0.73);
 	float folds = sin(q.x + t * 0.52) + sin(q.y - t * 0.61) + 0.55 * sin(q.x + q.y);
-	return 1.0 - smoothstep(0.0, 0.44, abs(folds));
+	return abs(folds);
+}
+
+float organic_water_caustics(vec2 uv, float t, vec2 frequency) {
+	return 1.0 - smoothstep(0.0, 0.44, organic_water_fold_distance(uv, t, frequency));
 }
 
 float organic_water_rays(vec2 uv, float t) {

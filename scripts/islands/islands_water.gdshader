@@ -70,8 +70,10 @@ vec3 render_ocean(vec2 uv, vec2 p, float shore_depth, float t, bool is_pool) {
 	vec3 body = mix(deep_col, shallow_col, shallow_mix);
 	body += vec3(0.0, 0.040, 0.068) * rays;
 
-	float caustic = organic_water_caustics(uv, t * 0.78, vec2(22.0, 26.0));
-	body += caustic_tint * caustic * (0.5 + 0.14 * shallow_mix);
+	// Diffuse the reflection in the water without widening the foam at the shore.
+	float folds = organic_water_fold_distance(uv, t * 0.78, vec2(22.0, 26.0));
+	float reflection = 1.0 - smoothstep(0.0, 0.60, folds);
+	body += caustic_tint * reflection * (0.32 + 0.09 * shallow_mix);
 
 	if (bubbles) {
 		body += organic_water_bubbles(uv, t, 5.3, -0.14) * vec3(0.62, 0.95, 1.0) * smoothstep(0.03, 0.22, shore_depth);
@@ -80,7 +82,8 @@ vec3 render_ocean(vec2 uv, vec2 p, float shore_depth, float t, bool is_pool) {
 	// A single broken wash of foam, strongest where a ripple meets the sand.
 	float tide = 0.015 * sin(t * 1.8 + uv.x * 11.0 - uv.y * 9.0) + 0.007 * cos(t * 1.2 - uv.x * 17.0 + uv.y * 13.0);
 	float surf = 1.0 - smoothstep(0.0, 0.055, abs(shore_depth - (0.04 + tide)));
-	body = mix(body, foam_col, surf * (0.42 + 0.12 * caustic));
+	float glint = 1.0 - smoothstep(0.0, 0.44, folds);
+	body = mix(body, foam_col, surf * (0.42 + 0.12 * glint));
 
 	if (is_pool) {
 		float swirl = 0.5 + 0.5 * sin(p.x * 11.0 + p.y * 11.0 - t * 3.2);
