@@ -19,6 +19,8 @@ abandon_stat_save_key = "width"
 abandon_stat_prefix = "abandoned_s"
 abandon_stat_default = 10
 title_color_key = ""
-game_rules = {}
+game_rules = {
+"highlight_mistakes": false
+}
 leaderboard_modes = PackedStringArray("5", "7", "8", "10", "12", "15")
 leaderboard_is_time_based = true
