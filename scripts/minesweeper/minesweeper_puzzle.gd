@@ -6,6 +6,7 @@ const MINE_COUNTS := {6: 7, 9: 15, 12: 28}
 const SIZE_LABELS := {6: "Quick", 9: "Classic", 12: "Challenge"}
 
 var size: int
+var fallback_seed := -1
 var mine_count: int
 var start_index: int
 var mines := PackedByteArray()

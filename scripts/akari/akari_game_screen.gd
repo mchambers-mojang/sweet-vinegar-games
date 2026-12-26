@@ -52,7 +52,7 @@ func _on_game_screen_ready() -> void:
 
 
 func launch(params: LaunchParams) -> void:
-	start_new_game(params.option_value)
+	start_new_game(params.option_value, _launch_seed)
 
 
 func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
@@ -164,7 +164,7 @@ func _after_move(index: int, event_type: String) -> void:
 	if index < 0:
 		return
 	var value := logic.cells[index]
-	GameEvents.move_made.emit("akari", {
+	_emit_move({
 		"elapsed_time": elapsed_time, "event_type": event_type, "index": index, "value": value,
 	})
 	board.refresh(index)
@@ -253,7 +253,7 @@ func _handle_win() -> void:
 		extra.append("unassisted_wins")
 	var best := record_timed_win("best_s%d" % n, "completed_s%d" % n,
 			{"type": "completion", "size": n, "time": elapsed_time, "hints_used": logic.hints_used}, extra)
-	_analytics.log_event("game_over", {"game": "akari", "won": true, "size": n,
+	_log_game_over({"game": "akari", "won": true, "size": n,
 			"elapsed_time": elapsed_time, "hints_used": logic.hints_used})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, AkariBoard.SUN, grid.size.x * 0.65)

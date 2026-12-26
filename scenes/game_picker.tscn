@@ -71,7 +71,7 @@ theme_override_constants/separation = 9
 [node name="Header" type="HBoxContainer" parent="MarginContainer/Content/Stack"]
 custom_minimum_size = Vector2(0, 66)
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_constants/separation = 8
 
 [node name="Logo" type="Panel" parent="MarginContainer/Content/Stack/Header"]
 clip_children = 1
@@ -101,6 +101,7 @@ layout_mode = 2
 theme_override_fonts/font = SubResource("Wordmark")
 theme_override_font_sizes/font_size = 22
 text = "Sweet Vinegar"
+clip_text = true
 
 [node name="SubtitleLabel" type="Label" parent="MarginContainer/Content/Stack/Header/TitleContainer"]
 unique_name_in_owner = true
@@ -120,6 +121,14 @@ theme_override_constants/icon_max_width = 21
 icon = ExtResource("8")
 icon_alignment = 1
 expand_icon = true
+
+[node name="PuzzleCodeButton" type="Button" parent="MarginContainer/Content/Stack/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+accessibility_name = "Enter puzzle code"
+tooltip_text = "Enter puzzle code"
+theme_override_font_sizes/font_size = 22
+text = "#"
 
 [node name="SettingsButton" type="Button" parent="MarginContainer/Content/Stack/Header"]
 unique_name_in_owner = true

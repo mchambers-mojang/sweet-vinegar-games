@@ -65,6 +65,8 @@ func _ready() -> void:
 	_size_cards()
 
 	surprise_button.pressed.connect(_on_surprise_pressed)
+	%PuzzleCodeButton.pressed.connect(_open_puzzle_code)
+	title_label.resized.connect(_fit_wordmark)
 	settings_button.pressed.connect(func() -> void:
 		var SettingsScreen := load("res://scripts/settings_screen.gd")
 		SettingsScreen.return_scene = Scenes.GAME_PICKER
@@ -76,6 +78,23 @@ func _ready() -> void:
 	title_label.gui_input.connect(_on_title_gui_input)
 	subtitle_label.gui_input.connect(_on_title_gui_input)
 	AppTheme.bind_theme_changed(self, _apply_theme)
+
+
+func _fit_wordmark() -> void:
+	var font := title_label.get_theme_font("font")
+	var font_size := 22
+	while font_size > 13 and font.get_string_size(title_label.text,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > title_label.size.x:
+		font_size -= 1
+	title_label.add_theme_font_size_override("font_size", font_size)
+
+
+func _open_puzzle_code() -> void:
+	var current: PuzzleCode
+	if not _resumables.is_empty():
+		var recent := _resumables[0]
+		current = PuzzleCode.from_state(recent.entry.id, recent.data)
+	PuzzleCodeDialog.open(self, Scenes.GAME_PICKER, current)
 
 
 func _build_game_buttons() -> void:
@@ -248,6 +267,9 @@ func _on_resume_layout_changed() -> void:
 
 func _layout_gallery() -> void:
 	var width: float = %Content.size.x
+	var compact := width < 330
+	$MarginContainer/Content/Stack/Header.add_theme_constant_override("separation", 5 if compact else 8)
+	$MarginContainer/Content/Stack/Header/Logo.custom_minimum_size = Vector2.ONE * (36 if compact else 48)
 	var columns := 2
 	if width >= FOUR_COLUMN_WIDTH:
 		columns = 4
@@ -315,6 +337,7 @@ func _apply_theme() -> void:
 	title_label.add_theme_color_override("font_color", MenuStyle.ink())
 	subtitle_label.add_theme_color_override("font_color", MenuStyle.accent())
 	MenuStyle.circle(surprise_button)
+	MenuStyle.circle(%PuzzleCodeButton)
 	MenuStyle.circle(settings_button)
 	if resume_drawer:
 		resume_drawer.apply_theme()

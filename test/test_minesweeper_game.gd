@@ -56,6 +56,27 @@ func _screen():
 	return screen
 
 
+func test_losing_a_practice_board_cannot_reset_streaks_or_clear_the_regular_board() -> void:
+	var saved := MinesweeperLogic.new(MinesweeperGenerator.generate(6, 17)).serialize()
+	saved.merge({"random_seed": 17, "elapsed_time": 4.0})
+	MinesweeperSaveAdapter.new().save(saved)
+	GameStatsManager.set_counter("general", "current_win_streak", 4)
+	GameStatsManager.set_counter("minesweeper", "current_streak", 3)
+	var screen = _screen()
+	screen.launch_practice(PuzzleCode.parse("MINESWEEPER-6C-42"), Scenes.MINESWEEPER_MENU)
+	await wait_until(func() -> bool: return screen._is_initialized(), 4.0)
+	screen._on_cell_tapped(screen.logic.puzzle.mines.find(1), false)
+	assert_true(screen.logic.is_failed)
+	assert_eq(GameStatsManager.get_counter("general", "current_win_streak"), 4)
+	assert_eq(GameStatsManager.get_counter("minesweeper", "current_streak"), 3)
+	assert_eq(GameStatsManager.get_counter("minesweeper", "losses"), 0)
+	assert_eq(MinesweeperSaveAdapter.new().restore(), saved)
+	await wait_seconds(0.55)
+	var dialog := screen.find_children("*", "AcceptDialog", true, false).front() as GameDialog
+	assert_eq(dialog.ok_button_text, "Retry Board")
+	assert_string_contains(dialog.find_child("CopyPuzzleCode", true, false).text, "MINESWEEPER-6C-42")
+
+
 func test_custom_light_and_dark_palettes_update_hint_and_conflict_without_switching_tools() -> void:
 	var palette := AppTheme.palette
 	var original_mode := palette.get_mode()

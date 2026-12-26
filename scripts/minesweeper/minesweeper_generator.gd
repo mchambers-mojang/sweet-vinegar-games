@@ -39,6 +39,8 @@ static func generate(size: int, seed_value: int, cancel_check := Callable()) -> 
 		fb_rng.seed = (seed_value & 0xFFFF) * 31 + fallback_seed * 9973
 		var candidate := _build_candidate(n, mine_count, fb_rng)
 		if MinesweeperSolver.is_purely_solvable(candidate):
+			# The first candidate from this seed recreates the exact fallback.
+			candidate.fallback_seed = fb_rng.seed
 			return candidate
 
 	return null

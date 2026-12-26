@@ -4,6 +4,7 @@ var logic: CalcudokuLogic
 var is_paused: bool = false
 var _generator := AsyncPuzzleGenerator.new()
 var _generation_seed: int = 0
+var _fallback_seed := -1
 
 @onready var board: CalcudokuBoard = %CalcudokuBoard
 @onready var pause_button: Button = %PauseButton
@@ -58,7 +59,7 @@ func _on_game_screen_ready() -> void:
 
 
 func launch(params: LaunchParams) -> void:
-	start_new_game(params.option_value)
+	start_new_game(params.option_value, _launch_seed)
 
 
 func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
@@ -79,16 +80,20 @@ func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
 			PuzzlePrefetchCache.cancel()
 	_generation_seed = forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	var puzzle_seed := _generation_seed
+	var fallback := _practice_code != null and _practice_code.fallback
 	_generator.animate_label(self, status)
 	_generator.start(
 		func(cancelled: Callable) -> Dictionary:
+			if fallback:
+				return CalcudokuGenerator.fallback_puzzle(n, puzzle_seed)
 			return CalcudokuGenerator.generate(n, puzzle_seed, cancelled),
 		_on_generated
 	)
 
 
 func _on_generated(puzzle: Dictionary) -> void:
-	if puzzle.is_empty():
+	_fallback_seed = int(puzzle.get("fallback_seed", -1))
+	if puzzle.is_empty() or (_practice_code and not _practice_code.fallback and _fallback_seed >= 0):
 		%Layout.set_status("Could not build this puzzle. Return to the menu to try again.", "text_error")
 		return
 	var model := CalcudokuLogic.new()
@@ -102,6 +107,7 @@ func _on_generated(puzzle: Dictionary) -> void:
 func resume_game(data: Dictionary) -> void:
 	_suppress_auto_resume = true
 	_generator.cancel()
+	_fallback_seed = int(data.get("fallback_seed", -1))
 	var model := CalcudokuLogic.from_save(data)
 	if model == null:
 		return
@@ -115,6 +121,8 @@ func _deserialize_state(data: Dictionary) -> void:
 
 func _serialize_state() -> Dictionary:
 	var data := logic.serialize()
+	if _fallback_seed >= 0:
+		data["fallback_seed"] = _fallback_seed
 	data["random_seed"] = random_seed
 	data["elapsed_time"] = elapsed_time
 	data["replay_id"] = replay_id
@@ -226,7 +234,7 @@ func _after_move(result: Dictionary, event_type: String, prev_satisfied: int, wa
 		return
 	var focus: int = int(result.get("focus", -1))
 	var changes: Array = result.get("changes", [])
-	GameEvents.move_made.emit("calcudoku", {
+	_emit_move({
 		"elapsed_time": elapsed_time,
 		"event_type": event_type,
 		"changes": changes,
@@ -336,7 +344,7 @@ func _handle_win() -> void:
 		{"type": "completion", "size": n, "time": elapsed_time, "hints_used": logic.hints_used},
 		extra
 	)
-	_analytics.log_event("game_over", {
+	_log_game_over({
 		"game": "calcudoku",
 		"won": true,
 		"size": n,

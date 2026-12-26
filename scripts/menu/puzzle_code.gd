@@ -1,0 +1,169 @@
+class_name PuzzleCode
+extends RefCounted
+
+## A starting puzzle, never a save or a replay. Example: PIPES-6W-42.
+var entry: GameEntry
+var option: int
+var rules: int
+var seed_value: int
+var fallback: bool
+
+
+static func supports(game: GameEntry) -> bool:
+	return game != null and GameRegistry.is_visible_in_hub(game) and game.menu_config != null \
+			and game.menu_config.has_save_support and not game.menu_config.option_button_unique_name.is_empty()
+
+
+static func from_state(game_id: String, data: Dictionary) -> PuzzleCode:
+	var game := GameRegistry.get_entry(game_id)
+	if not supports(game):
+		return null
+	var value: Variant = data.get("random_seed", data.get("seed"))
+	var choice: Variant = data.get(game.menu_config.abandon_stat_save_key)
+	var mode: Variant = data.get("rule_set", data.get("mode", 0))
+	if game_id == "sudoku":
+		choice = data.get("generation_difficulty", choice)
+	if game_id == "shikaku" and data.get("height", choice) != choice:
+		return null
+	var use_fallback := data.has("fallback_seed")
+	if use_fallback:
+		value = data.fallback_seed
+	if not value is int or not choice is int or not mode is int:
+		return null
+	return _make(game, choice, mode, value, use_fallback)
+
+
+static func parse(text: String) -> PuzzleCode:
+	var normalized := text.strip_edges().to_upper().replace("‑", "-").replace("–", "-").replace("—", "-")
+	var parts := normalized.split("-")
+	if parts.size() != 3:
+		return null
+	var number := parts[2].strip_edges()
+	if not number.is_valid_int() or number.length() > 19:
+		return null
+	var value := number.to_int()
+	# Reject overflow, signs and partial numbers rather than playing a different board.
+	if str(value) != number:
+		return null
+	for game in GameRegistry.ENTRIES:
+		if not supports(game) or _prefix(game) != parts[0].strip_edges():
+			continue
+		var token := parts[1].strip_edges()
+		var digits := 0
+		while digits < token.length() and token[digits] >= "0" and token[digits] <= "9":
+			digits += 1
+		if digits == 0 or digits > 2:
+			return null
+		var choice := token.left(digits).to_int()
+		var suffix := token.substr(digits)
+		var mode := 0
+		if suffix in ["W", "D", "S"]:
+			mode = 1
+		elif suffix.begins_with("V") and suffix.length() <= 3 and suffix.substr(1).is_valid_int():
+			mode = suffix.substr(1).to_int()
+		var result := _make(game, choice, mode, value, suffix == "F")
+		if result and result._option_token() == token:
+			return result
+	return null
+
+
+static func example(game: GameEntry, params: LaunchParams) -> PuzzleCode:
+	return _make(game, params.option_value, params.rule_set, 1403) if supports(game) else null
+
+
+static func _prefix(game: GameEntry) -> String:
+	return game.id.replace("_", "").to_upper()
+
+
+static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallback := false) -> PuzzleCode:
+	if value < 0:
+		return null
+	if use_fallback and (game.id not in ["islands", "tents", "calcudoku"] or mode != 0 or value > 7):
+		return null
+	if game.id == "sudoku":
+		if not SudokuVariants.supported(mode) or choice < 0 or choice > SudokuSolver.Difficulty.EVIL:
+			return null
+		if mode == SudokuVariants.MINI and choice != 0:
+			return null
+		if choice == SudokuSolver.Difficulty.EVIL and (mode == SudokuVariants.KILLER or mode >= SudokuVariants.X):
+			return null
+	else:
+		if not game.menu_config.option_values.has(choice):
+			return null
+		if mode != 0:
+			match game.id:
+				"pipes":
+					if mode != PipesPuzzle.RULE_TORUS:
+						return null
+				"shikaku":
+					if mode != ShikakuLogic.RULE_SET_SHAPES:
+						return null
+				"crown_grid":
+					if mode != CrownGridLogic.RULE_DOUBLE or not DoubleCrownGenerator.TIER_SIZES.has(choice):
+						return null
+				_:
+					return null
+	var result := PuzzleCode.new()
+	result.entry = game
+	result.option = choice
+	result.rules = mode
+	result.seed_value = value
+	result.fallback = use_fallback
+	return result
+
+
+func _option_token() -> String:
+	if fallback:
+		return "%dF" % option
+	if rules == 0:
+		return "%dC" % option
+	if entry.id == "sudoku":
+		return "%dV%d" % [option, rules]
+	return str(option) + {"pipes": "W", "crown_grid": "D", "shikaku": "S"}[entry.id]
+
+
+func text() -> String:
+	return "%s-%s-%d" % [_prefix(entry), _option_token(), seed_value]
+
+
+func description() -> String:
+	var config := entry.menu_config
+	var size := "%d×%d" % [option, option]
+	match entry.id:
+		"pipes":
+			return ("Wrap-Around" if rules == PipesPuzzle.RULE_TORUS else "Classic") + " · " + size
+		"shikaku":
+			return ("Shapes" if rules == ShikakuLogic.RULE_SET_SHAPES else "Standard") + " · " + size
+		"sudoku":
+			if rules == SudokuVariants.MINI:
+				return "Mini · 6×6"
+			var label := SudokuVariants.label(rules)
+			if rules == SudokuVariants.STANDARD:
+				label = "Standard"
+			elif rules == SudokuVariants.KILLER:
+				label = "Killer"
+			return label + " · " + config.leaderboard_modes[option].capitalize()
+		"crown_grid":
+			return ("Double Crown · " if rules == CrownGridLogic.RULE_DOUBLE else "") \
+					+ config.leaderboard_modes[option].capitalize()
+	if config.abandon_stat_save_key == "tier":
+		return DeductionPuzzle.mode_name(config.leaderboard_modes, option)
+	if not config.save_size_unit.is_empty():
+		return "%d %s" % [option, config.save_size_unit]
+	return size
+
+
+func play(return_scene: String) -> void:
+	if SceneTransition.is_transitioning:
+		return
+	if not supports(entry):
+		push_warning("This puzzle is no longer available on the Hub.")
+		return
+	var config := entry.menu_config
+	if not config.game_rules.is_empty():
+		GameRulesRegistry.register_rules(entry.id, config.game_rules)
+	PuzzlePrefetchCache.cancel()
+	var puzzle := self
+	SceneTransition.navigate(config.game_scene_path, func(screen: Node) -> void:
+		screen.launch_practice(puzzle, return_scene)
+	)

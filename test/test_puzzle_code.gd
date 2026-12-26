@@ -1,0 +1,75 @@
+extends GutTest
+
+
+func before_each() -> void:
+	GameRegistry.begin_hub_visit()
+
+
+func after_each() -> void:
+	GameRegistry.begin_hub_visit()
+
+
+func test_codes_round_trip_game_settings_without_using_the_current_menu() -> void:
+	for sample in [
+		["pipes", {"size": 4, "random_seed": 0}, "PIPES-4C-0"],
+		["pipes", {"size": 6, "rule_set": 1, "random_seed": 42}, "PIPES-6W-42"],
+		["eclipse_grid", {"size": 8, "seed": 123}, "ECLIPSEGRID-8C-123"],
+		["shikaku", {"width": 5, "mode": 1, "random_seed": 88}, "SHIKAKU-5S-88"],
+		["crown_grid", {"tier": 2, "rule_set": 1, "random_seed": 73}, "CROWNGRID-2D-73"],
+		["sudoku", {"difficulty": 0, "rule_set": 4, "random_seed": 15}, "SUDOKU-0V4-15"],
+		["sudoku", {"difficulty": 1, "rule_set": 25, "random_seed": 8}, "SUDOKU-1V25-8"],
+		["sudoku", {"difficulty": 1, "generation_difficulty": 2, "rule_set": 3, "random_seed": 99}, "SUDOKU-2V3-99"],
+		["bridges", {"tier": 0, "random_seed": 9223372036854775807}, "BRIDGES-0C-9223372036854775807"],
+	]:
+		var saved := PuzzleCode.from_state(sample[0], sample[1])
+		assert_not_null(saved, sample[0])
+		if not saved:
+			continue
+		assert_eq(saved.text(), sample[2])
+		var decoded := PuzzleCode.parse("  " + saved.text().to_lower() + "\n")
+		assert_not_null(decoded)
+		if decoded:
+			assert_same(decoded.entry, saved.entry)
+			assert_eq(decoded.option, saved.option)
+			assert_eq(decoded.rules, saved.rules)
+			assert_eq(decoded.seed_value, saved.seed_value)
+			assert_false(decoded.description().is_empty())
+
+
+func test_reject_incomplete_codes_unsupported_combinations_and_hidden_games() -> void:
+	for text in ["", "42", "PIPES-42", "PIPES-4-42", "PIPES-4C-", "PIPES-4C--1",
+			"PIPES-4C-12.0", "PIPES-4C-9223372036854775808", "PIPES-5C-42", "PIPES-4D-42",
+			"AKARI-7W-42", "PIPES-6F-2", "TENTS-5F-8", "CROWNGRID-3D-42", "SUDOKU-1V4-1",
+			"SUDOKU-4V3-1", "SUDOKU-0V5-1",
+			"NONOGRAMS-5C-1", "CAROM-0C-42", "BLOCKUDOKU-0C-42", "MISSING-1C-42"]:
+		assert_null(PuzzleCode.parse(text), text)
+	assert_null(PuzzleCode.from_state("pipes", {"size": 4}))
+	GameRegistry.reveal_for_visit(GameRegistry.get_entry("nonograms"))
+	assert_not_null(PuzzleCode.parse("NONOGRAMS-5C-1"))
+	GameRegistry.begin_hub_visit()
+	assert_null(PuzzleCode.parse("NONOGRAMS-5C-1"))
+
+
+func test_fallback_codes_open_the_exact_saved_layout_not_the_primary_generator() -> void:
+	for text in ["TENTS-5F-2", "ISLANDS-5F-3", "CALCUDOKU-4F-7"]:
+		var code := PuzzleCode.parse(text)
+		assert_not_null(code)
+		if not code:
+			continue
+		var screen := load(code.entry.menu_config.game_scene_path).instantiate() as GameScreen
+		add_child_autofree(screen)
+		screen.launch_practice(code, Scenes.GAME_PICKER)
+		await wait_until(screen._is_initialized, 5.0)
+		assert_true(screen._is_initialized(), text)
+		if not screen._is_initialized():
+			continue
+		var data := screen._serialize_state()
+		match code.entry.id:
+			"tents":
+				assert_eq(data.trees, Array(TentsGenerator.fallback_puzzle(5, 2).trees))
+			"islands":
+				assert_eq(data.clues, Array(IslandsGenerator.fallback_puzzle(5, 3).clues))
+			"calcudoku":
+				assert_eq(data.cages, CalcudokuGenerator.fallback_puzzle(4, 7).cages)
+		data.random_seed = 12345
+		assert_eq(PuzzleCode.from_state(code.entry.id, data).text(), text)

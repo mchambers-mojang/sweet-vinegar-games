@@ -9,6 +9,7 @@ const SIZE_LABELS := {
 }
 
 var size: int = 5
+var fallback_seed := -1
 var clues: PackedInt32Array = PackedInt32Array()
 var clue_indices: PackedInt32Array = PackedInt32Array()
 var neighbors: Array[PackedInt32Array] = []

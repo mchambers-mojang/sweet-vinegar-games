@@ -900,9 +900,13 @@ static func _shuffle_ints(arr: Array[int], rng: RandomNumberGenerator) -> void:
 # ---------------------------------------------------------------------------
 
 static func _fallback_puzzle(n: int, rng: RandomNumberGenerator) -> Dictionary:
-	var base := _raw_fallback(n)
-	var sym := rng.randi_range(0, 7)
-	return _apply_symmetry(base, sym)
+	return fallback_puzzle(n, rng.randi_range(0, 7))
+
+
+static func fallback_puzzle(n: int, symmetry: int) -> Dictionary:
+	var puzzle := _apply_symmetry(_raw_fallback(n), symmetry)
+	puzzle["fallback_seed"] = symmetry
+	return puzzle
 
 
 static func _apply_symmetry(puzzle: Dictionary, sym: int) -> Dictionary:

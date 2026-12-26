@@ -141,7 +141,7 @@ func start_new_game(
 
 
 func launch(params: LaunchParams) -> void:
-	start_new_game(params.option_value, params.option_value, params.rule_set)
+	start_new_game(params.option_value, params.option_value, params.rule_set, _launch_seed)
 
 
 func resume_game(data: Dictionary) -> void:
@@ -174,7 +174,7 @@ func _on_generation_complete(result: Dictionary, gen_seed: int) -> void:
 
 
 func _abort_generation_failure() -> void:
-	SceneTransition.navigate(Scenes.SHIKAKU_MENU)
+	navigate_to_menu(Scenes.SHIKAKU_MENU)
 
 
 # --- Session ceremony hooks ---
@@ -270,7 +270,7 @@ func _on_rectangle_placed(rect: Rect2i) -> void:
 	if not result.valid:
 		_sound.play_error()
 		return
-	GameEvents.move_made.emit("shikaku", {
+	_emit_move({
 		"elapsed_time": elapsed_time,
 		"event_type": "rectangle_placed",
 		"x": rect.position.x,
@@ -306,7 +306,7 @@ func _on_rectangle_tapped(index: int) -> void:
 	var result: ShikakuLogic.RemoveRectResult = logic.remove_rectangle(rect.position.x, rect.position.y, rect.size.x, rect.size.y)
 	if not result.was_present:
 		return
-	_recorder.record_input(elapsed_time, "rectangle_removed", {"index": index})
+	_record_input("rectangle_removed", {"index": index})
 	board.remove_rect(index)
 	_sound.play_erase()
 	_refresh_error_display()
@@ -328,13 +328,13 @@ func _on_undo() -> void:
 		# Find and remove it
 		for i in range(board.placed_rects.size() - 1, -1, -1):
 			if board.placed_rects[i] == placed_rect:
-				_recorder.record_input(elapsed_time, "rectangle_removed", {"index": i})
+				_record_input("rectangle_removed", {"index": i})
 				board.remove_rect(i)
 				break
 	elif result.action_type == "remove":
 		# Undo a removal = re-add the rect
 		var removed_rect: Rect2i = _rect_from_dict(result.rect)
-		_recorder.record_input(elapsed_time, "rectangle_placed", {
+		_record_input("rectangle_placed", {
 			"x": removed_rect.position.x,
 			"y": removed_rect.position.y,
 			"w": removed_rect.size.x,
@@ -355,7 +355,7 @@ func _on_redo() -> void:
 	_sound.play_place()
 	if result.action_type == "place":
 		var redo_rect: Rect2i = _rect_from_dict(result.rect)
-		_recorder.record_input(elapsed_time, "rectangle_placed", {
+		_record_input("rectangle_placed", {
 			"x": redo_rect.position.x,
 			"y": redo_rect.position.y,
 			"w": redo_rect.size.x,
@@ -366,7 +366,7 @@ func _on_redo() -> void:
 		var removed_rect: Rect2i = _rect_from_dict(result.rect)
 		for i in range(board.placed_rects.size() - 1, -1, -1):
 			if board.placed_rects[i] == removed_rect:
-				_recorder.record_input(elapsed_time, "rectangle_removed", {"index": i})
+				_record_input("rectangle_removed", {"index": i})
 				board.remove_rect(i)
 				break
 	_refresh_error_display()
@@ -388,11 +388,11 @@ func _on_hint() -> void:
 		var removed_rect: Rect2i = _rect_from_dict(removed)
 		for i in range(board.placed_rects.size() - 1, -1, -1):
 			if board.placed_rects[i] == removed_rect:
-				_recorder.record_input(elapsed_time, "rectangle_removed", {"index": i})
+				_record_input("rectangle_removed", {"index": i})
 				board.remove_rect(i)
 				break
 	var hint_rect: Rect2i = _rect_from_dict(result.rect)
-	_recorder.record_input(elapsed_time, "rectangle_placed", {
+	_record_input("rectangle_placed", {
 		"x": hint_rect.position.x,
 		"y": hint_rect.position.y,
 		"w": hint_rect.size.x,
@@ -421,6 +421,9 @@ func _on_pause() -> void:
 
 func _on_back() -> void:
 	_async_gen.cancel()
+	if _practice_code:
+		navigate_to_menu(Scenes.SHIKAKU_MENU)
+		return
 	var completed: Dictionary = _recorder.finish_session("abandoned", logic.placed_rects.size(), elapsed_time, {
 		"width": grid_width,
 		"height": grid_height,
@@ -463,7 +466,7 @@ func _handle_win() -> void:
 		},
 		extra_counters
 	)
-	_analytics.log_event("game_over", {
+	_log_game_over({
 		"game": "shikaku",
 		"won": true,
 		"width": grid_width,

@@ -56,7 +56,7 @@ func _on_game_screen_ready() -> void:
 
 
 func launch(params: LaunchParams) -> void:
-	start_new_game(params.option_value)
+	start_new_game(params.option_value, _launch_seed)
 
 
 func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
@@ -84,9 +84,11 @@ func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
 
 
 func _on_generated(puzzle: MinesweeperPuzzle) -> void:
-	if puzzle == null:
+	if puzzle == null or (_practice_code and puzzle.fallback_seed >= 0):
 		%Layout.set_status("Could not build this puzzle. Return to the menu to try again.", "text_error")
 		return
+	if puzzle.fallback_seed >= 0:
+		_generation_seed = puzzle.fallback_seed
 	logic = MinesweeperLogic.new(puzzle)
 	begin_session({}, _generation_seed)
 
@@ -254,7 +256,7 @@ func _after_move(res: Dictionary, event_type: String) -> void:
 	if not res.get("changed", false):
 		return
 	var idx: int = int(res.get("index", -1))
-	GameEvents.move_made.emit("minesweeper", {
+	_emit_move({
 		"elapsed_time": elapsed_time,
 		"event_type": event_type,
 		"index": idx,
@@ -373,7 +375,7 @@ func _handle_win() -> void:
 		{"type": "completion", "size": n, "time": elapsed_time, "hints_used": logic.hints_used},
 		extra
 	)
-	_analytics.log_event("game_over", {
+	_log_game_over({
 		"game": "minesweeper",
 		"won": true,
 		"size": n,
@@ -420,11 +422,12 @@ func _handle_loss() -> void:
 		"exploded_index": logic.exploded_index,
 	}
 	complete_session("failed", logic.revealed_count, result)
-	_stats.set_counter("minesweeper", "current_streak", 0)
-	_stats.set_counter("general", "current_win_streak", 0)
-	_stats.increment_counter("minesweeper", "losses")
-	_achievements.check_stats()
-	_analytics.log_event("game_over", {
+	if not _practice_code:
+		_stats.set_counter("minesweeper", "current_streak", 0)
+		_stats.set_counter("general", "current_win_streak", 0)
+		_stats.increment_counter("minesweeper", "losses")
+		_achievements.check_stats()
+	_log_game_over({
 		"game": "minesweeper",
 		"won": false,
 		"size": n,
@@ -446,15 +449,20 @@ func _show_loss_dialog() -> void:
 	var n := logic.puzzle.size
 	var seed_to_retry := random_seed
 	var dialog := GameDialog.new()
-	dialog.setup(self, _get_game_id(), "Mine Hit!", "New Board")
+	dialog.setup(self, _get_game_id(), "Mine Hit!", "Retry Board" if _practice_code else "New Board")
 	dialog.set_result("You hit a mine on %d×%d after %s.\nSafe squares revealed: %d / %d" % [
 		n, n, TimeFormat.format_time(elapsed_time, true), logic.revealed_count, logic.safe_total,
 	])
-	dialog.add_action("Retry Board", &"retry")
+	PuzzleCodeDialog.add_copy_action(dialog, puzzle_code())
+	if not _practice_code:
+		dialog.add_action("Retry Board", &"retry")
 	dialog.add_action("Menu", &"menu")
 	dialog.present()
 	dialog.confirmed.connect(func() -> void:
 		dialog.queue_free()
+		if _practice_code:
+			_practice_code.play(_practice_origin)
+			return
 		SceneTransition.navigate(Scenes.MINESWEEPER_GAME, func(scene: Node) -> void:
 			scene.start_new_game(n)
 		)

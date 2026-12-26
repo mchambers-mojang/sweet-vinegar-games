@@ -28,8 +28,7 @@ var logic: NumberPathLogic = NumberPathLogic.new()
 var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 var _pending_gen_data: Dictionary = {}
 var _pending_seed: int = -1
-# Optional fixed generation seed (>= 0). Used by tests to launch a deterministic,
-# fast-to-generate puzzle; production always uses a random seed (-1).
+# Optional fixed generation seed for puzzle codes and deterministic tests.
 var _forced_gen_seed: int = -1
 var _forced_gen_budget_msec: int = -1
 
@@ -139,15 +138,16 @@ func start_new_game(
 	var seed_val := _forced_gen_seed if _forced_gen_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	var primary_budget := GENERATION_BUDGET_MSEC \
 			if _forced_gen_budget_msec < 0 else _forced_gen_budget_msec
+	var allow_fallback := _practice_code == null
 	_async_gen.start(
 		func(is_cancelled: Callable) -> Dictionary:
-			return generate_puzzle_for_tier(tier_val, seed_val, primary_budget, is_cancelled),
+			return generate_puzzle_for_tier(tier_val, seed_val, primary_budget, is_cancelled, allow_fallback),
 		_on_generation_done
 	)
 
 
 func launch(params: LaunchParams) -> void:
-	start_new_game(params.option_value)
+	start_new_game(params.option_value, _launch_seed)
 
 
 func resume_game(data: Dictionary) -> void:
@@ -161,10 +161,11 @@ static func generate_puzzle_for_tier(
 		tier_val: int,
 		seed_val: int,
 		primary_budget: int,
-		is_cancelled: Callable) -> Dictionary:
+		is_cancelled: Callable,
+		allow_fallback := true) -> Dictionary:
 	var used_seed := seed_val
 	var result := _generate_with_budget(tier_val, used_seed, primary_budget, is_cancelled)
-	if result.is_empty() and not is_cancelled.call() \
+	if allow_fallback and result.is_empty() and not is_cancelled.call() \
 			and used_seed != FALLBACK_GENERATION_SEED:
 		used_seed = FALLBACK_GENERATION_SEED
 		result = _generate_with_budget(tier_val, used_seed, GENERATION_BUDGET_MSEC, is_cancelled)
@@ -219,12 +220,12 @@ func _show_generation_failed_dialog() -> void:
 	dialog.popup_centered()
 	dialog.confirmed.connect(func() -> void:
 		dialog.queue_free()
-		start_new_game(_tier)
+		start_new_game(_tier, _launch_seed)
 	)
 	dialog.custom_action.connect(func(action: StringName) -> void:
 		if action == "menu":
 			dialog.queue_free()
-			SceneTransition.navigate(Scenes.NUMBER_PATH_MENU)
+			navigate_to_menu(Scenes.NUMBER_PATH_MENU)
 	)
 
 
@@ -317,7 +318,7 @@ func _on_cell_entered(cell: Vector2i) -> void:
 			start_timer()
 			_sound.play_erase()
 			board.set_path(logic.current_path)
-			_recorder.record_input(elapsed_time, "path_truncated", {"length": trunc.new_length})
+			_record_input("path_truncated", {"length": trunc.new_length})
 			_update_button_states()
 			_save_current_state()
 		return
@@ -328,7 +329,7 @@ func _on_cell_entered(cell: Vector2i) -> void:
 		start_timer()
 		_sound.play_pencil()
 		board.set_path(logic.current_path)
-		_recorder.record_input(elapsed_time, "path_extended", {"x": cell.x, "y": cell.y})
+		_record_input("path_extended", {"x": cell.x, "y": cell.y})
 		_haptic.vibrate_light()
 		_update_button_states()
 		if extend.game_won:
@@ -357,7 +358,7 @@ func _on_undo() -> void:
 	var path_arr: Array[Dictionary] = []
 	for cell in logic.current_path:
 		path_arr.append({"x": cell.x, "y": cell.y})
-	_recorder.record_input(elapsed_time, "undo_applied", {
+	_record_input("undo_applied", {
 		"length": logic.current_path.size(),
 		"path": path_arr,
 	})
@@ -376,7 +377,7 @@ func _on_redo() -> void:
 	var path_arr: Array[Dictionary] = []
 	for cell in logic.current_path:
 		path_arr.append({"x": cell.x, "y": cell.y})
-	_recorder.record_input(elapsed_time, "redo_applied", {
+	_record_input("redo_applied", {
 		"length": logic.current_path.size(),
 		"path": path_arr,
 	})
@@ -391,7 +392,7 @@ func _on_hint() -> void:
 	if result.contradiction_highlighted:
 		_sound.play_error()
 		board.flash_contradiction(logic.current_path.duplicate())
-		_recorder.record_input(elapsed_time, "hint_applied", {"contradiction": true})
+		_record_input("hint_applied", {"contradiction": true})
 		return
 	if not result.valid:
 		return
@@ -399,7 +400,7 @@ func _on_hint() -> void:
 	_sound.play_cue(&"hint")
 	board.set_path(logic.current_path)
 	board.flash_hint(result.cell)
-	_recorder.record_input(elapsed_time, "hint_applied", {
+	_record_input("hint_applied", {
 		"x": result.cell.x,
 		"y": result.cell.y,
 	})
@@ -420,6 +421,9 @@ func _on_pause() -> void:
 
 func _on_back() -> void:
 	_async_gen.cancel()
+	if _practice_code:
+		navigate_to_menu(Scenes.NUMBER_PATH_MENU)
+		return
 	var completed: Dictionary = _recorder.finish_session("abandoned", logic.current_path.size(), elapsed_time, {
 		"tier": _tier,
 	})
@@ -435,7 +439,7 @@ func _on_back() -> void:
 # --- Win ---
 
 func _handle_win() -> void:
-	_recorder.record_input(elapsed_time, "game_completed", {})
+	_record_input("game_completed", {})
 	var tier_key: String = TIER_KEYS.get(_tier, "easy")
 	complete_session("win", logic.current_path.size(), {
 		"tier": _tier,
@@ -450,7 +454,7 @@ func _handle_win() -> void:
 			"time": elapsed_time,
 		}
 	)
-	_analytics.log_event("game_over", {
+	_log_game_over({
 		"game": "number_path",
 		"won": true,
 		"tier": _tier,

@@ -54,7 +54,7 @@ func _on_game_screen_ready() -> void:
 
 
 func launch(params: LaunchParams) -> void:
-	start_new_game(params.option_value)
+	start_new_game(params.option_value, _launch_seed)
 
 
 func start_new_game(count: int, preset_seed := -1) -> void:
@@ -81,13 +81,13 @@ func start_new_game(count: int, preset_seed := -1) -> void:
 
 	var first_seed := preset_seed if preset_seed >= 0 else PuzzlePrefetchCache.create_seed()
 	_generator.animate_label(self, status, "Weaving tiles")
-	_generator.start(_build.bind(count, first_seed), _on_generated)
+	_generator.start(_build.bind(count, first_seed, 1 if _practice_code else 3), _on_generated)
 
 
-static func _build(cancelled: Callable, count: int, first_seed: int) -> Dictionary:
+static func _build(cancelled: Callable, count: int, first_seed: int, attempts := 3) -> Dictionary:
 	# Candidate placements grow with both the tray and the number of board edges.
 	var budget := BASE_BUDGET_MS * count * count / (Logic.MIN_TILES * Logic.MIN_TILES)
-	for retry in 3:
+	for retry in attempts:
 		if cancelled.call():
 			break
 		var deadline := Time.get_ticks_msec() + budget
@@ -192,7 +192,7 @@ func _after_move(slot: int, event_type: String) -> void:
 	if slot < 0:
 		return
 	var pair := logic.placements[slot]
-	GameEvents.move_made.emit(_get_game_id(), {"elapsed_time": elapsed_time,
+	_emit_move({"elapsed_time": elapsed_time,
 			"event_type": event_type, "slot": slot, "first": pair.x, "second": pair.y})
 	var hinted := event_type == "hint_applied"
 	var selected := slot if not logic.is_completed and (pair != Logic.IN_TRAY or hinted) else -1
@@ -282,7 +282,7 @@ func _handle_win() -> void:
 	complete_session("win", logic.history.undo_size(), result, str(n), elapsed_time)
 	var best := record_timed_win("best_s%d" % n, "completed_s%d" % n,
 			{"type": "completion", "size": n, "time": elapsed_time, "hints_used": logic.hints_used})
-	_analytics.log_event("game_over", {"game": _get_game_id(), "won": true, "size": n,
+	_log_game_over({"game": _get_game_id(), "won": true, "size": n,
 			"elapsed_time": elapsed_time, "hints_used": logic.hints_used})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, DominoWeaveBoard.MINT, grid.size.x)
