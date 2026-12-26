@@ -19,5 +19,6 @@
   <path fill="#ffcfef" d="M606 228 655 210 705 228 655 246Z"/>
   <path stroke="#fff1a2" stroke-width="8" d="M526 138l36 12m-36 12 36 12m-36 12 36 12m-36 12 36 12m-36 12 36 12M616 255l29 10m-29 12 29 10m-29 12 29 10"/>
   <path stroke="#97f8d8" stroke-width="8" d="M451 224l29 11m-29 11 29 11m-29 11 29 11"/>
-  <path fill="url(#shade)" d="M297 265H768V360Q768 392 736 392H297Z"/>
+  <path fill="url(#shade)" d="M297 265H768V360A32 32 0 0 1 736 392H297Z"/>
+  <rect x="1.5" y="1.5" width="765" height="389" rx="30.5" fill="none" stroke="#cbefff" stroke-width="3" opacity=".18"/>
 </svg>

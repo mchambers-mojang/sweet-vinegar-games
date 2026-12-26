@@ -29,7 +29,7 @@
       <stop offset=".6" stop-color="#081127" stop-opacity="0"/>
     </linearGradient>
   </defs>
-  <rect width="768" height="392" rx="48" fill="url(#sky)"/>
+  <rect width="768" height="392" rx="32" fill="url(#sky)"/>
   <ellipse cx="463" cy="86" rx="178" ry="86" fill="url(#shine)" opacity=".64"/>
   <ellipse cx="621" cy="269" rx="147" ry="123" fill="url(#glow)" opacity=".6"/>
   <g fill="none" stroke="#57ffdd">
@@ -82,5 +82,6 @@
     <circle cx="634" cy="346" r="2"/><circle cx="481" cy="302" r="3"/>
     <circle cx="330" cy="317" r="3"/><circle cx="359" cy="356" r="2"/>
   </g>
-  <rect width="768" height="392" rx="48" fill="url(#night)"/>
+  <rect width="768" height="392" rx="32" fill="url(#night)"/>
+  <rect x="1.5" y="1.5" width="765" height="389" rx="30.5" fill="none" stroke="#cbefff" stroke-width="3" opacity=".18"/>
 </svg>

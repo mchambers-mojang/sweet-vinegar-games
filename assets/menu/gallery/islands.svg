@@ -1,69 +1,64 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="768" height="708" viewBox="0 0 512 472">
   <defs>
-    <radialGradient id="ocean" cx=".5" cy=".32" r=".72">
-      <stop stop-color="#17c8d6"/><stop offset=".48" stop-color="#0b5c80"/><stop offset="1" stop-color="#06142b"/>
+    <linearGradient id="sea" x2=".14" y2="1">
+      <stop stop-color="#092f61"/><stop offset=".28" stop-color="#087da9"/>
+      <stop offset=".52" stop-color="#0cbac7"/><stop offset=".78" stop-color="#105789"/><stop offset="1" stop-color="#07132e"/>
+    </linearGradient>
+    <radialGradient id="lagoon">
+      <stop stop-color="#75ffdf"/><stop offset=".55" stop-color="#28e8d0"/><stop offset="1" stop-color="#00c3ed" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="sand" x2="0" y2="1">
-      <stop stop-color="#fff4c7"/><stop offset="1" stop-color="#e8c37c"/>
+    <linearGradient id="sand" x2=".25" y2="1">
+      <stop stop-color="#fff6bc"/><stop offset=".66" stop-color="#ffdb7f"/><stop offset="1" stop-color="#f89f53"/>
     </linearGradient>
-    <linearGradient id="flora" x2="0" y2="1">
-      <stop stop-color="#7ef2a6"/><stop offset="1" stop-color="#1da87c"/>
+    <linearGradient id="leaves" x2=".25" y2="1">
+      <stop stop-color="#c8ff83"/><stop offset=".49" stop-color="#4ce292"/><stop offset="1" stop-color="#068177"/>
     </linearGradient>
-    <linearGradient id="bottomFade" x2="0" y2="1">
-      <stop offset=".55" stop-color="#06142b" stop-opacity="0"/>
-      <stop offset="1" stop-color="#051024" stop-opacity=".92"/>
+    <linearGradient id="depth" x2="0" y2="1">
+      <stop offset=".6" stop-color="#04132d" stop-opacity="0"/><stop offset=".87" stop-color="#04132d" stop-opacity=".82"/><stop offset="1" stop-color="#06132b"/>
     </linearGradient>
   </defs>
-  <rect width="512" height="472" rx="52" fill="url(#ocean)"/>
-  <g fill="#083854" opacity=".52">
-    <rect x="64" y="54" width="72" height="72" rx="16"/>
-    <rect x="148" y="54" width="72" height="72" rx="16"/>
-    <rect x="232" y="54" width="72" height="72" rx="16"/>
-    <rect x="316" y="54" width="72" height="72" rx="16"/>
-    <rect x="64" y="138" width="72" height="72" rx="16"/>
-    <rect x="148" y="138" width="72" height="72" rx="16"/>
-    <rect x="232" y="138" width="72" height="72" rx="16"/>
-    <rect x="316" y="138" width="72" height="72" rx="16"/>
-    <rect x="64" y="222" width="72" height="72" rx="16"/>
-    <rect x="148" y="222" width="72" height="72" rx="16"/>
-    <rect x="232" y="222" width="72" height="72" rx="16"/>
-    <rect x="316" y="222" width="72" height="72" rx="16"/>
-    <rect x="64" y="306" width="72" height="72" rx="16"/>
-    <rect x="148" y="306" width="72" height="72" rx="16"/>
-    <rect x="232" y="306" width="72" height="72" rx="16"/>
-    <rect x="316" y="306" width="72" height="72" rx="16"/>
+  <rect width="512" height="472" rx="52" fill="url(#sea)"/>
+  <path d="M0 91Q80 115 175 63T383 43Q458 80 512 63V129Q419 102 330 120T114 148Q59 126 0 155Z" fill="#36dce7" opacity=".21"/>
+  <ellipse cx="162" cy="243" rx="202" ry="113" fill="url(#lagoon)"/>
+  <ellipse cx="379" cy="163" rx="147" ry="78" fill="url(#lagoon)"/>
+  <!-- Two shelves with broken rings of surf; the channel between them stays open. -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M271 155Q273 123 374 120T499 152M300 181C326 211 462 206 485 172" stroke="#98fff1" stroke-width="5" opacity=".55"/>
+    <path d="M22 239C-4 288 106 343 245 314S371 236 277 218M77 197Q110 183 174 184" stroke="#c5fff1" stroke-width="6" opacity=".67"/>
+    <path d="M16 280C99 364 322 323 347 267M121 341Q171 351 236 335" stroke="#76ffeb" stroke-width="3"/>
   </g>
-  <!-- Sea foam & wave lines on connected water tiles -->
-  <g fill="none" stroke="#8ff8ff" stroke-width="4" stroke-linecap="round" opacity=".55">
-    <path d="M248 86q10-7 20 0t20 0M248 100q10-7 20 0t20 0"/>
-    <path d="M164 170q10-7 20 0t20 0M248 170q10-7 20 0t20 0"/>
-    <path d="M80 254q10-7 20 0t20 0M164 254q10-7 20 0t20 0M332 254q10-7 20 0t20 0"/>
-    <path d="M164 338q10-7 20 0t20 0M248 338q10-7 20 0t20 0"/>
+  <path d="M289 153C306 129 353 142 391 129C429 115 482 133 474 160S414 200 350 190C312 184 274 174 289 153Z" fill="url(#sand)" stroke="#fffcdb" stroke-width="6"/>
+  <path d="M309 158Q334 130 374 142Q415 112 453 144Q460 161 415 169T309 158Z" fill="url(#leaves)"/>
+  <path d="M49 233C69 190 133 201 162 208C205 218 220 188 269 215S314 272 250 285C199 296 180 283 139 294C78 309 23 266 49 233Z" fill="url(#sand)" stroke="#fffddd" stroke-width="7"/>
+  <path d="M61 236Q78 210 121 213Q141 196 178 220C207 235 246 187 281 234Q284 253 248 257C203 253 196 269 157 262Q85 277 61 236Z" fill="#c68541" opacity=".65"/>
+  <path d="M61 231Q78 205 121 208Q141 191 178 215C207 230 246 182 281 229Q284 248 248 252C203 248 196 264 157 257Q85 272 61 231Z" fill="url(#leaves)"/>
+  <!-- Windblown palm -->
+  <path d="M121 229Q159 173 137 114L148 110Q176 163 148 230Z" fill="#8e4931"/>
+  <path d="M126 223Q161 171 137 114L143 115Q165 161 139 224Z" fill="#ffc76c"/>
+  <path d="M141 121Q82 122 49 169Q39 112 111 104Q76 76 57 91Q97 35 145 96Q177 27 246 72Q187 75 164 106Q240 83 255 148Q206 119 166 123Q198 152 181 189Q163 145 141 127Q91 150 87 189Q65 150 112 121Z" fill="#045d65"/>
+  <path d="M140 113Q85 110 49 160Q47 104 119 101Q89 72 56 87Q104 32 145 95Q179 25 246 72Q187 64 157 104Q236 77 255 141Q199 109 156 118Q192 135 182 181Q164 137 140 117Q96 137 86 180Q76 137 114 115Z" fill="url(#leaves)"/>
+  <path d="M49 160Q77 104 139 111Q91 94 49 160M152 110Q207 94 255 141Q209 109 152 110M151 99Q182 56 246 72Q191 49 151 99" fill="#c3ff84"/>
+  <path d="M91 237Q79 222 87 204Q98 209 105 228Q103 201 122 192L117 230Q124 217 139 219L128 238Z" fill="#0d9072"/>
+  <g fill="#0a2844" stroke="#fff2bd" stroke-width="5">
+    <circle cx="222" cy="219" r="39"/><circle cx="383" cy="154" r="30"/>
   </g>
-  <!-- Sculpted sand-and-emerald polyomino islands -->
-  <g fill="none" stroke="#b9fffa" stroke-width="6" opacity=".38">
-    <path d="M62 66a22 22 0 0 1 22-22h124a22 22 0 0 1 22 22v48a22 22 0 0 1-22 22h-62v62a22 22 0 0 1-22 22H84a22 22 0 0 1-22-22Z"/>
-    <rect x="310" y="48" width="144" height="168" rx="28"/>
-    <rect x="226" y="216" width="84" height="84" rx="24"/>
-    <rect x="310" y="300" width="144" height="84" rx="24"/>
+  <g fill="none" stroke="#f6ffff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M210 200Q237 191 235 208Q234 218 220 218Q238 217 236 231Q233 247 208 239"/>
+    <path d="M373 146L384 137V171M373 171H394" stroke-width="8"/>
   </g>
-  <!-- Island 1 (L-shaped 3-tile island, top-left) -->
-  <path d="M84 54h124a18 18 0 0 1 18 18v36a18 18 0 0 1-18 18h-72v66a18 18 0 0 1-18 18H84a18 18 0 0 1-18-18V72a18 18 0 0 1 18-18Z" fill="url(#sand)" stroke="#fff8de" stroke-width="4"/>
-  <path d="M90 66h110a10 10 0 0 1 10 10v22a10 10 0 0 1-10 10h-76v72a10 10 0 0 1-10 10H90a10 10 0 0 1-10-10V76a10 10 0 0 1 10-10Z" fill="url(#flora)"/>
-  <circle cx="104" cy="90" r="14" fill="#ffe999" stroke="#0c4d49" stroke-width="3"/>
-  <circle cx="104" cy="90" r="5" fill="#0c4d49"/>
-  <!-- Island 2 (2-tile vertical island, top-right) -->
-  <rect x="320" y="54" width="124" height="156" rx="22" fill="url(#sand)" stroke="#fff8de" stroke-width="4"/>
-  <rect x="334" y="68" width="96" height="128" rx="14" fill="url(#flora)"/>
-  <circle cx="382" cy="112" r="24" fill="#137c66" opacity=".55"/>
-  <circle cx="394" cy="158" r="18" fill="#137c66" opacity=".45"/>
-  <circle cx="364" cy="136" r="13" fill="#ffe999" stroke="#0c4d49" stroke-width="3"/>
-  <!-- Island 3 (1-tile coral atoll, center) -->
-  <rect x="234" y="224" width="68" height="68" rx="18" fill="url(#sand)" stroke="#fff8de" stroke-width="4"/>
-  <rect x="246" y="236" width="44" height="44" rx="11" fill="url(#flora)"/>
-  <circle cx="268" cy="258" r="8" fill="#ffe999"/>
-  <!-- Island 4 (bottom-right) -->
-  <rect x="320" y="308" width="124" height="68" rx="18" fill="url(#sand)" stroke="#fff8de" stroke-width="4"/>
-  <rect x="332" y="319" width="100" height="46" rx="11" fill="url(#flora)"/>
-  <rect width="512" height="472" rx="52" fill="url(#bottomFade)"/>
+  <!-- Long travelling swells, with a bright lip on the leading edge. -->
+  <path d="M0 302C119 365 224 384 346 265Q436 179 512 222V359Q378 309 281 387Q164 455 0 361Z" fill="#0876ae"/>
+  <path d="M0 302C109 356 207 403 343 261Q423 176 512 214V236Q438 200 346 292C243 398 105 396 0 327Z" fill="#48e5df"/>
+  <path d="M0 302C119 371 217 372 332 262Q419 175 512 214C452 200 410 224 361 260L373 245C250 360 197 401 0 309Z" fill="#defffb"/>
+  <path d="M512 277C446 233 382 302 337 344Q426 284 512 309Z" fill="#50e8f5"/>
+  <g fill="none" stroke="#a5fff9" stroke-linecap="round" stroke-width="4">
+    <path d="M317 79q13-8 26 0t26 0M30 181q10-6 20 0t20 0M248 189q9-6 18 0t18 0M397 343q16-9 32 0t32 0"/>
+    <path d="M460 81h22M425 91h28M29 92h16M252 103h26M408 285h32M46 339h22M162 314h27"/>
+  </g>
+  <g fill="#fffde1">
+    <path d="M278 54Q280 73 296 75Q280 77 278 96Q276 77 260 75Q276 73 278 54M366 203Q369 225 387 227Q369 229 366 251Q363 229 345 227Q363 225 366 203M68 276L72 289L84 293L72 297L68 310L64 297L52 293L64 289Z"/>
+    <circle cx="316" cy="255" r="4"/><circle cx="337" cy="235" r="6"/><circle cx="471" cy="184" r="4"/><circle cx="130" cy="40" r="3"/>
+  </g>
+  <rect width="512" height="472" rx="52" fill="url(#depth)"/>
+  <rect x="1.5" y="1.5" width="509" height="469" rx="50.5" fill="none" stroke="#dbfaff" stroke-width="3" opacity=".23"/>
 </svg>

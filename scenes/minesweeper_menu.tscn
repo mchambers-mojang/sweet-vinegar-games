@@ -7,7 +7,7 @@
 
 [sub_resource type="AtlasTexture" id="Motif"]
 atlas = ExtResource("3")
-region = Rect2(0, 0, 768, 600)
+region = Rect2(6, 6, 756, 594)
 
 [node name="MinesweeperMenu" instance=ExtResource("1")]
 script = ExtResource("2")

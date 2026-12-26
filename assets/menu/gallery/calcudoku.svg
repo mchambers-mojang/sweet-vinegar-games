@@ -1,65 +1,58 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="768" height="708" viewBox="0 0 512 472">
   <defs>
-    <radialGradient id="bg" cx=".55" cy=".36" r=".68">
-      <stop stop-color="#3bf0c8"/><stop offset=".38" stop-color="#196b8c"/><stop offset=".72" stop-color="#18285e"/><stop offset="1" stop-color="#0d1128"/>
+    <radialGradient id="sky" cx=".47" cy=".35" r=".67">
+      <stop stop-color="#30cec8"/><stop offset=".45" stop-color="#14629b"/><stop offset=".78" stop-color="#1b2868"/><stop offset="1" stop-color="#0c1232"/>
     </radialGradient>
-    <linearGradient id="shade" x2="0" y2="1">
-      <stop stop-color="#0d1128" stop-opacity="0"/><stop offset=".7" stop-color="#0d1128" stop-opacity=".86"/><stop offset="1" stop-color="#0d1128"/>
+    <linearGradient id="mint" x2=".15" y2="1">
+      <stop stop-color="#b0ffe2"/><stop offset="1" stop-color="#1fd0bd"/>
     </linearGradient>
-    <linearGradient id="c1" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#6fffe0" stop-opacity=".42"/><stop offset="1" stop-color="#1fa2b8" stop-opacity=".28"/>
+    <linearGradient id="gold" x2=".3" y2="1">
+      <stop stop-color="#fff2aa"/><stop offset="1" stop-color="#ff9d42"/>
     </linearGradient>
-    <linearGradient id="c2" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#ffd97d" stop-opacity=".42"/><stop offset="1" stop-color="#eb8258" stop-opacity=".26"/>
+    <linearGradient id="lilac" x2=".2" y2="1">
+      <stop stop-color="#efd6ff"/><stop offset="1" stop-color="#af88ff"/>
     </linearGradient>
-    <linearGradient id="c3" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#b89aff" stop-opacity=".42"/><stop offset="1" stop-color="#5d4db8" stop-opacity=".28"/>
+    <linearGradient id="blue" x2=".17" y2="1">
+      <stop stop-color="#c9f8ff"/><stop offset="1" stop-color="#54bbf9"/>
     </linearGradient>
-    <linearGradient id="c4" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#8be9ff" stop-opacity=".38"/><stop offset="1" stop-color="#2c6eb8" stop-opacity=".25"/>
+    <linearGradient id="depth" x2="0" y2="1">
+      <stop offset=".64" stop-color="#0a1030" stop-opacity="0"/><stop offset="1" stop-color="#080e24"/>
     </linearGradient>
   </defs>
-  <rect width="512" height="472" rx="52" fill="url(#bg)"/>
-  <circle cx="386" cy="110" r="96" fill="#7dffdf" fill-opacity=".18"/>
-  <circle cx="112" cy="136" r="78" fill="#ffd97d" fill-opacity=".14"/>
-  <!-- Frosted board plate -->
-  <rect x="78" y="54" width="356" height="316" rx="28" fill="#0d1736" fill-opacity=".82" stroke="#8ff8ea" stroke-opacity=".55" stroke-width="3"/>
-  <!-- L-shaped teal cage (top-left + bottom-left) -->
-  <path d="M98 74 H296 V164 H196 V258 H98 Z" fill="url(#c1)" stroke="#8efce3" stroke-width="7" stroke-linejoin="round"/>
-  <!-- Right tall amber cage -->
-  <rect x="308" y="74" width="106" height="184" rx="14" fill="url(#c2)" stroke="#ffe08c" stroke-width="7"/>
-  <!-- Center violet cage -->
-  <rect x="208" y="176" width="88" height="82" rx="14" fill="url(#c3)" stroke="#d2b8ff" stroke-width="7"/>
-  <!-- Bottom wide azure cage -->
-  <rect x="98" y="270" width="316" height="80" rx="14" fill="url(#c4)" stroke="#9beaff" stroke-width="7"/>
-  <!-- Subtle internal cell dividers -->
-  <g stroke="#ffffff" stroke-opacity=".22" stroke-width="2.5" stroke-dasharray="6 6">
-    <path d="M196 80 V160 M104 164 H190 M314 166 H408 M202 276 V344 M306 276 V344"/>
+  <rect width="512" height="472" rx="52" fill="url(#sky)"/>
+  <g stroke="#9efeff" opacity=".2" stroke-width="2.5">
+    <path d="M0 85L392 0M0 192L512 81M0 299L512 188M0 406L512 295M66 0L166 462M173 0L273 462M280 0L380 462M387 0L480 427"/>
   </g>
-  <!-- Geometric + symbol in teal cage -->
-  <g stroke="#d8fff5" stroke-width="11" stroke-linecap="round">
-    <path d="M148 96 V142 M125 119 H171"/>
+  <path d="M0 192L101 170L124 272L0 299ZM324 122L427 100L449 201L346 224Z" fill="#83fff6" opacity=".13"/>
+  <g transform="translate(251 193) rotate(-12)" stroke-linejoin="round">
+    <!-- Staggered cages have a stepped silhouette, not an enclosing board. -->
+    <g transform="translate(0 12)" stroke-width="5">
+      <path d="M-83-136H79Q93-136 93-122V30Q93 43 79 43H18Q5 43 5 30V-50H-83Q-95-50-95-64V-122Q-95-136-83-136Z" fill="#c4552e" stroke="#8c3d40"/>
+      <path d="M-178-39H-19Q-6-39-6-26V29Q-6 43-19 43H-103V122Q-103 136-116 136H-178Q-191 136-191 122V-26Q-191-39-178-39Z" fill="#07868a" stroke="#055076"/>
+      <rect x="105" y="-39" width="86" height="175" rx="14" fill="#7352c5" stroke="#462b93"/>
+      <rect x="-91" y="55" width="184" height="81" rx="14" fill="#277dd0" stroke="#19529a"/>
+    </g>
+    <g stroke-width="4">
+      <path d="M-83-136H79Q93-136 93-122V30Q93 43 79 43H18Q5 43 5 30V-50H-83Q-95-50-95-64V-122Q-95-136-83-136Z" fill="url(#gold)" stroke="#fff5c1"/>
+      <path d="M-178-39H-19Q-6-39-6-26V29Q-6 43-19 43H-103V122Q-103 136-116 136H-178Q-191 136-191 122V-26Q-191-39-178-39Z" fill="url(#mint)" stroke="#c8ffec"/>
+      <rect x="105" y="-39" width="86" height="175" rx="14" fill="url(#lilac)" stroke="#f4e7ff"/>
+      <rect x="-91" y="55" width="184" height="81" rx="14" fill="url(#blue)" stroke="#d9fbff"/>
+    </g>
+    <g fill="none" stroke="#20366c" stroke-width="3" stroke-dasharray="7 6" opacity=".46">
+      <path d="M0-131V-55M11-45H87M-98-34V38M-185 48H-109M111 48H185M1 60V131"/>
+    </g>
+    <g fill="none" stroke-width="16" stroke-linecap="round">
+      <path d="M-171 2H-122M-146-23V27" stroke="#055372"/>
+      <path d="M-67-112L-28-73M-67-73L-28-112" stroke="#9e3d24"/>
+      <path d="M125 2H171" stroke="#55328a"/>
+      <path d="M-67 95H-23" stroke="#184a91" stroke-width="12"/>
+    </g>
+    <g fill="#184a91"><circle cx="-45" cy="74" r="7.5"/><circle cx="-45" cy="116" r="7.5"/></g>
   </g>
-  <!-- Geometric × symbol in amber cage -->
-  <g stroke="#fff3c4" stroke-width="11" stroke-linecap="round">
-    <path d="M342 108 L380 146 M380 108 L342 146"/>
+  <g fill="#fff7c4">
+    <path d="M75 85Q78 107 96 110Q78 113 75 135Q72 113 54 110Q72 107 75 85M405 32L410 48L425 53L410 58L405 74L400 58L385 53L400 48ZM374 316L378 328L390 332L378 336L374 348L370 336L358 332L370 328Z"/>
+    <circle cx="109" cy="58" r="4"/><circle cx="461" cy="84" r="5"/><circle cx="52" cy="292" r="4"/>
   </g>
-  <!-- Geometric − symbol in violet cage -->
-  <path d="M231 217 H273" stroke="#efe3ff" stroke-width="11" stroke-linecap="round"/>
-  <!-- Geometric ÷ symbol in azure cage -->
-  <g fill="#e0f9ff" stroke="#e0f9ff" stroke-width="10" stroke-linecap="round">
-    <path d="M130 310 H176"/>
-    <circle cx="153" cy="291" r="6.5" stroke="none"/>
-    <circle cx="153" cy="329" r="6.5" stroke="none"/>
-  </g>
-  <!-- Geometric = bars in bottom-right cell -->
-  <g stroke="#c6fff0" stroke-width="9" stroke-linecap="round">
-    <path d="M340 301 H384 M340 321 H384"/>
-  </g>
-  <!-- Sparkles -->
-  <g fill="#e8fff9">
-    <path d="m62 66 3 12 12 3-12 3-3 12-3-12-12-3 12-3ZM454 88 457 98 467 101 457 104 454 114 451 104 441 101 451 98Z"/>
-    <circle cx="446" cy="212" r="4"/><circle cx="58" cy="242" r="3.5"/>
-  </g>
-  <path fill="url(#shade)" d="M0 300 H512 V472 H0 Z"/>
+  <rect width="512" height="472" rx="52" fill="url(#depth)"/>
+  <rect x="1.5" y="1.5" width="509" height="469" rx="50.5" fill="none" stroke="#dbfaff" stroke-width="3" opacity=".23"/>
 </svg>

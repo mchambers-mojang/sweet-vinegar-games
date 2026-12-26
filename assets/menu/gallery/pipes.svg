@@ -1,66 +1,72 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="768" height="708" viewBox="0 0 512 472">
   <defs>
     <radialGradient id="pipeBg" cx=".5" cy=".42" r=".68">
-      <stop stop-color="#114d73"/><stop offset=".55" stop-color="#0a2544"/><stop offset="1" stop-color="#060f20"/>
+      <stop stop-color="#168aa5"/><stop offset=".55" stop-color="#114479"/><stop offset="1" stop-color="#07142f"/>
     </radialGradient>
     <radialGradient id="coreGlow" cx=".5" cy=".5" r=".5">
       <stop stop-color="#7df9ff" stop-opacity=".55"/><stop offset=".55" stop-color="#29b6f6" stop-opacity=".18"/><stop offset="1" stop-color="#29b6f6" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="depth" x2="0" y2="1">
+      <stop offset=".67" stop-color="#061126" stop-opacity="0"/><stop offset=".96" stop-color="#061126"/>
+    </linearGradient>
   </defs>
   <rect width="512" height="472" rx="52" fill="url(#pipeBg)"/>
-  <!-- Subtle circuit grid lines -->
-  <g stroke="#4df0ff" stroke-opacity=".14" stroke-width="2" fill="none">
-    <path d="M96 64v320M176 64v320M256 64v320M336 64v320M416 64v320"/>
-    <path d="M96 64h320M96 144h320M96 224h320M96 304h320M96 384h320"/>
+  <g transform="translate(0 -28) rotate(-8 256 224)">
+    <g stroke="#4df0ff" stroke-opacity=".19" stroke-width="2.5" fill="none">
+      <path d="M76-12V458M196-4V449M316 0V462M436 5V459"/>
+      <path d="M16 44H406M-22 164H542M-22 284H540M-32 404H493"/>
+    </g>
+    <circle cx="256" cy="224" r="165" fill="url(#coreGlow)"/>
+    <!-- Unpowered thin pipes (outer corners) -->
+    <g fill="none" stroke="#618db1" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M136 104H-8M136 104V-6"/>
+      <path d="M376 344H528M376 344V455"/>
+      <path d="M444 224H544M67 344H-28"/>
+    </g>
+    <circle cx="136" cy="104" r="18" fill="#0a203b" stroke="#4d688a" stroke-width="8"/>
+    <circle cx="376" cy="344" r="18" fill="#0a203b" stroke="#4d688a" stroke-width="8"/>
+    <!-- Powered conduit outer halo -->
+    <g fill="none" stroke="#3be8ff" stroke-opacity=".28" stroke-width="40" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M256 224V104h120"/>
+      <path d="M256 224H136v120h120"/>
+      <path d="M256 224h120v40"/>
+    </g>
+    <!-- Powered conduit thick body -->
+    <g fill="none" stroke="#3fe8ff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M256 224V104h120"/>
+      <path d="M256 224H136v120h120"/>
+      <path d="M256 224h120v40"/>
+    </g>
+    <!-- Powered conduit bright inner core -->
+    <g fill="none" stroke="#ebffff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M256 224V104h120"/>
+      <path d="M256 224H136v120h120"/>
+      <path d="M256 224h120v40"/>
+    </g>
+    <!-- Energized terminal nodes -->
+    <g>
+      <circle cx="376" cy="104" r="24" fill="#3fe8ff"/>
+      <circle cx="376" cy="104" r="10" fill="#f2ffff"/>
+      <circle cx="256" cy="344" r="24" fill="#3fe8ff"/>
+      <circle cx="256" cy="344" r="10" fill="#f2ffff"/>
+      <circle cx="376" cy="264" r="22" fill="#3fe8ff"/>
+      <circle cx="376" cy="264" r="9" fill="#f2ffff"/>
+    </g>
+    <!-- Central octagonal power reactor core -->
+    <g transform="translate(256, 224)">
+      <circle r="54" fill="#ffe066" opacity=".18"/>
+      <polygon points="-20,-46 20,-46 46,-20 46,20 20,46 -20,46 -46,20 -46,-20" fill="#091d36" stroke="#ffe066" stroke-width="8" stroke-linejoin="round"/>
+      <polygon points="0,-24 24,0 0,24 -24,0" fill="#ffe066"/>
+      <polygon points="0,-11 11,0 0,11 -11,0" fill="#fffbe6"/>
+    </g>
+    <!-- Subtle corner sparkles -->
+    <g fill="#dcfcff" opacity=".8">
+      <path d="m88 184 3 10 10 3-10 3-3 10-3-10-10-3 10-3Z"/>
+      <path d="m432 168 3 9 9 3-9 3-3 9-3-9-9-3 9-3Z"/>
+      <circle cx="192" cy="70" r="3.5"/>
+      <circle cx="432" cy="306" r="4"/>
+    </g>
   </g>
-  <circle cx="256" cy="224" r="165" fill="url(#coreGlow)"/>
-  <!-- Unpowered thin pipes (outer corners) -->
-  <g fill="none" stroke="#4d688a" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M136 104h-40m40 0v-40"/>
-    <path d="M376 344h40m-40 0v40"/>
-    <path d="M376 104v40"/>
-  </g>
-  <circle cx="136" cy="104" r="18" fill="#0a203b" stroke="#4d688a" stroke-width="8"/>
-  <circle cx="376" cy="344" r="18" fill="#0a203b" stroke="#4d688a" stroke-width="8"/>
-  <!-- Powered conduit outer halo -->
-  <g fill="none" stroke="#3be8ff" stroke-opacity=".28" stroke-width="40" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M256 224V104h120"/>
-    <path d="M256 224H136v120h120"/>
-    <path d="M256 224h120v40"/>
-  </g>
-  <!-- Powered conduit thick body -->
-  <g fill="none" stroke="#3fe8ff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M256 224V104h120"/>
-    <path d="M256 224H136v120h120"/>
-    <path d="M256 224h120v40"/>
-  </g>
-  <!-- Powered conduit bright inner core -->
-  <g fill="none" stroke="#ebffff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M256 224V104h120"/>
-    <path d="M256 224H136v120h120"/>
-    <path d="M256 224h120v40"/>
-  </g>
-  <!-- Energized terminal nodes -->
-  <g>
-    <circle cx="376" cy="104" r="24" fill="#3fe8ff"/>
-    <circle cx="376" cy="104" r="10" fill="#f2ffff"/>
-    <circle cx="256" cy="344" r="24" fill="#3fe8ff"/>
-    <circle cx="256" cy="344" r="10" fill="#f2ffff"/>
-    <circle cx="376" cy="264" r="22" fill="#3fe8ff"/>
-    <circle cx="376" cy="264" r="9" fill="#f2ffff"/>
-  </g>
-  <!-- Central octagonal power reactor core -->
-  <g transform="translate(256, 224)">
-    <circle r="54" fill="#ffe066" opacity=".18"/>
-    <polygon points="-20,-46 20,-46 46,-20 46,20 20,46 -20,46 -46,20 -46,-20" fill="#091d36" stroke="#ffe066" stroke-width="8" stroke-linejoin="round"/>
-    <polygon points="0,-24 24,0 0,24 -24,0" fill="#ffe066"/>
-    <polygon points="0,-11 11,0 0,11 -11,0" fill="#fffbe6"/>
-  </g>
-  <!-- Subtle corner sparkles -->
-  <g fill="#dcfcff" opacity=".8">
-    <path d="m88 184 3 10 10 3-10 3-3 10-3-10-10-3 10-3Z"/>
-    <path d="m432 168 3 9 9 3-9 3-3 9-3-9-9-3 9-3Z"/>
-    <circle cx="192" cy="70" r="3.5"/>
-    <circle cx="432" cy="306" r="4"/>
-  </g>
+  <rect width="512" height="472" rx="52" fill="url(#depth)"/>
+  <rect x="1.5" y="1.5" width="509" height="469" rx="50.5" fill="none" stroke="#dbfaff" stroke-width="3" opacity=".23"/>
 </svg>

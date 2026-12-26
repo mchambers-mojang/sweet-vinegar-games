@@ -9,8 +9,8 @@
   </defs>
   <rect width="768" height="392" rx="32" fill="url(#pBanBg)"/>
   <g stroke="#4df0ff" stroke-opacity=".16" stroke-width="2" fill="none">
-    <path d="M400 56v280M488 56v280M576 56v280M664 56v280"/>
-    <path d="M400 108h320M400 196h320M400 284h320"/>
+    <path d="M400 0v392M488 0v392M576 0v392M664 0v392"/>
+    <path d="M360 108h408M360 196h408M360 284h408"/>
   </g>
   <!-- Unpowered conduit -->
   <path d="M664 284h56m-56 0v48" fill="none" stroke="#4d688a" stroke-width="14" stroke-linecap="round"/>
@@ -39,4 +39,5 @@
     <polygon points="0,-10 10,0 0,10 -10,0" fill="#fffbe6"/>
   </g>
   <rect width="768" height="392" rx="32" fill="url(#pFade)"/>
+  <rect x="1.5" y="1.5" width="765" height="389" rx="30.5" fill="none" stroke="#cbefff" stroke-width="3" opacity=".18"/>
 </svg>
