@@ -90,6 +90,7 @@ func _on_game_screen_ready() -> void:
 	board.rectangle_placed.connect(_on_rectangle_placed)
 	board.rectangle_tapped.connect(_on_rectangle_tapped)
 	board.preview_changed.connect(_show_dimensions)
+	GameRulesRegistry.rule_changed.connect(_on_rule_changed)
 	undo_button.pressed.connect(_on_undo)
 	redo_button.pressed.connect(_on_redo)
 	hint_button.pressed.connect(_on_hint)
@@ -408,9 +409,17 @@ func _on_hint() -> void:
 	_save_current_state()
 
 
-## Refresh the board's error highlighting to show wrong (non-solution) placements.
+func _on_rule_changed(game_id: String, key: String) -> void:
+	if game_id == _get_game_id() and key == "highlight_mistakes" and _is_initialized():
+		_refresh_error_display()
+		_show_dimensions(Vector2i.ZERO)
+
+
 func _refresh_error_display() -> void:
-	board.refresh_error_state(logic.get_wrong_placed_rects())
+	if GameRulesRegistry.get_rule(_get_game_id(), "highlight_mistakes", false):
+		board.refresh_error_state(logic.get_wrong_placed_rects())
+	else:
+		board.refresh_error_state([])
 
 
 func _on_pause() -> void:

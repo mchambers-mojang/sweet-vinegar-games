@@ -203,6 +203,17 @@ func _register_builtin_schemas() -> void:
 	var sudoku_scenes: Array[String] = [Scenes.SUDOKU_MENU, Scenes.SUDOKU_GAME]
 	_register_builtin_schema("sudoku", "Sudoku", sudoku_descriptors, sudoku_scenes)
 
+	var shikaku_descriptors: Array[Dictionary] = [
+		{
+			"key": "highlight_mistakes",
+			"label": "Highlight mistakes",
+			"type": "bool",
+			"default": false,
+		},
+	]
+	_register_builtin_schema("shikaku", "Shikaku", shikaku_descriptors,
+			[Scenes.SHIKAKU_MENU, Scenes.SHIKAKU_GAME])
+
 	var tents_descriptors: Array[Dictionary] = [
 		{
 			"key": "auto_grass",

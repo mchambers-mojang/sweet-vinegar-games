@@ -176,6 +176,46 @@ func test_sudoku_scenes_render_expected_header_and_controls() -> void:
 		assert_false(pencil.button_pressed)
 
 
+func test_shikaku_mistakes_stay_hidden_until_enabled_in_settings() -> void:
+	var menu_settings := _open_settings(Scenes.SHIKAKU_MENU)
+	var game = load(Scenes.SHIKAKU_GAME).instantiate()
+	add_child_autofree(game)
+	# The horizontal 2 satisfies its clue but leaves no room for the 4.
+	var misplaced := Rect2i(0, 0, 2, 1)
+	var correct := Rect2i(0, 2, 3, 1)
+	game._setup_game({
+		"width": 3, "height": 3,
+		"anchors": {"0,0": 2, "2,0": 4, "1,2": 3},
+		"solution": [Rect2i(0, 0, 1, 2), Rect2i(1, 0, 2, 2), correct],
+		"placed_rects": [misplaced, correct],
+	})
+	var status := game.get_node("%Status") as Label
+	assert_false(game.board.rect_is_wrong.has(true))
+	assert_false(status.text.contains("striped"))
+
+	var toggle := _find_row_control(menu_settings, "Highlight mistakes") as CheckButton
+	assert_not_null(toggle)
+	if not toggle:
+		return
+	assert_false(toggle.button_pressed)
+	remove_child(game)
+	toggle.button_pressed = true
+	add_child(game)
+	assert_true(_read_persisted_value("shikaku", "highlight_mistakes", false))
+	assert_eq(game.board.rect_is_wrong, [true, false])
+	assert_string_contains(status.text, "striped")
+
+	remove_child(game)
+	var game_settings := _open_settings(Scenes.SHIKAKU_GAME)
+	var in_game_toggle := _find_row_control(game_settings, "Highlight mistakes") as CheckButton
+	assert_true(in_game_toggle.button_pressed)
+	in_game_toggle.button_pressed = false
+	add_child(game)
+	assert_false(game.board.rect_is_wrong.has(true))
+	assert_false(status.text.contains("striped"))
+	assert_eq(game.board.placed_rects, [misplaced, correct])
+
+
 func test_tents_and_minesweeper_scenes_render_opt_in_smart_assist_controls_off_by_default() -> void:
 	for scene_path in [Scenes.TENTS_MENU, Scenes.TENTS_GAME]:
 		var screen := _open_settings(scene_path)

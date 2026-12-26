@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Shikaku Shapes"
-body = "Cover every cell once, with one clue per rectangle.\n\nNumbers tell you how many cells to cover. A square means equal sides. Arrows point along the longer side. A question mark allows any shape.\n\nDrag to draw a rectangle. Tap to remove it. Stripes mark mistakes."
+body = "Cover every cell once, with one clue per rectangle.\n\nNumbers tell you how many cells to cover. A square means equal sides. Arrows point along the longer side. A question mark allows any shape.\n\nDrag to draw a rectangle. Tap to remove it.\n\nTo see stripes on incorrect rectangles, turn on Highlight mistakes in Shikaku Settings."

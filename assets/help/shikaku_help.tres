@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Shikaku"
-body = "Cover every cell once. Each rectangle must contain one number and cover that many cells.\n\nDrag to draw a rectangle. Tap to remove it. Stripes mark mistakes."
+body = "Cover every cell once. Each rectangle must contain one number and cover that many cells.\n\nDrag to draw a rectangle. Tap to remove it.\n\nTo see stripes on incorrect rectangles, turn on Highlight mistakes in Shikaku Settings."

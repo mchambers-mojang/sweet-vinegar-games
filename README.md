@@ -58,7 +58,7 @@ Fill squares to match every row and column run-length clue across Quick (5×5), 
 Rotate conduits 90° clockwise to energize every tile from the central power source with zero leaks and zero closed loops. Lock solved pipes with right-click or Lock mode across Quick (4×4), Classic (6×6), or Challenge (8×8), in either **Classic** or **Wrap-Around (Torus)** mode with separate stats and leaderboards.
 
 ### Shikaku
-Rectangle-partitioning puzzle with multiple grid sizes and timed play.
+Divide the grid into rectangles that each satisfy one clue. In both Classic and Shapes, **Highlight mistakes** is off by default. Turn it on in Shikaku Settings to mark rectangles that differ from the solution with stripes.
 
 ### Skyscrapers
 Build a skyline with each height exactly once per row and column. Each arrow counts visible towers from that side; taller towers hide shorter ones. Select a square and tap or type a height. Starter (4×4) has two locked towers; Challenge (5×5) and Hard (6×6) start empty.
