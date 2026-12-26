@@ -19,7 +19,7 @@
     <circle cx="486" cy="64" r="3"/><circle cx="578" cy="48" r="3.5"/>
     <circle cx="688" cy="72" r="2.8"/><circle cx="634" cy="96" r="2.5"/>
   </g>
-  <path d="M350 310q180-52 418-16v98H350Z" fill="#0b2d29"/>
+  <path d="M350 310q180-52 418-16V360A32 32 0 0 1 736 392H350Z" fill="#0b2d29"/>
   <!-- Pines -->
   <rect x="444" y="256" width="16" height="44" rx="4" fill="#6b4024"/>
   <path d="M408 264 452 162 496 264Z" fill="#1c7d50"/>
@@ -38,4 +38,5 @@
     <path d="M472 326v-16m-3 16-9-11m12 11 9-11"/>
     <path d="M652 328v-16m-3 16-9-11m12 11 9-11"/>
   </g>
+  <rect x="1.5" y="1.5" width="765" height="389" rx="30.5" fill="none" stroke="#cbefff" stroke-width="3" opacity=".18"/>
 </svg>

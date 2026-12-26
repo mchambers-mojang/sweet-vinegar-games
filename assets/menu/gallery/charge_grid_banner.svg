@@ -21,7 +21,7 @@
       <stop offset="1" stop-color="#fff"/>
     </linearGradient>
   </defs>
-  <rect width="768" height="392" rx="46" fill="url(#field)"/>
+  <rect width="768" height="392" rx="32" fill="url(#field)"/>
   <circle cx="479" cy="111" r="151" fill="url(#pulse)" opacity=".66"/>
   <circle cx="672" cy="249" r="138" fill="url(#flare)" opacity=".84"/>
   <g fill="none" stroke-linejoin="round">
@@ -43,4 +43,5 @@
     <circle cx="745" cy="192" r="5"/><circle cx="717" cy="228" r="40" fill="url(#flare)"/>
     <path d="M717 199Q720 225 743 228Q720 231 717 257Q714 231 691 228Q714 225 717 199"/>
   </g>
+  <rect x="1.5" y="1.5" width="765" height="389" rx="30.5" fill="none" stroke="#cbefff" stroke-width="3" opacity=".18"/>
 </svg>

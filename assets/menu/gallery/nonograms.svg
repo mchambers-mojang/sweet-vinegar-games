@@ -1,63 +1,35 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="768" height="708" viewBox="0 0 512 472">
   <defs>
-    <radialGradient id="bg" cx=".5" cy=".38" r=".62">
-      <stop stop-color="#1f7b9e"/><stop offset=".52" stop-color="#133460"/><stop offset="1" stop-color="#091128"/>
+    <radialGradient id="sky" cx=".5" cy=".36" r=".65">
+      <stop stop-color="#23acc2"/><stop offset=".45" stop-color="#135788"/><stop offset=".74" stop-color="#242c67"/><stop offset="1" stop-color="#0a112a"/>
     </radialGradient>
-    <linearGradient id="tileA" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#aefcf4"/><stop offset=".55" stop-color="#48e2d8"/><stop offset="1" stop-color="#1db0c6"/>
+    <linearGradient id="heart" x2=".18" y2="1">
+      <stop stop-color="#caffed"/><stop offset=".35" stop-color="#66f7d4"/><stop offset=".74" stop-color="#19ced3"/><stop offset="1" stop-color="#32a6fc"/>
     </linearGradient>
-    <linearGradient id="tileB" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#ffe7a8"/><stop offset="1" stop-color="#ff9975"/>
+    <linearGradient id="depth" x2="0" y2="1">
+      <stop offset=".65" stop-color="#09112a" stop-opacity="0"/><stop offset="1" stop-color="#09112a"/>
     </linearGradient>
   </defs>
-  <rect width="512" height="472" rx="52" fill="url(#bg)"/>
-  <path fill="#0d2244" d="M0 318 88 262 192 332 308 250 412 316 512 252V420H0Z"/>
-  <path fill="#091128" d="M0 348 118 390 238 352 346 392 438 358 512 328V436H0Z"/>
-  <g transform="rotate(-7 256 206)">
-    <!-- Board glass frame -->
-    <rect x="116" y="64" width="286" height="286" rx="28" fill="#0b1732" fill-opacity=".86" stroke="#6ceae6" stroke-opacity=".5" stroke-width="4"/>
-    <!-- Top & left abstract clue bars (no text) -->
-    <g fill="#8ef3ee" opacity=".72">
-      <rect x="184" y="82" width="16" height="10" rx="5"/>
-      <rect x="228" y="76" width="16" height="16" rx="5"/>
-      <rect x="272" y="76" width="16" height="16" rx="5"/>
-      <rect x="316" y="82" width="16" height="10" rx="5"/>
-      <rect x="360" y="82" width="16" height="10" rx="5"/>
-      <rect x="132" y="130" width="22" height="14" rx="5"/>
-      <rect x="132" y="174" width="28" height="14" rx="5"/>
-      <rect x="132" y="218" width="28" height="14" rx="5"/>
-      <rect x="132" y="262" width="22" height="14" rx="5"/>
-      <rect x="132" y="306" width="16" height="14" rx="5"/>
+  <rect width="512" height="472" rx="52" fill="url(#sky)"/>
+  <path d="M0 269H39V300H97V267H132V306H182V339H333V296H390V247H442V210H479V180H512V406H0Z" fill="#19245a"/>
+  <path d="M0 303H68V342H104V370H213V390H316V351H407V315H461V283H512V419H0Z" fill="#101a43"/>
+  <g transform="translate(256 194) rotate(-7)">
+    <!-- The filled run is the silhouette. Only a few excluded cells remain. -->
+    <path d="M-125-136H-25V-86H25V-136H125V-86H175V14H125V64H75V114H25V164H-25V114H-75V64H-125V14H-175V-86H-125Z" fill="#0a4b75" stroke="#0b2146" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M-125-150H-25V-100H25V-150H125V-100H175V0H125V50H75V100H25V150H-25V100H-75V50H-125V0H-175V-100H-125Z" fill="url(#heart)" stroke="#bafff9" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M-125-100H-75V-50H-125ZM-75-150H-25V-100H-75Z" fill="#f5fff1"/>
+    <path d="M-25-50H25V0H-25Z" fill="#ffb663" stroke="#fff5b7" stroke-width="5"/>
+    <path d="M-175-50H175M-125 0H125M-75 50H75M-25 100H25M-125-100H-25M25-100H125M-125-100V0M-75-150V50M-25-100V100M25-100V100M75-150V50M125-100V0" fill="none" stroke="#0c577c" stroke-width="5"/>
+    <g fill="none" stroke="#89d9ff" stroke-linecap="round" stroke-width="7">
+      <path d="M-162-137L-138-113M-162-113L-138-137M-12-137L12-113M-12-113L12-137M138 13L162 37M138 37L162 13M-112 63L-88 87M-112 87L-88 63"/>
     </g>
-    <!-- 5x5 grid base cells -->
-    <g fill="#15284f" stroke="#2c4b7f" stroke-width="2">
-      <rect x="172" y="116" width="40" height="40" rx="8"/><rect x="216" y="116" width="40" height="40" rx="8"/><rect x="260" y="116" width="40" height="40" rx="8"/><rect x="304" y="116" width="40" height="40" rx="8"/><rect x="348" y="116" width="40" height="40" rx="8"/>
-      <rect x="172" y="160" width="40" height="40" rx="8"/><rect x="216" y="160" width="40" height="40" rx="8"/><rect x="260" y="160" width="40" height="40" rx="8"/><rect x="304" y="160" width="40" height="40" rx="8"/><rect x="348" y="160" width="40" height="40" rx="8"/>
-      <rect x="172" y="204" width="40" height="40" rx="8"/><rect x="216" y="204" width="40" height="40" rx="8"/><rect x="260" y="204" width="40" height="40" rx="8"/><rect x="304" y="204" width="40" height="40" rx="8"/><rect x="348" y="204" width="40" height="40" rx="8"/>
-      <rect x="172" y="248" width="40" height="40" rx="8"/><rect x="216" y="248" width="40" height="40" rx="8"/><rect x="260" y="248" width="40" height="40" rx="8"/><rect x="304" y="248" width="40" height="40" rx="8"/><rect x="348" y="248" width="40" height="40" rx="8"/>
-      <rect x="172" y="292" width="40" height="40" rx="8"/><rect x="216" y="292" width="40" height="40" rx="8"/><rect x="260" y="292" width="40" height="40" rx="8"/><rect x="304" y="292" width="40" height="40" rx="8"/><rect x="348" y="292" width="40" height="40" rx="8"/>
-    </g>
-    <!-- Glowing pixel mosaic heart -->
-    <g fill="url(#tileA)" stroke="#dffef9" stroke-opacity=".55" stroke-width="2">
-      <rect x="216" y="116" width="40" height="40" rx="8"/><rect x="304" y="116" width="40" height="40" rx="8"/>
-      <rect x="172" y="160" width="40" height="40" rx="8"/><rect x="216" y="160" width="40" height="40" rx="8"/><rect x="260" y="160" width="40" height="40" rx="8"/><rect x="304" y="160" width="40" height="40" rx="8"/><rect x="348" y="160" width="40" height="40" rx="8"/>
-      <rect x="172" y="204" width="40" height="40" rx="8"/><rect x="216" y="204" width="40" height="40" rx="8"/><rect x="260" y="204" width="40" height="40" rx="8"/><rect x="304" y="204" width="40" height="40" rx="8"/><rect x="348" y="204" width="40" height="40" rx="8"/>
-      <rect x="216" y="248" width="40" height="40" rx="8"/><rect x="260" y="248" width="40" height="40" rx="8"/><rect x="304" y="248" width="40" height="40" rx="8"/>
-      <rect x="260" y="292" width="40" height="40" rx="8"/>
-    </g>
-    <!-- Highlight center accent tile -->
-    <rect x="260" y="204" width="40" height="40" rx="8" fill="url(#tileB)" stroke="#fff7df" stroke-width="2"/>
-    <!-- Subtle X marks in empty corners -->
-    <g stroke="#85a6d6" stroke-width="3.2" stroke-linecap="round" opacity=".75">
-      <path d="M184 128l16 16m0-16-16 16"/>
-      <path d="M360 128l16 16m0-16-16 16"/>
-      <path d="M184 304l16 16m0-16-16 16"/>
-      <path d="M360 304l16 16m0-16-16 16"/>
+    <g fill="#7bf7eb">
+      <rect x="-215" y="-62" width="21" height="21" rx="3"/><rect x="95" y="99" width="25" height="25" rx="4"/>
+      <rect x="195" y="-100" width="17" height="17" rx="3"/><rect x="-156" y="127" width="13" height="13" rx="2"/>
     </g>
   </g>
-  <!-- Sparkles -->
-  <path fill="#fff0b8" d="m94 118 6 18 18 6-18 6-6 18-6-18-18-6 18-6ZM426 88l5 15 15 5-15 5-5 15-5-15-15-5 15-5Z"/>
-  <g fill="#c9fff9" opacity=".8">
-    <circle cx="64" cy="226" r="4"/><circle cx="448" cy="236" r="4"/><circle cx="152" cy="52" r="3"/><circle cx="386" cy="348" r="3.5"/>
-  </g>
+  <path d="M48 43Q51 64 70 67Q51 70 48 91Q45 70 26 67Q45 64 48 43M421 233Q424 259 447 262Q424 265 421 291Q418 265 395 262Q418 259 421 233M405 42L409 55L422 59L409 63L405 76L401 63L388 59L401 55Z" fill="#fff4b9"/>
+  <g fill="#ffbc80"><circle cx="462" cy="136" r="5"/><circle cx="69" cy="293" r="6"/><circle cx="321" cy="346" r="4"/></g>
+  <rect width="512" height="472" rx="52" fill="url(#depth)"/>
+  <rect x="1.5" y="1.5" width="509" height="469" rx="50.5" fill="none" stroke="#dbfaff" stroke-width="3" opacity=".23"/>
 </svg>

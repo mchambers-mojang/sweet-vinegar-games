@@ -58,7 +58,7 @@
     </linearGradient>
   </defs>
 
-  <rect width="512" height="472" rx="51" fill="url(#sky)"/>
+  <rect width="512" height="472" rx="52" fill="url(#sky)"/>
   <ellipse cx="177" cy="140" rx="173" ry="138" fill="url(#mintLight)" opacity=".48"/>
   <ellipse cx="331" cy="184" rx="163" ry="166" fill="url(#goldLight)" opacity=".49"/>
   <ellipse cx="277" cy="278" rx="184" ry="123" fill="url(#mintLight)" opacity=".54"/>
@@ -140,4 +140,5 @@
     <path d="M107 284Q109 297 120 299Q109 301 107 314Q105 301 94 299Q105 297 107 284"/>
     <path d="M428 42Q430 54 440 56Q430 58 428 70Q426 58 416 56Q426 54 428 42"/>
   </g>
+  <rect x="1.5" y="1.5" width="509" height="469" rx="50.5" fill="none" stroke="#dbfaff" stroke-width="3" opacity=".23"/>
 </svg>

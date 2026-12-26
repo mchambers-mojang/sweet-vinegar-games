@@ -34,4 +34,5 @@
   <g fill="#ffffdc"><path d="m337 45 4 14 13 4-13 4-4 14-4-14-13-4 13-4ZM92 270l4 11 11 4-11 4-4 11-4-11-11-4 11-4Z"/>
     <circle cx="139" cy="73" r="4"/><circle cx="363" cy="340" r="4"/><circle cx="46" cy="302" r="3"/>
   </g>
+  <rect x="1.5" y="1.5" width="509" height="469" rx="50.5" fill="none" stroke="#dbfaff" stroke-width="3" opacity=".23"/>
 </svg>

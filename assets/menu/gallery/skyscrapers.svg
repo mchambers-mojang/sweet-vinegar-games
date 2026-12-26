@@ -26,8 +26,9 @@
   <path fill="#975fba" d="M277 234 343 256V376L277 350Z"/><path fill="#483779" d="M343 256 407 233V347L343 376Z"/>
   <path fill="#ffcbeb" d="M277 234 343 211 407 233 343 256Z"/>
   <path stroke="#ffe0aa" stroke-width="9" d="M289 262l42 14m-42 9 42 14m-42 9 42 14M356 275l39-14m-39 37 39-14m-39 37 39-14"/>
-  <path fill="url(#shade)" d="M0 290H512V402H0Z"/>
+  <path fill="url(#shade)" d="M0 290H512V420H0Z"/>
   <g fill="#fff4ce"><path d="m126 58 4 16 16 4-16 4-4 16-4-16-16-4 16-4ZM437 68l4 10 10 4-10 4-4 10-4-10-10-4 10-4Z"/>
     <circle cx="56" cy="123" r="4"/><circle cx="337" cy="43" r="3"/><circle cx="476" cy="112" r="3"/>
   </g>
+  <rect x="1.5" y="1.5" width="509" height="469" rx="50.5" fill="none" stroke="#dbfaff" stroke-width="3" opacity=".23"/>
 </svg>

@@ -18,4 +18,5 @@
   <path fill="#fff5c9" d="M575 141 583 72H605L613 141Z"/>
   <path fill="#ff7760" d="M580 92H608L610 106H578ZM571 72 594 53 617 72Z"/>
   <path stroke="#1b4153" stroke-width="7" d="M594 141V128M594 87V78"/>
+  <rect x="1.5" y="1.5" width="765" height="389" rx="30.5" fill="none" stroke="#cbefff" stroke-width="3" opacity=".18"/>
 </svg>
