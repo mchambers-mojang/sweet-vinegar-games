@@ -5,10 +5,14 @@ var puzzle: PipesPuzzle
 var masks := PackedByteArray()
 var locked := PackedByteArray()
 var powered := PackedByteArray()
+var leaks := PackedByteArray()
 var in_cycle := PackedByteArray()
 var cycle_edges: Dictionary = {}
 
 var powered_count := 0
+var powered_a_count := 0
+var powered_b_count := 0
+var has_short := false
 var locked_count := 0
 var leak_count := 0
 var cycle_count := 0
@@ -31,7 +35,7 @@ func _init(
 	if locked.size() != total:
 		locked.resize(total)
 		locked.fill(0)
-	powered.resize(total)
+	leaks.resize(total)
 	in_cycle.resize(total)
 	_refresh()
 
@@ -40,10 +44,9 @@ func _refresh() -> void:
 	var n := puzzle.size
 	var total := puzzle.cell_count()
 	var wrap := puzzle.is_torus()
-	powered.fill(0)
+	leaks.fill(0)
 	in_cycle.fill(0)
 	cycle_edges.clear()
-	powered_count = 0
 	locked_count = 0
 	leak_count = 0
 	cycle_count = 0
@@ -62,27 +65,20 @@ func _refresh() -> void:
 			if (m & d) == 0:
 				continue
 			var nb := PipesPuzzle.neighbor_index(i, d, n, wrap)
-			if nb >= 0 and (masks[nb] & PipesPuzzle.opposite(d)) != 0:
+			if nb < 0 or (masks[nb] & PipesPuzzle.opposite(d)) == 0:
+				leaks[i] |= d
+				leak_count += 1
+			elif not puzzle.is_split():
 				nbs.append(nb)
 				if nb > i:
 					edges.append(Vector2i(i, nb))
-			else:
-				leak_count += 1
 		adj[i] = nbs
 
-	# Live BFS power flow from central source.
-	var queue: Array[int] = [puzzle.source_index]
-	powered[puzzle.source_index] = 1
-	powered_count = 1
-	var head := 0
-	while head < queue.size():
-		var u := queue[head]
-		head += 1
-		for nb in adj[u]:
-			if powered[nb] == 0:
-				powered[nb] = 1
-				powered_count += 1
-				queue.append(nb)
+	powered = PipesPuzzle.trace_power(n, masks, puzzle.source_index, wrap, puzzle.source_b_index)
+	powered_a_count = powered.count(PipesPuzzle.POWER_A)
+	powered_b_count = powered.count(PipesPuzzle.POWER_B)
+	powered_count = powered_a_count + powered_b_count
+	has_short = powered.has(PipesPuzzle.SHORT)
 
 	# Exact cycle detection: edge (u, v) belongs to a cycle iff v remains reachable from u without using (u, v).
 	for e in edges:
@@ -96,7 +92,7 @@ func _refresh() -> void:
 		if in_cycle[i] != 0:
 			cycle_count += 1
 
-	is_completed = powered_count == total and not has_cycle and leak_count == 0
+	is_completed = powered_count == total and not has_cycle and not has_short and leak_count == 0
 
 
 static func edge_key(u: int, v: int) -> int:
@@ -131,6 +127,8 @@ func rotate(index: int, steps: int = 1) -> Dictionary:
 		return {"changed": false, "blocked": "locked", "index": index}
 	var before_mask := int(masks[index])
 	var after_mask := PipesPuzzle.rotate_mask(before_mask, steps)
+	if before_mask == after_mask:
+		return {"changed": false, "blocked": "fixed", "index": index}
 	var lock_val := int(locked[index])
 	history.push({
 		"index": index,
@@ -224,13 +222,13 @@ func _pick_hint_target() -> int:
 		if locked[i] != 0 and masks[i] != puzzle.solution_masks[i]:
 			return i
 
-	# 2. Break an active closed loop if a misaligned tile participates in it.
-	if has_cycle:
+	# 2. Prefer a misaligned tile in a short or a closed loop.
+	if has_cycle or has_short:
 		for i in total:
-			if in_cycle[i] != 0 and masks[i] != puzzle.solution_masks[i]:
+			if (in_cycle[i] != 0 or powered[i] == PipesPuzzle.SHORT) and masks[i] != puzzle.solution_masks[i]:
 				return i
 
-	# 3. Classic mode: prefer a misaligned tile leaking off the outer border.
+	# 3. Bounded modes: prefer a misaligned tile leaking off the outer border.
 	if not wrap:
 		for i in total:
 			if masks[i] == puzzle.solution_masks[i]:
@@ -243,6 +241,8 @@ func _pick_hint_target() -> int:
 	# 4. Prefer the source tile if misaligned.
 	if masks[puzzle.source_index] != puzzle.solution_masks[puzzle.source_index]:
 		return puzzle.source_index
+	if puzzle.is_split() and masks[puzzle.source_b_index] != puzzle.solution_masks[puzzle.source_b_index]:
+		return puzzle.source_b_index
 
 	# 5. Prefer a misaligned tile adjacent to a powered or locked tile.
 	for i in total:
@@ -273,6 +273,10 @@ func _explain_hint(index: int, before_mask: int, after_mask: int, before_lock: i
 		return "Hint: Re-aligned a locked conduit so its connections match the circuit."
 	if in_cycle[index] != 0:
 		return "Hint: Rotated and locked this conduit to break the closed loop."
+	if powered[index] == PipesPuzzle.SHORT:
+		return "Hint: Aligned a conduit in the short. A and B must stay separate."
+	if puzzle.is_split() and index in [puzzle.source_index, puzzle.source_b_index]:
+		return "Hint: Aligned and locked source %s." % ("A" if index == puzzle.source_index else "B")
 	if index == puzzle.source_index:
 		return "Hint: Aligned and locked the central power source."
 
@@ -349,7 +353,7 @@ func redo() -> Dictionary:
 func apply_replay_move(index: int, mask: int, lock_val: int) -> int:
 	if index < 0 or index >= masks.size():
 		return -1
-	if not PipesPuzzle.is_valid_mask(mask) or not PipesPuzzle.is_same_shape(puzzle.solution_masks[index], mask):
+	if not PipesPuzzle.is_valid_mask(mask, puzzle.rule_set) or not PipesPuzzle.is_same_shape(puzzle.solution_masks[index], mask):
 		return -1
 	if lock_val != 0 and lock_val != 1:
 		return -1
@@ -360,7 +364,7 @@ func apply_replay_move(index: int, mask: int, lock_val: int) -> int:
 
 
 func board_state() -> Dictionary:
-	return {
+	var data := {
 		"size": puzzle.size,
 		"source_index": puzzle.source_index,
 		"rule_set": puzzle.rule_set,
@@ -369,6 +373,9 @@ func board_state() -> Dictionary:
 		"masks": Array(masks),
 		"locked": Array(locked),
 	}
+	if puzzle.is_split():
+		data["source_b_index"] = puzzle.source_b_index
+	return data
 
 
 func serialize() -> Dictionary:
@@ -396,7 +403,10 @@ static func from_board_state(data: Dictionary) -> PipesLogic:
 	if not _is_integer(rs_raw):
 		return null
 	var rs := int(rs_raw)
-	if not (rs in [PipesPuzzle.RULE_CLASSIC, PipesPuzzle.RULE_TORUS]):
+	if rs not in PipesPuzzle.RULES:
+		return null
+	var src_b: Variant = data.get("source_b_index", -1)
+	if not _is_integer(src_b):
 		return null
 	var sol_raw: Variant = data.get("solution_masks")
 	var init_raw: Variant = data.get("initial_masks")
@@ -423,7 +433,7 @@ static func from_board_state(data: Dictionary) -> PipesLogic:
 		var ini := int(init_raw[i])
 		var c := int(cur_raw[i])
 		var l := int(lock_raw[i])
-		if not PipesPuzzle.is_valid_mask(s) or not PipesPuzzle.is_valid_mask(ini) or not PipesPuzzle.is_valid_mask(c):
+		if not PipesPuzzle.is_valid_mask(s, rs) or not PipesPuzzle.is_valid_mask(ini, rs) or not PipesPuzzle.is_valid_mask(c, rs):
 			return null
 		if not PipesPuzzle.is_same_shape(s, ini) or not PipesPuzzle.is_same_shape(s, c):
 			return null
@@ -434,7 +444,7 @@ static func from_board_state(data: Dictionary) -> PipesLogic:
 		cur_arr[i] = c
 		lock_arr[i] = l
 
-	var p := PipesPuzzle.new(n, int(src), sol_arr, init_arr, rs)
+	var p := PipesPuzzle.new(n, int(src), sol_arr, init_arr, rs, int(src_b))
 	if not p.is_valid():
 		return null
 	return PipesLogic.new(p, cur_arr, lock_arr)
@@ -462,6 +472,8 @@ static func from_save(data: Dictionary) -> PipesLogic:
 			if not (idx is int) or idx < 0 or idx >= total:
 				return null
 			if not (bm is int) or not (am is int) or not (bl is int) or not (al is int):
+				return null
+			if not PipesPuzzle.is_valid_mask(bm, logic.puzzle.rule_set) or not PipesPuzzle.is_valid_mask(am, logic.puzzle.rule_set):
 				return null
 			if not PipesPuzzle.is_same_shape(logic.puzzle.solution_masks[idx], bm):
 				return null

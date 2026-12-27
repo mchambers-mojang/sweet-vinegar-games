@@ -12,6 +12,7 @@ uniform vec4 primary : source_color = vec4(0.0, 1.0, 1.0, 1.0);
 uniform vec4 secondary : source_color = vec4(1.0, 0.2, 0.9, 1.0);
 uniform vec4 error_color : source_color = vec4(1.0, 0.36, 0.45, 1.0);
 uniform vec2 source_cell = vec2(-1.0, -1.0);
+uniform vec2 second_source_cell = vec2(-1.0, -1.0);
 uniform int powered_mask[64];
 uniform int locked_mask[64];
 uniform int cycle_mask[64];
@@ -146,6 +147,9 @@ void fragment() {
 	// Quiet radial ambient glow strictly centered at the power hub (never overwhelming on 8x8).
 	if (source_cell.x >= 0.0 && source_cell.y >= 0.0) {
 		float dist_hub = length(p - (source_cell + vec2(0.5)));
+		if (second_source_cell.x >= 0.0) {
+			dist_hub = min(dist_hub, length(p - (second_source_cell + vec2(0.5))));
+		}
 		float hub_pool = exp(-dist_hub * dist_hub * 1.55);
 		if (dark_mode) {
 			col += hub_tint * hub_pool * (uses_glow ? 0.28 : 0.32);

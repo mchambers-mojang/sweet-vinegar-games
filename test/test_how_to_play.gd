@@ -23,6 +23,7 @@ const GAMES: Array[String] = [
 	"minesweeper",
 	"pipes",
 	"pipes_torus",
+	"pipes_split",
 	"islands",
 	"tents",
 	"calcudoku",

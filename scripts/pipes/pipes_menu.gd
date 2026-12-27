@@ -1,12 +1,6 @@
 extends GameMenu
 
-const MODE_CLASSIC := PipesPuzzle.RULE_CLASSIC
-const MODE_TORUS := PipesPuzzle.RULE_TORUS
-
-static var TORUS_LEADERBOARD_MODES := PackedStringArray(["torus_4", "torus_6", "torus_8"])
-static var TORUS_LEADERBOARD_LABELS := PackedStringArray(["Torus 4×4", "Torus 6×6", "Torus 8×8"])
-
-var _rule_set_index: int = MODE_CLASSIC
+var _rule_set_index := PipesPuzzle.RULE_CLASSIC
 
 
 func _init() -> void:
@@ -19,17 +13,18 @@ func _on_menu_ready() -> void:
 
 
 func _on_mode_changed(index: int) -> void:
-	_rule_set_index = MODE_TORUS if index == MODE_TORUS else MODE_CLASSIC
-	if has_node("%Description"):
-		%Description.text = (
-			"Edges wrap top-to-bottom and left-to-right. Power every tile with no leaks or loops."
-			if _rule_set_index == MODE_TORUS
-			else "Rotate conduits to power every tile with no leaks or loops."
-		)
+	_rule_set_index = index
+	match index:
+		PipesPuzzle.RULE_SPLIT:
+			%Description.text = "Power every tile from A or B. Keep the two sources apart and match every pipe end."
+		PipesPuzzle.RULE_TORUS:
+			%Description.text = "Edges wrap top-to-bottom and left-to-right. Power every tile with no leaks or loops."
+		_:
+			%Description.text = "Rotate conduits to power every tile with no leaks or loops."
 
 
 func _get_help_topic() -> String:
-	return "pipes_torus" if _rule_set_index == MODE_TORUS else "pipes"
+	return PipesPuzzle.HELP_TOPICS[_rule_set_index]
 
 
 func _build_launch_params(option_value: int) -> LaunchParams:
@@ -58,25 +53,17 @@ func _get_leaderboard_entries() -> Dictionary:
 	var labels: PackedStringArray = entries["labels"]
 	if modes.is_empty():
 		return entries
-	var classic_count := modes.size()
-	for i in range(TORUS_LEADERBOARD_MODES.size()):
-		modes.append(TORUS_LEADERBOARD_MODES[i])
-		labels.append(TORUS_LEADERBOARD_LABELS[i])
-	var selected_lb_idx: int = entries["selected_index"]
-	if _rule_set_index == MODE_TORUS:
-		selected_lb_idx = classic_count + clampi(_get_current_option_index(), 0, TORUS_LEADERBOARD_MODES.size() - 1)
+	for rules: int in [PipesPuzzle.RULE_TORUS, PipesPuzzle.RULE_SPLIT]:
+		for n in config.option_values:
+			modes.append(PipesPuzzle.leaderboard_mode(rules, n))
+			labels.append("%s %d×%d" % [PipesPuzzle.MODE_NAMES[rules], n, n])
 	return {
 		"modes": modes,
 		"labels": labels,
-		"selected_index": selected_lb_idx,
+		"selected_index": modes.find(PipesPuzzle.leaderboard_mode(_rule_set_index, _get_current_option_value())),
 	}
 
 
 func _on_abandon_confirmed() -> void:
 	var saved: Dictionary = _save_adapter.restore() if _save_adapter != null else GameSaveManager.load_game(config.game_id)
-	var size_val := int(saved.get(config.abandon_stat_save_key, config.abandon_stat_default))
-	var rules := int(saved.get("rule_set", MODE_CLASSIC))
-	var key := ("abandoned_torus_s%d" if rules == MODE_TORUS else "abandoned_s%d") % size_val
-	GameStatsManager.increment_counter(config.game_id, key)
-	GameStatsManager.set_counter(config.game_id, "current_streak", 0)
-	GameStatsManager.set_counter("general", "current_win_streak", 0)
+	config.record_abandon(saved)

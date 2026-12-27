@@ -62,6 +62,25 @@ func _mount_tutorial(game_id: String, vp_size := Vector2i(390, 844)) -> MicroTut
 	return tutorial
 
 
+func test_pipes_split_guide_powers_two_separate_circuits() -> void:
+	var tutorial := _mount_tutorial("pipes")
+	tutorial._build_tutorial(load("res://scripts/ui/guides/pipes_split.gd"))
+	await wait_process_frames(3)
+	var board := tutorial.active_board as PipesBoard
+	var model := tutorial.active_logic as PipesLogic
+	assert_eq(tutorial.steps.size(), 3)
+	_click(board, board.cell_rect(0).get_center())
+	assert_eq(tutorial.step_index, 0)
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	for step in tutorial.steps:
+		_click(board, board.cell_rect(step.cell).get_center())
+		await wait_process_frames(1)
+	assert_true(model.is_completed)
+	assert_eq(model.powered_a_count, 7)
+	assert_eq(model.powered_b_count, 9)
+	assert_true(tutorial.is_completed)
+
+
 func _click(control: Control, local_pos: Vector2) -> void:
 	var pt := control.get_global_transform() * local_pos
 	var vp := control.get_viewport()

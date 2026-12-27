@@ -698,7 +698,7 @@ func test_replay_factory_rejects_unknown_mode() -> void:
 func test_help_resources_load_for_all_hub_games() -> void:
 	var topics := ["sudoku", "shikaku", "blockudoku", "carom",
 		"crown_grid", "crown_grid_double", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid",
-		"bridges", "slitherlink", "skyscrapers", "nonograms", "minesweeper", "pipes", "pipes_torus", "islands", "tents", "calcudoku",
+		"bridges", "slitherlink", "skyscrapers", "nonograms", "minesweeper", "pipes", "pipes_torus", "pipes_split", "islands", "tents", "calcudoku",
 		"sudoku_mini", "sudoku_variants", "shikaku_shapes"]
 	for topic: String in topics:
 		var path := "res://assets/help/%s_help.tres" % topic
@@ -873,6 +873,7 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"pipes_first_win": "pipes.games_won",
 		"pipes_unassisted": "pipes.unassisted_wins",
 		"pipes_challenge_win": "pipes.completed_s8",
+		"pipes_split_win": "pipes.split_wins",
 		"pipes_streak_5": "pipes.current_streak",
 		"islands_first_win": "islands.games_won",
 		"islands_unassisted": "islands.unassisted_wins",
@@ -959,10 +960,11 @@ func test_shikaku_shapes_is_a_mode_not_a_hub_game() -> void:
 	menu.free()
 
 
-func test_pipes_torus_is_a_mode_not_a_hub_game() -> void:
+func test_pipes_variants_are_modes_not_hub_games() -> void:
 	for entry: GameEntry in GameRegistry.ENTRIES:
 		assert_ne(entry.id, "pipes_torus", "Pipes Torus must not be a separate Hub Game")
 		assert_ne(entry.id, "torus", "Pipes Torus must not be a separate Hub Game")
+		assert_false(entry.id in ["pipes_split", "split_circuit"])
 	var menu = load("res://scripts/pipes/pipes_menu.gd").new()
 	var config: MenuConfig = load("res://assets/menu/pipes_menu.tres")
 	var sizes := Array(config.option_values)
@@ -973,7 +975,14 @@ func test_pipes_torus_is_a_mode_not_a_hub_game() -> void:
 		assert_eq(params.rule_set, PipesPuzzle.RULE_TORUS)
 		assert_eq(params.option_value, size)
 	assert_eq(menu._get_help_topic(), "pipes_torus")
-	assert_eq(Array(menu.TORUS_LEADERBOARD_MODES), ["torus_4", "torus_6", "torus_8"])
+	menu._rule_set_index = PipesPuzzle.RULE_SPLIT
+	for size in sizes:
+		var params: LaunchParams = menu._build_launch_params(size)
+		assert_eq(params.rule_set, 2)
+		assert_eq(params.option_value, size)
+	assert_eq(menu._get_help_topic(), "pipes_split")
+	assert_eq(Array(menu._get_leaderboard_entries().modes),
+		["4", "6", "8", "torus_4", "torus_6", "torus_8", "split_4", "split_6", "split_8"])
 	menu.free()
 
 

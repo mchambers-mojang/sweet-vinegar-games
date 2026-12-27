@@ -442,6 +442,9 @@ func test_menu_config_record_abandon_handles_mode_aware_games() -> void:
 	assert_eq(GameStatsManager.get_counter("pipes", "abandoned_torus_s6"), 1)
 	pipes_cfg.record_abandon({"size": 8, "rule_set": PipesPuzzle.RULE_CLASSIC})
 	assert_eq(GameStatsManager.get_counter("pipes", "abandoned_s8"), 1)
+	pipes_cfg.record_abandon({"size": 8, "rule_set": PipesPuzzle.RULE_SPLIT})
+	assert_eq(GameStatsManager.get_counter("pipes", "abandoned_split_s8"), 1)
+	assert_eq(GameStatsManager.get_counter("pipes", "abandoned_s8"), 1)
 
 
 # ===========================================================================

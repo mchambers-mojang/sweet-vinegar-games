@@ -90,6 +90,8 @@ The active (in-progress) replay is snapshotted to `user://active_replay.json` fo
 | Sudoku       | `scripts/sudoku/sudoku_replay_adapter.gd`             |
 | Tents & Trees | `scripts/tents/tents_replay_adapter.gd`              |
 
+Pipes retains `game_mode = "pipes"` and the existing rotation, lock, hint and history events. Split Circuit stores `rule_set = 2`, `source_index` (A) and `source_b_index` (B) in the initial state. Playback and seeking recompute power and shorts from the masks. Missing `rule_set` still means Classic; Torus remains 1. Neither single-source mode requires a second index.
+
 The adapter interface:
 
 ```gdscript

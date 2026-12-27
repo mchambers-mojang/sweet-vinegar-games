@@ -57,7 +57,9 @@ static func parse(text: String) -> PuzzleCode:
 		var choice := token.left(digits).to_int()
 		var suffix := token.substr(digits)
 		var mode := 0
-		if suffix in ["W", "D", "S"]:
+		if game.id == "pipes" and suffix == "S":
+			mode = PipesPuzzle.RULE_SPLIT
+		elif suffix in ["W", "D", "S"]:
 			mode = 1
 		elif suffix.begins_with("V") and suffix.length() <= 3 and suffix.substr(1).is_valid_int():
 			mode = suffix.substr(1).to_int()
@@ -93,7 +95,7 @@ static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallb
 		if mode != 0:
 			match game.id:
 				"pipes":
-					if mode != PipesPuzzle.RULE_TORUS:
+					if mode not in PipesPuzzle.RULES:
 						return null
 				"shikaku":
 					if mode != ShikakuLogic.RULE_SET_SHAPES:
@@ -119,6 +121,8 @@ func _option_token() -> String:
 		return "%dC" % option
 	if entry.id == "sudoku":
 		return "%dV%d" % [option, rules]
+	if entry.id == "pipes" and rules == PipesPuzzle.RULE_SPLIT:
+		return "%dS" % option
 	return str(option) + {"pipes": "W", "crown_grid": "D", "shikaku": "S"}[entry.id]
 
 
@@ -131,6 +135,8 @@ func description() -> String:
 	var size := "%d×%d" % [option, option]
 	match entry.id:
 		"pipes":
+			if rules == PipesPuzzle.RULE_SPLIT:
+				return "Split Circuit · " + size
 			return ("Wrap-Around" if rules == PipesPuzzle.RULE_TORUS else "Classic") + " · " + size
 		"shikaku":
 			return ("Shapes" if rules == ShikakuLogic.RULE_SET_SHAPES else "Standard") + " · " + size

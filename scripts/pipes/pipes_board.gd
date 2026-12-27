@@ -102,17 +102,22 @@ func _sync_shader_state() -> void:
 	_powered_mask.fill(0)
 	_locked_mask.fill(0)
 	_cycle_mask.fill(0)
+	var second_source := Vector2(-1, -1)
 	if logic == null:
 		_surface.set_shader_parameter("source_cell", Vector2(-1.0, -1.0))
 	else:
 		var n := logic.puzzle.size
 		var src := logic.puzzle.source_index
 		_surface.set_shader_parameter("source_cell", Vector2(float(src % n), float(src / n)))
+		if logic.puzzle.is_split():
+			var src_b := logic.puzzle.source_b_index
+			second_source = Vector2(src_b % n, src_b / n)
 		var count := mini(logic.masks.size(), MAX_CELLS)
 		for i in count:
 			_powered_mask[i] = 1 if logic.powered[i] != 0 else 0
 			_locked_mask[i] = 1 if logic.locked[i] != 0 else 0
-			_cycle_mask[i] = 1 if logic.in_cycle[i] != 0 else 0
+			_cycle_mask[i] = 1 if logic.in_cycle[i] != 0 or logic.powered[i] == PipesPuzzle.SHORT else 0
+	_surface.set_shader_parameter("second_source_cell", second_source)
 	_surface.set_shader_parameter("powered_mask", _powered_mask)
 	_surface.set_shader_parameter("locked_mask", _locked_mask)
 	_surface.set_shader_parameter("cycle_mask", _cycle_mask)
@@ -422,6 +427,9 @@ func _draw() -> void:
 
 	var pad := maxf(1.4, side * 0.044)
 	var is_torus := logic.puzzle.is_torus()
+	var split := logic.puzzle.is_split()
+	if split and dark:
+		unlit_core = _ensure_contrast(unlit_core, tile_bg, 3.5)
 
 	for i in logic.masks.size():
 		var pos := grid.position + Vector2(i % n, i / n) * side
@@ -430,8 +438,10 @@ func _draw() -> void:
 		var center := rect.get_center()
 		var is_locked := logic.locked[i] != 0
 		var is_powered := logic.powered[i] != 0
-		var is_cycle := logic.in_cycle[i] != 0
-		var is_source := i == logic.puzzle.source_index
+		var conflict := logic.in_cycle[i] != 0 or logic.powered[i] == PipesPuzzle.SHORT
+		var source_b := i == logic.puzzle.source_b_index
+		var is_source := i == logic.puzzle.source_index or source_b
+		var dashed := logic.powered[i] == PipesPuzzle.POWER_B
 
 		var shimmer := 0.0
 		if _shimmer_progress > 0.0 and _shimmer_tiles.has(i):
@@ -440,22 +450,30 @@ func _draw() -> void:
 		var bg := tile_bg
 		if is_locked:
 			bg = tile_bg.lerp(lock_col, 0.10 if dark else 0.07)
-		elif is_cycle:
+		elif conflict:
 			bg = tile_bg.lerp(error_col, 0.14 if dark else 0.10)
 
 		# Sculpted metallic conduit geometry (rotated smoothly around center).
 		var angle := _visual_angles[i] if i < _visual_angles.size() else 0.0
 		var mask := logic.masks[i]
 		_draw_conduit(
-			center, side, mask, angle, is_powered, is_cycle, is_source, glow, dark, shimmer,
+			center, side, mask, angle, is_powered, conflict, is_source, glow, dark, shimmer,
 			bg, sleeve_col, sleeve_rim, unlit_sleeve, unlit_core, shadow_col,
-			powered_col, core_col, error_col, sec_col
+			sec_col if dashed else powered_col, core_col, error_col, sec_col, dashed
 		)
+		if split:
+			if is_source:
+				_draw_split_source(center, side, source_b, sec_col if source_b else powered_col, tile_bg)
+			for d in PipesPuzzle.DIRS:
+				if logic.leaks[i] & d:
+					var end := center + _dir_vector(d).rotated(angle) * side * 0.41
+					draw_circle(end, side * 0.084, sleeve_col, true, -1.0, true)
+					draw_circle(end, side * 0.058, core_col, false, maxf(1.3, side * 0.031), true)
 
 		# Torus wrap-around portal ticks & chevrons along outer boundary conduits.
 		if is_torus:
 			_draw_torus_portals(
-				i, n, center, side, mask, angle, is_powered, is_cycle, bg,
+				i, n, center, side, mask, angle, is_powered, conflict, bg,
 				powered_col, core_col, unlit_sleeve, error_col, sec_col, lock_col
 			)
 
@@ -463,8 +481,8 @@ func _draw() -> void:
 		if is_locked:
 			_draw_lock_clamps(inner, side, lock_col, sleeve_col)
 
-		# Cycle conflict warning frame + "!" marker (non-color cue).
-		if is_cycle:
+		# A short circuit or closed loop needs a non-color cue too.
+		if conflict:
 			var err_box := MenuStyle.panel(Color.TRANSPARENT, maxi(3, roundi(side * 0.10)), error_col)
 			err_box.set_border_width_all(maxi(2, roundi(side * 0.052)))
 			draw_style_box(err_box, inner.grow(-0.5))
@@ -516,7 +534,8 @@ func _draw_conduit(
 	powered_col: Color,
 	core_col: Color,
 	error_col: Color,
-	source_col: Color
+	source_col: Color,
+	dashed: bool
 ) -> void:
 	var arm_len := side * 0.50
 	var endpoints: Array[Vector2] = []
@@ -558,13 +577,19 @@ func _draw_conduit(
 			draw_line(center, ep, sleeve_col, casing_w, true)
 		draw_circle(center, casing_w * 0.52, sleeve_col)
 
-		# Steady soft-lit energized channel seated inside the metallic sleeve.
+		# Leave real gaps across B's whole channel, not just the hairline core.
 		for ep in endpoints:
-			draw_line(center, ep, main_col, chan_w, true)
+			if dashed:
+				draw_dashed_line(center, ep, main_col, chan_w, side * 0.10)
+			else:
+				draw_line(center, ep, main_col, chan_w, true)
 		draw_circle(center, chan_w * 0.52, main_col)
 
 		# Crisp steady inner core filament (dashed when in a cycle for non-color differentiation).
-		if is_cycle:
+		if dashed:
+			for ep in endpoints:
+				draw_dashed_line(center, ep, core_col, core_w, side * 0.10)
+		elif is_cycle:
 			for ep in endpoints:
 				draw_dashed_line(center, ep, core_col, core_w, side * 0.11)
 		else:
@@ -573,7 +598,7 @@ func _draw_conduit(
 			draw_circle(center, core_w * 0.58, core_col)
 
 		# One-shot gentle connection shimmer ONLY on newly energized tiles after a rotation.
-		if shimmer > 0.001 and not is_cycle:
+		if shimmer > 0.001 and not is_cycle and not dashed:
 			var sh_col := Color(core_col, shimmer * 0.44)
 			var sh_w := chan_w * (0.95 + shimmer * 0.25)
 			for ep in endpoints:
@@ -607,7 +632,7 @@ func _draw_conduit(
 			draw_circle(center, side * 0.042, unlit_core)
 
 	# Central power source reactor hub: sculpted metallic octagon casing + steady luminous diamond core.
-	if is_source:
+	if is_source and not logic.puzzle.is_split():
 		var r := side * 0.305
 		if glow:
 			draw_circle(center, r * 1.24, Color(source_col, 0.18))
@@ -642,6 +667,24 @@ func _draw_conduit(
 			center + Vector2(-inner_r, 0),
 		])
 		draw_colored_polygon(inner_diamond, core_col if dark else Color.WHITE)
+
+
+func _draw_split_source(center: Vector2, side: float, source_b: bool, fill: Color, backing: Color) -> void:
+	var label := "B" if source_b else "A"
+	var ink := Color.BLACK if _is_dark_surface() else Color.WHITE
+	if source_b:
+		var diamond := PackedVector2Array()
+		for dir: Vector2 in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]:
+			diamond.append(center + dir * side * 0.35)
+		draw_colored_polygon(diamond, fill)
+		diamond.append(diamond[0])
+		draw_polyline(diamond, backing, maxf(1.4, side * 0.034), true)
+	else:
+		draw_circle(center, side * 0.284, backing, true, -1.0, true)
+		draw_circle(center, side * 0.25, fill, true, -1.0, true)
+	var font_size := maxi(5, roundi(side * 0.325))
+	var baseline := (_bold.get_ascent(font_size) - _bold.get_descent(font_size)) * 0.5
+	draw_string(_bold, center + Vector2(-side * 0.5, baseline), label, HORIZONTAL_ALIGNMENT_CENTER, side, font_size, ink)
 
 
 func _draw_torus_portals(

@@ -55,7 +55,7 @@ Pure-deduction, guess-free Minesweeper with a guaranteed safe opening (`✦`), R
 Fill squares to match every row and column run-length clue across Quick (5×5), Classic (7×7), or Challenge (10×10) boards, finishing with a clean framed picture reveal on solve. Unlocks via the same Hub secret-tap gesture as Carom.
 
 ### Pipes
-Rotate conduits 90° clockwise to energize every tile from the central power source with zero leaks and zero closed loops. Lock solved pipes with right-click or Lock mode across Quick (4×4), Classic (6×6), or Challenge (8×8), in either **Classic** or **Wrap-Around (Torus)** mode with separate stats and leaderboards.
+Tap to rotate a pipe 90° clockwise. Use Lock or right-click to pin a tile. In **Classic** and **Wrap-Around (Torus)**, power every tile from one source with no leaks or loops. In **Split Circuit**, build two separate networks: A (circle, solid lines) and B (diamond, dashed lines). Match every open ring and keep the sources apart. All three modes have separate times and leaderboards for 4×4, 6×6 and 8×8. Try `PIPES-6S-42` in practice.
 
 ### Shikaku
 Divide the grid into rectangles that each satisfy one clue. In both Classic and Shapes, **Highlight mistakes** is off by default. Turn it on in Shikaku Settings to mark rectangles that differ from the solution with stripes.

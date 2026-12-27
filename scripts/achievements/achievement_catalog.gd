@@ -1221,6 +1221,18 @@ const DEFINITIONS := {
 		"target_value": 1,
 		"trigger": {"type": "stat", "key": "pipes.completed_s8", "threshold": 1},
 	},
+	"pipes_split_win": {
+		"id": "pipes_split_win",
+		"category": "Pipes",
+		"title": "Parallel Power",
+		"description": "Finish a Split Circuit puzzle with A and B safely apart.",
+		"tier": "Silver",
+		"hidden": false,
+		"reward_type": "",
+		"reward_id": "",
+		"target_value": 1,
+		"trigger": {"type": "stat", "key": "pipes.split_wins", "threshold": 1},
+	},
 	"pipes_streak_5": {
 		"id": "pipes_streak_5",
 		"category": "Pipes",

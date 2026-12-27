@@ -903,10 +903,15 @@ func _setup_pipes_scenario(container: Control, opts: Dictionary) -> Dictionary:
 	var preset := str(opts["preset"]).to_lower()
 	var is_torus := preset == "torus"
 	var rule_set := PipesPuzzle.RULE_TORUS if is_torus else PipesPuzzle.RULE_CLASSIC
-	var puzzle := PipesGenerator.generate(6, 202, Callable(), rule_set)
+	if preset in ["split", "split_4", "split_8"]:
+		rule_set = PipesPuzzle.RULE_SPLIT
+	var n := 4 if preset == "split_4" else (8 if preset == "split_8" else 6)
+	var puzzle := PipesGenerator.generate(n, 202, Callable(), rule_set)
 	var model := PipesLogic.new(puzzle)
 	var last_res: Dictionary = {}
 	var steps := 14 if is_torus else 6
+	if puzzle.is_split():
+		steps = maxi(1, n * n / 2)
 	for _step in steps:
 		if model.is_completed:
 			break
@@ -942,13 +947,17 @@ func _collect_pipes_rois(board: PipesBoard) -> Array:
 	var side := grid.size.x / n
 	var radius := side * 0.44
 	var src := board.logic.puzzle.source_index
-	var src_center := xform * board.cell_rect(src).get_center()
-	rois.append({
-		"label": "source_r%dc%d" % [src / n, src % n],
-		"cx": snappedf(src_center.x, 0.01),
-		"cy": snappedf(src_center.y, 0.01),
-		"radius": snappedf(radius, 0.01),
-	})
+	var src_b := board.logic.puzzle.source_b_index
+	for idx: int in [src, src_b]:
+		if idx < 0:
+			continue
+		var src_center := xform * board.cell_rect(idx).get_center()
+		rois.append({
+			"label": "source_r%dc%d" % [idx / n, idx % n],
+			"cx": snappedf(src_center.x, 0.01),
+			"cy": snappedf(src_center.y, 0.01),
+			"radius": snappedf(side * 0.23 if src_b >= 0 else radius, 0.01),
+		})
 	if board.logic.puzzle.is_torus():
 		for i in board.logic.masks.size():
 			var m := board.logic.masks[i]
@@ -967,7 +976,7 @@ func _collect_pipes_rois(board: PipesBoard) -> Array:
 			if rois.size() >= 6:
 				break
 	for i in board.logic.masks.size():
-		if i == src:
+		if i == src or i == src_b:
 			continue
 		if board.logic.powered[i] != 0:
 			var center := xform * board.cell_rect(i).get_center()

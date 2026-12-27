@@ -1114,6 +1114,7 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'minesweeper:6', 'minesweeper:9', 'minesweeper:12',
     'pipes:4', 'pipes:6', 'pipes:8',
     'pipes:torus_4', 'pipes:torus_6', 'pipes:torus_8',
+    'pipes:split_4', 'pipes:split_6', 'pipes:split_8',
     'sudoku:mini',
     'shikaku:shapes_5', 'shikaku:shapes_7', 'shikaku:shapes_8',
     'shikaku:shapes_10', 'shikaku:shapes_12', 'shikaku:shapes_15',
@@ -1193,6 +1194,9 @@ describe('Logic Games Integration — score submission', () => {
       { game: 'pipes', mode: 'torus_4', value: 22 },
       { game: 'pipes', mode: 'torus_6', value: 64 },
       { game: 'pipes', mode: 'torus_8', value: 165 },
+      { game: 'pipes', mode: 'split_4', value: 21 },
+      { game: 'pipes', mode: 'split_6', value: 66 },
+      { game: 'pipes', mode: 'split_8', value: 155 },
     ];
     for (const c of cases) {
       const res = await httpRequest({ method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, ...c } });
@@ -1241,6 +1245,7 @@ describe('Logic Games Integration — score submission', () => {
     { game: 'minesweeper', modes: ['6', '9', '12'] },
     { game: 'pipes', modes: ['4', '6', '8'] },
     { game: 'pipes', modes: ['torus_4', 'torus_6', 'torus_8'] },
+    { game: 'pipes', modes: ['split_4', 'split_6', 'split_8'] },
   ])('separates $game sizes and checks their time bounds', async ({ game, modes }) => {
     const submit = (mode: string, value: number) => httpRequest({
       method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game, mode, value },

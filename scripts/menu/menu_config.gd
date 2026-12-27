@@ -109,7 +109,10 @@ func record_abandon(save_data: Dictionary) -> void:
 		key = ("abandoned_double_t%d" if rules == CrownGridLogic.RULE_DOUBLE else "abandoned_t%d") % stat_val
 	elif game_id == "pipes":
 		var rules := int(save_data.get("rule_set", PipesPuzzle.RULE_CLASSIC))
-		key = ("abandoned_torus_s%d" if rules == PipesPuzzle.RULE_TORUS else "abandoned_s%d") % stat_val
+		if rules not in PipesPuzzle.RULES:
+			push_warning("Cannot record an unknown Pipes mode: %d" % rules)
+			return
+		key = "abandoned_" + PipesPuzzle.stat_suffix(rules, stat_val)
 	GameStatsManager.increment_counter(game_id, key)
 	GameStatsManager.set_counter(game_id, "current_streak", 0)
 	GameStatsManager.set_counter("general", "current_win_streak", 0)

@@ -15,12 +15,7 @@ func build() -> void:
 	init_masks[4] = PipesPuzzle.rotate_mask(sol[4], 3)
 	init_masks[15] = PipesPuzzle.rotate_mask(sol[15], 3)
 
-	var puzzle := PipesPuzzle.new(4, 5, sol, init_masks)
-	var model := PipesLogic.new(puzzle)
-	var board := PipesBoard.new()
-	_host.mount_board(board, model)
-	board.setup(model)
-	board.tile_tapped.connect(_on_pipes_tap)
+	_mount_pipes(PipesPuzzle.new(4, 5, sol, init_masks))
 
 	_host.steps = [
 		{
@@ -48,6 +43,14 @@ func build() -> void:
 	)
 
 
+func _mount_pipes(puzzle: PipesPuzzle) -> void:
+	var model := PipesLogic.new(puzzle)
+	var board := PipesBoard.new()
+	_host.mount_board(board, model)
+	board.setup(model)
+	board.tile_tapped.connect(_on_pipes_tap)
+
+
 func _on_pipes_tap(index: int, lock_action: bool) -> void:
 	if _host.is_completed or _host.step_index >= _host.steps.size():
 		return
@@ -57,7 +60,7 @@ func _on_pipes_tap(index: int, lock_action: bool) -> void:
 	var board := _host.active_board as PipesBoard
 	if index == target and not lock_action:
 		var res := model.rotate(index, 1)
-		if not res.is_empty():
+		if res.get("changed", false):
 			board.animate_tile(index, 1, _host.animations_enabled())
 			_host.advance_step(board.cell_rect(index).get_center())
 	elif index == target and lock_action:

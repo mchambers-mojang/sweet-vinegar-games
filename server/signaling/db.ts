@@ -134,6 +134,9 @@ export const BOARD_CONFIG: Record<string, BoardConfigEntry> = {
   'pipes:torus_4':        { sort: 'asc',  min: 2,   max: 3600   },
   'pipes:torus_6':        { sort: 'asc',  min: 4,   max: 3600   },
   'pipes:torus_8':        { sort: 'asc',  min: 8,   max: 3600   },
+  'pipes:split_4':        { sort: 'asc',  min: 2,   max: 3600   },
+  'pipes:split_6':        { sort: 'asc',  min: 4,   max: 3600   },
+  'pipes:split_8':        { sort: 'asc',  min: 8,   max: 3600   },
   'blockudoku:standard':  { sort: 'desc', min: 0,   max: 999999 },
 };
 

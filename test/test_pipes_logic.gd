@@ -1,5 +1,7 @@
 extends GutTest
 
+const SPLIT_4 := [2, 14, 8, 4, 2, 13, 6, 13, 2, 9, 5, 1, 2, 10, 11, 8]
+
 
 func test_bitmask_rotation_and_opposite() -> void:
 	assert_eq(PipesPuzzle.rotate_mask(PipesPuzzle.NORTH, 1), PipesPuzzle.EAST)
@@ -238,3 +240,121 @@ func test_torus_hints_and_legacy_save_backward_compatibility() -> void:
 	var bad_data := torus_data.duplicate(true)
 	bad_data["rule_set"] = 99
 	assert_null(PipesLogic.from_save(bad_data))
+
+
+func test_split_circuit_puzzle_coast_playthroughs() -> void:
+	_play_split(4, 5, 14, SPLIT_4, [1, 0, 2, 0, 1, 2, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1], 7)
+	_play_split(6, 8, 27, [
+		2, 12, 4, 6, 10, 12, 4, 3, 15, 13, 4, 1, 3, 14, 9, 3, 9, 4,
+		2, 9, 4, 6, 10, 9, 6, 10, 15, 11, 10, 12, 1, 2, 9, 2, 10, 9,
+	], [
+		1, 1, 3, 2, 0, 1, 2, 0, 0, 1, 3, 2, 3, 0, 1, 2, 3, 3,
+		2, 1, 1, 0, 1, 2, 1, 1, 0, 0, 1, 2, 0, 3, 2, 1, 0, 1,
+	], 19)
+
+
+func _play_split(n: int, a: int, b: int, solution: Array, turns: Array, count_a: int) -> void:
+	var initial := PackedByteArray(solution)
+	for i in initial.size():
+		initial[i] = PipesPuzzle.rotate_mask(initial[i], -turns[i])
+	var puzzle := PipesPuzzle.new(n, a, PackedByteArray(solution), initial, PipesPuzzle.RULE_SPLIT, b)
+	assert_true(puzzle.is_valid())
+	var model := PipesLogic.new(puzzle)
+	assert_false(model.is_completed)
+	if n == 6:
+		assert_false(model.rotate(a).changed, "A four-way junction cannot turn")
+		assert_false(model.history.can_undo())
+		assert_true(model.toggle_lock(a).changed)
+		model = PipesLogic.from_save(model.serialize())
+		assert_eq(model.locked[a], 1)
+		assert_eq(model.apply_replay_move(a, 15, 0), a)
+	for i in turns.size():
+		for _turn in turns[i]:
+			assert_true(model.rotate(i).changed)
+	assert_true(model.is_completed)
+	assert_eq(model.powered_a_count, count_a)
+	assert_eq(model.powered_b_count, n * n - count_a)
+	assert_eq(model.leak_count, 0)
+	assert_false(model.has_short)
+	assert_null(PipesLogic.from_save(model.serialize()))
+
+
+func test_split_short_circuit_is_not_power_and_tracks_undo_redo() -> void:
+	var sol := PackedByteArray(SPLIT_4)
+	var cur := sol.duplicate()
+	cur[5] = 7 # A faces the elbow at 6, which is still pointing away.
+	var model := PipesLogic.new(PipesPuzzle.new(4, 5, sol, cur, PipesPuzzle.RULE_SPLIT, 14))
+	assert_false(model.has_short)
+	model.rotate(6)
+	assert_true(model.has_short)
+	assert_eq(model.powered[5], PipesPuzzle.SHORT)
+	assert_eq(model.powered[10], PipesPuzzle.SHORT)
+	assert_eq(model.powered[14], PipesPuzzle.SHORT)
+	assert_eq(model.powered_count, 0)
+	assert_false(model.is_completed)
+	model.undo()
+	assert_false(model.has_short)
+	model.redo()
+	assert_true(model.has_short)
+	assert_false(model.is_completed)
+	assert_true(model.use_hint().changed)
+	assert_false(model.has_short)
+
+
+func test_split_needs_both_disjoint_sources_all_tiles_and_no_open_ends() -> void:
+	var sol := PackedByteArray(SPLIT_4)
+	var puzzle := PipesPuzzle.new(4, 5, sol, sol, PipesPuzzle.RULE_SPLIT, 14)
+	var cur := sol.duplicate()
+	cur[0] |= PipesPuzzle.SOUTH
+	var leaking := PipesLogic.new(puzzle, cur)
+	assert_eq(leaking.powered_count, 16)
+	assert_eq(leaking.leak_count, 1)
+	assert_false(leaking.is_completed)
+	cur[4] |= PipesPuzzle.NORTH
+	assert_true(PipesLogic.new(puzzle, cur).is_completed, "A closed path within one network is not a short")
+	cur[0] = PipesPuzzle.SOUTH
+	cur[4] = PipesPuzzle.NORTH
+	cur[1] &= ~PipesPuzzle.WEST
+	cur[5] &= ~PipesPuzzle.WEST
+	var isolated := PipesLogic.new(puzzle, cur)
+	assert_eq(isolated.powered_count, 14)
+	assert_eq(isolated.leak_count, 0)
+	assert_false(isolated.is_completed)
+
+
+func test_split_validation_rejects_missing_duplicate_and_unreachable_sources() -> void:
+	var solution := PackedByteArray(SPLIT_4)
+	var initial := solution.duplicate()
+	initial[0] = PipesPuzzle.NORTH
+	var puzzle := PipesPuzzle.new(4, 5, solution, initial, PipesPuzzle.RULE_SPLIT, 14)
+	var saved := PipesLogic.new(puzzle).serialize()
+	assert_not_null(PipesLogic.from_save(saved))
+	for bad_source in [5, 1, -1, 16, 3.5, "14"]:
+		saved.source_b_index = bad_source
+		assert_null(PipesLogic.from_save(saved))
+	saved.erase("source_b_index")
+	assert_null(PipesLogic.from_save(saved))
+	saved.source_b_index = 14
+	saved.rule_set = PipesPuzzle.RULE_CLASSIC
+	assert_null(PipesLogic.from_board_state(saved))
+
+
+func test_split_generator_is_seeded_balanced_deducible_and_solvable() -> void:
+	for n in PipesPuzzle.SIZES:
+		for seed_value in [0, 42, 202, 515, 9001]:
+			var puzzle := PipesGenerator.generate(n, seed_value, Callable(), PipesPuzzle.RULE_SPLIT)
+			assert_true(puzzle.is_valid())
+			assert_true(PipesGenerator._deducible(n, puzzle.solution_masks))
+			var model := PipesLogic.new(puzzle)
+			assert_false(model.is_completed)
+			var again := PipesGenerator.generate(n, seed_value, Callable(), PipesPuzzle.RULE_SPLIT)
+			assert_eq(model.board_state(), PipesLogic.new(again).board_state())
+			for _step in n * n:
+				if model.is_completed:
+					break
+				assert_true(model.use_hint().changed)
+			assert_true(model.is_completed)
+			assert_gte(mini(model.powered_a_count, model.powered_b_count), n * n / 4)
+	assert_null(PipesGenerator.generate(8, 42, func() -> bool: return true, PipesPuzzle.RULE_SPLIT))
+	assert_null(PipesGenerator.generate(5, 42, Callable(), PipesPuzzle.RULE_SPLIT))
+	assert_null(PipesGenerator.generate(6, 42, Callable(), 99))
