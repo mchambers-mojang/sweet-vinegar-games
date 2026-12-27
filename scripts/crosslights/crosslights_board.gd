@@ -163,14 +163,11 @@ func _draw() -> void:
 		_draw_source(i, unit)
 		_draw_receiver(i, unit, exits.find(logic.ends[i]), error)
 	if highlight >= 0:
-		var rect := cell_rect(highlight).grow(-unit * 0.055)
+		var rect := cell_rect(highlight).grow(-unit * 0.035)
 		var outline := Color.WHITE if ThemePalette.is_dark_color(secondary) else INK
-		draw_rect(rect, outline, false, unit * 0.11, true)
-		draw_rect(rect, secondary, false, unit * 0.057, true)
+		_draw_tile_ring(rect, unit, secondary, outline)
 	if _keyboard and has_focus():
-		var rect := cell_rect(keyboard_link).grow(-unit * 0.16)
-		draw_rect(rect, INK, false, unit * 0.10, true)
-		draw_rect(rect, Color.WHITE, false, unit * 0.046, true)
+		_draw_tile_ring(cell_rect(keyboard_link).grow(-unit * 0.14), unit, Color.WHITE, INK)
 
 
 func _draw_beam(points: PackedVector2Array, unit: float, i: int, opposed: bool) -> void:
@@ -182,9 +179,11 @@ func _draw_beam(points: PackedVector2Array, unit: float, i: int, opposed: bool) 
 			var offset := (points[j + 1] - points[j]).normalized().orthogonal() * unit * 0.06
 			_draw_beam([points[j] + offset, points[j + 1] + offset], unit * 0.68, i, false)
 		return
-	draw_polyline(points, Color(INK, 0.86), unit * 0.17, true)
-	draw_polyline(points, Color(color, 0.14), unit * 0.27, true)
-	draw_polyline(points, color, unit * 0.091, true)
+	if AppTheme.uses_glow():
+		draw_polyline(points, Color(color, 0.13), unit * 0.29, true)
+	draw_polyline(points, Color(INK, 0.9), unit * 0.18, true)
+	draw_polyline(points, color, unit * 0.11, true)
+	draw_polyline(points, color.lightened(0.52), unit * 0.05, true)
 	if i == 0:
 		draw_polyline(points, Color.WHITE, unit * 0.033, true)
 	else:
@@ -225,6 +224,8 @@ func _draw_source(i: int, unit: float) -> void:
 			Vector2(-0.3, 0.23), Vector2(-0.3, -0.23)])
 	draw_polyline(arrow, INK, 0.075, true)
 	draw_colored_polygon(arrow, BEAMS[i])
+	draw_polyline([arrow[0], arrow[1], arrow[2], arrow[3]], BEAMS[i].lightened(0.68), 0.028, true)
+	draw_polyline([arrow[4], arrow[5], arrow[6]], BEAMS[i].darkened(0.33), 0.045, true)
 	draw_set_transform(Vector2.ZERO)
 	_letter(center, unit, i, INK)
 
@@ -232,7 +233,8 @@ func _draw_source(i: int, unit: float) -> void:
 func _draw_receiver(i: int, unit: float, hit: int, error: Color) -> void:
 	var center := edge_center(logic.ends[i])
 	var linked := i == hit
-	draw_circle(center, unit * 0.32, INK, true, -1.0, true)
+	draw_circle(center, unit * 0.333, INK, true, -1.0, true)
+	draw_arc(center, unit * 0.311, PI, TAU, 24, BEAMS[i].darkened(0.28), unit * 0.022, true)
 	draw_circle(center, unit * 0.26, BEAMS[i], linked, -1.0 if linked else unit * 0.052, true)
 	_letter(center, unit, i, INK if linked else BEAMS[i])
 	if hit < 0:

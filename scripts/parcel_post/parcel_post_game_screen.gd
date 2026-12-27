@@ -40,6 +40,7 @@ func _apply_game_theme() -> void:
 
 
 func _on_game_screen_ready() -> void:
+	board.bind_bag(%ProgressDetail)
 	board.drive_requested.connect(_on_drive)
 	board.backtrack_requested.connect(_on_undo)
 	%BackButton.pressed.connect(_on_back)
@@ -243,7 +244,7 @@ func _refresh() -> void:
 		return
 	board.refresh()
 	var done := logic.delivered.length()
-	%Layout.set_progress("Delivered  %d / %d" % [done, logic.total], done, logic.total, board.bag_label())
+	%Layout.set_progress("Delivered  %d / %d" % [done, logic.total], done, logic.total, "Bag")
 	if is_paused:
 		%Layout.set_status("Tap Resume to continue.")
 	elif logic.is_completed:

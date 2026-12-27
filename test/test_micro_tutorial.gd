@@ -244,6 +244,8 @@ func test_parcel_post_guide_fills_the_bag_then_delivers_only_the_matching_box() 
 	assert_eq(model.bag, "A")
 	_click(board, board.cell_rect(4).get_center())
 	assert_eq(model.bag, "AB")
+	var bag := tutorial.get_node("%StatusSecondary") as Label
+	assert_eq(bag.accessibility_name, "Carrying A and B")
 	_click(board, board.cell_rect(1).get_center())
 	assert_eq(tutorial.step_index, 2)
 	assert_true(tutorial.get_node("%NudgeCard").visible)
@@ -254,6 +256,10 @@ func test_parcel_post_guide_fills_the_bag_then_delivers_only_the_matching_box() 
 	assert_eq(model.bag, "B")
 	assert_eq(model.delivered, "A")
 	assert_eq(model.history.undo_size(), 3)
+	assert_eq(bag.accessibility_name, "Carrying B")
+	tutorial.replay_tutorial()
+	await wait_process_frames(2)
+	assert_eq(bag.accessibility_name, "Bag empty")
 
 
 func test_crosslights_guide_turns_a_then_b_and_leaves_the_crossing_empty() -> void:

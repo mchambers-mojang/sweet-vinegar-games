@@ -6,6 +6,7 @@ func build() -> void:
 			[4, 5], [4, 7], [5, 8], [6, 7], [7, 8]], [6, 7, 4, 5, 2, 1])
 	var board := ParcelPostBoard.new()
 	_host.mount_board(board, model)
+	board.bind_bag(_host.get_node("%StatusSecondary"))
 	board.setup(model)
 	board.drive_requested.connect(_drive)
 	_host.steps = [
@@ -52,7 +53,7 @@ func handle_key_input(event: InputEventKey) -> bool:
 func update_status_strip() -> void:
 	var model := _host.active_logic as ParcelPostLogic
 	var done := model.delivered.length()
-	_host.set_status_meters("Delivered  %d / 2" % done, done, 2, (_host.active_board as ParcelPostBoard).bag_label())
+	_host.set_status_meters("Delivered  %d / 2" % done, done, 2, "Bag")
 
 
 func draw_cue(step: Dictionary, pulse: float, cue_color: Color, backing: Color) -> void:

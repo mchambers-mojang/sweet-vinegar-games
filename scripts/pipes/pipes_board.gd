@@ -513,7 +513,7 @@ func _draw() -> void:
 	if has_focus() and mouse_filter != MOUSE_FILTER_IGNORE and not logic.is_completed:
 		var fc := Vector2i(clampi(_focus_cell.x, 0, n - 1), clampi(_focus_cell.y, 0, n - 1))
 		var focus_rect := cell_rect(fc.y * n + fc.x).grow(-pad * 0.7)
-		_draw_focus_ring(focus_rect, side, focus_col, tile_bg)
+		_draw_tile_ring(focus_rect, side, focus_col, tile_bg)
 
 
 func _draw_conduit(
@@ -764,16 +764,6 @@ func _draw_lock_clamps(inner: Rect2, side: float, color: Color, backing: Color) 
 	var pin := tl + Vector2(side * 0.072, side * 0.072)
 	draw_circle(pin, maxf(2.2, side * 0.050), Color(backing, 0.85))
 	draw_circle(pin, maxf(1.5, side * 0.034), color)
-
-
-func _draw_focus_ring(tile: Rect2, side: float, focus_col: Color, backing: Color) -> void:
-	var radius := maxi(3, roundi(side * 0.11))
-	var back_box := MenuStyle.panel(Color.TRANSPARENT, radius, Color(backing, 0.85))
-	back_box.set_border_width_all(maxi(3, roundi(side * 0.08)))
-	draw_style_box(back_box, tile)
-	var ring_box := MenuStyle.panel(Color.TRANSPARENT, radius, focus_col)
-	ring_box.set_border_width_all(maxi(2, roundi(side * 0.045)))
-	draw_style_box(ring_box, tile)
 
 
 static func _dir_vector(dir: int) -> Vector2:

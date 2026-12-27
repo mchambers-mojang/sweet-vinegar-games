@@ -16,6 +16,13 @@ var blocked := -1
 var _font := MenuStyle.bold()
 var _drag_start := 0
 var _last := -1
+var _bag_label: Label
+
+
+func bind_bag(label: Label) -> void:
+	_bag_label = label
+	label.custom_minimum_size = Vector2(88, 24)
+	label.draw.connect(_draw_bag)
 
 
 func setup(model: ParcelPostLogic) -> void:
@@ -25,7 +32,7 @@ func setup(model: ParcelPostLogic) -> void:
 	_drag_start = 0
 	focus_mode = FOCUS_ALL if logic and mouse_filter != MOUSE_FILTER_IGNORE else FOCUS_NONE
 	if logic:
-		_setup_tiles(1, 1, Color("144752"))
+		_setup_tiles(1, 1, Color("0d4e60"))
 	else:
 		_tray.hide()
 	refresh()
@@ -33,13 +40,17 @@ func setup(model: ParcelPostLogic) -> void:
 
 func refresh() -> void:
 	if logic and mouse_filter != MOUSE_FILTER_IGNORE:
+		var contents := _bag_description()
+		if _bag_label:
+			_bag_label.accessibility_name = contents
+			_bag_label.queue_redraw()
 		var n := logic.size
 		var exits := PackedStringArray()
 		for i: int in logic.neighbors[logic.at]:
 			if logic.obstacle(i).is_empty():
 				exits.append(direction(i) + " to " + _stop_name(i))
 		accessibility_name = "Van at row %d, column %d. %s. %s" % [
-				logic.at / n + 1, logic.at % n + 1, bag_label(), ", ".join(exits)]
+				logic.at / n + 1, logic.at % n + 1, contents, ", ".join(exits)]
 	queue_redraw()
 
 
@@ -50,9 +61,28 @@ func _stop_name(i: int) -> String:
 	return ("box " if item in ParcelPostLogic.LETTERS else "house ") + item.to_upper()
 
 
-func bag_label() -> String:
-	var bag := logic.bag + "––"
-	return "Bag   [ %s ]  [ %s ]" % [bag[0], bag[1]]
+func _bag_description() -> String:
+	if logic.bag.is_empty():
+		return "Bag empty"
+	return "Carrying %s" % " and ".join(logic.bag.split(""))
+
+
+func _draw_bag() -> void:
+	if not logic:
+		return
+	var label := _bag_label
+	var mid := floorf(label.size.y * 0.5)
+	var tint := label.get_theme_color("font_color")
+	for i in 2:
+		var slot := Rect2(label.size.x - 50 + i * 27, mid - 11, 23, 22)
+		if i >= logic.bag.length():
+			label.draw_style_box(MenuStyle.panel(Color(tint, 0.06), 6, Color(tint, 0.5)), slot)
+			label.draw_line(slot.get_center() - Vector2(4, 0), slot.get_center() + Vector2(4, 0), tint, 2)
+		else:
+			var letter := logic.bag[i]
+			var fill: Color = COLORS[ParcelPostLogic.LETTERS.find(letter)]
+			label.draw_style_box(MenuStyle.panel(fill, 6, fill.lightened(0.55)), slot)
+			label.draw_string(_font, slot.position + Vector2(0, 16), letter, HORIZONTAL_ALIGNMENT_CENTER, 23, 15, INK)
 
 
 func direction(i: int) -> String:
@@ -145,7 +175,7 @@ func _draw() -> void:
 	var map := Color("17444c")
 	if AppTheme.palette.is_custom():
 		map = AppTheme.get_color("background").lerp(map, 0.28)
-	draw_style_box(MenuStyle.panel(map, 12), grid)
+	draw_style_box(MenuStyle.panel(Color(map, 0.42), 12), grid)
 	for i in logic.size * logic.size:
 		var center := cell_rect(i).get_center()
 		if logic.neighbors[i].is_empty():
@@ -173,28 +203,39 @@ func _draw() -> void:
 # pixels so small letters remain sharp on the densest streets.
 func _draw_block(center: Vector2, side: float, park: bool) -> void:
 	draw_set_transform(center, 0, Vector2.ONE * side / 100.0)
-	_panel(-29, -28, 58, 58, 11, Color("092c3b87"))
+	_panel(-29, -26, 58, 58, 12, Color("07172d70"))
+	_panel(-29, -29, 58, 58, 12, Color("78d4d31f") if park else Color("568bad24"))
 	if park:
 		for p: Vector2 in [Vector2(-11, 4), Vector2(11, -10), Vector2(13, 14)]:
 			draw_circle(p + Vector2(2, 4), 11, Color("102c38a0"), true, -1, true)
-			draw_circle(p, 10, Color("387965"), true, -1, true)
-			draw_circle(p - Vector2(3, 3), 6, Color("629975"), true, -1, true)
+			draw_circle(p, 10, Color("256654"), true, -1, true)
+			draw_circle(p - Vector2(1, 2), 9, Color("429472"), true, -1, true)
+			draw_arc(p, 8, PI * 1.08, PI * 1.55, 8, Color("90d493"), 2, true)
 	else:
-		_panel(-21, -20, 42, 20, 3, Color("466372"))
-		_panel(-21, 5, 18, 15, 3, Color("394e60"))
-		_panel(2, 5, 19, 15, 3, Color("516a73"))
-		draw_line(Vector2(-16, -5), Vector2(16, -5), Color("ffce8599"), 2)
-		draw_line(Vector2(-16, 9), Vector2(-9, 9), Color("82a2ad99"), 2)
+		_panel(-20, -18, 40, 22, 4, Color("172c45"))
+		_panel(-20, -22, 40, 18, 4, Color("536e83"))
+		draw_line(Vector2(-16, -20), Vector2(16, -20), Color("95bbcd"), 2)
+		for x in [-14, -6, 2, 10]:
+			draw_line(Vector2(x, 0), Vector2(x + 4, 0), Color("ffc982"), 2)
+		_panel(-20, 9, 17, 14, 3, Color("334760"))
+		_panel(3, 9, 17, 14, 3, Color("334760"))
+		_panel(-20, 7, 17, 11, 3, Color("50647e"))
+		_panel(3, 7, 17, 11, 3, Color("597784"))
 
 
 func _draw_street(a: int, b: int, side: float) -> void:
 	var start := cell_rect(a).get_center()
 	var end := cell_rect(b).get_center()
+	var drop := Vector2.DOWN * side * 0.035
+	draw_line(start + drop, end + drop, Color(INK, 0.54), side * 0.32, true)
 	draw_line(start, end, INK, side * 0.3, true)
-	draw_line(start, end, Color("516373"), side * 0.25, true)
+	draw_line(start, end, Color("7293a6"), side * 0.25, true)
 	draw_line(start, end, Color("16283b"), side * 0.2, true)
 	if logic.used & ParcelPostLogic.edge(a, b):
+		if AppTheme.uses_glow():
+			draw_line(start, end, Color(GOLD, 0.2), side * 0.16, true)
 		draw_line(start, end, Color("e39b4e"), side * 0.066, true)
+		draw_line(start, end, GOLD, side * 0.027, true)
 	else:
 		for j in range(1, 11):
 			draw_circle(start.lerp(end, j / 11.0), side * 0.022, Color("e6f5ff"), true, -1, true)
@@ -235,9 +276,9 @@ func _draw_stop(i: int, center: Vector2, side: float) -> void:
 		var radius := 41 if item != "." and not logic.served(i) else 26
 		_ring(radius, plate, 5)
 		_ring(radius, Color(cue, 0.78), 2.5)
-	if has_focus() and i == logic.at:
-		draw_rect(Rect2(-46, -46, 92, 92), cue, false, 2.5, true)
 	draw_set_transform(Vector2.ZERO)
+	if has_focus() and i == logic.at:
+		_draw_tile_ring(cell_rect(i).grow(-side * 0.025), side, cue, plate)
 	if item != "." and i == logic.at:
 		var badge := center + BADGE_OFFSET * side
 		draw_circle(badge, side * 0.19, INK, true, -1, true)

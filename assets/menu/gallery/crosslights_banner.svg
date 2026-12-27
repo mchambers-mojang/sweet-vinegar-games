@@ -4,7 +4,7 @@
       <stop stop-color="#276faf"/><stop offset=".56" stop-color="#18396a"/><stop offset="1" stop-color="#08112a"/>
     </radialGradient>
     <linearGradient id="shade">
-      <stop stop-color="#08112a"/><stop offset=".27" stop-color="#08112a" stop-opacity=".95"/><stop offset=".69" stop-color="#08112a" stop-opacity="0"/>
+      <stop stop-color="#08112a"/><stop offset=".43" stop-color="#08112a" stop-opacity=".96"/><stop offset=".73" stop-color="#08112a" stop-opacity="0"/>
     </linearGradient>
     <linearGradient id="silver" x2="1" y2=".25">
       <stop stop-color="#6d92cd"/><stop offset=".36" stop-color="#fff"/><stop offset=".5" stop-color="#b7efff"/><stop offset=".7" stop-color="#7da1df"/><stop offset="1" stop-color="#d1fbff"/>
@@ -19,8 +19,10 @@
       <path d="M-63-9H63M-38 9l14-18m-7 18 14-18M32 9l14-18" stroke="white" stroke-width="3"/>
     </g>
     <path id="star" fill="white" d="M0-26 4-4 20 0 4 4 0 26-4 4-20 0-4-4Z"/>
+    <clipPath id="banner"><rect width="768" height="392" rx="32"/></clipPath>
   </defs>
-  <rect width="768" height="392" fill="url(#sky)"/>
+  <rect width="768" height="392" rx="32" fill="url(#sky)"/>
+  <g clip-path="url(#banner)">
   <g transform="rotate(-13 550 190)">
     <g fill="none" stroke-linejoin="round">
       <path d="M239 61H813M239 193H813M239 325H813M407-100V455M539-100V455M671-100V455" stroke="#84bbfb" stroke-opacity=".17" stroke-width="3"/>
@@ -41,4 +43,6 @@
     <use xlink:href="#star" transform="translate(373 69) scale(.32)"/>
   </g>
   <rect width="768" height="392" fill="url(#shade)"/>
+  </g>
+  <rect x="1.5" y="1.5" width="765" height="389" rx="30.5" fill="none" stroke="#cbefff" stroke-width="3" opacity=".18"/>
 </svg>
