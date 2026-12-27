@@ -81,6 +81,13 @@ Find the fleet using row and column counts of ship squares. Ships are straight a
 
 With the chart focused, use the arrow keys to move between squares and counts. **Space** or **Enter** uses the selected tool or fills a checked line. **W** toggles water without changing tools.
 
+### Parcel Post
+Pick up boxes and deliver them to houses with the same letter. Your van carries two parcels. You can visit a house early or return to a junction, but each street can be used only once in either direction. The last delivery ends the route.
+
+Tap an adjacent stop, use the arrow keys, or drag from the van along dotted streets. Drag back before lifting to undo steps in that drag. **Hint** shows a safe next street or how far to undo. **Restart** restores the map without resetting the clock or hints.
+
+Try the original routes in practice: `PARCELPOST-0C-0` (Starter, 3×3, two parcels), `PARCELPOST-1C-0` (Tricky, 4×4, three), and `PARCELPOST-2C-0` (Challenge, 5×5, four).
+
 ### Blockudoku
 Block-placement puzzle combining Sudoku grid logic with Tetris-style pieces. Line and region clears with combo scoring.
 

@@ -87,6 +87,7 @@ The active (in-progress) replay is snapshotted to `user://active_replay.json` fo
 | Minesweeper  | `scripts/minesweeper/minesweeper_replay_adapter.gd`   |
 | Nonograms    | `scripts/nonograms/nonograms_replay_adapter.gd`       |
 | Number Path  | `scripts/number_path/number_path_replay_adapter.gd`   |
+| Parcel Post  | `scripts/parcel_post/parcel_post_replay_adapter.gd`   |
 | Pipes        | `scripts/pipes/pipes_replay_adapter.gd`               |
 | Shikaku      | `scripts/shikaku/shikaku_replay_adapter.gd`           |
 | Skyscrapers  | `scripts/skyscrapers/skyscrapers_replay_adapter.gd`   |
@@ -153,6 +154,11 @@ func get_visual_event_types() -> Array[String]
 
 - The initial chart stores size, row then column targets, locked water and bow pairs (cell index, signed step). Playback verifies the unique solution from those clues and restores the command list and undo cursor, including progress before Resume.
 - `harbor_mark` toggles a row-major cell `index` using `tool` (1 ship, 2 water). `harbor_fill` marks the remaining blanks of a satisfied `line` (rows first, then columns) as water. Each is one action for `undo_applied` and `redo_applied`. Hint previews and tool selection do not change the board.
+
+### Parcel Post
+
+- The initial map stores `tier`, row-major `stops` (uppercase boxes, lowercase houses, dots elsewhere), undirected `roads` and a verified `route` starting at the van. The player’s `actions` are destination indices or `-1` for restart. `cursor` separates applied actions from redo history. Resume and backward seeks reconstruct the bag, deliveries and spent streets from those actions, not the example route.
+- Each accepted street records `parcel_drive` with its destination `index`, including individual steps in a drag. Backtracking records `undo_applied`; `redo_applied` and `board_reset` restore or restart the route. Pickups and deliveries happen automatically. Hints and blocked moves do not change the replay board.
 
 ### Crown Grid
 

@@ -129,20 +129,22 @@ func _enter(i: int) -> void:
 # A negative result counts streets to undo. Search the player's own branch
 # before recommending a retreat; the construction route is not the only win.
 func hint() -> int:
+	if is_completed:
+		return -1
 	var probe := ParcelPostLogic.new(tier, stops, roads, route)
-	for length in range(path.size(), 0, -1):
+	for length in range(path.size(), 1, -1):
+		if path.slice(0, length) == route.slice(0, length):
+			return route[length] if length == path.size() else length - path.size()
 		probe._reset()
 		for j in range(1, length):
 			probe._enter(path[j])
 		var next := probe._next_street()
 		if next >= 0:
 			return next if length == path.size() else length - path.size()
-	return 0
+	return route[1] if path.size() == 1 else 1 - path.size()
 
 
 func _next_street() -> int:
-	if path == route.slice(0, path.size()):
-		return route[path.size()]
 	var previous_bag := bag
 	var previous_delivered := delivered
 	for i: int in neighbors[at]:

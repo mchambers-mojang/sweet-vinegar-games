@@ -87,5 +87,7 @@ Use `--scenario=pipes --preset=split` for a partially solved 6×6 Split Circuit 
 
 Use `--scenario=harbor` with `--preset=starter` for a filled zero row and hint, `--preset=showcase` for a populated Challenge chart with a hint, or `--preset=conflict` for touching ships and overfilled lines. Each includes a partly crossed-off fleet. Every ship button and every row and column number is measured. Use `--themes=system,light,dark,neon,custom,custom_light --mono --assert` for the palette checks.
 
+Use `--scenario=parcel_post` to measure the visible box, house and van letters. `--preset=starter` shows the first pickup, `--preset=showcase` shows a Challenge route with a full bag and a hint, and `--preset=conflict` tries to collect a third box in Tricky. Include `--themes=system,light,dark,neon,custom,custom_light --mono --assert` and check the van badge at 320×568 as well as 390×844.
+
 - Add a new `_setup_<game>_scenario()` + `_collect_<game>_rois()` branch in `tools/visual_verify/capture_runner.gd` that instantiates the game screen, populates deterministic board state, and returns circular/labeled ROIs (`{label, cx, cy, radius}`).
 - Reuse `tools/visual_verify/visual_metrics.gd` (`analyze_badge_legibility`, `contrast_ratio`, `to_monochrome`, `compare_images`, `build_comparison_sheet`) — unit-tested in `test/test_visual_metrics.gd`.

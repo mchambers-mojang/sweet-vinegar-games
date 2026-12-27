@@ -21,6 +21,7 @@ const PIPES_SCENE := preload("res://scenes/pipes_game.tscn")
 const ISLANDS_SCENE := preload("res://scenes/islands_game.tscn")
 const TENTS_SCENE := preload("res://scenes/tents_game.tscn")
 const HARBOR_SCENE := preload("res://scenes/harbor_game.tscn")
+const PARCEL_POST_SCENE := preload("res://scenes/parcel_post_game.tscn")
 const CALCUDOKU_SCENE := preload("res://scenes/calcudoku_game.tscn")
 const COLLECTION_STATS_SCENE := preload("res://scenes/collection_stats.tscn")
 const SETTINGS_PATH := "user://settings.cfg"
@@ -248,6 +249,8 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		rois = setup["rois"]
 	elif str(opts["scenario"]) == "harbor":
 		meta = _setup_harbor_scenario(container, str(opts["preset"]))
+	elif str(opts["scenario"]) == "parcel_post":
+		meta = _setup_parcel_post_scenario(container, str(opts["preset"]))
 	elif str(opts["scenario"]) == "calcudoku":
 		var setup := _setup_calcudoku_scenario(container, opts)
 		meta = setup["meta"]
@@ -371,6 +374,14 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		var grid := xform * board_node.grid_rect()
 		meta["board_rect"] = {"x": grid.position.x, "y": grid.position.y, "w": grid.size.x,
 				"h": grid.size.y, "cell_size": grid.size.x / (board_node.logic.puzzle.size + 1)}
+	elif str(opts["scenario"]) == "parcel_post" and meta.has("_board_ref"):
+		var board_node: ParcelPostBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		var xform := get_viewport().get_final_transform() * board_node.get_global_transform_with_canvas()
+		rois = _collect_parcel_post_rois(board_node, xform)
+		var grid := xform * board_node.grid_rect()
+		meta["board_rect"] = {"x": grid.position.x, "y": grid.position.y, "w": grid.size.x,
+				"h": grid.size.y, "cell_size": grid.size.x / (board_node.logic.size + 0.18)}
 	elif str(opts["scenario"]) == "calcudoku" and meta.has("_board_ref"):
 		var board_node: CalcudokuBoard = meta["_board_ref"]
 		meta.erase("_board_ref")
@@ -708,6 +719,8 @@ func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dic
 				tutorial.active_board.tile_tapped.emit(int(step["cell"]), false)
 			"tents":
 				tutorial.active_board.tent_toggled.emit(int(step["cell"]))
+			"parcel_post":
+				tutorial.active_board.drive_requested.emit(int(step.cell))
 			"harbor":
 				if step.has("line"):
 					tutorial.active_board.line_tapped.emit(int(step.line))
@@ -1157,6 +1170,39 @@ func _collect_tents_rois(board: TentsBoard) -> Array:
 			"cy": snappedf(center.y, 0.01),
 			"radius": snappedf(side * 0.34, 0.01),
 		})
+	return rois
+
+
+func _setup_parcel_post_scenario(container: Control, preset: String) -> Dictionary:
+	var screen := PARCEL_POST_SCENE.instantiate()
+	container.add_child(screen)
+	var code := PuzzleCode.new()
+	code.entry = GameRegistry.get_entry("parcel_post")
+	code.option = 0 if preset == "starter" else (1 if preset == "conflict" else 2)
+	screen.launch_practice(code, Scenes.GAME_PICKER)
+	screen.set_process(false)
+	for i: int in screen.logic.route.slice(1, [2, 5, 4][code.option]):
+		screen._on_drive(i)
+	if preset == "conflict":
+		screen._on_drive(7)
+	else:
+		screen._on_hint()
+	screen.timer_label.text = "01:12"
+	return {"scenario": "parcel_post", "preset": preset, "tier": code.option, "_board_ref": screen.board}
+
+
+func _collect_parcel_post_rois(board: ParcelPostBoard, xform: Transform2D) -> Array:
+	var rois := []
+	for i in board.logic.stops.length():
+		var item := board.logic.stops[i]
+		if item == "." or (board.logic.served(i) and i != board.logic.at):
+			continue
+		var rect := xform * board.cell_rect(i)
+		var van := i == board.logic.at
+		var offset := ParcelPostBoard.BADGE_OFFSET if van else ParcelPostBoard.LETTER_OFFSET
+		var center := rect.get_center() + rect.size * offset
+		rois.append({"label": ("van_" if van else "stop_") + item, "cx": center.x, "cy": center.y,
+				"radius": rect.size.x * (0.15 if van else 0.23)})
 	return rois
 
 

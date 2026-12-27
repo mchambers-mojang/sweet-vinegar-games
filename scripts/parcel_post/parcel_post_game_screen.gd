@@ -48,6 +48,10 @@ func _on_game_screen_ready() -> void:
 	%RestartButton.pressed.connect(_on_restart)
 
 
+func _can_handle_shortcuts() -> bool:
+	return not has_node(MicroTutorial.LAYER_NAME) and super()
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and _has_no_modifiers(event) \
 			and _should_tick_timer() and _can_handle_shortcuts():
@@ -255,7 +259,10 @@ func _refresh() -> void:
 	elif not _notice.is_empty():
 		%Layout.set_status(_notice)
 	elif logic.path.size() == 1:
-		%Layout.set_status("Tap a neighboring stop or drag from the van. Take each box to its matching house.")
+		var intro := "Take each box to its matching house."
+		if random_seed == 0:
+			intro = ParcelPostGenerator.EXAMPLES[logic.tier].name + "."
+		%Layout.set_status(intro + " Tap a neighboring stop or drag from the van.")
 	elif logic.bag.length() == 2:
 		%Layout.set_status("Bag full. Visit a matching house before picking up another box.")
 	else:

@@ -7,6 +7,8 @@ signal backtrack_requested
 const GOLD := Color("ffda8a")
 const INK := Color("08172b")
 const COLORS := [Color("68f4e5"), Color("ffbc6b"), Color("f2a9ff"), Color("b2ccff")]
+const BADGE_OFFSET := Vector2(0.28, -0.28)
+const LETTER_OFFSET := Vector2(0, 0.10)
 
 var logic: ParcelPostLogic
 var hint := -1
@@ -89,7 +91,7 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey:
 		if event.pressed and not event.echo and not event.ctrl_pressed and not event.alt_pressed \
-				and not event.meta_pressed and drive_key(event.keycode):
+				and not event.meta_pressed and not event.shift_pressed and drive_key(event.keycode):
 			accept_event()
 		return
 	if (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT) \
@@ -117,6 +119,11 @@ func _gui_input(event: InputEvent) -> void:
 		elif i in logic.neighbors[logic.at]:
 			drive_requested.emit(i)
 		accept_event()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_EXIT_TREE:
+		_drag_start = 0
 
 
 func _hit(point: Vector2) -> int:
@@ -232,13 +239,14 @@ func _draw_stop(i: int, center: Vector2, side: float) -> void:
 		draw_rect(Rect2(-46, -46, 92, 92), cue, false, 2.5, true)
 	draw_set_transform(Vector2.ZERO)
 	if item != "." and i == logic.at:
-		var badge := center + Vector2(0.26, -0.26) * side
-		draw_circle(badge, side * 0.16, INK, true, -1, true)
-		draw_circle(badge, side * 0.14, color, true, -1, true)
-		_letter(badge, side * 0.215, letter, INK)
+		var badge := center + BADGE_OFFSET * side
+		draw_circle(badge, side * 0.19, INK, true, -1, true)
+		draw_circle(badge, side * 0.17, color, true, -1, true)
+		draw_circle(badge, side * 0.14, INK, true, -1, true)
+		_letter(badge, side * 0.24, letter, Color.WHITE)
 	elif item != "." and not logic.served(i):
 		var ink := INK if item == letter else color
-		_letter(center + Vector2.DOWN * side * 0.085, side * 0.34, letter, AppTheme.custom_color("text_primary", ink))
+		_letter(center + LETTER_OFFSET * side, side * 0.34, letter, AppTheme.custom_color("text_primary", ink))
 	if i == blocked:
 		var badge := center + Vector2(0.31, -0.31) * side
 		draw_circle(badge, side * 0.145, plate, true, -1, true)
@@ -275,16 +283,16 @@ func _draw_box(color: Color, plate: Color) -> void:
 
 
 func _draw_house(color: Color, plate: Color) -> void:
-	_panel(-29, -11, 58, 41, 5, INK)
-	_panel(-27, -11, 54, 39, 4, color)
-	_panel(-23, -10, 46, 35, 3, plate)
+	_panel(-29, -11, 58, 45, 5, INK)
+	_panel(-27, -11, 54, 43, 4, color)
+	_panel(-23, -10, 46, 38, 3, plate)
 	_panel(14, -29, 10, 18, 2, INK)
 	_panel(16, -27, 6, 15, 1, color)
-	var roof := PackedVector2Array([Vector2(-34, -7), Vector2(0, -36), Vector2(34, -7),
-			Vector2(30, -2), Vector2(-30, -2), Vector2(-34, -7)])
+	var roof := PackedVector2Array([Vector2(-34, -10), Vector2(0, -36), Vector2(34, -10),
+			Vector2(30, -5), Vector2(-30, -5), Vector2(-34, -10)])
 	draw_colored_polygon(roof, color)
 	draw_polyline(roof, INK, 3, true)
-	draw_polyline([Vector2(-27, -8), Vector2(0, -31), Vector2(27, -8)], Color.WHITE, 1.5, true)
+	draw_polyline([Vector2(-27, -11), Vector2(0, -31), Vector2(27, -11)], Color.WHITE, 1.5, true)
 	draw_circle(Vector2(0, -17), 6, INK, true, -1, true)
 	draw_circle(Vector2(0, -17), 3.5, GOLD, true, -1, true)
 
