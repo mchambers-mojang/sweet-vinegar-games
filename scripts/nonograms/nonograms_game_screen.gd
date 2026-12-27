@@ -407,8 +407,7 @@ func _exit_tree() -> void:
 func _handle_win() -> void:
 	var n := logic.size
 	var result := {"size": n, "hints_used": logic.hints_used}
-	# Beta-gated and unranked: omit leaderboard_mode so no score is submitted.
-	complete_session("win", logic.filled_count, result, "", 0.0)
+	complete_session("win", logic.filled_count, result)
 	var extra: Array[String] = []
 	if logic.hints_used == 0:
 		extra.append("unassisted_wins")

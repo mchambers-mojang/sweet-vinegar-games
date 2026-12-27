@@ -3,7 +3,7 @@ extends GutTest
 ## Focused tests for the compact top-right "Surprise Me" Hub button:
 ## - Existence, visibility, accessibility/tooltip metadata, >= 44×44 touch target,
 ##   and non-overlapping/non-clipping Header layout at 390×844 and 1280×844.
-## - pick_surprise_entry() excludes hidden secret_tap entries (Carom/Nonograms)
+## - pick_surprise_entry() excludes hidden secret_tap entries (Carom)
 ##   until unlocked, avoids back-to-back repeats, is deterministic with a seeded
 ##   RNG, and always yields an entry with an existing menu_scene_path.
 ## - Pressing %SurpriseButton navigates cleanly and themes identically to
@@ -188,7 +188,7 @@ func test_pick_surprise_entry_excludes_hidden_secret_tap_entries_until_visible()
 			assert_not_null(btn)
 			assert_false(btn.visible, "Secret entry '%s' should start hidden" % entry.id)
 	assert_has(secret_ids, "carom")
-	assert_has(secret_ids, "nonograms")
+	assert_false("nonograms" in secret_ids)
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 424242
@@ -208,6 +208,10 @@ func test_pick_surprise_entry_excludes_hidden_secret_tap_entries_until_visible()
 		prev_id = picked.id
 		seen_ids[picked.id] = true
 	assert_gt(seen_ids.size(), 5, "Surprise picker should draw across eligible games")
+
+	for game_id: String in hub._game_buttons:
+		(hub._game_buttons[game_id] as Button).visible = (game_id == "nonograms")
+	assert_eq(hub.pick_surprise_entry(rng).id, "nonograms")
 
 	# Unlock Carom via secret taps and isolate it to confirm visible secret entries become eligible.
 	var carom_entry := GameRegistry.get_entry("carom")

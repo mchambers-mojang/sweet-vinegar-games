@@ -41,13 +41,9 @@ func test_reject_incomplete_codes_unsupported_combinations_and_hidden_games() ->
 			"PIPES-4C-12.0", "PIPES-4C-9223372036854775808", "PIPES-5C-42", "PIPES-4D-42",
 			"AKARI-7W-42", "PIPES-6F-2", "TENTS-5F-8", "CROWNGRID-3D-42", "SUDOKU-1V4-1",
 			"SUDOKU-4V3-1", "SUDOKU-0V5-1",
-			"NONOGRAMS-5C-1", "CAROM-0C-42", "BLOCKUDOKU-0C-42", "MISSING-1C-42"]:
+			"NONOGRAMS-6P-1", "CAROM-0C-42", "BLOCKUDOKU-0C-42", "MISSING-1C-42"]:
 		assert_null(PuzzleCode.parse(text), text)
 	assert_null(PuzzleCode.from_state("pipes", {"size": 4}))
-	GameRegistry.reveal_for_visit(GameRegistry.get_entry("nonograms"))
-	assert_not_null(PuzzleCode.parse("NONOGRAMS-5C-1"))
-	GameRegistry.begin_hub_visit()
-	assert_null(PuzzleCode.parse("NONOGRAMS-5C-1"))
 
 
 func test_fallback_codes_open_the_exact_saved_layout_not_the_primary_generator() -> void:
@@ -76,7 +72,6 @@ func test_fallback_codes_open_the_exact_saved_layout_not_the_primary_generator()
 
 
 func test_nonogram_codes_keep_legacy_seeds_separate_from_picture_ids() -> void:
-	GameRegistry.reveal_for_visit(GameRegistry.get_entry("nonograms"))
 	assert_null(PuzzleCode.parse("NONOGRAMS-7P-%d" % NonogramsPicture.count(7)))
 	assert_null(PuzzleCode.parse("PIPES-6P-1"))
 	for text in ["NONOGRAMS-7P-0", "NONOGRAMS-7C-0"]:
