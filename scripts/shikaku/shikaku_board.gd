@@ -40,9 +40,11 @@ var numbers: Dictionary:
 
 # Drag state
 var _dragging: bool = false
+var _drag_touch := -1
 var _drag_start: Vector2i = Vector2i(-1, -1)
 var _drag_end: Vector2i = Vector2i(-1, -1)
 var _drag_preview: Rect2i = Rect2i()
+var _lens := PrecisionLens.new()
 
 var _color_index: int = 0
 ## Static tooltip text describing all anchors, set at setup time for screen readers.
@@ -69,6 +71,8 @@ func _ready() -> void:
 
 
 func _on_settings_changed() -> void:
+	if not PlatformSettings.precision_lens_enabled:
+		_lens.dismiss()
 	if PlatformSettings.reduce_motion:
 		_stop_gleam()
 	_sync_acrylic_uniforms()
@@ -118,11 +122,10 @@ func _sync_acrylic_uniforms() -> void:
 ## Set up the board with generalized anchors or a legacy numbers dict.
 ## a: { Vector2i -> {area, shape} }  OR  { Vector2i -> int }  (auto-detected)
 func setup(w: int, h: int, a: Dictionary) -> void:
+	_end_drag()
 	grid_width = w
 	grid_height = h
 	_stop_gleam()
-	_dragging = false
-	_drag_preview = Rect2i()
 	_setup_tiles(w, h, Color("104651"))
 	_sync_acrylic_uniforms()
 	anchors = _normalize_anchors(a)
@@ -240,9 +243,15 @@ func _update_accessible_label_positions() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
+		_end_drag()
 		_update_accessible_label_positions()
 	elif what == NOTIFICATION_EXIT_TREE:
+		_end_drag()
 		_stop_gleam()
+	elif what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_OUT \
+			or what == NOTIFICATION_APPLICATION_PAUSED \
+			or (what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
+		_end_drag()
 
 
 ## Mark which placed rects are wrong (not in the solution).
@@ -299,6 +308,12 @@ func debug_screen_to_grid(screen_pos: Vector2) -> Vector2i:
 func _gui_input(event: InputEvent) -> void:
 	if mouse_filter == MOUSE_FILTER_IGNORE:
 		return
+	var pointer: int = event.index if event is InputEventScreenTouch or event is InputEventScreenDrag else -1
+	if _dragging and pointer != _drag_touch:
+		return
+	if (event is InputEventScreenTouch or event is InputEventMouseButton) and event.canceled:
+		_end_drag()
+		return
 	var touch_event: bool = false
 	var pressed: bool = false
 	var released: bool = false
@@ -340,7 +355,7 @@ func _gui_input(event: InputEvent) -> void:
 		return
 
 	if pressed:
-		if not grid_rect().has_point(pos):
+		if _dragging or not grid_rect().has_point(pos):
 			return
 		var cell := _pos_to_cell(pos)
 		var tapped_idx := _find_rect_at(cell)
@@ -349,6 +364,7 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 			return
 		_dragging = true
+		_drag_touch = pointer
 		_drag_start = cell
 		_drag_end = cell
 		DragEffect.suppress()
@@ -356,17 +372,23 @@ func _gui_input(event: InputEvent) -> void:
 		queue_redraw()
 		accept_event()
 	elif released and _dragging:
-		_dragging = false
-		DragEffect.unsuppress()
 		_drag_end = _pos_to_cell(pos)
 		_update_drag_preview()
-		if _drag_preview.size.x > 0 and _drag_preview.size.y > 0:
-			if _drag_preview.size.x > 1 or _drag_preview.size.y > 1 or not is_touch:
-				rectangle_placed.emit(_drag_preview)
-		_drag_preview = Rect2i()
-		preview_changed.emit(Vector2i.ZERO)
-		queue_redraw()
+		_end_drag(_drag_preview.size.x > 1 or _drag_preview.size.y > 1 or not is_touch)
 		accept_event()
+
+
+func _end_drag(place := false) -> void:
+	if not _dragging:
+		return
+	_dragging = false
+	_lens.dismiss()
+	DragEffect.unsuppress()
+	if place:
+		rectangle_placed.emit(_drag_preview)
+	_drag_preview = Rect2i()
+	preview_changed.emit(Vector2i.ZERO)
+	queue_redraw()
 
 
 func _find_rect_at(cell: Vector2i) -> int:
@@ -406,6 +428,8 @@ func _update_drag_preview() -> void:
 	var preview := Rect2i(min_c, min_r, max_c - min_c + 1, max_r - min_r + 1)
 	if preview != _drag_preview:
 		_drag_preview = preview
+		if grid_width == 15 and grid_height == 15:
+			_lens.show_cell(self, get_cell_screen_rect(_drag_end.x, _drag_end.y))
 		preview_changed.emit(preview.size)
 
 

@@ -137,6 +137,31 @@ func test_all_five_palettes_sync_uniforms_and_meet_wcag_contrast() -> void:
 		await wait_process_frames(1)
 
 
+func test_battery_readouts_keep_the_target_and_track_remaining_charge_through_history() -> void:
+	var model := ChargeGridLogic.new(0, SAMPLE_EASY)
+	var board := _make_board(model)
+	assert_eq(board._battery_readout(0), PackedStringArray(["A 11", "11 left"]))
+	assert_eq(board._battery_readout(11), PackedStringArray(["B 14", "14 left"]))
+	assert_true(model.move(1, 0))
+	board.refresh(0)
+	assert_eq(board._battery_readout(0), PackedStringArray(["A 11", "6 left"]))
+	assert_string_contains(board.accessibility_description, "Battery A: target 11, 6 left")
+	assert_true(model.move(5, 4))
+	assert_true(model.move(4, 0))
+	board.refresh(0)
+	assert_eq(board._battery_readout(0), PackedStringArray(["A 11", "Full"]))
+	assert_true(model.undo())
+	board.refresh()
+	assert_eq(board._battery_readout(0), PackedStringArray(["A 11", "6 left"]))
+	assert_true(model.redo())
+	assert_true(model.move(10, 11))
+	board.refresh(11)
+	assert_eq(board._battery_readout(11), PackedStringArray(["B 14", "9 left"]))
+	assert_true(model.reset())
+	board.refresh()
+	assert_eq(board._battery_readout(11), PackedStringArray(["B 14", "14 left"]))
+
+
 func test_battery_liquid_fill_tracks_delivery_and_respects_reduce_motion() -> void:
 	var model := ChargeGridLogic.new(0, SAMPLE_EASY)
 	var board := _make_board(model)

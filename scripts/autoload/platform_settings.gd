@@ -13,6 +13,7 @@ var save_path: String = DEFAULT_SAVE_PATH
 
 ## Display settings
 var _show_timer: bool = true
+var precision_lens_enabled := false
 
 ## Feedback settings
 var _sound_enabled: bool = false
@@ -214,6 +215,7 @@ func _save_config(config: ConfigFile) -> Error:
 
 func _save_to_config(config: ConfigFile) -> void:
 	config.set_value("display", "show_timer", _show_timer)
+	config.set_value("display", "precision_lens", precision_lens_enabled)
 	config.set_value("feedback", "sound_enabled", _sound_enabled)
 	config.set_value("feedback", "sfx_volume", _sfx_volume)
 	config.set_value("feedback", "haptic_enabled", _haptic_enabled)
@@ -227,6 +229,8 @@ func _save_to_config(config: ConfigFile) -> void:
 
 func _load_from_config(config: ConfigFile) -> void:
 	show_timer = config.get_value("display", "show_timer", _show_timer)
+	var lens: Variant = config.get_value("display", "precision_lens", false)
+	precision_lens_enabled = lens is bool and lens
 	sound_enabled = config.get_value("feedback", "sound_enabled", _sound_enabled)
 	var raw_volume: Variant = config.get_value("feedback", "sfx_volume", _sfx_volume)
 	if raw_volume is float or raw_volume is int:
@@ -270,6 +274,7 @@ func _has_restorable_motion_effects() -> bool:
 func _snapshot() -> Dictionary:
 	return {
 		"show_timer": show_timer,
+		"precision_lens": precision_lens_enabled,
 		"sound_enabled": sound_enabled,
 		"sfx_volume": sfx_volume,
 		"haptic_enabled": haptic_enabled,

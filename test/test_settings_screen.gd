@@ -629,6 +629,35 @@ func test_platform_and_local_only_submission_switches_persist() -> void:
 	PlatformSettings.show_timer = original_timer
 
 
+func test_precision_lens_is_opt_in_and_shared_across_games() -> void:
+	var original := PlatformSettings.precision_lens_enabled
+	var reader := PlatformSettingsScript.new()
+	autofree(reader)
+	reader.save_path = TEST_SETTINGS_PATH
+	assert_false(reader.precision_lens_enabled)
+	reader.write_section("display", {"show_timer": false})
+	reader.load_settings()
+	assert_false(reader.precision_lens_enabled)
+
+	PlatformSettings.precision_lens_enabled = false
+	var screen := _open_phone(Scenes.SHIKAKU_GAME)
+	var toggle := _find_row_control(screen, "Precision lens") as CheckButton
+	assert_false(toggle.button_pressed)
+	assert_ne(toggle.focus_mode, Control.FOCUS_NONE)
+	assert_string_contains(toggle.accessibility_description, "Shikaku")
+	assert_string_contains(toggle.accessibility_description, "Minesweeper")
+	toggle.button_pressed = true
+	reader.load_settings()
+	assert_true(reader.precision_lens_enabled)
+	var other := _open_settings(Scenes.MINESWEEPER_GAME)
+	var shared := _find_row_control(other, "Precision lens") as CheckButton
+	assert_true(shared.button_pressed)
+	shared.button_pressed = false
+	reader.load_settings()
+	assert_false(reader.precision_lens_enabled)
+	PlatformSettings.precision_lens_enabled = original
+
+
 func test_touch_ripples_switch_clears_the_overlay_and_preserves_particles() -> void:
 	var original := PlatformSettings.touch_ripples_enabled
 	var particles := PlatformSettings.particle_effects_enabled

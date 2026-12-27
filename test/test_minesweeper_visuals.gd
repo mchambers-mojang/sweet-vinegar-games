@@ -69,6 +69,53 @@ func _effective_contrast(a: Color, b: Color) -> float:
 	return (maxf(l1, l2) + 0.05) / (minf(l1, l2) + 0.05)
 
 
+func test_precision_lens_inspects_without_repeating_press_actions() -> void:
+	var original := PlatformSettings.precision_lens_enabled
+	PlatformSettings.precision_lens_enabled = true
+	var board := _make_board(_sample_model(9))
+	var taps: Array = []
+	board.cell_tapped.connect(func(i: int, flag: bool) -> void: taps.append([i, flag]))
+	var touch := InputEventScreenTouch.new()
+	touch.position = board.cell_rect(0).get_center()
+	touch.pressed = true
+	board._gui_input(touch)
+	assert_null(board.get_node_or_null("PrecisionLens"))
+	taps.clear()
+	board.setup(_sample_model(12))
+	touch.position = board.cell_rect(0).get_center()
+	board._gui_input(touch)
+	assert_eq(taps, [[0, false]])
+	var lens := board.get_node("PrecisionLens") as ColorRect
+	assert_true(lens.visible)
+	var start := lens.position
+	var drag := InputEventScreenDrag.new()
+	drag.position = board.cell_rect(143).get_center()
+	board._gui_input(drag)
+	assert_ne(lens.position, start)
+	assert_true(board.get_viewport_rect().encloses(lens.get_global_rect()))
+	touch.pressed = false
+	board._gui_input(touch)
+	assert_false(lens.visible)
+	assert_eq(taps, [[0, false]])
+	assert_false(lens.is_processing())
+
+	var pos := board.cell_rect(20).get_center()
+	board._gui_input(GutInputFactory.new_mouse_button_event(pos, pos, true, MOUSE_BUTTON_RIGHT))
+	assert_eq(taps.back(), [20, true])
+	assert_true(lens.visible)
+	board.hide()
+	board.show()
+	assert_false(lens.visible)
+	board._gui_input(GutInputFactory.mouse_left_button_down(pos))
+	board.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	assert_false(lens.visible)
+	PlatformSettings.precision_lens_enabled = false
+	board._gui_input(GutInputFactory.mouse_left_button_down(pos))
+	assert_eq(taps.back(), [20, false])
+	assert_false(lens.visible)
+	PlatformSettings.precision_lens_enabled = original
+
+
 func test_slate_shader_mounts_syncs_revealed_mask_and_stays_idle_when_static() -> void:
 	var board := _make_board()
 	assert_eq(board._surface.shader, MinesweeperBoard.SLATE_SHADER)
