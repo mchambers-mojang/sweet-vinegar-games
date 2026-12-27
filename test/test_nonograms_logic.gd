@@ -97,6 +97,15 @@ func test_rotation_prefers_an_unsolved_picture_over_one_missing_from_recent_hist
 	assert_eq(NonogramsGenerator.generate(7, next).picture.id, 0)
 
 
+func test_next_unsolved_skips_revealed_levels_in_order_even_across_the_end() -> void:
+	var wins := {}
+	for id in [0, 1, 4, 5, 47]:
+		wins[NonogramsPicture.win_counter(7, id)] = 3
+	wins[NonogramsPicture.win_counter(5, 2)] = 1
+	assert_eq(NonogramsGenerator.next_unsolved(7, 3, wins), 6)
+	assert_eq(NonogramsGenerator.next_unsolved(7, 46, wins), 2)
+
+
 func test_saved_picture_must_match_the_recorded_clues() -> void:
 	var model := NonogramsLogic.from_puzzle(NonogramsGenerator.generate(10, 0))
 	var data := model.serialize()

@@ -124,6 +124,36 @@ func test_taps_dead_end_reset_undo_pause_and_hint_preview() -> void:
 	assert_eq(screen.get_node("%BatteryB").value, 0.0)
 
 
+func test_show_hide_and_apply_hint_are_distinct_actions() -> void:
+	var screen = _screen()
+	screen.resume_game(ChargeGridLogic.new(0, EASY).serialize())
+	var preview := screen.get_node("%HintButton") as Button
+	var apply: Button = screen.play_hint_button
+	assert_eq(preview.text, "Show hint")
+	var show_tip := preview.tooltip_text
+	assert_eq(apply.text, "Apply hint")
+	assert_eq(apply.accessibility_name, apply.text)
+	assert_false(apply.tooltip_text.is_empty())
+	assert_true(apply.disabled)
+	preview.pressed.emit()
+	assert_eq(preview.text, "Hide hint")
+	assert_eq(preview.accessibility_name, preview.text)
+	assert_ne(preview.tooltip_text, show_tip)
+	assert_false(apply.disabled)
+	assert_eq(screen.logic.values, EASY)
+	preview.pressed.emit()
+	assert_eq(preview.text, "Show hint")
+	assert_eq(preview.tooltip_text, show_tip)
+	assert_true(apply.disabled)
+	assert_eq(screen.logic.hints_used, 1)
+	preview.pressed.emit()
+	apply.pressed.emit()
+	assert_ne(screen.logic.values, EASY)
+	assert_eq(screen.logic.hints_used, 2)
+	assert_eq(preview.accessibility_name, "Show hint")
+	assert_true(apply.disabled)
+
+
 func test_touch_previews_cancel_and_mouse_drag_commits_only_at_release() -> void:
 	var screen = _screen()
 	screen.resume_game(ChargeGridLogic.new(0, EASY).serialize())

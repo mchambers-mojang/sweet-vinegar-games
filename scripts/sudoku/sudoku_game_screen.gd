@@ -612,11 +612,6 @@ func _on_back_pressed() -> void:
 	if _practice_code or not _is_initialized():
 		navigate_to_menu(Scenes.SUDOKU_MENU)
 		return
-	var completed: Dictionary = _recorder.finish_session("abandoned", logic.count_filled_cells(), elapsed_time, {
-		"difficulty": difficulty,
-		"strikes": logic.strikes,
-	})
-	_storage.save_replay(completed)
 	_crash.register_user_action("sudoku_back_to_menu")
 	if not logic.is_completed:
 		_stats.set_counter("general", "current_win_streak", 0)

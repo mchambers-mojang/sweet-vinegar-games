@@ -50,18 +50,20 @@ func has_save() -> bool:
 	return _store.has_saved_game(_get_game_id())
 
 
+func get_save_status() -> GameSaveManager.SaveStatus:
+	return _store.get_save_status(_get_game_id())
+
+
 ## Returns true if the saved state represents an in-progress game that
 ## can be resumed.  Falls through to _can_resume_from() for game-specific
 ## logic (schema validation, completed-state check, etc.).
 func can_resume() -> bool:
-	if not has_save():
-		return false
-	return _can_resume_from(_load_raw())
+	return not restore_if_resumable().is_empty()
 
 
 ## Persist game state to the store with this adapter's version stamp.
-func save(state: Dictionary, mark_played := false) -> void:
-	_store.write_raw_section(_get_game_id(), state, _get_save_version(), mark_played)
+func save(state: Dictionary, mark_played := false) -> bool:
+	return _store.write_raw_section(_get_game_id(), state, _get_save_version(), mark_played)
 
 
 ## Load and return the persisted game state.  Returns {} if none exists or
@@ -71,9 +73,11 @@ func restore() -> Dictionary:
 	return _load_raw()
 
 
-## Remove the persisted game state.
-func clear() -> void:
-	_store.clear_save(_get_game_id())
+## A destructive prompt must not discard a different board than the one shown.
+func clear(expected: Dictionary = {}) -> bool:
+	if not expected.is_empty() and restore() != expected:
+		return false
+	return _store.clear_save(_get_game_id())
 
 
 ## Override to inspect the raw save data and decide whether the game is
@@ -96,10 +100,8 @@ func _migrate(data: Dictionary, _from_version: int) -> Dictionary:
 ## exists and passes validation, or {} otherwise.  Use this in auto-resume
 ## paths to avoid reading the save file twice (once to validate, once to load).
 func restore_if_resumable() -> Dictionary:
-	if not has_save():
-		return {}
 	var data := _load_raw()
-	if not _can_resume_from(data):
+	if data.is_empty() or not _can_resume_from(data):
 		return {}
 	return data
 

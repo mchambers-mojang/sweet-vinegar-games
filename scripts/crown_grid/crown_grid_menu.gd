@@ -74,12 +74,3 @@ func _get_leaderboard_entries() -> Dictionary:
 		entries.modes.append("double_" + key)
 		entries.labels.append("Double Crown " + key.capitalize())
 	return entries
-
-
-func _on_abandon_confirmed() -> void:
-	var saved := _save_adapter.restore() if _save_adapter else GameSaveManager.load_game(config.game_id)
-	var tier := int(saved.get("tier", config.abandon_stat_default))
-	var rules := int(saved.get("rule_set", CrownGridLogic.RULE_CLASSIC))
-	GameStatsManager.increment_counter(config.game_id, "abandoned_" + CrownGridStatsScreen.tier_key(tier, rules))
-	GameStatsManager.set_counter(config.game_id, "current_streak", 0)
-	GameStatsManager.set_counter("general", "current_win_streak", 0)

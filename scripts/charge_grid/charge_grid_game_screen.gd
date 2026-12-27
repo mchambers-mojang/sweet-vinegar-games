@@ -231,7 +231,7 @@ func _refresh() -> void:
 	%SettingsButton.disabled = not logic or logic.is_completed
 	%PauseButton.disabled = not logic or logic.is_completed
 	%HintButton.disabled = not active or logic.dead_end
-	%HintButton.text = "Hide hint" if board.showing_hint else "Hint"
+	%Layout.set_hint_preview(board.showing_hint)
 	%UndoButton.disabled = not active or not logic.history.can_undo()
 	%RedoButton.disabled = not active or not logic.history.can_redo()
 	reset_button.disabled = not active or (logic.values == logic.initial and board.selected < 0)

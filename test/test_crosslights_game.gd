@@ -59,11 +59,15 @@ func after_each() -> void:
 
 
 func _screen() -> DeductionGameScreen:
+	return _game_screen(GAME) as DeductionGameScreen
+
+
+func _game_screen(scene: PackedScene) -> GameScreen:
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(390, 844)
 	add_child_autofree(viewport)
 	viewport.notify_mouse_entered()
-	var screen := GAME.instantiate() as DeductionGameScreen
+	var screen := scene.instantiate() as GameScreen
 	screen._recorder = _replays
 	screen._storage = _replays
 	screen._achievements = _achievements
@@ -72,6 +76,64 @@ func _screen() -> DeductionGameScreen:
 	viewport.add_child(screen)
 	screen.set_process(false)
 	return screen
+
+
+func test_back_and_a_harbor_detour_keep_the_whole_crosslights_replay() -> void:
+	var first := _screen()
+	first.start_new_game(0, 0)
+	await wait_until(first._is_initialized, 5.0)
+	var original_id := first.replay_id
+	first.elapsed_time = 1.25
+	first.board.move_requested.emit(7, CrosslightsLogic.SLASH)
+	first.get_node("%BackButton").pressed.emit()
+	SceneTransition.cancel_transition()
+	assert_true(_replays.is_recording(original_id))
+	first.queue_free()
+
+	var harbor := _game_screen(preload("res://scenes/harbor_game.tscn"))
+	harbor.resume_game(HarborLogic.new(HarborGenerator.example(5)).serialize())
+	harbor.get_node("%HarborBoard").cell_tapped.emit(2, false)
+	harbor.get_node("%BackButton").pressed.emit()
+	SceneTransition.cancel_transition()
+	assert_true(_replays.is_recording(harbor.replay_id))
+	harbor.queue_free()
+	await wait_process_frames(2)
+
+	var resumed := _screen()
+	var saved := CrosslightsSaveAdapter.new().restore_if_resumable()
+	assert_eq(saved.replay_id, original_id)
+	resumed.resume_game(saved)
+	assert_eq(resumed.replay_id, original_id)
+	assert_eq(resumed.logic.values[7], CrosslightsLogic.SLASH)
+	resumed.elapsed_time = 3.5
+	resumed.board.move_requested.emit(7, CrosslightsLogic.BACKSLASH)
+	resumed.board.move_requested.emit(10, CrosslightsLogic.SLASH)
+	assert_true(resumed.logic.is_completed)
+	var replay := _replays.get_replay_by_id(resumed.replay_id)
+	assert_eq(int(replay.header.initial_state.cursor), 0)
+	assert_eq(replay.frames.map(func(f): return int(f.input_event.payload.index)), [7, 7, 10])
+	assert_eq(replay.frames.map(func(f): return int(f.tick)), [1250, 3500, 3500])
+	assert_eq(replay.frames.map(func(f): return int(f.seq)), [0, 1, 2])
+	assert_eq(_replays.get_recent_replays().size(), 1)
+
+
+func test_resuming_an_older_save_discards_only_moves_after_its_replay_position() -> void:
+	var first := _screen()
+	first.start_new_game(0, 0)
+	await wait_until(first._is_initialized, 5.0)
+	first.board.move_requested.emit(7, CrosslightsLogic.SLASH)
+	var backup := CrosslightsSaveAdapter.new().restore_if_resumable()
+	first.board.move_requested.emit(8, CrosslightsLogic.SLASH)
+	first.queue_free()
+	await wait_process_frames(1)
+
+	var resumed := _screen()
+	resumed.resume_game(backup)
+	resumed.board.move_requested.emit(7, CrosslightsLogic.BACKSLASH)
+	resumed.board.move_requested.emit(10, CrosslightsLogic.SLASH)
+	var replay := _replays.get_replay_by_id(backup.replay_id)
+	assert_eq(replay.frames.map(func(f): return int(f.input_event.payload.index)), [7, 7, 10])
+	assert_eq(replay.frames.map(func(f): return int(f.seq)), [0, 1, 2])
 
 
 func _click(board: CrosslightsBoard, cell: int, reverse := false) -> void:

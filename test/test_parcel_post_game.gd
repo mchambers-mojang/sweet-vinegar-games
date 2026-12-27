@@ -21,13 +21,17 @@ func before_each() -> void:
 	GameSaveManager.save_path = ROOT + "saves.cfg"
 	GameStatsManager.save_path = ROOT + "stats.cfg"
 	PlatformSettings.save_path = ROOT + "settings.cfg"
+	_open_replays()
+	GameStatsManager.clear_all()
+
+
+func _open_replays() -> void:
 	_replay = preload("res://scripts/autoload/replay_system.gd").new()
 	_replay.active_replay_path = ROOT + "active.json"
 	_replay.replays_dir = ROOT
 	_replay.index_path = ROOT + "index.json"
 	_replay.legacy_replays_path = ROOT + "legacy.json"
 	add_child_autofree(_replay)
-	GameStatsManager.clear_all()
 
 
 func after_each() -> void:
@@ -266,3 +270,46 @@ func test_return_from_settings_preserves_route_and_hint_with_timer_off() -> void
 		screen._on_drive(i)
 	assert_eq(GameStatsManager.get_counter("parcel_post", "completed_t2"), 1)
 	assert_eq(GameStatsManager.get_counter("parcel_post", "unassisted_wins"), 0)
+
+
+func test_recovered_board_resumes_only_committed_replay_moves(fault = use_parameters(["write", "truncation"])) -> void:
+	var game = _screen()
+	game.start_new_game(1, 0)
+	game._on_drive(8)
+	game._on_drive(9)
+	var recording: String = game.replay_id
+	var path := GameSaveManager.save_path
+	if fault == "write":
+		assert_eq(DirAccess.make_dir_absolute(path + ".tmp"), OK)
+	# The detour and the last committed move have the same tick.
+	game._on_drive(13)
+	assert_eq(game.logic.at, 13)
+	if fault == "write":
+		assert_eq(DirAccess.remove_absolute(path + ".tmp"), OK)
+	else:
+		# Leave a syntactically valid config missing its final key.
+		var text := FileAccess.get_file_as_string(path).strip_edges(false, true)
+		var file := FileAccess.open(path, FileAccess.READ_WRITE)
+		assert_eq(file.resize(text.left(text.rfind("\n") + 1).to_utf8_buffer().size()), OK)
+		file.close()
+	game.queue_free()
+	_replay.queue_free()
+	await wait_process_frames(2)
+
+	_open_replays()
+	var recovered := ParcelPostSaveAdapter.new().restore_if_resumable()
+	assert_false(recovered.is_empty())
+	if recovered.is_empty():
+		return
+	var resumed = _screen()
+	resumed.resume_game(recovered)
+	assert_eq(resumed.logic.path, [12, 8, 9])
+	for i in resumed.logic.route.slice(3):
+		resumed._on_drive(i)
+	assert_true(resumed.logic.is_completed)
+	assert_eq(resumed.replay_id, recording)
+	var replay: Dictionary = _replay.get_replay_by_id(resumed.replay_id)
+	var stops: Array[int] = []
+	for frame in replay.get("frames", []):
+		stops.append(int(frame.input_event.payload.index))
+	assert_eq(stops, resumed.logic.route.slice(1), "No detour from the discarded save")

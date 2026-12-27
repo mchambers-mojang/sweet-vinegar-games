@@ -89,6 +89,10 @@ Carom uses the shared Game Menu without saves or statistics. Rapid taps on the H
 
 `GameScreen.begin_session()` updates `_hub.last_played` and `_hub.recent_played` in `game_saves.cfg` alongside the first save after successful setup. Ordinary saves, migrations, and menu visits do not change play order. The Hub checks visible Games in recency order using `GameSaveAdapter.restore_if_resumable()`. The newest resumable board gets the main Resume card and the rest appear in the drawer. Back preserves progress. Completion or confirmed Quit clears the matching save and recency entry.
 
+`GameSaveManager` stages and verifies `game_saves.cfg.tmp` before replacing the collection. A ConfigFile comment records the payload length to catch cuts between complete sections. The previous readable file becomes `.bak` via `.bak.tmp`; never promote a temporary file on startup. Reads fall back to `.bak` for missing or corrupt saves, not access errors. Without a readable copy, writes refuse to overwrite damaged data. A missing file or legacy zero-byte final clear with no backup starts an empty collection.
+
+Save and clear operations return `bool`. Only after a matching clear succeeds may Quit or replacement update streaks, abandon a replay, dismiss a Resume card or start another board. A non-blocking warning survives navigation and repeated autosaves do not queue more notices. Tests should redirect `save_path` and use `clear_all()` to remove the backup as well as the primary.
+
 ### Illustrated menus
 
 `base_menu.tscn` stacks the illustration and controls on phones and places them side by side at 740 logical units of usable width. Each Game Menu uses the same saved-board preview as the Hub. `SceneTransition.push()` accepts an optional setup callback after `_ready()`, so a Game can jump to its own Settings section without losing the menu state.
@@ -116,6 +120,8 @@ For Nonograms, `P` identifies an authored picture by its zero-based position wit
 Regular Nonograms play draws from the pictures with the fewest wins at the selected size. `record_timed_win()` increments `picture_s<size>_<id>`; the capped history only breaks ties in favor of less recent pictures. This keeps each size's rotation independent across sessions. Practice codes bypass both selection and win recording.
 
 The Nonograms **Picture gallery** counts each positive picture counter once. Levels are numbered from 1 within each size, while saves and `P` codes keep their zero-based IDs. Selecting an unrevealed level passes its size and ID through the regular replacement confirmation and Quick Guide, bypassing random selection only for that launch. A matching unfinished save resumes instead. Revealed pictures use the shared code dialog's copy action and practice launch.
+
+Only gallery attempts carry `gallery_scroll` in the Nonograms save, including Resume from a gallery tile. Hub and menu Resume preserve it; replay frames and puzzle codes do not use it. After **Continue**, **Next unsolved** scans forward once within that size, wrapping and skipping positive win counters. A complete size offers **Back to gallery** instead. Returning rebuilds the gallery from current counters, restores the scroll offset and focuses the latest tile, moving it into view if needed without changing the regular menu's size.
 
 #### Released puzzle codes (GUT only)
 

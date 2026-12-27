@@ -172,17 +172,22 @@ func _resume_game(data: Dictionary) -> void:
 		config.resume_game(data)
 
 
-## Called after abandon is confirmed, before save is cleared.
-## Config-driven: updates abandon counter and resets current_streak.
-## Legacy: override to update stats (e.g. increment counter, reset streak).
-func _on_abandon_confirmed() -> void:
-	if not config or config.abandon_stat_prefix.is_empty():
-		return
-	var save_data: Dictionary = _save_adapter.restore() if _save_adapter != null else GameSaveManager.load_game(config.game_id)
-	var stat_val: int = save_data.get(config.abandon_stat_save_key, config.abandon_stat_default)
-	GameStatsManager.increment_counter(config.game_id, config.abandon_stat_prefix + str(stat_val))
-	GameStatsManager.set_counter(config.game_id, "current_streak", 0)
-	GameStatsManager.set_counter("general", "current_win_streak", 0)
+func _saved_game() -> Dictionary:
+	return _save_adapter.restore() if _save_adapter else GameSaveManager.load_game(_get_game_id())
+
+
+func _on_abandon_confirmed(data: Dictionary = _saved_game()) -> bool:
+	if data.is_empty():
+		return false
+	if _save_adapter:
+		if not _save_adapter.clear(data):
+			return false
+	elif _saved_game() != data or not GameSaveManager.clear_save(_get_game_id()):
+		return false
+	if config:
+		config.record_abandon(data)
+	ReplaySystem.abandon_saved_session(data)
+	return true
 
 
 ## Apply game-specific theme.
@@ -305,7 +310,7 @@ func _update_details(saved: Dictionary) -> void:
 # --- Continue/New-game/Abandon orchestration ---
 
 func _on_continue_pressed() -> void:
-	var data: Dictionary = _save_adapter.restore() if _save_adapter else GameSaveManager.load_game(_get_game_id())
+	var data := _saved_game()
 	if data.is_empty():
 		return
 	_resume_game(data)
@@ -314,10 +319,13 @@ func _on_continue_pressed() -> void:
 ## Carry an explicit selection through confirmation and the guide without
 ## changing the next New Game if the player cancels.
 func _on_new_game_pressed(start: Callable = _start_game) -> void:
-	var has_game: bool = _save_adapter.has_save() if _save_adapter else GameSaveManager.has_saved_game(_get_game_id())
-	if has_game:
-		_show_abandon_dialog(true, start)
-		return
+	if _has_save_support():
+		var status := _save_adapter.get_save_status() if _save_adapter else GameSaveManager.get_save_status(_get_game_id())
+		if status == GameSaveManager.SaveStatus.UNAVAILABLE:
+			return
+		if status == GameSaveManager.SaveStatus.PRESENT:
+			_show_abandon_dialog(true, start)
+			return
 	_start_with_guide(start)
 
 
@@ -331,18 +339,15 @@ func _start_with_guide(start: Callable) -> void:
 
 
 func _show_abandon_dialog(start_replacement := true, start: Callable = _start_game) -> void:
+	var data := _saved_game()
 	var dialog := ConfirmationDialog.new()
 	dialog.title = "Start a new game?" if start_replacement else "Quit %s?" % _get_display_name()
 	dialog.dialog_text = "%s\nYou'll lose your current progress." % dialog.title
 	dialog.ok_button_text = "Start new game" if start_replacement else "Quit game"
 	dialog.cancel_button_text = "Cancel"
 	MenuStyle.destructive_confirmation(self, dialog, func() -> void:
-		_on_abandon_confirmed()
-		if _save_adapter:
-			ReplaySystem.abandon_saved_session(_save_adapter.restore())
-			_save_adapter.clear()
-		else:
-			GameSaveManager.clear_save(_get_game_id())
+		if not _on_abandon_confirmed(data):
+			return
 		if start_replacement:
 			_start_with_guide(start)
 		else:

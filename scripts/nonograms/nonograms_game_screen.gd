@@ -5,6 +5,8 @@ var is_paused: bool = false
 var _generator := AsyncPuzzleGenerator.new()
 var _generation_seed: int = 0
 var _size: int = 5
+# Only a gallery launch or Resume has a return position. Zero is the top row.
+var _gallery_scroll := -1
 
 # Active drag-paint stroke state
 var _stroke_active: bool = false
@@ -66,10 +68,11 @@ func launch(params: LaunchParams) -> void:
 	start_new_game(params.option_value, _launch_seed)
 
 
-func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
+func start_new_game(grid_size: int, forced_seed: int = -1, gallery_scroll := -1) -> void:
 	_suppress_auto_resume = true
 	_generator.cancel()
 	_stroke_active = false
+	_gallery_scroll = gallery_scroll
 	var n := grid_size if grid_size in NonogramsLogic.SIZES else 5
 	_size = n
 	logic = null
@@ -111,6 +114,8 @@ func resume_game(data: Dictionary) -> void:
 	logic = NonogramsLogic.from_save(data)
 	if logic != null:
 		_size = logic.size
+		var scroll: Variant = data.get("gallery_scroll", -1)
+		_gallery_scroll = scroll if logic.picture and scroll is int else -1
 		begin_session(data)
 
 
@@ -123,6 +128,8 @@ func _serialize_state() -> Dictionary:
 	data["random_seed"] = random_seed
 	data["elapsed_time"] = elapsed_time
 	data["replay_id"] = replay_id
+	if _gallery_scroll >= 0:
+		data["gallery_scroll"] = _gallery_scroll
 	return data
 
 
@@ -344,6 +351,8 @@ func _refresh_controls() -> void:
 	continue_button.visible = finished
 	continue_button.accessibility_description = logic.reveal_message() if finished else ""
 	%BackButton.accessibility_name = "Back to menu" if finished or _practice_code else "Save and return to menu"
+	if _gallery_scroll >= 0:
+		%BackButton.accessibility_name = "Back to gallery" if finished else "Save and return to gallery"
 	%BackButton.tooltip_text = %BackButton.accessibility_name
 	%SettingsButton.visible = not finished
 	pause_button.visible = not finished
@@ -399,6 +408,16 @@ func _on_back() -> void:
 	navigate_to_menu(Scenes.NONOGRAMS_MENU)
 
 
+func navigate_to_menu(menu_scene: String) -> void:
+	if _gallery_scroll < 0:
+		super(menu_scene)
+		return
+	var id := logic.picture.id if logic else _generation_seed
+	SceneTransition.navigate(menu_scene, func(menu: Node) -> void:
+		menu.open_gallery(_size, id, _gallery_scroll)
+	)
+
+
 func _exit_tree() -> void:
 	_generator.cancel()
 	super._exit_tree()
@@ -432,6 +451,8 @@ func _handle_win() -> void:
 	play_board_win_celebration(board, grid.get_center(), best, NonogramsBoard.FILL_NEON, grid.size.x * 0.65)
 	board.start_picture_reveal(true)
 	continue_button.grab_focus()
+	if _gallery_scroll >= 0:
+		MenuStyle.bind_back_shortcut(%BackButton)
 	if not _practice_code:
 		_warm_next_puzzle(n)
 
@@ -452,6 +473,12 @@ func _warm_next_puzzle(n: int) -> void:
 	)
 
 
+func _play_next(id: int) -> void:
+	SceneTransition.navigate(Scenes.NONOGRAMS_GAME, func(scene: Node) -> void:
+		scene.start_new_game(_size, id, _gallery_scroll)
+	)
+
+
 func _show_win_dialog() -> void:
 	if not is_inside_tree() or not _is_completed() or continue_button.disabled:
 		return
@@ -461,11 +488,22 @@ func _show_win_dialog() -> void:
 		TimeFormat.format_time(elapsed_time, true),
 		logic.hints_used,
 	]
-	var dialog := show_completion_dialog(logic.reveal_message(), body, Scenes.NONOGRAMS_MENU, func() -> void:
-		SceneTransition.navigate(Scenes.NONOGRAMS_GAME, func(scene: Node) -> void:
-			scene.start_new_game(n)
-		)
-	) as GameDialog
+	var primary := "Play Again"
+	var secondary := "Menu"
+	var action := _play_next.bind(-1)
+	if _gallery_scroll >= 0:
+		var next := NonogramsGenerator.next_unsolved(n, logic.picture.id, _stats.get_counters(_get_game_id()))
+		if next >= 0:
+			primary = "Next unsolved"
+			secondary = "Back to gallery"
+			action = _play_next.bind(next)
+		else:
+			body += "\nAll %d pictures revealed for this size!" % NonogramsPicture.count(n)
+			primary = "Back to gallery"
+			secondary = ""
+			action = _on_back
+	var dialog := show_completion_dialog(logic.reveal_message(), body, Scenes.NONOGRAMS_MENU,
+			action, primary, secondary) as GameDialog
 	if dialog != null and logic != null:
 		continue_button.disabled = true
 		dialog.canceled.connect(func() -> void:

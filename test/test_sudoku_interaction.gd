@@ -546,6 +546,41 @@ func test_sudoku_game_screen_delegates_input_to_interaction() -> void:
 	GameRulesRegistry.set_rule("sudoku", "error_mode", orig_error_mode)
 
 
+func test_apply_hint_fits_the_full_action_row_on_a_short_phone() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(320, 568)
+	add_child_autofree(viewport)
+	var old_mode = GameRulesRegistry.get_rule("sudoku", "error_mode")
+	var mirrored := PlatformSettings.mirror_controls
+	var timer := PlatformSettings.show_timer
+	PlatformSettings.show_timer = false
+	GameRulesRegistry.set_rule("sudoku", "error_mode", "free")
+	var screen = load(Scenes.SUDOKU_GAME).instantiate()
+	screen._suppress_auto_resume = true
+	viewport.add_child(screen)
+	screen._save_adapter = null
+	screen._setup_game(logic.serialize())
+	screen.notes_button.pressed.emit()
+	var hint: Button = screen.hint_button
+	assert_eq(hint.text, "Apply hint")
+	assert_true(screen.erase_button.visible)
+	for mirror in [false, true]:
+		PlatformSettings.mirror_controls = mirror
+		PlatformSettings.settings_changed.emit()
+		await wait_process_frames(3)
+		assert_eq(hint.position.x < screen.undo_button.position.x, mirror)
+		for button: Button in screen.get_node("%Actions").get_children():
+			assert_true(viewport.get_visible_rect().encloses(button.get_global_rect()), button.text)
+			assert_gte(button.get_global_rect().size.x, 44.0, button.text)
+		hint.pressed.emit()
+	assert_eq(screen.logic.hints_used, 1)
+	assert_true(hint.disabled)
+	PlatformSettings.show_timer = timer
+	PlatformSettings.mirror_controls = mirrored
+	PlatformSettings.settings_changed.emit()
+	GameRulesRegistry.set_rule("sudoku", "error_mode", old_mode)
+
+
 func test_mini_keypad_keeps_number_and_layout_when_toggling_notes_and_pausing() -> void:
 	var old_mode = GameRulesRegistry.get_rule("sudoku", "input_mode")
 	GameRulesRegistry.set_rule("sudoku", "input_mode", "number_first")

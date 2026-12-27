@@ -34,9 +34,9 @@ func _setup_game(saved_data: Dictionary) -> void:
 
 func _refresh() -> void:
 	super._refresh()
+	%Layout.set_hint_preview(board.highlight >= 0)
 	if logic:
 		%ProgressDetail.text = "Mirrors left  %d" % (logic as CrosslightsLogic).mirrors_left()
-		%HintButton.text = "Hide hint" if board.highlight >= 0 else "Hint"
 		if logic.is_completed:
 			%Layout.set_status("Lights aligned! Every ring is lit.")
 

@@ -35,10 +35,10 @@ Connect all the numbered islands in one network. Each number counts the bridges 
 Fill 1–N once per row and column while matching every bold cage's arithmetic target (`+`, `−`, `×`, `÷`, or single-cell `=`). Supports Starter (4×4), Classic (5×5), Challenge (6×6), and Expert (7×7) with pencil marks, explainable hints, and desktop keyboard entry.
 
 ### Charge Grid
-Fill two batteries exactly on a 4×3, 4×4 or 5×4 circuit. Each battery shows how much charge it still needs. After the first delivery, its original target appears beside A or B. Drag a number onto a connected neighbor or tap the two squares in order. Numbers add up at the destination, even when they differ. The square you leave goes dark, so moving a 2 onto a 5 can leave a different route than moving the 5 onto the 2. A battery can take several deliveries but never more than its target. **Hint** previews a safe move; **Play hint** makes it. If you cut off the last route, undo the move or reset the board.
+Fill two batteries exactly on a 4×3, 4×4 or 5×4 circuit. Each battery shows how much charge it still needs. After the first delivery, its original target appears beside A or B. Drag a number onto a connected neighbor or tap the two squares in order. Numbers add up at the destination, even when they differ. The square you leave goes dark, so moving a 2 onto a 5 can leave a different route than moving the 5 onto the 2. A battery can take several deliveries but never more than its target. **Show hint** previews a safe move; **Apply hint** makes it without using another hint. If you cut off the last route, undo the move or reset the board.
 
 ### Crosslights
-Route each beam from its solid letter to the matching ring. Tap to place a `/` mirror, tap again for `\`, then tap to clear. Right-click cycles backwards. Beams cross freely on empty tiles, but a mirror turns every beam that hits it. Starter gives you two mirrors on a 4×4 board. Tricky and Challenge give you three and four mirrors respectively on 5×5 boards, where beams can share turns. **Hint** previews one change without playing it.
+Route each beam from its solid letter to the matching ring. Tap to place a `/` mirror, tap again for `\`, then tap to clear. Right-click cycles backwards. Beams cross freely on empty tiles, but a mirror turns every beam that hits it. Starter gives you two mirrors on a 4×4 board. Tricky and Challenge give you three and four mirrors respectively on 5×5 boards, where beams can share turns. **Show hint** previews one change without playing it.
 
 Use arrows and **Space** to place, turn or clear mirrors. **Shift+Space** cycles backwards. **Z** or **Backspace** undoes, **Y** redoes, **H** toggles a hint, and **P** pauses. **Restart** clears mirrors without resetting your time or hints.
 
@@ -61,6 +61,8 @@ Pure-deduction, guess-free Minesweeper with a guaranteed safe opening (`✦`), R
 ### Nonograms
 Solve 144 hand-drawn pixel pictures across Quick (5×5), Classic (7×7), and Challenge (10×10). **Start new game** cycles through all 48 pictures of a size before repeating a completed one. Or open **Picture gallery** to track progress by size, choose a numbered level, or resume your current puzzle. Match the row and column clues to reveal the picture's colors and name. The framed result stays on screen until you tap **Continue**.
 
+After a gallery level, choose **Next unsolved** to skip revealed pictures and wrap back to the first missing one in that size, or **Back to gallery** to see the picture you unlocked. When the size is complete, **Back to gallery** becomes the main action. Resuming a gallery puzzle from the Hub keeps your place, too.
+
 Select a revealed picture in the gallery to admire it, copy its `P` code (for example, `NONOGRAMS-7P-0`), or replay it in practice without changing your save or progress. Older `C` codes still open their original patterns.
 
 ### Pipes
@@ -81,14 +83,14 @@ Draw a single loop without branches. Each number counts the edges of its square 
 Pitch one orthogonal tent beside every tree so no two tents touch (even diagonally) and every row and column matches its tent count. Tap to pitch or remove a tent. Drag or select **Grass** to mark squares you've ruled out. Grass is optional, and **Auto-Mark Grass** is off by default. Choose Quick (5×5), Classic (7×7), or Challenge (9×9).
 
 ### Harbor
-Find the fleet using row and column counts of ship squares. Ships are straight and cannot touch, even diagonally. A locked bow counts as a ship square and points to the next one. Waves in a round porthole are fixed water. Starter (5×5) has lengths 3, 2, 1, 1; Challenge (7×7) has 4, 3, 2, 2 and four singles. Tap any ship above the chart to cross it off or restore it. This checklist saves with your game but never checks your placements. Choose **Ship** or **Water** and tap, then repeat to erase. Water is optional: right-click a square or tap a checked number to fill a line. **Hint** circles a mark to clear or a ship square to add. Try `HARBOR-5C-42` in practice.
+Find the fleet using row and column counts of ship squares. Ships are straight and cannot touch, even diagonally. A locked bow counts as a ship square and points to the next one. Waves in a round porthole are fixed water. Starter (5×5) has lengths 3, 2, 1, 1; Challenge (7×7) has 4, 3, 2, 2 and four singles. Tap any ship above the chart to cross it off or restore it. This checklist saves with your game but never checks your placements. Choose **Ship** or **Water** and tap, then repeat to erase. Water is optional: right-click a square or tap a checked number to fill a line. **Show hint** circles a mark to clear or a ship square to add. Try `HARBOR-5C-42` in practice.
 
 With the chart focused, use the arrow keys to move between squares and counts. **Space** or **Enter** uses the selected tool or fills a checked line. **W** toggles water without changing tools.
 
 ### Parcel Post
 Pick up boxes and deliver them to houses with the same letter. Your van carries two parcels. You can visit a house early or return to a junction, but each street can be used only once in either direction. The last delivery ends the route.
 
-Tap an adjacent stop, use the arrow keys, or drag from the van along dotted streets. Drag back before lifting to undo steps in that drag. **Hint** shows a safe next street or how far to undo. **Restart** restores the map without resetting the clock or hints. **Z** or **Backspace** undoes, **Y** redoes, **H** toggles a hint, and **P** pauses.
+Tap an adjacent stop, use the arrow keys, or drag from the van along dotted streets. Drag back before lifting to undo steps in that drag. **Show hint** points out a safe next street or how far to undo. **Restart** restores the map without resetting the clock or hints. **Z** or **Backspace** undoes, **Y** redoes, **H** toggles a hint, and **P** pauses.
 
 Try the original routes in practice: `PARCELPOST-0C-0` (Starter, 3×3, two parcels), `PARCELPOST-1C-0` (Tricky, 4×4, three), and `PARCELPOST-2C-0` (Challenge, 5×5, four).
 

@@ -39,8 +39,11 @@ class MockRecorder:
 		last_seed = seed
 		return "mock-replay-id"
 
-	func is_recording(_replay_id: String) -> bool:
+	func resume_session(_game_mode: String, _data: Dictionary) -> bool:
 		return started and not finished
+
+	func active_frame_count() -> int:
+		return inputs.size()
 
 	func record_input(timestamp: float, event_type: String, payload: Dictionary = {}) -> void:
 		inputs.append({"t": timestamp, "type": event_type, "payload": payload})
@@ -956,7 +959,11 @@ func test_lifecycle_transition_failed_generation_redirect() -> void:
 ## resolve cleanly when added to the scene tree, while exercising the real
 ## production generation and _exit_tree() teardown paths.
 func _create_thread_lifecycle_sudoku_screen():
-	var s = load(Scenes.SUDOKU_GAME).instantiate()
+	return _create_isolated_game_screen(Scenes.SUDOKU_GAME)
+
+
+func _create_isolated_game_screen(path: String):
+	var s = load(path).instantiate()
 	s._recorder = MockRecorder.new()
 	s._storage = MockStorage.new()
 	s._crash = MockCrash.new()
@@ -968,6 +975,26 @@ func _create_thread_lifecycle_sudoku_screen():
 	s._haptic = MockHaptic.new()
 	s._suppress_auto_resume = true
 	return s
+
+
+func test_back_keeps_classic_puzzle_recordings_open_for_continue() -> void:
+	for game_id in ["sudoku", "shikaku", "blockudoku", "number_path", "crown_grid"]:
+		var config := GameRegistry.get_entry(game_id).menu_config
+		var game = _create_isolated_game_screen(config.game_scene_path)
+		add_child_autofree(game)
+		game._save_adapter = null
+		game.launch(config.build_launch_params(5 if game_id == "shikaku" else 0))
+		await wait_until(game._is_initialized, 5.0)
+		assert_true(game._is_initialized(), game_id)
+		game.elapsed_time = 2.5
+		game.get_node("%BackButton").pressed.emit()
+		SceneTransition.cancel_transition()
+		var saved: Dictionary = game._saves.load_game(game_id)
+		assert_eq(saved.get("elapsed_time"), 2.5, game_id)
+		assert_eq(saved.get("replay_id"), game.replay_id, game_id)
+		assert_false(game._recorder.finished, game_id)
+		assert_true(game._storage.saved.is_empty(), game_id)
+		game.queue_free()
 
 
 func test_mixed_sudoku_launch_resume_and_replay_keep_rules_and_clues() -> void:

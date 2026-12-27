@@ -12,8 +12,11 @@ const ACTIVE_REPLAY_PATH := "user://active_replay.json"
 const SAVE_INTERVAL := 15.0
 const MAX_UNFLUSHED_MOVES := 20
 const SECONDS_TO_MS := 1000.0
+const MAX_JSON_INT := (1 << 53) - 1
 
 var active_replay_path: String = ACTIVE_REPLAY_PATH
+# The disk slot can still belong to a paused game if a rename failed.
+var _primary_id := ""
 var _active_replay: Dictionary = {}
 var _id_rng := RandomNumberGenerator.new()
 var _active_sequence: int = 0
@@ -30,7 +33,8 @@ func _init() -> void:
 func _ready() -> void:
 	set_process(false)
 	_id_rng.randomize()
-	_load_active_replay()
+	_activate(_read_snapshot(active_replay_path))
+	_primary_id = _active_replay.get("id", "")
 	_ensure_replays_dir()
 	_migrate_legacy_replays()
 	_load_index()
@@ -66,7 +70,8 @@ func _process(delta: float) -> void:
 
 
 func start_session(game_mode: String, session_seed: int, initial_state: Dictionary, settings_snapshot: Dictionary = {}) -> String:
-	_active_replay = {
+	_park_active_replay(game_mode)
+	_activate({
 		"id": "%d_%d_%d" % [Time.get_unix_time_from_system(), Time.get_ticks_usec(), _id_rng.randi()],
 		"header": {
 			"game_mode": game_mode,
@@ -78,13 +83,42 @@ func start_session(game_mode: String, session_seed: int, initial_state: Dictiona
 		},
 		"frames": [],
 		"footer": {},
-	}
-	_active_sequence = 0
-	_save_timer = 0.0
-	_unflushed_moves = 0
-	_set_dirty(false)
-	_save_active_replay()
-	return str(_active_replay.get("id", ""))
+	})
+	if _primary_id.is_empty():
+		_primary_id = _active_replay.id
+	_flush_dirty_active_replay()
+	return _active_replay.id
+
+
+func resume_session(game_mode: String, data: Dictionary) -> bool:
+	var replay := _saved_recording(data, game_mode)
+	if replay.is_empty():
+		return false
+	var current := is_recording(replay.id)
+	var count := _saved_frame_count(replay, data)
+	if count > replay.frames.size():
+		push_warning("ReplaySystem: incomplete recording, starting from the saved board")
+		return false
+	if not current:
+		_park_active_replay(game_mode)
+		if _primary_id.is_empty():
+			var err := DirAccess.rename_absolute(_paused_path(replay.id), active_replay_path)
+			if err == OK:
+				_primary_id = replay.id
+			else:
+				push_warning("ReplaySystem: continuing in the paused file (%s)" % error_string(err))
+	# A recovered save can be older than the last successful replay flush.
+	var trimmed: bool = count < replay.frames.size()
+	if trimmed:
+		replay.frames.resize(count)
+	if not current or trimmed:
+		_activate(replay)
+		_set_dirty(trimmed)
+	return true
+
+
+func active_frame_count() -> int:
+	return _active_replay.get("frames", []).size()
 
 
 func has_active_session() -> bool:
@@ -95,11 +129,22 @@ func is_recording(replay_id: String) -> bool:
 	return not replay_id.is_empty() and _active_replay.get("id") == replay_id
 
 
-## Some games keep recording across Back/Continue. Quitting another save
-## must not close that recording.
+## Quitting an inactive save must not swap out or flush the foreground game.
 func abandon_saved_session(data: Dictionary) -> void:
-	if is_recording(str(data.get("replay_id", ""))):
-		save_replay(finish_session("abandoned", int(data.get("score", 0)), float(data.get("elapsed_time", 0.0))))
+	var replay := _saved_recording(data)
+	if replay.is_empty():
+		return
+	var score := int(data.get("score", 0))
+	var duration := float(data.get("elapsed_time", 0.0))
+	var completed := _completed_replay(replay, "abandoned", score, duration, {})
+	var count := _saved_frame_count(replay, data)
+	if count < completed.frames.size():
+		completed.frames.resize(count)
+	if save_replay(completed).is_empty():
+		return
+	if is_recording(replay.id):
+		_activate({})
+	_remove_snapshot(replay.id)
 
 
 func flush_active_replay() -> void:
@@ -108,7 +153,7 @@ func flush_active_replay() -> void:
 		_unflushed_moves = 0
 		_set_dirty(false)
 		return
-	if not _dirty and FileAccess.file_exists(active_replay_path):
+	if not _dirty and FileAccess.file_exists(_snapshot_path(_active_replay.id)):
 		_save_timer = 0.0
 		_unflushed_moves = 0
 		set_process(false)
@@ -120,8 +165,9 @@ func record_input(elapsed_time: float, event_type: String, payload: Dictionary) 
 	if _active_replay.is_empty():
 		return
 	var frames: Array = _active_replay.get("frames", [])
+	var previous_tick := 0 if frames.is_empty() else int(frames.back().get("tick", 0))
 	frames.append({
-		"tick": roundi(maxf(0.0, elapsed_time) * SECONDS_TO_MS),
+		"tick": maxi(previous_tick, roundi(maxf(0.0, elapsed_time) * SECONDS_TO_MS)),
 		"seq": _active_sequence,
 		"input_event": {
 			"type": event_type,
@@ -143,19 +189,20 @@ func record_input(elapsed_time: float, event_type: String, payload: Dictionary) 
 func finish_session(outcome: String, final_score: int, duration: float, final_state: Dictionary = {}) -> Dictionary:
 	if _active_replay.is_empty():
 		return {}
-	_active_replay["footer"] = {
-		"final_score": final_score,
+	var completed := _completed_replay(_active_replay, outcome, final_score, duration, final_state)
+	_activate({})
+	_remove_snapshot(completed.id)
+	return completed
+
+
+func _completed_replay(replay: Dictionary, outcome: String, score: int, duration: float, final_state: Dictionary) -> Dictionary:
+	var completed := replay.duplicate(true)
+	completed["footer"] = {
+		"final_score": score,
 		"duration": duration,
 		"outcome": outcome,
 		"final_state": final_state,
 	}
-	var completed: Dictionary = _active_replay.duplicate(true)
-	_active_replay = {}
-	_active_sequence = 0
-	_save_timer = 0.0
-	_unflushed_moves = 0
-	_set_dirty(false)
-	_clear_active_replay_file()
 	return completed
 
 
@@ -166,6 +213,11 @@ func get_crash_recovery_payload() -> Dictionary:
 
 
 # --- Recorder private helpers ---
+
+func _saved_frame_count(replay: Dictionary, data: Dictionary) -> int:
+	var count: Variant = data.get("replay_frame_count")
+	return count if count is int and count >= 0 else replay.frames.size()
+
 
 func _recorder_crash_payload() -> Dictionary:
 	return {
@@ -181,37 +233,125 @@ func _set_dirty(dirty: bool) -> void:
 func _flush_dirty_active_replay() -> void:
 	_save_timer = 0.0
 	_unflushed_moves = 0
-	_set_dirty(false)
-	_save_active_replay()
-
-
-func _save_active_replay() -> void:
 	if _active_replay.is_empty():
-		_clear_active_replay_file()
+		_set_dirty(false)
 		return
-	_ensure_parent_dir(active_replay_path)
-	var file := FileAccess.open(active_replay_path, FileAccess.WRITE)
-	if file == null:
+	var path := _snapshot_path(_active_replay.id)
+	_ensure_parent_dir(path)
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if not file or not file.store_string(JSON.stringify(_for_json(_active_replay))):
+		_set_dirty(true)
+		push_warning("ReplaySystem: could not write recording, will retry: %s" % path)
 		return
-	file.store_string(JSON.stringify(_active_replay))
+	_set_dirty(false)
 	_active_save_count += 1
 
 
-func _load_active_replay() -> void:
-	_active_replay = {}
-	if not FileAccess.file_exists(active_replay_path):
+func _activate(replay: Dictionary) -> void:
+	_active_replay = replay
+	var frames: Array = replay.get("frames", [])
+	_active_sequence = frames.size()
+	if not frames.is_empty():
+		_active_sequence = maxi(_active_sequence, int(frames.back().get("seq", -1)) + 1)
+	_save_timer = 0.0
+	_unflushed_moves = 0
+	_set_dirty(false)
+
+
+func _snapshot_path(replay_id: String) -> String:
+	if replay_id == _primary_id:
+		return active_replay_path
+	return _paused_path(replay_id)
+
+
+func _paused_path(replay_id: String) -> String:
+	return active_replay_path.get_basename() + "." + replay_id + ".json"
+
+
+## One save per game. Move its existing snapshot rather than copying all paused
+## frame histories into every autosave.
+func _park_active_replay(next_game: String) -> void:
+	if _active_replay.is_empty():
 		return
-	var file := FileAccess.open(active_replay_path, FileAccess.READ)
+	if _active_replay.header.game_mode == next_game:
+		if is_recording(_primary_id):
+			_primary_id = ""
+		return
+	flush_active_replay()
+	if not is_recording(_primary_id):
+		return
+	var err := DirAccess.rename_absolute(active_replay_path, _paused_path(_primary_id))
+	if err == OK:
+		_primary_id = ""
+	else:
+		push_warning("ReplaySystem: keeping outgoing recording in place (%s)" % error_string(err))
+
+
+func _saved_recording(data: Dictionary, game_mode := "") -> Dictionary:
+	var replay_id := str(data.get("replay_id", ""))
+	if not replay_id.is_valid_filename():
+		return {}
+	var replay := _active_replay if is_recording(replay_id) else _read_snapshot(_snapshot_path(replay_id))
+	if replay.get("id") != replay_id or (not game_mode.is_empty() and replay.header.game_mode != game_mode):
+		return {}
+	# Older JSON snapshots rounded large numeric seeds, but ConfigFile kept the exact integer.
+	var saved_seed: Variant = data.get("random_seed")
+	var recorded_seed: Variant = replay.header.get("seed")
+	if saved_seed is int and recorded_seed is float and float(saved_seed) == recorded_seed:
+		replay.header.seed = saved_seed
+	return replay
+
+
+func _read_snapshot(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		return
+		push_error("ReplaySystem: could not open %s (error %d)" % [path, FileAccess.get_open_error()])
+		return {}
 	var parsed = JSON.parse_string(file.get_as_text())
-	if parsed is Dictionary:
-		_active_replay = parsed
+	if not parsed is Dictionary or not parsed.get("id") is String or not parsed.id.is_valid_filename() \
+			or not parsed.get("header") is Dictionary or not parsed.header.get("game_mode") is String \
+			or not parsed.get("frames") is Array or not parsed.frames.all(_valid_saved_frame) \
+			or not parsed.get("footer", {}) is Dictionary or not parsed.get("footer", {}).is_empty():
+		push_warning("ReplaySystem: ignoring invalid recording: %s" % path)
+		return {}
+	return _restore_seed(parsed)
 
 
-func _clear_active_replay_file() -> void:
-	if FileAccess.file_exists(active_replay_path):
-		DirAccess.remove_absolute(active_replay_path)
+func _valid_saved_frame(frame: Variant) -> bool:
+	return frame is Dictionary and frame.get("input_event") is Dictionary \
+			and typeof(frame.get("tick")) in [TYPE_INT, TYPE_FLOAT] \
+			and typeof(frame.get("seq", 0)) in [TYPE_INT, TYPE_FLOAT]
+
+
+## JSON.parse_string reads numbers as doubles. Encode only out-of-range seeds
+## as decimal strings, without copying the frame list or changing live state.
+func _for_json(replay: Dictionary) -> Dictionary:
+	var value: Variant = replay.get("header", {}).get("seed")
+	if not value is int or (value >= -MAX_JSON_INT and value <= MAX_JSON_INT):
+		return replay
+	var encoded := replay.duplicate()
+	encoded.header = replay.header.duplicate()
+	encoded.header.seed = str(value)
+	return encoded
+
+
+func _restore_seed(replay: Dictionary) -> Dictionary:
+	var header: Variant = replay.get("header")
+	if header is Dictionary and header.get("seed") is String and header.seed.is_valid_int():
+		header.seed = int(header.seed)
+	return replay
+
+
+func _remove_snapshot(replay_id: String) -> void:
+	var path := _snapshot_path(replay_id)
+	if _primary_id == replay_id:
+		_primary_id = ""
+	if FileAccess.file_exists(path):
+		var err := DirAccess.remove_absolute(path)
+		if err != OK:
+			push_error("ReplaySystem: could not remove %s (error %d)" % [path, err])
 
 
 func _ensure_parent_dir(file_path: String) -> void:
@@ -230,8 +370,8 @@ func _get_game_version() -> String:
 
 # --- GameEvents subscriptions ---
 
-func _on_game_events_move_made(_game_id: String, move_data: Dictionary) -> void:
-	if _active_replay.is_empty():
+func _on_game_events_move_made(game_id: String, move_data: Dictionary) -> void:
+	if _active_replay.is_empty() or _active_replay.header.game_mode != game_id:
 		return
 	var elapsed: float = move_data.get("elapsed_time", 0.0)
 	var event_type: String = move_data.get("event_type", "move")
@@ -288,7 +428,8 @@ func save_replay(replay: Dictionary) -> String:
 	var replay_id := str(replay.get("id", ""))
 	if replay_id.is_empty():
 		return ""
-	_save_replay_file(replay_id, replay)
+	if not _save_replay_file(replay_id, replay):
+		return ""
 	var meta := _extract_metadata(replay)
 	_replay_index.append(meta)
 	_enforce_rolling_buffer()
@@ -355,7 +496,7 @@ func export_replay_code(replay_id: String) -> String:
 		return ""
 	var blob := {
 		"format_version": FORMAT_VERSION,
-		"replay": replay,
+		"replay": _for_json(replay),
 	}
 	var json_str := JSON.stringify(blob)
 	var compressed := json_str.to_utf8_buffer().compress(FileAccess.COMPRESSION_GZIP)
@@ -387,10 +528,9 @@ func import_replay_code(code: String) -> Dictionary:
 	if decoded.is_empty():
 		return {}
 	var parsed = JSON.parse_string(decoded)
-	if not (parsed is Dictionary):
+	if not parsed is Dictionary or not parsed.get("replay") is Dictionary:
 		return {}
-	var blob: Dictionary = parsed
-	return blob.get("replay", {})
+	return _restore_seed(parsed.replay)
 
 
 # --- Storage private helpers ---
@@ -411,14 +551,14 @@ func _replay_file_path(replay_id: String) -> String:
 	return replays_dir.path_join(replay_id + ".json")
 
 
-func _save_replay_file(replay_id: String, replay: Dictionary) -> void:
+func _save_replay_file(replay_id: String, replay: Dictionary) -> bool:
 	_ensure_replays_dir()
 	var path := _replay_file_path(replay_id)
 	var file := FileAccess.open(path, FileAccess.WRITE)
-	if file:
-		file.store_string(JSON.stringify(replay))
-	else:
-		push_error("ReplaySystem: Failed to save replay file: %s (error: %d)" % [path, FileAccess.get_open_error()])
+	if file and file.store_string(JSON.stringify(_for_json(replay))):
+		return true
+	push_error("ReplaySystem: Failed to save replay file: %s" % path)
+	return false
 
 
 func _load_replay_file(replay_id: String) -> Dictionary:
@@ -433,7 +573,7 @@ func _load_replay_file(replay_id: String) -> Dictionary:
 	var text := file.get_as_text()
 	var parsed = JSON.parse_string(text)
 	if parsed is Dictionary:
-		return parsed
+		return _restore_seed(parsed)
 	push_error("ReplaySystem: Failed to parse replay JSON: %s (length: %d)" % [path, text.length()])
 	return {}
 
@@ -448,7 +588,7 @@ func _save_index() -> void:
 	_ensure_parent_dir(index_path)
 	var file := FileAccess.open(index_path, FileAccess.WRITE)
 	if file:
-		file.store_string(JSON.stringify(_replay_index))
+		file.store_string(JSON.stringify(_replay_index.map(_for_json)))
 
 
 func _load_index() -> void:
@@ -462,7 +602,7 @@ func _load_index() -> void:
 	if parsed is Array:
 		for entry in parsed:
 			if entry is Dictionary:
-				_replay_index.append(entry)
+				_replay_index.append(_restore_seed(entry))
 
 
 func _enforce_rolling_buffer() -> void:

@@ -10,21 +10,16 @@ var recorder: Node
 
 func before_each() -> void:
 	_remove_test_data()
-	recorder = Node.new()
-	recorder.set_script(ReplaySystemScript)
+	_open_recorder()
+
+
+func _open_recorder() -> void:
+	recorder = ReplaySystemScript.new()
 	recorder.active_replay_path = TEST_ROOT + "active_replay.json"
 	recorder.replays_dir = TEST_ROOT + "replays"
 	recorder.index_path = TEST_ROOT + "replays_index.json"
 	recorder.legacy_replays_path = TEST_ROOT + "replays.json"
 	add_child_autofree(recorder)
-	# Reset internal state after _ready
-	recorder._active_replay = {}
-	recorder._id_rng = RandomNumberGenerator.new()
-	recorder._active_sequence = 0
-	recorder._save_timer = 0.0
-	recorder._unflushed_moves = 0
-	recorder._active_save_count = 0
-	recorder._set_dirty(false)
 
 
 func after_each() -> void:
@@ -90,6 +85,105 @@ func test_quitting_only_finishes_the_matching_recording() -> void:
 	var replay: Dictionary = recorder.get_replay_by_id(id)
 	assert_eq(replay.footer.outcome, "abandoned")
 	assert_eq(replay.footer.duration, 12.5)
+
+
+func test_quitting_a_parked_board_after_relaunch_keeps_the_current_game_recording() -> void:
+	var first: String = recorder.start_session("blockudoku", 42, {})
+	recorder.record_input(0.5, "piece_placed", {"grid_x": 4})
+	var current: String = recorder.start_session("harbor", 7, {})
+	recorder.record_input(1.5, "harbor_mark", {"index": 2})
+	recorder.flush_active_replay()
+	recorder.free()
+	_open_recorder()
+	recorder.record_input(2.25, "harbor_mark", {"index": 3})
+	var saved := {"replay_id": first, "score": 26, "elapsed_time": 2.0}
+	recorder.abandon_saved_session(saved)
+	recorder.abandon_saved_session(saved)
+	assert_true(recorder.is_recording(current))
+	assert_eq(recorder.get_recent_replays().size(), 1)
+	assert_false(recorder.resume_session("blockudoku", saved))
+	var replay: Dictionary = recorder.get_replay_by_id(first)
+	assert_eq(replay.footer.outcome, "abandoned")
+	assert_eq(int(replay.footer.final_score), 26)
+	assert_eq(replay.frames.size(), 1)
+	var result: Dictionary = recorder.finish_session("win", 2, 2.25)
+	assert_eq(result.id, current)
+	assert_eq(result.frames.map(func(f): return int(f.seq)), [0, 1])
+	assert_eq(result.frames.map(func(f): return int(f.tick)), [1500, 2250])
+
+
+func test_finishing_another_game_and_relaunching_preserves_the_original_seed_and_moves() -> void:
+	const SEED := 9223372036854775799
+	var id: String = recorder.start_session("shikaku", SEED, {"width": 5})
+	recorder.record_input(1.125, "rectangle_placed", {"x": 1})
+	recorder.flush_active_replay()
+	var writes: int = recorder._active_save_count
+	recorder.start_session("harbor", 42, {})
+	assert_eq(recorder._active_save_count, writes + 1, "Only the new header needs writing")
+	recorder.save_replay(recorder.finish_session("win", 5, 3.0))
+	recorder.free()
+	_open_recorder()
+	assert_false(recorder.has_active_session())
+	assert_false(recorder.resume_session("harbor", {"replay_id": id}))
+	assert_true(recorder.resume_session("shikaku", {"replay_id": id}))
+	recorder.record_input(2.0, "rectangle_removed", {"index": 0})
+	var completed: Dictionary = recorder.finish_session("win", 1, 2.0)
+	assert_eq(int(completed.header.seed), SEED)
+	assert_eq(completed.frames.map(func(f): return f.input_event.type), ["rectangle_placed", "rectangle_removed"])
+	recorder.save_replay(completed)
+	assert_false(recorder.resume_session("shikaku", {"replay_id": id}))
+	assert_eq(int(recorder.get_replay_by_id(id).header.seed), SEED)
+	assert_eq(int(recorder.import_replay_code(recorder.export_replay_code(id)).header.seed), SEED)
+
+
+func test_legacy_active_snapshot_continues_its_sequence_and_clock_after_a_switch() -> void:
+	const SEED := 9007199254740993
+	var path: String = recorder.active_replay_path
+	recorder.free()
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({
+		"id": "old-id", "header": {"game_mode": "sudoku", "seed": SEED, "initial_state": {}},
+		"frames": [{"seq": 12, "tick": 3400, "input_event": {"type": "number_input", "payload": {}}}],
+		"footer": {},
+	}))
+	file.close()
+	_open_recorder()
+	assert_true(recorder.is_recording("old-id"))
+	recorder.start_session("harbor", 5, {})
+	assert_true(recorder.resume_session("sudoku", {"replay_id": "old-id", "random_seed": SEED}))
+	GameEvents.move_made.emit("harbor", {"elapsed_time": 4.0, "event_type": "harbor_mark"})
+	recorder.record_input(3.0, "number_input", {})
+	var replay: Dictionary = recorder.finish_session("win", 2, 4.0)
+	assert_eq(int(replay.header.seed), SEED)
+	assert_eq(replay.frames.map(func(f): return int(f.seq)), [12, 13])
+	assert_eq(replay.frames.map(func(f): return int(f.tick)), [3400, 3400])
+
+
+func test_blocked_parking_cannot_overwrite_the_outgoing_recording() -> void:
+	var first: String = recorder.start_session("crosslights", 42, {})
+	recorder.record_input(1.0, "puzzle_edit", {"index": 7})
+	var obstacle: String = recorder._paused_path(first)
+	assert_eq(DirAccess.make_dir_absolute(obstacle), OK)
+	var second: String = recorder.start_session("harbor", 10, {})
+	recorder.record_input(0.5, "harbor_mark", {"index": 12})
+	recorder.flush_active_replay()
+	assert_eq(DirAccess.remove_absolute(obstacle), OK)
+	recorder.free()
+	_open_recorder()
+	assert_true(recorder.resume_session("crosslights", {"replay_id": first}))
+	assert_eq(recorder._active_replay.frames.map(func(f): return int(f.input_event.payload.index)), [7])
+	assert_true(recorder.resume_session("harbor", {"replay_id": second}))
+	assert_eq(recorder._active_replay.frames.map(func(f): return int(f.input_event.payload.index)), [12])
+
+
+func test_malformed_snapshot_falls_back_to_the_saved_board() -> void:
+	var id: String = recorder.start_session("crosslights", 42, {})
+	recorder.start_session("harbor", 7, {})
+	var file := FileAccess.open(recorder._snapshot_path(id), FileAccess.WRITE)
+	file.store_string(JSON.stringify({"id": id, "header": {"game_mode": "crosslights"}, "frames": [null]}))
+	file.close()
+	assert_false(recorder.resume_session("crosslights", {"replay_id": id}))
+	assert_eq(recorder._active_replay.header.game_mode, "harbor")
 
 
 func test_crash_payload_includes_active_frames() -> void:

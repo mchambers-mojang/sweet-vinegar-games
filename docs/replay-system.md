@@ -4,6 +4,8 @@ This implementation provides deterministic input capture, crash reproduction, an
 
 ## What is recorded
 
+Back keeps the puzzle's recording open. Continue appends to the same replay, even after playing or finishing other games or restarting the app. Only completion, explicit Quit, or replacing a saved puzzle puts the recording in the replay library.
+
 Puzzle codes are not replay codes. A puzzle code recreates the starting board without sharing any moves. Opening one starts an unranked practice game: it neither replaces nor appends to the active replay, and its results do not offer Save Replay.
 
 Nonograms stores a size-specific `picture_id` alongside the clues in new saves and replay initial states. The board reveals the named, colored picture only on completion; seeking backward hides it again. States without an ID retain their original clues and monochrome reveal. `NONOGRAMS-7P-0` selects picture 0 at size 7, whereas `NONOGRAMS-7C-0` uses the original beta generator with seed 0.
@@ -13,12 +15,12 @@ Each replay is stored as:
 - **Header**
   - `game_mode`
   - `version`
-  - `seed`
+  - `seed` (seeds outside JSON's safe integer range use a decimal string on disk and in shared codes)
   - `settings_snapshot`
   - `timestamp`
   - `initial_state`
 - **Frames**
-  - array of `{ tick, input_event }` where `tick` is milliseconds since game start
+  - array of `{ tick, seq, input_event }` where `tick` is elapsed play time in milliseconds and `seq` preserves input order, including moves at the same tick
 - **Footer**
   - `final_score`
   - `duration`
@@ -34,13 +36,15 @@ Each replay is stored as:
 **Recorder section** (session lifecycle):
 
 - `start_session(game_mode, seed, initial_state, settings_snapshot)` → `String` — begin a recording session, returns replay_id
+- `resume_session(game_mode, data)` → `bool` — restore the saved recording by game and `replay_id` before board setup can emit moves
+- `abandon_saved_session(data)` — finalize just the matching active or paused recording as abandoned
 - `has_active_session()` → `bool` — whether a session is in progress
 - `record_input(elapsed_time, event_type, payload)` — append a frame
 - `finish_session(outcome, final_score, duration, final_state)` → `Dictionary` — finalize and return the completed replay; caller must persist it via `save_replay()`
 - `flush_active_replay()` — immediately flush the in-progress snapshot to disk
 - `get_crash_recovery_payload()` — crash reporter hook; returns the active in-progress replay, latest completed replay, and exported replay code
 
-The active (in-progress) replay is snapshotted to `user://active_replay.json` for crash recovery.
+`GameScreen` flushes the replay before saving the board's `replay_id` and `replay_frame_count`. When an older board is recovered, its frame count discards any later inputs before recording continues. Legacy saves without a count keep all available frames. If no matching snapshot exists, the game starts a new recording from the saved board; earlier moves cannot be reconstructed.
 
 **Storage section** (file I/O):
 
@@ -117,8 +121,8 @@ func get_visual_event_types() -> Array[String]
 
 - Replays are written to `user://replays/<id>.json`
 - Index is stored at `user://replays_index.json`
-- Active (in-progress) replay is snapshotted to `user://active_replay.json`
-  - supports crash-time recovery payloads
+- `user://active_replay.json` holds the foreground recording for crash recovery, including snapshots from earlier versions.
+- On switching games, the recorder renames the outgoing snapshot to `user://active_replay.<replay_id>.json`. Resume moves it back. If a rename fails, the existing file stays in place and the other game uses its own ID-specific file. Paused files aren't rewritten by foreground moves, indexed, or subject to rolling eviction. Finishing or abandoning a puzzle removes its snapshot.
 - Auto-retention keeps a rolling buffer of 20 non-bookmarked replays
 - Bookmarked replays are retained permanently and excluded from rolling eviction
 

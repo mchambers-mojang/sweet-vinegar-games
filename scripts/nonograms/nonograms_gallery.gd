@@ -41,13 +41,23 @@ func _ready() -> void:
 	AppTheme.bind_theme_changed(self, _apply_theme)
 
 
-func open(index: int, saved: Dictionary) -> void:
+func open(index: int, saved: Dictionary, picture_id := -1, scroll_y := 0) -> void:
 	_saved_size = saved.get("size", -1)
 	_saved_id = saved.get("picture_id", -1)
 	_sizes.selected = index
 	show()
 	_show_size(index)
-	_sizes.get_child(index).grab_focus()
+	if picture_id < 0:
+		_sizes.get_child(index).grab_focus()
+		return
+	# Wait for the responsive grid and scroll range. MenuScroll follows focus
+	# if a resize or Next unsolved put this tile outside the old view.
+	var tile := _levels.get_child(picture_id) as Button
+	await _levels.sort_children
+	await get_tree().process_frame
+	if is_instance_valid(tile) and tile.is_visible_in_tree():
+		_scroll.scroll_vertical = scroll_y
+		tile.grab_focus.call_deferred()
 
 
 func _has_won(n: int, id: int) -> bool:
@@ -94,6 +104,11 @@ func _fit_grid() -> void:
 	var side := clampi(floori(width / _levels.columns) - 10, 70, 110)
 	for tile: Button in _levels.get_children():
 		tile.custom_minimum_size.y = side
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused and focused.get_parent() == _levels:
+		await get_tree().process_frame
+		if is_instance_valid(focused) and focused.has_focus():
+			_scroll.ensure_control_visible(focused)
 
 
 func _apply_theme() -> void:

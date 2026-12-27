@@ -62,8 +62,3 @@ func _get_leaderboard_entries() -> Dictionary:
 		"labels": labels,
 		"selected_index": modes.find(PipesPuzzle.leaderboard_mode(_rule_set_index, _get_current_option_value())),
 	}
-
-
-func _on_abandon_confirmed() -> void:
-	var saved: Dictionary = _save_adapter.restore() if _save_adapter != null else GameSaveManager.load_game(config.game_id)
-	config.record_abandon(saved)

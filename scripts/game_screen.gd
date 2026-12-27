@@ -526,8 +526,9 @@ func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
 				game_id + "_start_new_game",
 				_get_start_crash_params())
 
-	# _setup_game() runs here so game state (board, seed derivation for legacy
-	# saves) is fully initialised before _recorder.start_session() below.
+	# Tents can record newly applied auto-grass during setup. A fresh recording,
+	# on the other hand, needs the fully initialized board and any legacy seed.
+	var resumed_replay: bool = is_resuming and not _practice_code and _recorder.resume_session(game_id, saved_data)
 	_setup_game(saved_data)
 	if not _is_initialized():
 		push_error("GameScreen: %s setup failed to initialize game state" % game_id)
@@ -536,7 +537,7 @@ func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
 	if _practice_code:
 		return
 
-	if not is_resuming or not _recorder.is_recording(replay_id):
+	if not resumed_replay:
 		replay_id = _recorder.start_session(
 				game_id, random_seed, _get_initial_state(), _get_settings_snapshot())
 
@@ -572,19 +573,22 @@ func complete_session(
 
 
 ## Build, attach, and display the standard completion AcceptDialog with
-## Play Again (ok_text), Menu, and Save Replay actions.
+## Play Again (ok_text), Menu, and Save Replay actions. Omit menu_text
+## with an empty string when the primary action already returns to the menu.
 func show_completion_dialog(
 	title: String,
 	body_text: String,
 	menu_scene: String,
 	on_play_again: Callable,
-	ok_text: String = "Play Again"
+	ok_text: String = "Play Again",
+	menu_text: String = "Menu"
 ) -> AcceptDialog:
 	var dialog := GameDialog.new()
 	dialog.setup(self, _get_game_id(), title, "Play this puzzle again" if _practice_code else ok_text)
 	dialog.set_result(body_text)
 	PuzzleCodeDialog.add_copy_action(dialog, puzzle_code())
-	dialog.add_action("Back" if _practice_code else "Menu", &"menu")
+	if _practice_code or not menu_text.is_empty():
+		dialog.add_action("Back" if _practice_code else menu_text, &"menu")
 	if not _practice_code:
 		dialog.add_action("Save Replay", &"bookmark")
 	dialog.present()
@@ -699,10 +703,13 @@ func play_board_win_celebration(
 func save_progress(mark_played := false) -> void:
 	if _practice_code or _is_completed():
 		return
+	var data := _serialize_state()
+	if not replay_id.is_empty():
+		data["replay_frame_count"] = _recorder.active_frame_count()
 	if _save_adapter:
-		_save_adapter.save(_serialize_state(), mark_played)
+		_save_adapter.save(data, mark_played)
 	else:
-		_saves.save_game(_get_game_id(), _serialize_state(), mark_played)
+		_saves.save_game(_get_game_id(), data, mark_played)
 
 
 func clear_save() -> void:
@@ -734,8 +741,9 @@ func _try_auto_resume() -> void:
 func _save_current_state(mark_played := false) -> void:
 	if _practice_code:
 		return
-	save_progress(mark_played)
+	# Persist the frames before a save that references them.
 	_recorder.flush_active_replay()
+	save_progress(mark_played)
 
 
 # --- Navigation ---

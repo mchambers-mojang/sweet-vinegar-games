@@ -33,3 +33,6 @@ script = ExtResource("3")
 
 [node name="Tools" parent="MarginContainer/Layout/Deck" index=1]
 visible = false
+
+[node name="HintButton" parent="MarginContainer/Layout/Deck/Actions" index=2]
+tooltip_text = "Extend the path by one square or highlight a contradiction"

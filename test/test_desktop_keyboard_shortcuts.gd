@@ -50,7 +50,8 @@ class NoopService:
 	func play_select() -> void: pass
 	func vibrate_light() -> void: pass
 	func start_session(_id: String, _seed: int, _init_state: Dictionary, _settings: Dictionary = {}) -> String: return ""
-	func is_recording(_rid: String) -> bool: return false
+	func resume_session(_game_mode: String, _data: Dictionary) -> bool: return false
+	func active_frame_count() -> int: return 0
 	func flush_active_replay() -> void: pass
 	func save_replay(_completed: Dictionary) -> void: pass
 

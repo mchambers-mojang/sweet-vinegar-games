@@ -493,10 +493,6 @@ func _on_back() -> void:
 	_crash.register_user_action("crown_grid_back_to_menu")
 	if not _practice_code and _is_initialized() and not logic.is_completed:
 		if logic.rule_set == CrownGridLogic.RULE_CLASSIC:
-			var completed: Dictionary = _recorder.finish_session("abandoned", 0, elapsed_time, {
-				"tier": _tier, "size": _tier_size, "rule_set": logic.rule_set,
-			})
-			_storage.save_replay(completed)
 			_stats.set_counter("general", "current_win_streak", 0)
 			_achievements.check_stats()
 		_save_current_state()

@@ -9,9 +9,17 @@ var save_mgr: Node
 var stats_mgr: Node
 
 
-func after_all() -> void:
-	if FileAccess.file_exists(_TEST_SAVES_PATH):
-		DirAccess.remove_absolute(_TEST_SAVES_PATH)
+class InterruptedWrite extends "res://scripts/autoload/game_save_manager.gd":
+	# Simulate losing the staged file just before the real final rename.
+	func _stage(path: String, bytes: PackedByteArray) -> Error:
+		var err := super._stage(path, bytes)
+		if err == OK and path == save_path + ".tmp":
+			return DirAccess.remove_absolute(path)
+		return err
+
+
+func after_each() -> void:
+	save_mgr.clear_all()
 	if FileAccess.file_exists(_TEST_STATS_PATH):
 		DirAccess.remove_absolute(_TEST_STATS_PATH)
 
@@ -111,6 +119,123 @@ func test_read_raw_section_missing_and_corrupted_return_empty() -> void:
 		f.store_string("CORRUPT PAYLOAD !!!")
 		f.close()
 	assert_eq(save_mgr.read_raw_section("any_game"), {})
+
+
+func _write_collection(text: String) -> void:
+	var file := FileAccess.open(_TEST_SAVES_PATH, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+
+
+func test_save_does_not_replace_a_truncated_collection() -> void:
+	var truncated := "[game_a]\nval=1\n\n[_hub]\nlast_played=\"game_a\"\n\n[game_b]\nboard=[1, 2,"
+	_write_collection(truncated)
+	watch_signals(save_mgr)
+	save_mgr.save_game("game_c", {"val": 3}, true)
+	assert_eq(FileAccess.get_file_as_string(_TEST_SAVES_PATH), truncated)
+	assert_signal_not_emitted(save_mgr, "game_saved")
+
+
+func test_invalid_collection_blocks_writes_and_clears_without_false_success() -> void:
+	watch_signals(save_mgr)
+	for invalid in ["GARBAGE\n", "[_hub]\nlast_played=\"game_a\"\n"]:
+		_write_collection(invalid)
+		assert_false(save_mgr.save_game("game_c", {"val": 3}, true))
+		assert_false(save_mgr.clear_save("game_a"))
+		assert_false(save_mgr.clear_last_played())
+		assert_eq(FileAccess.get_file_as_string(_TEST_SAVES_PATH), invalid)
+	assert_signal_not_emitted(save_mgr, "game_saved")
+	assert_signal_not_emitted(save_mgr, "game_cleared")
+
+
+func test_parseable_cut_and_missing_primary_recover_only_from_previous_complete_save() -> void:
+	save_mgr.save_game("game_a", {"val": 1}, true)
+	save_mgr.save_game("game_b", {"val": 2}, true)
+	var previous := FileAccess.get_file_as_bytes(_TEST_SAVES_PATH)
+	save_mgr.save_game("game_c", {"val": 3}, true)
+	var text := FileAccess.get_file_as_string(_TEST_SAVES_PATH)
+	var cut := text.left(text.find("[game_b]"))
+	assert_eq(ConfigFile.new().parse(cut), OK)
+	_write_collection(cut)
+	assert_eq(save_mgr.get_last_played(), "game_b")
+	assert_eq(save_mgr.get_recent_played(), ["game_b", "game_a"])
+	assert_eq(save_mgr.load_game("game_b"), {"val": 2})
+	assert_false(save_mgr.has_saved_game("game_c"))
+	assert_true(save_mgr.save_game("game_d", {"val": 4}, true))
+	assert_eq(FileAccess.get_file_as_bytes(_TEST_SAVES_PATH + ".bak"), previous)
+	assert_eq(save_mgr.get_recent_played(), ["game_d", "game_b", "game_a"])
+	assert_eq(DirAccess.remove_absolute(_TEST_SAVES_PATH), OK)
+	assert_eq(save_mgr.get_recent_played(), ["game_b", "game_a"])
+	save_mgr.clear_all()
+	assert_eq(save_mgr.get_recent_played(), [])
+
+
+func test_clear_last_board_does_not_revive_the_backup() -> void:
+	_write_collection("") # Previous releases wrote a zero-byte ConfigFile on final clear.
+	assert_true(save_mgr.save_game("game_a", {"val": 1}, true))
+	assert_true(save_mgr.clear_save("game_a"))
+	assert_false(save_mgr.has_saved_game("game_a"))
+	assert_eq(save_mgr.get_recent_played(), [])
+	assert_true(save_mgr.save_game("game_b", {"val": 2}, true))
+	assert_eq(save_mgr.get_recent_played(), ["game_b"])
+
+
+func test_failed_staging_and_backup_preserve_collection_and_notify_once_until_retry() -> void:
+	save_mgr.save_game("game_a", {"val": 1}, true)
+	save_mgr.save_game("game_b", {"val": 2}, true)
+	var original := FileAccess.get_file_as_bytes(_TEST_SAVES_PATH)
+	var backup := FileAccess.get_file_as_bytes(_TEST_SAVES_PATH + ".bak")
+	watch_signals(save_mgr)
+	for suffix: String in [".tmp", ".bak.tmp"]:
+		var obstacle := _TEST_SAVES_PATH + suffix
+		assert_eq(DirAccess.make_dir_absolute(obstacle), OK)
+		assert_false(save_mgr.save_game("game_a", {"val": 9}, true))
+		assert_false(save_mgr.clear_save("game_b"))
+		assert_false(save_mgr.clear_last_played())
+		assert_eq(DirAccess.remove_absolute(obstacle), OK)
+		assert_eq(FileAccess.get_file_as_bytes(_TEST_SAVES_PATH), original)
+		assert_eq(FileAccess.get_file_as_bytes(_TEST_SAVES_PATH + ".bak"), backup)
+		assert_eq(save_mgr.get_recent_played(), ["game_b", "game_a"])
+		assert_eq(save_mgr.get_last_played(), "game_b")
+		assert_false(FileAccess.file_exists(_TEST_SAVES_PATH + ".tmp"))
+	assert_signal_not_emitted(save_mgr, "game_saved")
+	assert_signal_not_emitted(save_mgr, "game_cleared")
+	assert_signal_emit_count(save_mgr, "save_warning", 1)
+	assert_true(save_mgr.save_game("game_a", {"val": 9}, true))
+	assert_eq(DirAccess.make_dir_absolute(_TEST_SAVES_PATH + ".tmp"), OK)
+	assert_false(save_mgr.clear_save("game_a"))
+	assert_eq(DirAccess.remove_absolute(_TEST_SAVES_PATH + ".tmp"), OK)
+	assert_signal_emit_count(save_mgr, "save_warning", 2)
+
+
+func test_failed_final_rename_keeps_the_previous_save_and_recency() -> void:
+	save_mgr.save_game("game_a", {"val": 1}, true)
+	save_mgr.save_game("game_b", {"val": 2}, true)
+	var original := FileAccess.get_file_as_bytes(_TEST_SAVES_PATH)
+	var interrupted := InterruptedWrite.new()
+	autofree(interrupted)
+	interrupted.save_path = _TEST_SAVES_PATH
+	watch_signals(interrupted)
+	assert_false(interrupted.save_game("game_a", {"val": 9}, true))
+	assert_signal_not_emitted(interrupted, "game_saved")
+	assert_signal_emitted(interrupted, "save_warning")
+	assert_eq(FileAccess.get_file_as_bytes(_TEST_SAVES_PATH), original)
+	assert_eq(save_mgr.load_game("game_a"), {"val": 1})
+	assert_eq(save_mgr.get_recent_played(), ["game_b", "game_a"])
+
+
+func test_legacy_import_keeps_source_until_the_collection_commits() -> void:
+	var path := _TEST_SAVES_PATH + ".legacy"
+	var legacy := ConfigFile.new()
+	legacy.set_value("game", "val", 1)
+	assert_eq(legacy.save(path), OK)
+	assert_eq(DirAccess.make_dir_absolute(_TEST_SAVES_PATH + ".tmp"), OK)
+	save_mgr._migrate_legacy_saves({"game_a": path})
+	assert_true(FileAccess.file_exists(path))
+	assert_eq(DirAccess.remove_absolute(_TEST_SAVES_PATH + ".tmp"), OK)
+	save_mgr._migrate_legacy_saves({"game_a": path})
+	assert_eq(save_mgr.load_game("game_a"), {"val": 1})
+	assert_false(FileAccess.file_exists(path))
 
 
 func test_game_save_manager_emits_signals_for_save_load_clear() -> void:

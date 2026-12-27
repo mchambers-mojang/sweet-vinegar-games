@@ -126,6 +126,7 @@ vertical_alignment = 1
 
 [node name="Deck" type="VBoxContainer" parent="MarginContainer/Layout"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(288, 0)
 layout_mode = 2
 theme_override_constants/separation = 10
 
@@ -188,5 +189,7 @@ unique_name_in_owner = true
 layout_mode = 2
 custom_minimum_size = Vector2(0, 54)
 size_flags_horizontal = 3
-text = "Hint"
+accessibility_name = "Apply hint"
+tooltip_text = "Make a suggested move immediately"
+text = "Apply hint"
 icon = ExtResource("6")

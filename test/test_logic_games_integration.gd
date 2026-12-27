@@ -534,6 +534,22 @@ func test_menu_configs_load_with_matching_ids() -> void:
 			assert_not_null(HowToPlay._load_help(config.help_topic), "%s help topic must load" % entry.id)
 
 
+func test_puzzle_hint_actions_distinguish_previews_from_immediate_moves() -> void:
+	for id: String in PUZZLE_GAME_IDS:
+		var config := GameRegistry.get_entry(id).menu_config
+		var screen := load(config.game_scene_path).instantiate() as GameScreen
+		screen._suppress_auto_resume = true
+		add_child(screen)
+		var hint := screen.get_node("%HintButton") as Button
+		assert_eq(hint.is_visible_in_tree(), id != "blockudoku", id)
+		if hint.is_visible_in_tree():
+			var preview := id in ["charge_grid", "crosslights", "harbor", "parcel_post"]
+			assert_eq(hint.text, "Show hint" if preview else "Apply hint", id)
+			assert_eq(hint.accessibility_name, hint.text, id)
+			assert_false(hint.tooltip_text.is_empty(), id)
+		screen.free()
+
+
 func test_puzzle_screens_apply_custom_palettes_on_return_from_settings() -> void:
 	var palette := AppTheme.palette
 	var original_mode := palette.get_mode()
