@@ -19,6 +19,14 @@ func _get_place_cue() -> StringName:
 	return &"electric"
 
 
+func _handle_shortcut_key(event: InputEvent) -> bool:
+	if event is InputEventKey and event.pressed and not event.echo and _has_no_modifiers(event):
+		match _effective_keycode(event):
+			KEY_BACKSPACE, KEY_Z: return _handle_shortcut_undo()
+			KEY_Y: return _handle_shortcut_redo()
+	return false
+
+
 func _setup_game(saved_data: Dictionary) -> void:
 	%Title.text = "Crosslights  ·  " + DeductionPuzzle.mode_name(config.leaderboard_modes, logic.tier)
 	super._setup_game(saved_data)

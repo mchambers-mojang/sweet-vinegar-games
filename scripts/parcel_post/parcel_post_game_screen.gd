@@ -1,5 +1,7 @@
 extends GameScreen
 
+const CONFIG := preload("res://assets/menu/parcel_post_menu.tres")
+
 var logic: ParcelPostLogic
 var is_paused := false
 var _generation_seed := 0
@@ -46,10 +48,6 @@ func _on_game_screen_ready() -> void:
 	%UndoButton.pressed.connect(_on_undo)
 	%RedoButton.pressed.connect(_on_redo)
 	%RestartButton.pressed.connect(_on_restart)
-
-
-func _can_handle_shortcuts() -> bool:
-	return not has_node(MicroTutorial.LAYER_NAME) and super()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -111,7 +109,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 	is_paused = false
 	%Paused.hide()
 	%PauseButton.text = "Pause"
-	%Title.text = "Parcel Post  ·  " + ParcelPostLogic.MODES[logic.tier].capitalize()
+	%Title.text = "Parcel Post  ·  " + DeductionPuzzle.mode_name(CONFIG.leaderboard_modes, logic.tier)
 	_notice = ""
 	board.show()
 	board.setup(logic)
@@ -259,10 +257,10 @@ func _refresh() -> void:
 	elif not _notice.is_empty():
 		%Layout.set_status(_notice)
 	elif logic.path.size() == 1:
-		var intro := "Take each box to its matching house."
+		var intro := "Match boxes to houses."
 		if random_seed == 0:
 			intro = ParcelPostGenerator.EXAMPLES[logic.tier].name + "."
-		%Layout.set_status(intro + " Tap a neighboring stop or drag from the van.")
+		%Layout.set_status(intro + " Tap a stop or drag from the van.")
 	elif logic.bag.length() == 2:
 		%Layout.set_status("Bag full. Visit a matching house before picking up another box.")
 	else:
@@ -288,7 +286,7 @@ func _on_back() -> void:
 func _handle_win() -> void:
 	var tier := logic.tier
 	var result := {"tier": tier, "streets": logic.path.size() - 1, "hints_used": logic.hints_used}
-	complete_session("win", logic.total, result, ParcelPostLogic.MODES[tier], elapsed_time)
+	complete_session("win", logic.total, result, CONFIG.leaderboard_modes[tier], elapsed_time)
 	var extra: Array[String] = []
 	if logic.hints_used == 0:
 		extra.append("unassisted_wins")
@@ -303,7 +301,7 @@ func _handle_win() -> void:
 func _show_win_dialog() -> void:
 	var tier := logic.tier
 	var body := "%s in %s\n%d streets, no repeats. Hints used: %d" % [
-			ParcelPostLogic.MODES[tier].capitalize(), TimeFormat.format_time(elapsed_time, true),
+			DeductionPuzzle.mode_name(CONFIG.leaderboard_modes, tier), TimeFormat.format_time(elapsed_time, true),
 			logic.path.size() - 1, logic.hints_used]
 	show_completion_dialog("All parcels delivered!", body, Scenes.PARCEL_POST_MENU, func() -> void:
 		SceneTransition.navigate(Scenes.PARCEL_POST_GAME, func(scene: Node) -> void:

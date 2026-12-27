@@ -6,6 +6,9 @@
 [ext_resource type="Texture2D" path="res://assets/menu/gallery/parcel_post_banner.svg" id="4"]
 [ext_resource type="Texture2D" path="res://assets/icons/charge_reset.svg" id="5"]
 
+[sub_resource type="FontVariation" id="StatusFont"]
+variation_embolden = 1.15
+
 [node name="ParcelPostGame" instance=ExtResource("1")]
 script = ExtResource("2")
 
@@ -26,6 +29,11 @@ unique_name_in_owner = true
 layout_mode = 2
 accessibility_description = "Tap an adjacent stop, drag from the van or use the arrow keys. Each street can be used once."
 script = ExtResource("3")
+
+[node name="Status" parent="MarginContainer/Layout/Deck" index=0]
+custom_minimum_size = Vector2(0, 52)
+theme_override_fonts/font = SubResource("StatusFont")
+theme_override_font_sizes/font_size = 17
 
 [node name="Tools" parent="MarginContainer/Layout/Deck" index=1]
 visible = false

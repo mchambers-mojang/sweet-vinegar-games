@@ -40,6 +40,8 @@ Fill two batteries exactly on a 4×3, 4×4 or 5×4 circuit. Each battery shows h
 ### Crosslights
 Route each beam from its solid letter to the matching ring. Tap to place a `/` mirror, tap again for `\`, then tap to clear. Right-click cycles backwards. Beams cross freely on empty tiles, but a mirror turns every beam that hits it. Starter gives you two mirrors on a 4×4 board. Tricky and Challenge give you three and four mirrors respectively on 5×5 boards, where beams can share turns. **Hint** previews one change without playing it.
 
+Try the original puzzles in practice: `CROSSLIGHTS-0C-0` (Starter), `CROSSLIGHTS-1C-0` (Tricky), and `CROSSLIGHTS-2C-0` (Challenge).
+
 ### Crown Grid
 Choose **Classic** for one crown per row, column and outlined region, or **Double Crown** for two of each on an 8×8, 9×9 or 10×10 board. Crowns cannot touch, even diagonally. Tap to cycle through a mark, a crown and an empty square. Swipe from an empty square to mark a path or from a mark to erase. In Double Crown, right-click to toggle a crown directly. Both variants share one save slot but have separate best times and leaderboards.
 

@@ -5,6 +5,9 @@
 [ext_resource type="Script" path="res://scripts/crosslights/crosslights_board.gd" id="3"]
 [ext_resource type="Texture2D" path="res://assets/menu/gallery/crosslights_banner.svg" id="4"]
 
+[sub_resource type="FontVariation" id="StatusFont"]
+variation_embolden = 1.15
+
 [node name="CrosslightsGame" instance=ExtResource("1")]
 script = ExtResource("2")
 
@@ -20,6 +23,10 @@ accessibility_name = "Linked beams"
 
 [node name="PuzzleBoard" parent="MarginContainer/Layout/BoardArea" index=1]
 script = ExtResource("3")
+
+[node name="Status" parent="MarginContainer/Layout/Deck" index=0]
+theme_override_fonts/font = SubResource("StatusFont")
+theme_override_font_sizes/font_size = 17
 
 [node name="FirstTool" parent="MarginContainer/Layout/Deck/Tools" index=0]
 text = "Restart"

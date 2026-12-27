@@ -161,6 +161,30 @@ func test_reverse_cycle_cap_keyboard_and_restart_keep_a_single_history() -> void
 	assert_string_contains(board.accessibility_name, "Row 3, column 3: backslash")
 	assert_string_contains(board.accessibility_description, "A from left row 2")
 	assert_eq(board.logic.values[10], CrosslightsLogic.BACKSLASH)
+	for undo_key in [KEY_Z, KEY_BACKSPACE]:
+		board.get_viewport().push_input(GutInputFactory.key_down(undo_key), true)
+		assert_eq(board.logic.values[10], CrosslightsLogic.EMPTY)
+		board.get_viewport().push_input(GutInputFactory.key_down(KEY_Y), true)
+		assert_eq(board.logic.values[10], CrosslightsLogic.BACKSLASH)
+
+
+func test_replaying_the_guide_does_not_edit_the_underlying_puzzle() -> void:
+	var screen := _screen()
+	screen.start_new_game(0, 0)
+	await wait_until(screen._is_initialized, 5.0)
+	_click(screen.board, 7)
+	var guide := MicroTutorial.present(screen, "crosslights", Callable(), false)
+	await wait_process_frames(2)
+	var undo := GutInputFactory.key_down(KEY_Z)
+	undo.command_or_control_autoremap = true
+	screen.get_viewport().push_input(undo, true)
+	screen.get_viewport().push_input(GutInputFactory.key_down(KEY_H), true)
+	assert_eq(screen.logic.values[7], CrosslightsLogic.SLASH)
+	assert_eq(screen.logic.hints_used, 0)
+	guide.skip_tutorial()
+	await wait_process_frames(2)
+	screen.get_viewport().push_input(undo, true)
+	assert_eq(screen.logic.values[7], CrosslightsLogic.EMPTY)
 
 
 func test_saved_preview_redo_win_achievements_and_replay_seek() -> void:

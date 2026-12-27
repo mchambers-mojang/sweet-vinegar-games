@@ -396,7 +396,7 @@ func _can_handle_shortcuts() -> bool:
 
 
 func _has_visible_modal() -> bool:
-	return _has_visible_window_descendant(self)
+	return has_node(MicroTutorial.LAYER_NAME) or _has_visible_window_descendant(self)
 
 
 func _has_visible_window_descendant(root: Node) -> bool:

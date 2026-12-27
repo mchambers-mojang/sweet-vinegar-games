@@ -1,7 +1,6 @@
 class_name ParcelPostLogic
 extends RefCounted
 
-const MODES := ["starter", "tricky", "challenge"]
 const LETTERS := "ABCD"
 const RESTART := -1
 
