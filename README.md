@@ -40,6 +40,8 @@ Fill two batteries exactly on a 4×3, 4×4 or 5×4 circuit. Each battery shows h
 ### Crosslights
 Route each beam from its solid letter to the matching ring. Tap to place a `/` mirror, tap again for `\`, then tap to clear. Right-click cycles backwards. Beams cross freely on empty tiles, but a mirror turns every beam that hits it. Starter gives you two mirrors on a 4×4 board. Tricky and Challenge give you three and four mirrors respectively on 5×5 boards, where beams can share turns. **Hint** previews one change without playing it.
 
+Use arrows and **Space** to place, turn or clear mirrors. **Shift+Space** cycles backwards. **Z** or **Backspace** undoes, **Y** redoes, **H** toggles a hint, and **P** pauses. **Restart** clears mirrors without resetting your time or hints.
+
 Try the original puzzles in practice: `CROSSLIGHTS-0C-0` (Starter), `CROSSLIGHTS-1C-0` (Tricky), and `CROSSLIGHTS-2C-0` (Challenge).
 
 ### Crown Grid
@@ -86,7 +88,7 @@ With the chart focused, use the arrow keys to move between squares and counts. *
 ### Parcel Post
 Pick up boxes and deliver them to houses with the same letter. Your van carries two parcels. You can visit a house early or return to a junction, but each street can be used only once in either direction. The last delivery ends the route.
 
-Tap an adjacent stop, use the arrow keys, or drag from the van along dotted streets. Drag back before lifting to undo steps in that drag. **Hint** shows a safe next street or how far to undo. **Restart** restores the map without resetting the clock or hints.
+Tap an adjacent stop, use the arrow keys, or drag from the van along dotted streets. Drag back before lifting to undo steps in that drag. **Hint** shows a safe next street or how far to undo. **Restart** restores the map without resetting the clock or hints. **Z** or **Backspace** undoes, **Y** redoes, **H** toggles a hint, and **P** pauses.
 
 Try the original routes in practice: `PARCELPOST-0C-0` (Starter, 3×3, two parcels), `PARCELPOST-1C-0` (Tricky, 4×4, three), and `PARCELPOST-2C-0` (Challenge, 5×5, four).
 

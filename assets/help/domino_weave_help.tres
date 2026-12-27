@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Domino Weave"
-body = "Use every domino to cover the colored squares. Tiles can cross region borders.\n\nMatch each region's clue. Blank ends count as 0.\n• 5 means 5 dots total. <5 means fewer. >5 means more.\n• = means all ends match. ≠ means all are different.\n\nDrag a tile into place, or select one and swipe across two squares. Tap the selected tile or press R to rotate. Flip swaps ends. Return puts the tile back."
+body = "Cover the colored squares with all the dominoes. Tiles can cross borders.\n\nEach region counts dots. A blank is 0. Match the total, or use fewer (<) or more (>). With = all ends match; with ≠ all differ.\n\nDrag to place. Tap a selected tile to rotate. Flip swaps ends."

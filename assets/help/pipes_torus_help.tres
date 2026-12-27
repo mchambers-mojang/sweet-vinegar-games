@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Pipes · Wrap-Around (Torus)"
-body = "In Wrap-Around (Torus) mode, the outer edges of the grid connect across to the opposite side: conduits pointing off the top edge wrap to the bottom row, and conduits pointing off the left edge wrap to the right column.\n\nPortal chevrons along the outer rim highlight boundary connections — a linked wrap conduit shows a double chevron (>>) and flanking portal brackets, while an unmatched wrap port shows a single open chevron (>).\n\nEvery tile must still connect to the central glowing power source in one continuous circuit with no leaks and no closed loops.\n\nSwitch to Lock (or right-click on desktop) to pin solved conduits, or tap Hint to align and lock a conduit with an explanation."
+body = "Connect every tile to the source without leaks or loops. Pipes wrap from top to bottom and left to right.\n\nAt the edge, a double chevron (>>) means connected. A single chevron (>) needs a match.\n\nTap to rotate. Use Lock or right-click to pin a tile."

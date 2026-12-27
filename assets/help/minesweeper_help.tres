@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Minesweeper · Pure Logic"
-body = "Clear every safe square without triggering a mine. Every board is 100% solvable by pure deduction from the marked safe start (✦) — no guessing required.\n\nEach number tells how many mines touch that square across all 8 directions (sides and corners).\n\nSwitch to Flag (or right-click on desktop) to mark suspected mines. Once a number has all of its mines flagged, tap the number directly to chord and reveal its remaining safe neighbors.\n\nStuck? Tap Hint to highlight and explain the exact logical rule for the next forced move."
+body = "Start at ✦. Tap to reveal every safe square without hitting a mine.\n\nNumbers count neighboring mines, including diagonals. Use Flag or right-click to mark mines.\n\nOnce you've correctly flagged all the mines around a number, tap it to reveal the remaining neighbors."

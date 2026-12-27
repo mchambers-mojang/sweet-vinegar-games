@@ -17,6 +17,11 @@ const GAMES: Array[String] = [
 	"aquarium",
 	"domino_weave",
 	"charge_grid",
+	"crosslights",
+	"parcel_post",
+	"nonograms",
+	"eclipse_grid",
+	"number_path",
 	"bridges",
 	"slitherlink",
 	"skyscrapers",
@@ -58,6 +63,30 @@ func test_all_help_resources_have_non_empty_body() -> void:
 	for game in GAMES:
 		var content := _load(game)
 		assert_false(content.body.is_empty(), "%s help body should not be empty" % game)
+
+
+func test_single_topic_puzzle_help_fits_on_a_phone_without_scrolling() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	viewport.gui_embed_subwindows = true
+	add_child_autofree(viewport)
+	var host := Control.new()
+	viewport.add_child(host)
+	var topics := ResourceLoader.list_directory(HowToPlay.HELP_DIR)
+	for game_id in GameRegistry.default_hub_order():
+		if game_id == "sudoku":
+			continue # Sudoku composes the selected rules and a separate rules reference.
+		for topic in topics:
+			if not topic.begins_with(game_id + "_") or not topic.ends_with("_help.tres"):
+				continue
+			HowToPlay.show_for(host, topic.trim_suffix("_help.tres"), game_id)
+			await wait_process_frames(5)
+			var dialog := host.find_children("*", "GameDialog", true, false).front() as GameDialog
+			assert_false(dialog._scroll.get_v_scroll_bar().visible, topic)
+			assert_true(dialog.get_visible_rect().encloses(dialog._actions.get_global_rect()), topic)
+			assert_true(dialog.get_visible_rect().encloses(dialog.get_ok_button().get_global_rect()), topic)
+			dialog.confirmed.emit()
+			await wait_process_frames(1)
 
 
 func test_sudoku_help_title_is_correct() -> void:

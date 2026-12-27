@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Pipes · Power Grid"
-body = "Rotate conduits 90° clockwise to connect every tile on the grid to the central glowing power source.\n\nEnergized pipes light up with a thick double core as soon as they link back to the source. Every open pipe end must connect cleanly to a neighbor — no leaks and no closed loops.\n\nSwitch to Lock (or right-click on desktop) to pin tiles you know are finished so you don't accidentally rotate them.\n\nTap Hint to rotate and lock a misaligned conduit with an explanation of why it belongs there."
+body = "Connect every tile to the glowing source. Match every pipe end to a neighbor without making loops.\n\nTap a pipe to turn it clockwise. Powered pipes light up.\n\nUse Lock or right-click to pin a tile. Hint turns and locks one pipe."
