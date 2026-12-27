@@ -101,6 +101,10 @@ Use `MenuStyle.destructive_confirmation()` for replacing or quitting a saved Gam
 
 `GameScreen.launch_practice()` sets the code and return route **before** calling the usual `launch(params)`. Forward `_launch_seed` to the generator and never retry a code with a different seed. Practice runs are local to that screen, including across a Settings push. Use `_emit_move()`, `_record_input()` and `_log_game_over()` instead of writing directly to global services: the active replay may still belong to a regular game. Practice skips the normal save, score, leaderboard, achievement and replay lifecycle. Back asks before discarding moves and returns to the originating Hub or Game Menu. Restart and Play Again reopen the same code.
 
+For Nonograms, `P` identifies an authored picture by its zero-based position within the size in `NonogramsPicture.CATALOG`. Append new entries without reordering or changing existing silhouettes: saves, replays and shared codes depend on them. Dots stay empty; every other character is a filled square with a reveal color. `test_nonograms_logic.gd` checks every picture for a unique solution by line deductions alone. `C` codes still reproduce legacy beta seeds.
+
+Regular Nonograms play draws from the pictures with the fewest wins at the selected size. `record_timed_win()` increments `picture_s<size>_<id>`; the capped history only breaks ties in favor of less recent pictures. This keeps each size's rotation independent across sessions. Practice codes bypass both selection and win recording.
+
 ### Puzzle screens
 
 `glass_puzzle.tscn` and `scripts/ui/puzzle_layout.gd` share the header, progress strip, and action deck. In Neon and custom themes, gameplay uses the palette's primary color for controls and secondary color for hints. The illustrated menus keep their quieter styling. `GlassBoard` frames the game-specific surfaces and uses the same `grid_rect()` for drawing, touch input, and replay previews.

@@ -73,3 +73,28 @@ func test_fallback_codes_open_the_exact_saved_layout_not_the_primary_generator()
 				assert_eq(data.cages, CalcudokuGenerator.fallback_puzzle(4, 7).cages)
 		data.random_seed = 12345
 		assert_eq(PuzzleCode.from_state(code.entry.id, data).text(), text)
+
+
+func test_nonogram_codes_keep_legacy_seeds_separate_from_picture_ids() -> void:
+	GameRegistry.reveal_for_visit(GameRegistry.get_entry("nonograms"))
+	assert_null(PuzzleCode.parse("NONOGRAMS-7P-%d" % NonogramsPicture.count(7)))
+	assert_null(PuzzleCode.parse("PIPES-6P-1"))
+	for text in ["NONOGRAMS-7P-0", "NONOGRAMS-7C-0"]:
+		var code := PuzzleCode.parse(text)
+		assert_not_null(code)
+		if not code:
+			continue
+		var screen := load(Scenes.NONOGRAMS_GAME).instantiate() as GameScreen
+		add_child_autofree(screen)
+		screen.launch_practice(code, Scenes.GAME_PICKER)
+		await wait_until(screen._is_initialized, 4.0)
+		var data := screen._serialize_state()
+		if text == "NONOGRAMS-7P-0":
+			assert_eq(NonogramsLogic.from_save(data).picture.subject, "a mug")
+			data.random_seed = 4321
+		else:
+			var legacy := NonogramsGenerator.generate_legacy(7, 0, Callable())
+			assert_eq(data.row_clues, legacy.row_clues)
+			assert_eq(data.col_clues, legacy.col_clues)
+			assert_false(data.has("picture_id"))
+		assert_eq(PuzzleCode.from_state("nonograms", data).text(), text)

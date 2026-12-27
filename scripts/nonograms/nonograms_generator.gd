@@ -1,22 +1,52 @@
 class_name NonogramsGenerator
 extends RefCounted
 
-## Seeded deterministic Nonograms generator with guaranteed unique solution
-## verification via exact line propagation + bounded MRV backtracking.
-##
-## Produces structured, readable pixel-art silhouettes (symmetric icons,
-## overlapping geometric blocks, smoothed organic shapes, and stepped motifs)
-## instead of noisy random checkerboards, repairs isolated 2x2 switching
-## ambiguities, supports cooperative cancellation, and provides verified
-## deterministic fallbacks per size.
+## New puzzles use the exact authored pixels. Every picture is checked for
+## uniqueness and solvability by line deductions in test_nonograms_logic.gd.
+
+static func generate(size: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> Dictionary:
+	if cancel_check.is_valid() and cancel_check.call():
+		return {}
+	var n := size if size in NonogramsLogic.SIZES else 5
+	var picture := NonogramsPicture.new(n, posmod(puzzle_seed, NonogramsPicture.count(n)))
+	var puzzle := _build_puzzle_dict(n, picture.mask())
+	puzzle["picture"] = picture
+	return puzzle
+
+
+## History is capped across all sizes. Persistent win counts let a size finish
+## its whole catalog before repeating, even across restarts and size changes.
+static func next_seed(n: int, counters: Dictionary, history: Array) -> int:
+	var available: Array[int] = []
+	var fewest := -1
+	for id in NonogramsPicture.count(n):
+		var wins: int = counters.get(NonogramsPicture.win_counter(n, id), 0)
+		if fewest < 0 or wins < fewest:
+			available.clear()
+			fewest = wins
+		if wins == fewest:
+			available.append(id)
+
+	# At the start of a new round prefer pictures not seen recently.
+	for i in range(history.size() - 1, -1, -1):
+		if available.size() == 1:
+			break
+		if history[i].get("size") == n:
+			available.erase(history[i].get("picture_id", -1))
+	# GameMenu reserves seed zero for random generation.
+	var index: int = available.pick_random()
+	return index if index != 0 else NonogramsPicture.count(n)
+
+
+## Keep the v1 generator for shared beta codes (C) only. Changing this
+## sequence would silently open a different puzzle for an existing code.
 
 const MAX_ATTEMPTS := 48
 const MAX_REPAIR_STEPS := 6
 const SOLVER_MAX_NODES := 5000
 
 
-## Returns {"size", "row_clues", "col_clues", "solution"} or {} if cancelled.
-static func generate(size: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> Dictionary:
+static func generate_legacy(size: int, puzzle_seed: int, cancel_check: Callable) -> Dictionary:
 	var n := size if size in NonogramsLogic.SIZES else 5
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([n, puzzle_seed, "nonograms_v1"])

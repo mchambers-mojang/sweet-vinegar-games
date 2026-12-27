@@ -256,9 +256,8 @@ func test_custom_dark_and_light_palette_switch_mid_game_updates_colors_and_keeps
 	AppTheme.set_theme_mode("light")
 
 	var screen = _screen()
-	var puzzle := NonogramsGenerator.fallback_puzzle(5)
-	screen.logic = NonogramsLogic.new(5, puzzle["row_clues"], puzzle["col_clues"], puzzle["solution"])
-	screen.begin_session({}, 7)
+	screen.start_new_game(5, 1)
+	await wait_until(func() -> bool: return screen._is_initialized(), 4.0)
 	screen.mark_button.button_pressed = true
 	# Force a conflict on row 0 ([1, 1]) by filling 3 squares
 	screen.logic.apply_stroke([0, 1, 2], NonogramsLogic.FILLED)
@@ -293,6 +292,9 @@ func test_custom_dark_and_light_palette_switch_mid_game_updates_colors_and_keeps
 	assert_eq(screen.status.get_theme_color("font_color"), light_err)
 	assert_eq(screen.hint_button.get_theme_color("font_color"), light_sec)
 	assert_true(screen.mark_button.button_pressed)
+	assert_true(screen.logic.has_conflict)
+	assert_eq(screen.logic.picture.subject, "a heart")
+	assert_eq(screen.board.accessibility_name, "", "Returning from Settings must not reveal the answer")
 
 	palette.remove_custom_palette(light_idx)
 	palette.remove_custom_palette(dark_idx)
@@ -305,6 +307,7 @@ func test_resume_unranked_win_stats_and_replay_stroke_playback_and_seek() -> voi
 	screen.start_new_game(5, 0)
 	await wait_until(func() -> bool: return screen._is_initialized(), 4.0)
 	assert_eq(screen.random_seed, 0)
+	assert_eq(screen.logic.reveal_message(), "", "The subject stays hidden until solved")
 	var sol: PackedByteArray = screen.logic.solution.duplicate()
 	var sol_fills: Array[int] = []
 	for i in sol.size():
@@ -329,6 +332,7 @@ func test_resume_unranked_win_stats_and_replay_stroke_playback_and_seek() -> voi
 	var preview := replay_adapter.setup_playback(saved) as NonogramsBoard
 	add_child_autofree(preview)
 	replay_adapter.show_saved_board(saved, preview)
+	assert_eq(preview.accessibility_name, "")
 	assert_eq(preview.logic.cells[sol_fills[0]], NonogramsLogic.FILLED)
 	assert_eq(preview.logic.cells[sol_fills[1]], NonogramsLogic.FILLED)
 
@@ -351,10 +355,14 @@ func test_resume_unranked_win_stats_and_replay_stroke_playback_and_seek() -> voi
 			screen._on_stroke_ended()
 
 	assert_true(screen.logic.is_completed)
+	assert_eq(screen.board.accessibility_name, "You revealed a ghost!")
+	assert_true(screen.continue_button.visible)
+	assert_false(screen.get_node("%Tools").visible)
 	assert_false(adapter.has_save(), "Win must clear save")
 	assert_signal_not_emitted(GameEvents, "leaderboard_score_ready",
 		"Beta-gated Nonograms must not submit leaderboard scores")
 	assert_eq(GameStatsManager.get_counter("nonograms", "completed_s5"), 1)
+	assert_eq(GameStatsManager.get_counter("nonograms", NonogramsPicture.win_counter(5, 0)), 1)
 	assert_eq(GameStatsManager.get_counter("nonograms", "best_s5"), 24500)
 	assert_eq(GameStatsManager.get_counter("nonograms", "unassisted_wins"), 0)
 
@@ -370,20 +378,30 @@ func test_resume_unranked_win_stats_and_replay_stroke_playback_and_seek() -> voi
 		replay_adapter.apply_frame(frame, visual, true)
 	assert_eq(visual.logic.cells, screen.logic.cells)
 	assert_true(visual.logic.is_completed)
+	assert_eq(visual.accessibility_name, "You revealed a ghost!")
 
 	# Seek backward to frame 0 (first 2-cell stroke)
 	replay_adapter.reset_to_state(initial, visual)
 	assert_eq(visual.logic.filled_count, 0)
+	assert_eq(visual.accessibility_name, "")
 	replay_adapter.apply_frame(replay["frames"][0], visual, false)
 	assert_eq(visual.logic.cells[sol_fills[0]], NonogramsLogic.FILLED)
 	assert_eq(visual.logic.cells[sol_fills[1]], NonogramsLogic.FILLED)
 
 	await wait_seconds(0.6)
+	assert_true(screen.find_children("*", "AcceptDialog", true, false).is_empty(),
+		"Keep the full picture visible until the player continues")
+	screen.continue_button.pressed.emit()
 	var dialogs := screen.find_children("*", "AcceptDialog", true, false)
 	assert_eq(dialogs.size(), 1)
 	if not dialogs.is_empty():
+		assert_eq(dialogs[0].title, "You revealed a ghost!")
 		var artwork := dialogs[0].find_child("RevealedArtwork", true, false)
 		assert_not_null(artwork, "Win dialog must display the clean revealed mini-artwork")
+		assert_eq(artwork.accessibility_name, "You revealed a ghost!")
+		dialogs[0].canceled.emit()
+		await wait_process_frames(2)
+		assert_false(screen.continue_button.disabled)
 
 
 func test_picture_reveal_fades_board_and_respects_reduce_motion() -> void:
@@ -417,6 +435,7 @@ func test_picture_reveal_fades_board_and_respects_reduce_motion() -> void:
 			screen._on_stroke_ended()
 
 	assert_true(screen.logic.is_completed)
+	assert_eq(screen.board.accessibility_name, "Picture complete!", "Legacy games have no guessed subject")
 	assert_eq(screen.board.get_reveal_progress(), 1.0,
 		"reduce_motion must snap picture reveal straight to 1.0")
 	assert_true(screen.board.is_picture_revealed())
@@ -486,3 +505,45 @@ func test_nonograms_prefetch_warms_by_size_and_bypasses_explicit_seed() -> void:
 	screen.launch(params)
 	assert_true(screen._is_initialized(), "Launch without explicit seed must consume prefetched Nonograms puzzle")
 	assert_eq(screen.random_seed, 4242)
+
+
+func test_menu_and_play_again_use_persistent_picture_wins_after_history_expires() -> void:
+	var n := 7
+	var last_id := NonogramsPicture.count(n) - 1
+	for id in last_id:
+		GameStatsManager.increment_counter("nonograms", NonogramsPicture.win_counter(n, id))
+	var menu := load(Scenes.NONOGRAMS_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	var choices := menu.get_node("%SizeButton") as MenuChoices
+	choices.selected = 1
+	menu._warm_prefetch()
+	var key := PuzzlePrefetchCache.make_key("nonograms", n)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key), 4.0)
+	var screen = _screen()
+	screen.start_new_game(n)
+	await wait_until(func() -> bool: return screen._is_initialized(), 4.0)
+	assert_eq(screen.logic.picture.id, last_id)
+	for i in n * n:
+		if screen.logic.solution[i] == 1:
+			screen._on_stroke_started(i, false)
+			screen._on_stroke_ended()
+	assert_true(screen.logic.is_completed)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key), 4.0)
+	var next := PuzzlePrefetchCache.take(key)
+	assert_false(next.is_empty())
+	if not next.is_empty():
+		assert_ne(next.result.picture.id, last_id, "The new round should not open with the previous picture")
+
+
+func test_solving_a_shared_picture_does_not_advance_the_regular_rotation() -> void:
+	GameRegistry.reveal_for_visit(GameRegistry.get_entry("nonograms"))
+	var screen = _screen()
+	var code := PuzzleCode.parse("NONOGRAMS-10P-47")
+	screen.launch_practice(code, Scenes.GAME_PICKER)
+	GameRegistry.begin_hub_visit()
+	await wait_until(func() -> bool: return screen._is_initialized(), 4.0)
+	for i in screen.logic.target_filled_count:
+		screen._on_hint()
+	assert_eq(screen.logic.reveal_message(), "You revealed a snow globe!")
+	assert_true(GameStatsManager.get_counters("nonograms").is_empty())
+	assert_true(GameStatsManager.get_history("nonograms").is_empty())

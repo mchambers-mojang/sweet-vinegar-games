@@ -23,6 +23,9 @@ static func from_state(game_id: String, data: Dictionary) -> PuzzleCode:
 	var mode: Variant = data.get("rule_set", data.get("mode", 0))
 	if game_id == "sudoku":
 		choice = data.get("generation_difficulty", choice)
+	if game_id == "nonograms" and data.has("picture_id"):
+		mode = NonogramsPicture.CODE_RULE
+		value = data.picture_id
 	if game_id == "shikaku" and data.get("height", choice) != choice:
 		return null
 	var use_fallback := data.has("fallback_seed")
@@ -57,7 +60,7 @@ static func parse(text: String) -> PuzzleCode:
 		var choice := token.left(digits).to_int()
 		var suffix := token.substr(digits)
 		var mode := 0
-		if suffix in ["W", "D", "S"]:
+		if suffix in ["W", "D", "S", "P"]:
 			mode = 1
 		elif suffix.begins_with("V") and suffix.length() <= 3 and suffix.substr(1).is_valid_int():
 			mode = suffix.substr(1).to_int()
@@ -68,7 +71,11 @@ static func parse(text: String) -> PuzzleCode:
 
 
 static func example(game: GameEntry, params: LaunchParams) -> PuzzleCode:
-	return _make(game, params.option_value, params.rule_set, 1403) if supports(game) else null
+	if not supports(game):
+		return null
+	if game.id == "nonograms":
+		return _make(game, params.option_value, NonogramsPicture.CODE_RULE, 0)
+	return _make(game, params.option_value, params.rule_set, 1403)
 
 
 static func _prefix(game: GameEntry) -> String:
@@ -101,6 +108,9 @@ static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallb
 				"crown_grid":
 					if mode != CrownGridLogic.RULE_DOUBLE or not DoubleCrownGenerator.TIER_SIZES.has(choice):
 						return null
+				"nonograms":
+					if mode != NonogramsPicture.CODE_RULE or value >= NonogramsPicture.count(choice):
+						return null
 				_:
 					return null
 	var result := PuzzleCode.new()
@@ -119,7 +129,7 @@ func _option_token() -> String:
 		return "%dC" % option
 	if entry.id == "sudoku":
 		return "%dV%d" % [option, rules]
-	return str(option) + {"pipes": "W", "crown_grid": "D", "shikaku": "S"}[entry.id]
+	return str(option) + {"pipes": "W", "crown_grid": "D", "shikaku": "S", "nonograms": "P"}[entry.id]
 
 
 func text() -> String:

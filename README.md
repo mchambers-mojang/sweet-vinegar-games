@@ -52,7 +52,7 @@ Carve one connected, pool-free ocean around every numbered island so each island
 Pure-deduction, guess-free Minesweeper with a guaranteed safe opening (`✦`), Reveal/Flag tools, chording, right-click flagging, explainable logical hints, and opt-in **Auto-Flag Numbers** and **No-Flag Mode** rules (off by default). Choose Quick (6×6), Classic (9×9), or Challenge (12×12).
 
 ### Nonograms (Beta)
-Fill squares to match every row and column run-length clue across Quick (5×5), Classic (7×7), or Challenge (10×10) boards, finishing with a clean framed picture reveal on solve. Unlocks via the same Hub secret-tap gesture as Carom.
+Solve 144 hand-drawn pixel pictures across Quick (5×5), Classic (7×7), and Challenge (10×10). Each size cycles through all 48 pictures before repeating a completed one. Match the row and column clues to reveal the picture's colors and name. The framed result stays on screen until you tap **Continue**. Share pictures with `P` codes (for example, `NONOGRAMS-7P-0`); older `C` codes still open their original patterns. Unlocks via the same Hub secret-tap gesture as Carom.
 
 ### Pipes
 Rotate conduits 90° clockwise to energize every tile from the central power source with zero leaks and zero closed loops. Lock solved pipes with right-click or Lock mode across Quick (4×4), Classic (6×6), or Challenge (8×8), in either **Classic** or **Wrap-Around (Torus)** mode with separate stats and leaderboards.
