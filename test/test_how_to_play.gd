@@ -79,9 +79,13 @@ func _open_guide(screen: Control, caption: String) -> String:
 
 
 func test_sudoku_guide_distinguishes_current_rules_from_other_choices() -> void:
+	var settings_path := PlatformSettings.save_path
+	PlatformSettings.save_path = "user://test_sudoku_guide_settings.cfg"
 	var menu = load(Scenes.SUDOKU_MENU).instantiate()
 	add_child_autofree(menu)
 	menu._extra_rules.get_child(1).button_pressed = true
+	DirAccess.remove_absolute(PlatformSettings.save_path)
+	PlatformSettings.save_path = settings_path
 	var text := _open_guide(menu, "How to Play")
 	assert_string_contains(text, "Other rules")
 	assert_string_contains(text.get_slice("Other rules", 0), "bulb")

@@ -989,6 +989,8 @@ func _create_thread_lifecycle_sudoku_screen():
 
 
 func test_mixed_sudoku_launch_resume_and_replay_keep_rules_and_clues() -> void:
+	var settings_path := PlatformSettings.save_path
+	PlatformSettings.save_path = "user://test_mixed_sudoku_settings.cfg"
 	var menu = load(Scenes.SUDOKU_MENU).instantiate()
 	add_child_autofree(menu)
 	menu.get_node("%DifficultyButton").selected = 4
@@ -1037,6 +1039,8 @@ func test_mixed_sudoku_launch_resume_and_replay_keep_rules_and_clues() -> void:
 	assert_eq(menu._build_launch_params(3).rule_set, SudokuVariants.MINI)
 	menu._board_rules.get_child(1).button_pressed = true
 	assert_eq(menu._build_launch_params(3).rule_set, SudokuVariants.KILLER)
+	DirAccess.remove_absolute(PlatformSettings.save_path)
+	PlatformSettings.save_path = settings_path
 
 
 func test_mixed_sudoku_bests_are_separate_and_a_slower_finish_does_not_replace_them() -> void:

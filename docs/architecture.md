@@ -85,7 +85,9 @@ Carom uses the shared Game Menu without saves or statistics. Rapid taps on the H
 
 ### Illustrated menus
 
-`base_menu.tscn` stacks the illustration and controls on phones and places them side by side at 740 logical units of usable width. Each Game Menu uses the same saved-board preview as the Hub. Selecting a `MenuChoices` tile updates the launch option, leaderboard selection and last-used index together. `SceneTransition.push()` accepts an optional setup callback after `_ready()`, so a Game can jump to its own Settings section without losing the menu state.
+`base_menu.tscn` stacks the illustration and controls on phones and places them side by side at 740 logical units of usable width. Each Game Menu uses the same saved-board preview as the Hub. `SceneTransition.push()` accepts an optional setup callback after `_ready()`, so a Game can jump to its own Settings section without losing the menu state.
+
+`GameMenu` restores the `[last_mode]` tile index and `[last_rule_set]` rule ID per Game before warming prefetch. Use `_bind_rule_choices()` when rule IDs match `MenuChoices` indices. Sudoku stores the full `SudokuVariants` combination; Mini uses level 0 without replacing the 9×9 difficulty. Double Crown keeps its own `[last_mode] crown_grid_double` tier. Menu selections update launch options, leaderboards and preferences together. Resume and puzzle codes never write these preferences.
 
 Replays, Achievements, Settings, Statistics and Leaderboard use `CollectionPage` for safe margins, a fixed header, optional `HubTabs` and one or two columns. Statistics reflows its cards on wide screens. Leaderboard keeps the mode picker and the player's rank outside the scroller when the player isn't in the top ten. `menu_scroll.gd` keeps scrolling vertical. Inside the scroller, set interactive buttons and wrapping panels to `MOUSE_FILTER_PASS` so drags reach it, and disable mouse input on decoration.
 

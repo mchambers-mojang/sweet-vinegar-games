@@ -534,11 +534,40 @@ func _cancel_owned_prefetch() -> void:
 func _on_option_changed(index: int) -> void:
 	if not config:
 		return
-	PlatformSettings.set_section_value("last_mode", config.game_id, index)
+	_save_last_option_index(index)
 	_warm_prefetch()
 
 
-func _load_last_option_index() -> int:
+func _save_last_option_index(index: int, key: String = "") -> void:
+	PlatformSettings.set_section_value("last_mode", config.game_id if key.is_empty() else key, index)
+
+
+func _load_last_option_index(key: String = "") -> int:
 	if not config:
 		return -1
-	return int(PlatformSettings.get_section_value("last_mode", config.game_id, -1))
+	var option_key := config.game_id if key.is_empty() else key
+	var saved: Variant = PlatformSettings.get_section_value("last_mode", option_key, -1)
+	return saved if saved is int else -1
+
+
+func _load_last_rule_set() -> int:
+	var saved: Variant = PlatformSettings.get_section_value("last_rule_set", config.game_id, 0)
+	return saved if saved is int else 0
+
+
+func _on_rule_set_changed(rule_set: int) -> void:
+	PlatformSettings.set_section_value("last_rule_set", config.game_id, rule_set)
+	_warm_prefetch()
+
+
+## For modes whose rule IDs are tile indices. Restore before the initial prefetch;
+## only player selections should write preferences.
+func _bind_rule_choices(choices: MenuChoices, apply_mode: Callable) -> void:
+	var saved := _load_last_rule_set()
+	if saved >= 0 and saved < choices.labels.size():
+		choices.selected = saved
+	apply_mode.call(choices.selected)
+	choices.item_selected.connect(func(index: int) -> void:
+		apply_mode.call(index)
+		_on_rule_set_changed(index)
+	)

@@ -15,18 +15,7 @@ func _init() -> void:
 
 func _on_menu_ready() -> void:
 	super._on_menu_ready()
-	var saved_rule_set := int(PlatformSettings.get_section_value("last_rule_set", config.game_id, MODE_CLASSIC))
-	if saved_rule_set == MODE_TORUS:
-		%ModeButton.selected = MODE_TORUS
-		_on_mode_changed(MODE_TORUS)
-	else:
-		%ModeButton.selected = MODE_CLASSIC
-		_on_mode_changed(MODE_CLASSIC)
-	%ModeButton.item_selected.connect(func(index: int) -> void:
-		_on_mode_changed(index)
-		PlatformSettings.set_section_value("last_rule_set", config.game_id, _rule_set_index)
-		_warm_prefetch()
-	)
+	_bind_rule_choices(%ModeButton, _on_mode_changed)
 
 
 func _on_mode_changed(index: int) -> void:

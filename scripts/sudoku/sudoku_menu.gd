@@ -45,13 +45,19 @@ func _show_help() -> void:
 
 func _on_menu_ready() -> void:
 	super._on_menu_ready()
-	_board_rules = _add_rule_row("Board", BOARDS, _board_group)
-	_chess_rules = _add_rule_row("Chess rule", CHESS, _chess_group)
-	_extra_rules = _add_rule_row("Extra rules", SudokuVariants.EXTRAS)
+	var rules := _load_last_rule_set()
+	if not SudokuVariants.supported(rules):
+		rules = RULE_SET_STANDARD
+	var base := rules & SudokuVariants.BASE_MASK
+	var board := base if base in BOARDS else RULE_SET_STANDARD
+	var chess := base if base in CHESS else RULE_SET_STANDARD
+	_board_rules = _add_rule_row("Board", BOARDS, board, _board_group)
+	_chess_rules = _add_rule_row("Chess rule", CHESS, chess, _chess_group)
+	_extra_rules = _add_rule_row("Extra rules", SudokuVariants.EXTRAS, rules)
 	_update_rules()
 
 
-func _add_rule_row(title: String, rules: Array, group: ButtonGroup = null) -> HBoxContainer:
+func _add_rule_row(title: String, rules: Array, selected: int, group: ButtonGroup = null) -> HBoxContainer:
 	var section := VBoxContainer.new()
 	%RuleMatrix.add_child(section)
 	var header := HBoxContainer.new()
@@ -76,14 +82,14 @@ func _add_rule_row(title: String, rules: Array, group: ButtonGroup = null) -> HB
 			button.text = SudokuHelp.content(rule).title
 		button.toggle_mode = true
 		button.button_group = group
-		button.button_pressed = group != null and rule == RULE_SET_STANDARD
+		button.button_pressed = rule == selected if group else bool(rule & selected)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.custom_minimum_size.y = 44
 		button.add_theme_font_size_override("font_size", 13)
 		button.add_theme_font_override("font", MenuStyle.bold())
 		button.toggled.connect(func(enabled: bool) -> void:
 			if enabled or not group:
-				_update_rules(rule if enabled else RULE_SET_STANDARD)
+				_on_rule_selected(rule if enabled else RULE_SET_STANDARD)
 		)
 		row.add_child(button)
 	return row
@@ -171,6 +177,15 @@ func _get_leaderboard_entries() -> Dictionary:
 # Private helpers
 # ---------------------------------------------------------------------------
 
+func _on_rule_selected(rule: int) -> void:
+	var previous := _choices.selected
+	_update_rules(rule)
+	# Clamping Evil to Expert selects a tile without emitting item_selected.
+	if _choices.selected != previous:
+		_save_last_option_index(_choices.selected)
+	_on_rule_set_changed(_rule_set_index)
+
+
 func _update_rules(changed_rule: int = RULE_SET_STANDARD) -> void:
 	var board: int = BOARDS[_board_group.get_pressed_button().get_index()]
 	var can_mix := board == RULE_SET_STANDARD
@@ -189,8 +204,6 @@ func _update_rules(changed_rule: int = RULE_SET_STANDARD) -> void:
 	%RuleHint.text = "Mix one chess rule with any extra rules." if explain == RULE_SET_STANDARD \
 			else SudokuHelp.content(explain).body
 	_update_difficulty_options(_rule_set_index)
-	if is_node_ready():
-		_warm_prefetch()
 
 
 ## Mini uses a fixed level without changing the player's 9x9 selection.

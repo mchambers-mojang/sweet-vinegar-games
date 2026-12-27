@@ -28,7 +28,7 @@ func _get_help_topic() -> String:
 
 func _on_menu_ready() -> void:
 	super._on_menu_ready()
-	%ModeButton.item_selected.connect(_on_mode_changed)
+	_bind_rule_choices(%ModeButton, _on_mode_changed)
 
 
 func _get_prefetch_spec() -> Dictionary:
@@ -81,7 +81,6 @@ func _on_mode_changed(index: int) -> void:
 	_mode_index = index
 	%Description.text = "Match each rectangle to its shape clue." if index == MODE_SHAPES \
 			else "Divide the grid into rectangles."
-	_warm_prefetch()
 
 
 ## Override to use mode-aware abandon counter key.
