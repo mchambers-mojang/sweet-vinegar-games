@@ -240,7 +240,7 @@ func _cell_at(pos: Vector2) -> int:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and _pressed >= 0:
+	if _lost_input_focus(what) and _pressed >= 0:
 		clear_selection()
 	elif what == NOTIFICATION_EXIT_TREE:
 		_stop_tracking()

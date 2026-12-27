@@ -14,7 +14,7 @@ has_save_support = true
 start_button_unique_name = "NewGameButton"
 option_button_unique_name = "TierButton"
 option_default_index = 0
-option_values = PackedInt32Array(0, 1, 2, 3)
+option_values = PackedInt32Array(0, 1, 2, 3, 4)
 abandon_stat_save_key = "tier"
 abandon_stat_prefix = "abandoned_t"
 abandon_stat_default = 0
@@ -23,5 +23,5 @@ game_rules = {
 "auto_mark": false,
 "strict_assistance": false
 }
-leaderboard_modes = PackedStringArray("easy", "medium", "hard", "expert")
+leaderboard_modes = PackedStringArray("easy", "medium", "hard", "expert", "master")
 leaderboard_is_time_based = true

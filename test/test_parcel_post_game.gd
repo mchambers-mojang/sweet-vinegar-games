@@ -35,6 +35,7 @@ func _open_replays() -> void:
 
 
 func after_each() -> void:
+	PuzzlePrefetchCache.clear()
 	PlayerIdentity.leaderboard_data_enabled = _submission
 	GameSaveManager.save_path = _save_path
 	PlatformSettings.save_path = _settings_path
@@ -136,20 +137,25 @@ func test_mouse_touch_backtracking_keyboard_pause_and_recoverable_restart() -> v
 	assert_string_contains(board.accessibility_name, "left to junction")
 
 
-func test_menu_choice_and_practice_leave_prior_save_rank_and_replay_untouched() -> void:
+func test_menu_starts_challenge_only_and_old_practice_codes_still_work() -> void:
+	PlatformSettings.set_section_value("last_mode", "parcel_post", 1)
 	var menu := MENU.instantiate() as GameMenu
 	add_child_autofree(menu)
-	menu.get_node("%TierButton").get_child(2).pressed.emit()
-	var reopened := MENU.instantiate() as GameMenu
-	add_child_autofree(reopened)
-	assert_eq(reopened._get_current_option_value(), 2)
-	assert_eq(reopened._get_leaderboard_entries().selected_index, 2)
+	assert_false(menu.get_node("%Options").visible)
+	assert_true(menu.get_node("%PuzzleCodeButton").visible)
+	assert_eq(menu._get_current_option_value(), 2)
+	assert_eq(Array(menu._get_leaderboard_entries().modes), ["challenge"])
+	assert_eq(menu._get_leaderboard_entries().selected_index, 0)
 	var regular = _screen()
-	regular.launch(reopened._build_launch_params(2))
+	regular.launch(menu._build_launch_params(menu._get_current_option_value()))
+	await wait_until(regular._is_initialized, 5.0)
+	assert_true(regular._is_initialized())
+	if not regular._is_initialized():
+		return
 	assert_eq(regular.logic.size, 5)
 	var adapter := ParcelPostSaveAdapter.new()
 	var saved := adapter.restore_if_resumable()
-	assert_eq(regular.puzzle_code().text(), "PARCELPOST-2C-%d" % saved.random_seed)
+	assert_eq(regular.puzzle_code().text(), "PARCELPOST-2C2-%d" % saved.random_seed)
 	regular.queue_free()
 	await wait_process_frames(2)
 	watch_signals(GameEvents)
@@ -165,14 +171,39 @@ func test_menu_choice_and_practice_leave_prior_save_rank_and_replay_untouched() 
 		assert_eq(screen._achievements.calls, [])
 		screen.queue_free()
 	assert_null(PuzzleCode.parse("PARCELPOST-3C-0"))
+	assert_null(PuzzleCode.parse("PARCELPOST-1C2-42"))
 	assert_null(PuzzleCode.parse("PARCELPOST-1W-0"))
 	assert_signal_not_emitted(GameEvents, "leaderboard_score_ready")
 	assert_signal_not_emitted(GameEvents, "move_made")
 	assert_eq(adapter.restore_if_resumable(), saved)
-	assert_eq(PlatformSettings.get_section_value("last_mode", "parcel_post", -1), 2)
+	assert_eq(PlatformSettings.get_section_value("last_mode", "parcel_post", -1), 1)
 	assert_true(_replay.is_recording(saved.replay_id))
 	assert_eq(_replay._active_replay.frames.size(), 0)
 	assert_eq(GameStatsManager.get_counter("parcel_post", "games_won"), 0)
+
+
+func test_versioned_challenge_and_old_code_reopen_the_correct_routes() -> void:
+	var original = _screen()
+	original.start_new_game(2, 42)
+	await wait_until(original._is_initialized, 5.0)
+	assert_true(original._is_initialized())
+	if not original._is_initialized():
+		return
+	original._on_drive(original.logic.route[1])
+	var saved := ParcelPostSaveAdapter.new().restore_if_resumable()
+	var resumed = _screen()
+	resumed.resume_game(saved)
+	assert_eq(resumed.puzzle_code().text(), "PARCELPOST-2C2-42")
+	assert_eq(resumed.logic.path, original.logic.path)
+	var practice = _screen()
+	practice.launch_practice(PuzzleCode.parse(resumed.puzzle_code().text()), Scenes.GAME_PICKER)
+	await wait_until(practice._is_initialized, 5.0)
+	assert_eq(practice.logic.route, original.logic.route)
+	assert_eq(practice.logic.roads, original.logic.roads)
+	var legacy = _screen()
+	legacy.launch_practice(PuzzleCode.parse("PARCELPOST-2C-42"), Scenes.GAME_PICKER)
+	assert_eq(legacy.logic.route, ParcelPostGenerator.generate(2, 42, true).route)
+	assert_ne(legacy.logic.route, original.logic.route)
 
 
 func test_resume_preview_history_completion_rank_and_replay_seek() -> void:

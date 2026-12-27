@@ -25,7 +25,6 @@ enum ControlMode {
 @export var aim_arc_degrees: float = 160.0
 @export var base_yaw_degrees: float = 180.0
 @export var control_mode: ControlMode = ControlMode.HUMAN
-@export var touch_drag_sensitivity: float = 0.12
 
 @export var team_color: Color = Color(0.16, 0.95, 1.0, 1.0)
 
@@ -91,6 +90,7 @@ func configure(new_side: StringName, new_control_mode: ControlMode, new_base_yaw
 
 
 func reset_for_round() -> void:
+	cancel_human_input()
 	is_active = true
 	is_reloading = false
 	_reload_timer = 0.0
@@ -105,7 +105,22 @@ func reset_for_round() -> void:
 func set_active(active: bool) -> void:
 	is_active = active
 	if not is_active:
+		cancel_human_input()
 		cancel_reload()
+
+
+func cancel_human_input() -> void:
+	if input is CaromHumanInput:
+		input.cancel_input()
+		_pending_fire = false
+		_pending_reload = false
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_PAUSED, NOTIFICATION_APPLICATION_PAUSED, \
+				NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+			cancel_human_input()
 
 
 func set_aim_projection_distance(distance: float) -> void:
@@ -117,34 +132,45 @@ func _process(delta: float) -> void:
 	if _fire_cooldown_timer > 0.0 and not multiplayer_driven:
 		_fire_cooldown_timer = maxf(0.0, _fire_cooldown_timer - delta)
 
-	if not is_active:
+	if not is_active or input == null:
 		return
 
-	# Poll input provider for commands
-	if input:
-		var state := _get_turret_state()
-		var commands := input.process(delta, state)
-		if multiplayer_driven:
-			# Only apply aim; record fire/reload as pending for next tick
-			if commands.has("aim_target"):
-				aim_offset_degrees = clampf(
-					commands["aim_target"],
-					-aim_arc_degrees * 0.5,
-					aim_arc_degrees * 0.5
-				)
-			if commands.get("fire", false):
-				_pending_fire = true
-			if commands.get("start_reload", false):
-				_pending_reload = true
-		else:
-			_apply_commands(commands)
-			_process_reload(delta)
-
+	var commands := input.process(delta, _get_turret_state())
+	if commands.has("aim_target"):
+		aim_offset_degrees = clampf(commands.aim_target, -aim_arc_degrees * 0.5, aim_arc_degrees * 0.5)
+	# A shot during a turn must leave the current muzzle, not last frame's.
 	_update_rotation()
+
+	if multiplayer_driven:
+		# Latch taps between ticks, but sample a held trigger at the tick itself.
+		if commands.get("fire", false) and not commands.get("hold_only", false):
+			_pending_fire = true
+		if commands.get("start_reload", false):
+			_pending_reload = true
+		return
+
+	if commands.get("fire", false):
+		try_fire()
+	if commands.get("cancel_reload", false):
+		cancel_reload()
+	if commands.get("start_reload", false):
+		start_reload()
+	_process_reload(delta)
+
+
+func _continues_touch(event: InputEvent) -> bool:
+	return event is InputEventScreenDrag or (event is InputEventScreenTouch and not event.pressed)
+
+
+func _input(event: InputEvent) -> void:
+	# Only unhandled presses can start an arena gesture. Keep its subsequent
+	# movement and release even when the finger crosses a HUD control.
+	if is_active and input is CaromHumanInput and _continues_touch(event):
+		input.handle_input_event(event, aim_arc_degrees)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_active or control_mode != ControlMode.HUMAN:
+	if not is_active or control_mode != ControlMode.HUMAN or _continues_touch(event):
 		return
 	if input:
 		input.handle_input_event(event, aim_arc_degrees)
@@ -202,7 +228,8 @@ func consume_tick_events() -> Dictionary:
 	var events: Dictionary
 	if multiplayer_driven:
 		# In multiplayer, read from pending intent flags (set by _process input)
-		events = { fired = _pending_fire, reloaded = _pending_reload }
+		var held: bool = input is CaromHumanInput and input.is_holding_fire(current_ammo)
+		events = { fired = _pending_fire or held, reloaded = _pending_reload }
 		_pending_fire = false
 		_pending_reload = false
 	else:
@@ -243,6 +270,7 @@ func _get_turret_state() -> Dictionary:
 		"aim_offset": aim_offset_degrees,
 		"aim_arc": aim_arc_degrees,
 		"aim_speed": aim_speed_degrees,
+		"viewport_width": get_viewport().get_visible_rect().size.x,
 		"base_yaw": base_yaw_degrees,
 		"ammo": current_ammo,
 		"clip_size": clip_size,
@@ -250,23 +278,6 @@ func _get_turret_state() -> Dictionary:
 		"is_active": is_active,
 		"global_position": global_position,
 	}
-
-
-func _apply_commands(commands: Dictionary) -> void:
-	if commands.is_empty():
-		return
-	if commands.has("aim_target"):
-		aim_offset_degrees = clampf(
-			commands["aim_target"],
-			-aim_arc_degrees * 0.5,
-			aim_arc_degrees * 0.5
-		)
-	if commands.get("fire", false):
-		try_fire()
-	if commands.get("cancel_reload", false):
-		cancel_reload()
-	if commands.get("start_reload", false):
-		start_reload()
 
 
 func _process_reload(delta: float) -> void:

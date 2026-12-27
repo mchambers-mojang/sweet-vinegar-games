@@ -103,7 +103,7 @@ Support save/resume, undo/redo, deterministic seeds, immediate hints, timer, sta
 
 ## Performance and Cancellation
 
-Generation targets at most 500 ms median and 3 seconds p95 on target mobile hardware. Potentially long generation runs in a cancellable background Thread with an animated spinner. Cancellation must reach generation, solution counting, human solving, and minimization loops; teardown must synchronize, cancel, and join promptly.
+Follow the [shared generation checks](logic-games-integration-spec.md#performance-validation). Keep the 3-second p95 regression guard for existing sizes. Potentially long generation runs in a cancellable background Thread with an animated spinner. Cancellation must reach generation, solution counting, human solving, and minimization loops; teardown must synchronize, cancel, and join promptly.
 
 ## Testing
 

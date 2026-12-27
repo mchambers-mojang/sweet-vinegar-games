@@ -17,11 +17,11 @@ motif = SubResource("Motif")
 night = Color(0.031, 0.067, 0.165, 1)
 
 [node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
-text = "Turn each beam into its matching ring. One mirror can bend two beams."
+text = "Turn each beam into its matching ring. Try Detours for striped walls and shared turns."
 
 [node name="TierButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("4")
-labels = PackedStringArray("Starter", "Tricky", "Challenge")
-captions = PackedStringArray("4×4 · 2 mirrors", "5×5 · 3 mirrors", "5×5 · 4 mirrors")
+labels = PackedStringArray("Challenge", "Detours")
+captions = PackedStringArray("5×5 · 4 mirrors", "Walls · 4–5 beams")

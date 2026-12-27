@@ -43,4 +43,4 @@ unique_name_in_owner = true
 visible = false
 layout_mode = 2
 script = ExtResource("5")
-labels = PackedStringArray("5×5", "7×7")
+labels = PackedStringArray("5×5", "7×7", "8×8", "10×10", "12×12", "15×15")

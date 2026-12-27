@@ -3,7 +3,7 @@ class_name CrownGridStatsScreen
 
 ## Crown Grid statistics display screen
 
-const TIER_NAMES := ["Easy", "Medium", "Hard", "Expert"]
+const MENU: MenuConfig = preload("res://assets/menu/crown_grid_menu.tres")
 
 static func tier_key(tier: int, rule_set: int) -> String:
 	return ("double_t%d" if rule_set == CrownGridLogic.RULE_DOUBLE else "t%d") % tier
@@ -32,7 +32,7 @@ func _add_tiers(rule_set: int, sizes: Dictionary) -> void:
 	for t: int in sizes:
 		var key := tier_key(t, rule_set)
 		_add_timed_bucket_section(
-			prefix + TIER_NAMES[t] + " (%d×%d)" % [sizes[t], sizes[t]],
+			prefix + DeductionPuzzle.mode_name(MENU.leaderboard_modes, t) + " (%d×%d)" % [sizes[t], sizes[t]],
 			_stats.get_counter("crown_grid", "best_" + key),
 			_get_history_for_tier(t, rule_set),
 			_stats.get_counter("crown_grid", "started_" + key),

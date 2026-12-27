@@ -329,7 +329,7 @@ static func _format_history_detail(entry: GameEntry, item: Dictionary) -> String
 	elif item.has("tier"):
 		var tier := int(item["tier"])
 		if config != null and not config.leaderboard_modes.is_empty():
-			parts.append(DeductionPuzzle.mode_name(config.leaderboard_modes, tier))
+			parts.append(DeductionPuzzle.mode_name(config.tier_modes, tier))
 		else:
 			parts.append("Tier %d" % (tier + 1))
 	elif item.has("size") or item.has("grid_size"):

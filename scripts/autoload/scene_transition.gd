@@ -36,6 +36,13 @@ var is_transitioning: bool:
 var _nav_stack: Array[Node] = []
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		# Scene roots behind Settings are alive but outside the notification tree.
+		for scene in _nav_stack:
+			scene.notification(what)
+
+
 func _ready() -> void:
 	layer = 100
 	_overlay = ColorRect.new()

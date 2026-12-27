@@ -4,7 +4,7 @@ extends RefCounted
 ## Row-major layout. Non-negative tiles are numbered walls.
 const OPEN := -1
 const WALL := -2
-const SIZES := [5, 7, 9]
+const SIZES := [5, 7, 9, 11, 13]
 
 var size: int
 var tiles: PackedInt32Array

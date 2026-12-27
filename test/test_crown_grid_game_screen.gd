@@ -214,6 +214,62 @@ func _mount_screen(recorder: MockRecorder) -> CrownGridGameScreen:
 	return screen
 
 
+func test_master_save_replay_code_and_win_keep_the_classic_tier() -> void:
+	var recorder := MockRecorder.new()
+	var screen := _mount_screen(recorder)
+	screen.start_new_game(CrownGridGenerator.TIER_MASTER, CrownGridLogic.RULE_CLASSIC, 6)
+	await wait_until(screen._is_initialized, 10.0)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized():
+		return
+	assert_eq(screen.get_node("%Progress").text, "0 / 10 crowns")
+	assert_eq(screen._stats.get_counter("crown_grid", "started_t4"), 1)
+	var last := Vector2i(9, 9)
+	assert_eq(screen.board.screen_to_grid(screen.board.get_cell_center(9, 9)), last)
+	screen._on_cell_tapped(last)
+	var saved := screen._serialize_state()
+	assert_true(CrownGridSaveAdapter.new()._can_resume_from(saved))
+	assert_eq(saved.tier, 4)
+	var code := PuzzleCode.from_state("crown_grid", saved)
+	assert_not_null(code)
+	if code:
+		var parsed := PuzzleCode.parse(code.text())
+		assert_eq(parsed.option, 4)
+		assert_eq(parsed.rules, CrownGridLogic.RULE_CLASSIC)
+		assert_eq(parsed.seed_value, 6)
+		assert_eq(parsed.description(), "Master")
+	var replay := CrownGridReplayAdapter.new()
+	var playback: CrownGridBoard = autofree(CrownGridBoard.new())
+	replay.reset_to_state(recorder.initial_state, playback)
+	replay.apply_frame({"input_event": recorder.inputs[0]}, playback, true)
+	assert_eq(playback.cell_states, screen.logic.cells)
+	replay.reset_to_state(recorder.initial_state, playback)
+	assert_eq(playback.cell_states[99], CrownGridLogic.CELL_EMPTY)
+
+	var resumed := _mount_screen(recorder)
+	resumed.resume_game(saved)
+	assert_eq(resumed.logic.cells, screen.logic.cells)
+	assert_eq(resumed.logic.regions, screen.logic.regions)
+	assert_eq(resumed.get_node("%Title").text, "Crown Grid  ·  Master")
+	resumed._on_undo()
+	assert_eq(resumed.logic.get_cell(9, 9), CrownGridLogic.CELL_EMPTY)
+	watch_signals(GameEvents)
+	var enabled := PlayerIdentity.leaderboard_data_enabled
+	PlayerIdentity.leaderboard_data_enabled = false
+	resumed.elapsed_time = 91.5
+	for row in resumed.logic.size:
+		var cell := Vector2i(resumed.logic.solution[row], row)
+		resumed._on_cell_tapped(cell)
+		resumed._on_cell_tapped(cell)
+	PlayerIdentity.leaderboard_data_enabled = enabled
+	assert_true(resumed.logic.is_completed)
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["crown_grid", "master", 91.5])
+	assert_eq(resumed._stats.get_counter("crown_grid", "completed_t4"), 1)
+	assert_eq(resumed._stats.get_counter("crown_grid", "best_t4"), 91500)
+	assert_eq(resumed._stats.records[0].entry.tier, 4)
+	assert_eq(recorder.final_state.rule_set, CrownGridLogic.RULE_CLASSIC)
+
+
 func test_double_menu_launch_and_win_use_separate_difficulty_and_stats() -> void:
 	var original := PlatformSettings.save_path
 	PlatformSettings.save_path = "user://test_crown_grid_launch.cfg"
@@ -269,6 +325,35 @@ func test_double_menu_launch_and_win_use_separate_difficulty_and_stats() -> void
 	assert_eq(screen._stats.records[0].entry.rule_set, CrownGridLogic.RULE_DOUBLE)
 	assert_eq(recorder.final_state.rule_set, CrownGridLogic.RULE_DOUBLE)
 	assert_false(screen._saves.has_saved_game("crown_grid"))
+
+
+func test_practice_reproduces_the_saved_generation_after_resume(mode = use_parameters([0, 1])) -> void:
+	var game := _mount_screen(MockRecorder.new())
+	game.start_new_game(2, mode, 73)
+	await wait_until(game._is_initialized, 5.0)
+	var saved := game._serialize_state()
+	var resumed := _mount_screen(MockRecorder.new())
+	resumed.resume_game(saved)
+	var token := "C" if mode == CrownGridLogic.RULE_CLASSIC else "D"
+	var text := resumed.puzzle_code().text()
+	assert_eq(text, "CROWNGRID-2%s2-73" % token)
+	var practice := _mount_screen(MockRecorder.new())
+	practice.launch_practice(PuzzleCode.parse(text), Scenes.GAME_PICKER)
+	await wait_until(practice._is_initialized, 5.0)
+	assert_eq(practice.logic.regions, game.logic.regions)
+	assert_eq(practice.logic.solution, game.logic.solution)
+
+	# A pre-upgrade save must keep its original code, even after another save.
+	var original := "CROWNGRID-2%s-73" % token
+	var legacy := _mount_screen(MockRecorder.new())
+	legacy.launch_practice(PuzzleCode.parse(original), Scenes.GAME_PICKER)
+	await wait_until(legacy._is_initialized, 5.0)
+	var old_save := legacy._serialize_state()
+	old_save.erase("generator_version")
+	resumed.resume_game(old_save)
+	assert_eq(resumed.puzzle_code().text(), original)
+	assert_eq(resumed.logic.regions, legacy.logic.regions)
+	assert_eq(PuzzleCode.from_state("crown_grid", resumed._serialize_state()).text(), original)
 
 
 func test_double_auto_marks_follow_crowns_and_replay_with_manual_swipes_and_hints() -> void:

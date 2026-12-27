@@ -23,7 +23,7 @@ On a Standard board, choose **None**, **Anti-Knight** (equal digits cannot be a 
 Mini and Killer remain separate modes.
 
 ### Akari
-Place bulbs to light every open square without two bulbs seeing each other. Numbers on walls count bulbs directly beside them. Play on 5×5, 7×7, or 9×9 grids.
+Place bulbs to light every open square without two bulbs seeing each other. Numbers on walls count bulbs directly beside them. Choose Quick (5×5), Classic (7×7), Hard (9×9), Expert (11×11) or Master (13×13). The larger boards mix rotational, mirrored and irregular wall patterns. Some reward tracing long beams to the only possible light source; others rely more on ruling out neighbors around numbered walls. Every puzzle can be solved without guessing.
 
 ### Aquarium
 Fill the colored tanks to match the row and column counts. Water fills each outlined tank from the bottom up and stays level, even around corners. Choose Quick (5×5), Classic (7×7), Hard (9×9) or Expert (11×11). On Hard and Expert, every row and column has both wet and dry cells in the solution.
@@ -38,14 +38,20 @@ Fill 1–N once per row and column while matching every bold cage's arithmetic t
 Fill two batteries exactly on a 4×3, 4×4 or 5×4 circuit. Each battery shows how much charge it still needs. After the first delivery, its original target appears beside A or B. Drag a number onto a connected neighbor or tap the two squares in order. Numbers add up at the destination, even when they differ. The square you leave goes dark, so moving a 2 onto a 5 can leave a different route than moving the 5 onto the 2. A battery can take several deliveries but never more than its target. **Show hint** previews a safe move; **Apply hint** makes it without using another hint. If you cut off the last route, undo the move or reset the board.
 
 ### Crosslights
-Route each beam from its solid letter to the matching ring. Tap to place a `/` mirror, tap again for `\`, then tap to clear. Right-click cycles backwards. Beams cross freely on empty tiles, but a mirror turns every beam that hits it. Starter gives you two mirrors on a 4×4 board. Tricky and Challenge give you three and four mirrors respectively on 5×5 boards, where beams can share turns. **Show hint** previews one change without playing it.
+Route each beam from its solid letter to the matching ring. Tap to place a `/` mirror, tap again for `\`, then tap to clear. Right-click cycles backwards. Beams cross freely on empty tiles, but a mirror turns every beam that hits it. **Challenge** gives you four mirrors on a 5×5 board. **Show hint** previews one change without playing it.
+
+**Detours** gives you four or five beams and nine to eleven mirrors on a 7×7 or 8×8 board. Striped walls stop light and can't hold mirrors. Some routes need a shared turn; others need an empty crossing. If the last beam won't fit, try rerouting a pair you already linked. Try `CROSSLIGHTS-3D-9` for a four-way loop or `CROSSLIGHTS-3D-4` for five interlocking routes. Earlier three-beam puzzles still open with `3C` codes.
 
 Use arrows and **Space** to place, turn or clear mirrors. **Shift+Space** cycles backwards. **Z** or **Backspace** undoes, **Y** redoes, **H** toggles a hint, and **P** pauses. **Restart** clears mirrors without resetting your time or hints.
 
-Try the original puzzles in practice: `CROSSLIGHTS-0C-0` (Starter), `CROSSLIGHTS-1C-0` (Tricky), and `CROSSLIGHTS-2C-0` (Challenge).
+Try `CROSSLIGHTS-2C-0` for the original Challenge puzzle. Older Starter and Tricky saves and codes still work.
 
 ### Crown Grid
-Choose **Classic** for one crown per row, column and outlined region, or **Double Crown** for two of each on an 8×8, 9×9 or 10×10 board. Crowns cannot touch, even diagonally. Tap to cycle through a mark, a crown and an empty square. Swipe from an empty square to mark a path or from a mark to erase. In Double Crown, right-click to toggle a crown directly. Both variants share one save slot but have separate best times and leaderboards.
+Choose **Classic** for one crown per row, column and outlined region, or **Double Crown** for two of each on an 8×8, 9×9 or 10×10 board. Classic ranges from Easy (6×6) to **Master (10×10)**. On Master, no region starts with a single square, and you'll need to follow chains of deductions to rule out placements.
+
+Crowns cannot touch, even diagonally. Tap to cycle through a mark, a crown and an empty square. Swipe from an empty square to mark a path or from a mark to erase. In Double Crown, right-click to toggle a crown directly. Both variants share one save slot but have separate best times and leaderboards.
+
+New Double Crown regions never give away a crown on their own. On Medium and Hard, look beyond individual regions: two neighboring rows need space for four separated crowns, and a group of regions can reserve entire rows or columns. Classic Hard, Expert and Master have no single-square regions. Older saved puzzles and codes keep their original layouts.
 
 ### Domino Weave
 Choose 8, 9, 10, 11 or 12 dominoes and fit them across colored regions. Match pip totals, strict inequalities, equal faces or all-different faces. When two tiles fit, follow what each would force in the neighboring regions. One choice may leave another tile with nowhere to go. Larger trays require more of these deductions. Every generated board has one physical solution and a sequence of forced moves.
@@ -58,8 +64,12 @@ Carve one connected, pool-free ocean around every numbered island so each island
 ### Minesweeper
 Pure-deduction, guess-free Minesweeper with a guaranteed safe opening (`✦`), Reveal/Flag tools, chording, right-click flagging, explainable logical hints, and opt-in **Auto-Flag Numbers** and **No-Flag Mode** rules (off by default). Choose Quick (6×6), Classic (9×9), or Challenge (12×12).
 
+**Settings → Minesweeper → Tap to flag, hold to reveal** changes touch only. Tap to flag or unflag; hold an unmarked square for 0.45 seconds to reveal it. Start by holding `✦`. Slide off the square to cancel before the bar fills. Tap an open number to chord as usual. On desktop, the tools still control left-click and right-click still flags. **No-Flag Mode** takes priority and restores tap to reveal.
+
 ### Nonograms
 Solve 144 hand-drawn pixel pictures across Quick (5×5), Classic (7×7), and Challenge (10×10). **Start new game** cycles through all 48 pictures of a size before repeating a completed one. Or open **Picture gallery** to track progress by size, choose a numbered level, or resume your current puzzle. Match the row and column clues to reveal the picture's colors and name. The framed result stays on screen until you tap **Continue**.
+
+Drag across or down to lock onto a row or column. The count includes the starting square. Drag back to shorten the line, then lift to finish it as one undoable move. Use **Fill** or **Mark X** (also right-click), or start on a matching mark to erase. For unrestricted painting, choose **Settings → Nonograms → Drag painting → Freehand** from the menu or board.
 
 After a gallery level, choose **Next unsolved** to skip revealed pictures and wrap back to the first missing one in that size, or **Back to gallery** to see the picture you unlocked. When the size is complete, **Back to gallery** becomes the main action. Resuming a gallery puzzle from the Hub keeps your place, too.
 
@@ -69,7 +79,7 @@ Select a revealed picture in the gallery to admire it, copy its `P` code (for ex
 Tap to rotate a pipe 90° clockwise. Use Lock or right-click to pin a tile. In **Classic** and **Wrap-Around (Torus)**, power every tile from one source with no leaks or loops. In **Split Circuit**, trace each lit pipe back to A or B (orange in the built-in themes). Match every pipe end and keep the two sources apart. All three modes have separate times and leaderboards for 4×4, 6×6 and 8×8. Try `PIPES-6S-42` in practice.
 
 ### Shikaku
-Divide the grid into rectangles that each satisfy one clue. Standard counts cells; Shapes adds shape clues. In **Perimeters** (5×5 or 7×7), count edges around the outside instead. A 1×5 strip, a 2×4 rectangle and a 3×3 square all fit a 12. Drag or tap opposite corners; tap the first corner again to cancel. Tap a rectangle to erase it. Try `SHIKAKU-7P-42` in practice.
+Divide the grid into rectangles that each satisfy one clue. All three modes offer 5×5, 7×7, 8×8, 10×10, 12×12 and 15×15. Standard counts cells; Shapes adds shape clues. In **Perimeters**, count edges around the outside instead. A 1×5 strip, a 2×4 rectangle and a 3×3 square all fit a 12. Drag or tap opposite corners; tap the first corner again to cancel. Tap a rectangle to erase it. Try `SHIKAKU-7P-42` in practice.
 
 **Highlight mistakes** is off by default in all three modes. Turn it on in Shikaku Settings to mark rectangles that differ from the solution with stripes.
 
@@ -88,11 +98,11 @@ Find the fleet using row and column counts of ship squares. Ships are straight a
 With the chart focused, use the arrow keys to move between squares and counts. **Space** or **Enter** uses the selected tool or fills a checked line. **W** toggles water without changing tools.
 
 ### Parcel Post
-Pick up boxes and deliver them to houses with the same letter. Your van carries two parcels. You can visit a house early or return to a junction, but each street can be used only once in either direction. The last delivery ends the route.
+New games go straight to **Challenge**: deliver four parcels on a 5×5 map. Pick up boxes and deliver them to houses with the same letter. Your van carries two parcels. You can visit a house early or return to a junction, but each street can be used only once in either direction. The last delivery ends the route.
 
 Tap an adjacent stop, use the arrow keys, or drag from the van along dotted streets. Drag back before lifting to undo steps in that drag. **Show hint** points out a safe next street or how far to undo. **Restart** restores the map without resetting the clock or hints. **Z** or **Backspace** undoes, **Y** redoes, **H** toggles a hint, and **P** pauses.
 
-Try the original routes in practice: `PARCELPOST-0C-0` (Starter, 3×3, two parcels), `PARCELPOST-1C-0` (Tricky, 4×4, three), and `PARCELPOST-2C-0` (Challenge, 5×5, four).
+Try `PARCELPOST-2C2-42` for a route where you need to pass a house before bringing its box back. `PARCELPOST-2C-0` opens the original Challenge route. Older Starter and Tricky saves and codes still work.
 
 ### Blockudoku
 Block-placement puzzle combining Sudoku grid logic with Tetris-style pieces. Line and region clears with combo scoring.
@@ -100,16 +110,21 @@ Block-placement puzzle combining Sudoku grid logic with Tetris-style pieces. Lin
 ### Carom
 A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into the opponent's goal. Features AI opponents (4 difficulty tiers), replays, and online multiplayer via WebRTC. For local or PC-vs-phone multiplayer testing with a watchable AI bot, see [docs/carom-multiplayer-bot.md](docs/carom-multiplayer-bot.md).
 
+**Mobile:** In **Drag** mode, slide left or right to aim without firing. Half the usable screen width covers the full arc. The turret finishes turning at its normal speed even if you lift early. Tap to fire once or hold still for 0.3 seconds to keep firing. Use a second finger to fire while aiming. In **Hold Zones**, hold either side to steer; in **Gyroscope**, tilt to aim. Tap to fire in either mode. Change modes in Carom Settings and use the corner reload button when Auto Reload is off.
+
+**Desktop:** Use the left and right arrows to aim, click or press Enter to fire, and press R to reload.
+
 ## Platform Features
 
 - **Escape** — Go back one menu, cancel the open dialog or collapse the paused-games drawer. During a puzzle, Escape still toggles pause.
+- **Switching apps** — By default, return straight to your puzzle. Turn on **Settings → General → Pause when switching apps** to stop the clock and cover an in-progress board until you tap **Resume**. Practice stays unsaved.
 - **Show or hide games** — In **Settings → Appearance → Game order**, switch games on or off, then tap **Save changes**. Hidden games keep their place, progress and history but stay out of the gallery, Resume, Surprise Me and puzzle codes. If you hide every game, tap **Choose games** on the Hub to bring them back.
 - **Remembered puzzle setups** — Each puzzle menu remembers your last size or difficulty and rule choices, including Shikaku Shapes and combined Sudoku rules. Playing a puzzle code leaves those choices alone.
 - **Puzzle codes** — Tap **#** next to Surprise Me on the Hub or next to Settings in a puzzle menu. Paste a full code (try `PIPES-6W-42`) to open the same starting puzzle, size and mode. Tap the code in Pause, on the results screen or under **# → Current game** to copy it. Practice is temporary and unranked: it never replaces Continue, records a replay or changes stats, streaks or achievements. Leaving discards your moves. Codes are for grid puzzles, not Blockudoku or Carom.
 - **Themes** — System, Light, Dark, Neon, and custom palettes. In Settings → Appearance → Customize palette, preview clues, moves, hints and errors, check contrast, or start with Blue & gold. Choose **Apply & save** to use the palette.
-- **Precision lens** — Off by default in **Settings → General**. Magnify the cell under your finger or mouse while dragging on 15×15 Shikaku (Classic or Shapes) or pressing on 12×12 Minesweeper. Minesweeper still acts on the initial press; slide to inspect nearby cells without making another move. Release to dismiss.
+- **Precision lens** — Off by default in **Settings → General**. Magnify the cell under your finger or mouse while dragging on 15×15 Shikaku (Classic or Shapes) or pressing on 12×12 Minesweeper. Minesweeper acts on press by default. With **Tap to flag**, sliding to another cell cancels a pending touch. Slide to inspect without making another move; release to dismiss.
 - **Mirror puzzle controls** — Turn this on in **Settings → General** to move Undo and the first tool from left to right, even mid-puzzle. The board, number keys, color swatches and block tray keep their order.
-- **Replays** — Input-based recording with scrubbing and playback for all games
+- **Replays** — Scrub or step through a recording. In Crosslights, Bridges, Slitherlink and Skyscrapers, pause on an unfinished position and tap **Play from here** to try a different move. Practice doesn't affect saves, stats or the recording. **Retry from here** restores that position; Back returns to the paused replay.
 - **Collection Stats** — The Hub tracks solves, completion rate, solve time, hintless wins and favorite games, with details for each game. Recent solves show which Pipes or Shikaku variant you played, even after you change modes.
 - **Achievements** — Cross-game achievement system with per-game milestones
 - **Audio, Haptics & Effects** — Soft reel clicks, muted coins and mellow plucks give each puzzle [distinct feedback](docs/audio-design.md). Turn on **Settings → General → Sound effects** (off by default) and adjust **Sound volume** from 0% to 100%. Enable **Quiet sound mode** to skip routine taps and placements but still hear hints, errors, completed rows, Blockudoku shatters and wins. Device haptics work independently. Use **Settings → Effects → Reduce motion** for one-tap disabling of screen shake, shockwaves, particles, touch ripples, and scene transition fades (restoring your prior individual effect choices when turned back off), or toggle each effect independently—including **Touch ripples** without changing particle effects.

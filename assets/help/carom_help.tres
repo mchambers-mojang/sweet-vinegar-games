@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Carom"
-body = "Fire at either puck to knock it into your opponent's goal. Reach the target score first to win.\n\nDesktop: Aim with the left and right arrows. Click or press Enter to fire. Press R to reload.\n\nMobile: Drag to aim, tap to fire and use the corner button to reload. Change Aim Mode in Settings."
+body = "Shoot either puck into your opponent's goal. Reach the target score first to win.\n\nMobile: Drag to aim without firing. Tap once or hold still to keep firing. You can use a second finger while aiming.\n\nDesktop: Aim with the arrow keys. Click or press Enter to fire. Press R to reload."

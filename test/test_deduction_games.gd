@@ -163,6 +163,11 @@ func test_resume_with_redo_timed_win_and_scrub(game = use_parameters(GAMES)) -> 
 	assert_eq(visual.puzzle.values, visual.puzzle.initial)
 	player.apply_frame(replay.frames[0], visual)
 	assert_eq(visual.puzzle.values, first)
+	var practice := (adapter as DeductionSaveAdapter).decode(player.practice_state(visual))
+	assert_eq(practice.values, first)
+	assert_eq(practice.hints_used, 0)
+	assert_true(practice.undo())
+	assert_eq(visual.puzzle.values, first)
 
 
 func test_resume_without_recording_keeps_prior_undo_and_rejects_invalid_history() -> void:

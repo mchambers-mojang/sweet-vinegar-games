@@ -274,6 +274,7 @@ func test_load_from_missing_keys_uses_defaults() -> void:
 	s._load_from_config(config)
 	assert_true(s.show_timer)
 	assert_false(s.mirror_controls)
+	assert_false(s.pause_on_app_switch)
 	assert_false(s.sound_enabled)
 	assert_false(s.quiet_sounds)
 	assert_true(s.haptic_enabled)
@@ -282,13 +283,15 @@ func test_load_from_missing_keys_uses_defaults() -> void:
 	assert_true(s.particle_effects_enabled)
 
 
-func test_malformed_preferences_do_not_opt_in_to_quiet_sounds_or_mirroring() -> void:
+func test_malformed_preferences_do_not_enable_opt_in_features() -> void:
 	var config := ConfigFile.new()
 	config.set_value("display", "mirror_controls", "false")
+	config.set_value("display", "pause_on_app_switch", "true")
 	config.set_value("feedback", "quiet_sounds", 1)
 	var s := _make_settings()
 	s._load_from_config(config)
 	assert_false(s.mirror_controls)
+	assert_false(s.pause_on_app_switch)
 	assert_false(s.quiet_sounds)
 
 

@@ -6,9 +6,11 @@ var viewport: SubViewport
 var screen
 var previous_offset: int
 var previous_rotation: bool
+var previous_auto_pause: bool
 
 
 func before_each() -> void:
+	previous_auto_pause = PlatformSettings.pause_on_app_switch
 	previous_offset = GameRulesRegistry.get_rule("blockudoku", "drag_offset")
 	previous_rotation = GameRulesRegistry.get_rule("blockudoku", "rotation_mode")
 	viewport = SubViewport.new()
@@ -25,6 +27,7 @@ func before_each() -> void:
 
 
 func after_each() -> void:
+	PlatformSettings.pause_on_app_switch = previous_auto_pause
 	GameRulesRegistry.set_rule("blockudoku", "drag_offset", previous_offset)
 	GameRulesRegistry.set_rule("blockudoku", "rotation_mode", previous_rotation)
 	AppTheme.clear_screen_shake()
@@ -75,6 +78,63 @@ func _touch(pos: Vector2, pressed: bool) -> void:
 	event.position = pos
 	event.pressed = pressed
 	viewport.push_input(event, true)
+
+
+func test_app_interruption_cancels_drag_without_dropping_or_allowing_undo() -> void:
+	PlatformSettings.pause_on_app_switch = true
+	await _open(Vector2i(390, 844), 1, false)
+	screen.set_process(false)
+	var board: BlockudokuBoard = screen.board
+	var target := board.global_position + board.get_cell_center(2, 4)
+	_touch(screen.block_tray.get_child(0).get_global_rect().get_center(), true)
+	_touch(target, false)
+	assert_eq(board.get_filled_count(), 2)
+	screen._process(8.0)
+	_touch(screen.block_tray.get_child(1).get_global_rect().get_center(), true)
+	var drag := InputEventScreenDrag.new()
+	drag.position = board.global_position + board.get_cell_center(5, 4)
+	viewport.push_input(drag, true)
+	assert_true(board.preview_valid)
+	screen.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	screen.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	screen.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	screen._process(40.0)
+	assert_eq(screen.elapsed_time, 8.0)
+	assert_eq(screen._saves.load_game("blockudoku").elapsed_time, 8.0)
+	assert_false(board.visible)
+	assert_false(screen.block_tray.visible)
+	assert_true(screen.undo_button.disabled)
+	assert_true(board.preview_cells.is_empty())
+	assert_false(DragEffect._suppressed)
+	var resume := screen.get_node("%PauseButton") as Button
+	assert_true(resume.is_visible_in_tree())
+	assert_eq(resume.text, "Resume")
+	await wait_process_frames(2)
+	assert_true(viewport.get_visible_rect().encloses(resume.get_global_rect()))
+	var button_center := resume.get_global_rect().get_center()
+	viewport.push_input(GutInputFactory.mouse_left_button_down(button_center), true)
+	viewport.push_input(GutInputFactory.mouse_left_button_up(button_center), true)
+	_touch(drag.position, false)
+	assert_eq(board.get_filled_count(), 2)
+	assert_true(board.visible)
+	assert_true(screen.block_tray.visible)
+	assert_false(screen.undo_button.disabled)
+	screen._process(1.0)
+	assert_eq(screen.elapsed_time, 9.0)
+
+
+func test_app_interruption_before_first_drop_cancels_a_pending_rotation() -> void:
+	PlatformSettings.pause_on_app_switch = false
+	await _open(Vector2i(390, 844), 1, true)
+	var from: Vector2 = screen.block_tray.get_child(0).get_global_rect().get_center()
+	_touch(from, true)
+	screen.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	_touch(from, false)
+	assert_false(DragEffect._suppressed)
+	assert_eq(BlockudokuShapes.get_bounds(screen.logic.available_blocks[0]), Vector2i(2, 1))
+	assert_false(screen.is_timer_started())
+	assert_true(screen.board.visible)
+	assert_true(screen._saves.data.is_empty())
 
 
 func test_compact_tray_can_drag_from_near_divider_to_last_row() -> void:

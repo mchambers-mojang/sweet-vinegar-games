@@ -67,21 +67,14 @@ func start_new_game(count: int, preset_seed := -1) -> void:
 	logic = null
 	_refresh()
 
-	if preset_seed < 0:
-		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), count))
-		if not cached.is_empty() and cached.get("result") is Dictionary:
-			var data := cached["result"] as Dictionary
-			if data.get("model") is DominoWeaveLogic:
-				if not data.has("seed"):
-					data = {"model": data["model"], "seed": int(cached["seed"])}
-				_on_generated(data)
-				return
-		if PuzzlePrefetchCache.is_generating():
-			PuzzlePrefetchCache.cancel()
-
-	var first_seed := preset_seed if preset_seed >= 0 else PuzzlePrefetchCache.create_seed()
+	var attempts := 1 if _practice_code else 3
 	_generator.animate_label(self, status, "Weaving tiles")
-	_generator.start(_build.bind(count, first_seed, 1 if _practice_code else 3), _on_generated)
+	_generator.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), count), preset_seed,
+		func(cancelled: Callable, first_seed: int) -> Dictionary:
+			return _build(cancelled, count, first_seed, attempts),
+		_on_generated,
+		func(data: Variant) -> bool: return data is Dictionary and data.get("model") is DominoWeaveLogic
+	)
 
 
 static func _build(cancelled: Callable, count: int, first_seed: int, attempts := 3) -> Dictionary:
@@ -98,12 +91,12 @@ static func _build(cancelled: Callable, count: int, first_seed: int, attempts :=
 	return {}
 
 
-func _on_generated(result: Dictionary) -> void:
+func _on_generated(result: Dictionary, first_seed: int) -> void:
 	if result.is_empty():
 		%Layout.set_status("Could not build a puzzle. Go back and try again.", "text_error")
 		return
 	logic = result.model
-	_generation_seed = result.seed
+	_generation_seed = result.get("seed", first_seed)
 	begin_session({}, _generation_seed)
 
 

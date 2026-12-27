@@ -3,8 +3,8 @@ render_mode unshaded;
 
 uniform int side;
 // Nearest visible bulb along each axis, in squares. -1 is stone, 0 a bulb,
-// and 10 (beyond the largest puzzle) means no light on that axis.
-uniform vec2 rays[81];
+// and a distance >= side means no light on that axis.
+uniform vec2 rays[169]; // AkariBoard.MAX_SIDE squared
 uniform vec2 source;
 uniform float pulse;
 uniform bool neon;
@@ -30,7 +30,7 @@ void fragment() {
 	float edge = radius - length(max(corner, 0.0)) - min(max(corner.x, corner.y), 0.0);
 	float slope = clamp(0.5 + dot(local, vec2(0.35, 0.9)), 0.0, 1.0);
 	vec3 color;
-	if (nearest < 0.0 || nearest >= 10.0) {
+	if (nearest < 0.0 || nearest >= float(side)) {
 		vec3 stone = mix(vec3(0.16, 0.13, 0.22), vec3(0.05, 0.04, 0.13), slope);
 		if (custom_palette) {
 			stone = paper.rgb * (1.12 - 0.24 * slope);
@@ -42,11 +42,11 @@ void fragment() {
 	} else {
 		color = mix(vec3(1.0, 0.74, 0.29), vec3(0.91, 0.42, 0.13), slope);
 		color = mix(color, vec3(0.47, 0.13, 0.21), min(0.56, nearest * 0.122));
-		float horizontal = rays_here.x < 10.0 ? beam(offset.y, rays_here.x, pixel) : 0.0;
-		float vertical = rays_here.y < 10.0 ? beam(offset.x, rays_here.y, pixel) : 0.0;
+		float horizontal = rays_here.x < float(side) ? beam(offset.y, rays_here.x, pixel) : 0.0;
+		float vertical = rays_here.y < float(side) ? beam(offset.x, rays_here.y, pixel) : 0.0;
 		vec3 light = vec3(1.0, 0.96, 0.69);
 		color = mix(color, light, clamp(max(horizontal, vertical), 0.0, 1.0));
-		if (max(rays_here.x, rays_here.y) < 10.0) {
+		if (max(rays_here.x, rays_here.y) < float(side)) {
 			float glow = 1.0 - smoothstep(0.0, nearest == 0.0 ? 0.72 : 0.44, length(local));
 			color = mix(color, vec3(1.0, 1.0, 0.93), glow);
 			float star = length(offset) + 4.0 * min(offset.x, offset.y);
@@ -63,7 +63,7 @@ void fragment() {
 		}
 	}
 	if (neon && !(custom_palette && nearest < 0.0)) {
-		color *= nearest > 0.0 && nearest < 10.0 ? vec3(0.73, 0.67, 0.54) : vec3(0.76);
+		color *= nearest > 0.0 && nearest < float(side) ? vec3(0.73, 0.67, 0.54) : vec3(0.76);
 	}
 	COLOR = vec4(color, smoothstep(-pixel * 0.5, pixel * 0.5, edge));
 }

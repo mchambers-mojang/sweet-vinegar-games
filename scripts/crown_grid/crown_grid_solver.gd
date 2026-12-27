@@ -325,6 +325,8 @@ static func analyze_difficulty(size: int, regions: PackedInt32Array, cancel_chec
 ## Detailed difficulty analysis used by CrownGridGenerator to guide boundary refinement.
 ## Returns:
 ##   rank: int (max rank needed, or RANK_NONE if stuck or cancelled)
+##   chains: int (rank-4 deductions in a completed solve)
+##   first_chain_at: int (crowns already placed at the first chain, or size if none)
 ##   stuck_cands: Dictionary[Vector2i -> bool] (remaining candidates if stalled)
 ##   excess_cands: Dictionary[Vector2i -> bool] (candidates at first step with rank > target_max_rank)
 static func analyze_difficulty_detailed(
@@ -339,6 +341,8 @@ static func analyze_difficulty_detailed(
 	var excluded: Dictionary = {}
 	var max_rank := RANK_NONE
 	var excess_cands: Dictionary = {}
+	var chains := 0
+	var first_chain_at := size
 
 	for _iter in range(size * size * 4):
 		if cancel_check.is_valid() and cancel_check.call():
@@ -349,13 +353,17 @@ static func analyze_difficulty_detailed(
 			return {"rank": RANK_NONE, "stuck_cands": stuck, "excess_cands": excess_cands}
 		if step.rank > target_max_rank and excess_cands.is_empty():
 			excess_cands = _compute_candidates(size, regions, crowns_by_row, excluded)
+		if step.rank == RANK_CHAIN:
+			if chains == 0:
+				first_chain_at = size - crowns_by_row.count(-1)
+			chains += 1
 		max_rank = maxi(max_rank, step.rank)
 		_apply_step(size, regions, crowns_by_row, excluded, step)
 		if _is_solved(size, crowns_by_row):
-			return {"rank": max_rank, "stuck_cands": {}, "excess_cands": excess_cands}
-
-	if _is_solved(size, crowns_by_row):
-		return {"rank": max_rank, "stuck_cands": {}, "excess_cands": excess_cands}
+			return {
+				"rank": max_rank, "chains": chains, "first_chain_at": first_chain_at,
+				"stuck_cands": {}, "excess_cands": excess_cands,
+			}
 	return {
 		"rank": RANK_NONE,
 		"stuck_cands": _compute_candidates(size, regions, crowns_by_row, excluded),
@@ -578,12 +586,18 @@ static func _find_locked_bitmask(
 	var n := units.size()
 	if n < 3:
 		return null
-	var max_mask := (1 << n) - 1
 
+	var eligible: Array[int] = []
 	for k in range(2, n):
 		if cancel_check.is_valid() and cancel_check.call():
 			return null
-		# Enumerate all k-subsets of 0..n-1 using Gosper's hack
+		# A unit spanning more than k targets can't be in a k-lock. Keep the
+		# original order so the first deduction (and seeded generation) is stable.
+		eligible.clear()
+		for unit in units:
+			if _popcount(masks[unit]) <= k:
+				eligible.append(unit)
+		var max_mask := (1 << eligible.size()) - 1
 		var sub := (1 << k) - 1
 		while sub <= max_mask:
 			var union_m := 0
@@ -592,7 +606,7 @@ static func _find_locked_bitmask(
 			while tmp != 0:
 				var lsb := tmp & -tmp
 				tmp ^= lsb
-				var u := units[_bit_index(lsb)]
+				var u := eligible[_bit_index(lsb)]
 				union_m |= masks[u]
 				src_bits |= (1 << u)
 			if _popcount(union_m) == k:

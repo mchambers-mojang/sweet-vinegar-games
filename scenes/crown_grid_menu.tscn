@@ -30,8 +30,8 @@ text = "DIFFICULTY"
 unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("5")
-labels = PackedStringArray("6×6", "7×7", "8×8", "9×9")
-captions = PackedStringArray("Easy", "Medium", "Hard", "Expert")
+labels = PackedStringArray("6×6", "7×7", "8×8", "9×9", "10×10")
+captions = PackedStringArray("Easy", "Medium", "Hard", "Expert", "Master")
 
 [node name="DoubleTierButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true

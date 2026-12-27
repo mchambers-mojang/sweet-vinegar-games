@@ -4,15 +4,15 @@ extends RefCounted
 ## Thread-safe single-slot background puzzle pre-generation cache.
 ##
 ## Menus and post-win handlers warm the next puzzle for the active mode via
-## prefetch(), and game screens consume it via take() on cache hit (skipping
-## the generating spinner). Callers passing an explicit deterministic seed
-## bypass the cache.
+## prefetch(). Game screens can take a finished board or claim the worker
+## itself on Play. Explicit deterministic seeds bypass the cache.
 ##
-## Cleanup: registers a SceneTree.root.tree_exiting hook on first use (backed by
-## SceneTransition._exit_tree() and NOTIFICATION_PREDELETE) so any active worker
-## thread is cooperatively cancelled and joined before engine shutdown.
+## The owning screen cancels on exit. The root's tree_exiting hook also
+## cancels and joins any active worker before engine shutdown.
 
-class _Slot extends RefCounted:
+class Job extends RefCounted:
+	signal finished
+
 	var _mutex: Mutex = Mutex.new()
 	var _thread: Thread = null
 	var _cancelled: bool = false
@@ -27,10 +27,6 @@ class _Slot extends RefCounted:
 	var _ready_result: Variant = null
 
 	var _exit_hook_registered: bool = false
-
-	func _notification(what: int) -> void:
-		if what == NOTIFICATION_PREDELETE:
-			cancel()
 
 	func prefetch(key: String, puzzle_seed: int, work_fn: Callable) -> void:
 		if key.is_empty() or not work_fn.is_valid():
@@ -178,6 +174,7 @@ class _Slot extends RefCounted:
 			if _thread.is_started():
 				_thread.wait_to_finish()
 			_thread = null
+		finished.emit()
 
 	func _ensure_exit_hook() -> void:
 		if _exit_hook_registered:
@@ -202,12 +199,12 @@ class _Slot extends RefCounted:
 		return true
 
 
-static var _slot: _Slot = null
+static var _slot: Job = null
 
 
-static func _shared() -> _Slot:
+static func _shared() -> Job:
 	if _slot == null:
-		_slot = _Slot.new()
+		_slot = Job.new()
 	return _slot
 
 
@@ -237,6 +234,16 @@ static func take(key: String) -> Dictionary:
 	if _slot == null:
 		return {}
 	return _slot.take(key)
+
+
+## Transfer ownership on the main thread before the outgoing menu exits.
+## The game now owns cancellation, even if another menu warms a new slot.
+static func claim(key: String) -> Job:
+	if key.is_empty() or _slot == null or _slot.active_key() != key:
+		return null
+	var job := _slot
+	_slot = null
+	return job
 
 
 ## Cooperatively cancel and join any active worker thread and discard cached state.

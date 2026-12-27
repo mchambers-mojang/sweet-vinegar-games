@@ -160,6 +160,18 @@ func record_abandon(save_data: Dictionary) -> void:
 ## e.g. for Sudoku: PackedStringArray("easy", "medium", "hard", "expert", "")
 @export var leaderboard_modes: PackedStringArray = PackedStringArray()
 
+## Historical tier IDs still identify saves, codes and recordings. Only the
+## remaining modes have new-game tiles and appear in the leaderboard picker.
+@export var retired_tier_modes := PackedStringArray()
+var tier_modes: PackedStringArray:
+	get:
+		return retired_tier_modes + leaderboard_modes
+
+
+func next_playable_tier(tier: int) -> int:
+	return maxi(tier, retired_tier_modes.size())
+
+
 ## True for time-based leaderboards (values are seconds; display as MM:SS.cc).
 ## False for score-based leaderboards (plain integers, descending).
 @export var leaderboard_is_time_based: bool = true

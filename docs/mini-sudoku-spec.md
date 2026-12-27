@@ -97,7 +97,7 @@ Retain save/resume, undo/redo, deterministic seed, immediate hints, replay, time
 
 ## Performance and Cancellation
 
-Mini generation should normally complete within one frame, but it remains subject to the common target of at most 500 ms median and 3 seconds p95. Any background path must use the existing cancellable-generation lifecycle. Solver and generator cancellation cannot regress Killer Sudoku threading behavior.
+Mini generation should normally complete within one frame. Follow the [shared generation checks](logic-games-integration-spec.md#performance-validation) and use the existing cancellable-generation lifecycle for background work. Solver and generator cancellation cannot regress Killer Sudoku threading behavior.
 
 ## Testing
 

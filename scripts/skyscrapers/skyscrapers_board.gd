@@ -35,7 +35,7 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+	if _lost_input_focus(what):
 		_clear_sightline()
 	if what == NOTIFICATION_EXIT_TREE:
 		_clear_rise_tweens()

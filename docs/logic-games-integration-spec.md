@@ -66,7 +66,7 @@ Create Hub entries, Scenes constants, help access, replay playback, stats presen
 
 | Game | Modes |
 |---|---|
-| Crown Grid | `easy`, `medium`, `hard`, `expert` |
+| Crown Grid | `easy`, `medium`, `hard`, `expert`, `master` |
 | Eclipse Grid | `4`, `6`, `8`, `10` |
 | Number Path | `easy`, `medium`, `hard`, `expert` |
 
@@ -108,8 +108,10 @@ Run the complete Godot GUT suite and signaling server tests. Existing failures a
 
 ## Performance Validation
 
-On representative target mobile hardware, collect enough samples per size/tier to verify each generator stays at or below 500 ms median and 3 seconds p95. Confirm:
+On representative target mobile hardware, record median and p95 for cold generation, the wait after pressing Play mid-generation, and cancellation separately for each size/tier. A 500 ms median is a useful reference for quick boards, not a cutoff for background generation. Larger boards may spend longer finding varied, verified puzzles. Track failures, repeated layouts and deduction types alongside latency. Confirm:
 
+- Play reuses matching work started on the Game Menu, including its seed;
+- switching modes or pressing Back stays responsive even during the slowest search;
 - long generation displays an animated spinner;
 - leaving during generation cancels and joins promptly;
 - no worker callback targets a freed Game Screen;
@@ -147,6 +149,6 @@ All boards remain playable portrait-first without zoom.
 - [ ] All leaderboard modes are registered and server-tested with correct sort/bounds.
 - [ ] Existing Sudoku, Shikaku, Blockudoku, and Carom behavior remains intact.
 - [ ] The full Godot and signaling test suites pass.
-- [ ] Generation performance and cancellation meet the shared budget for every feature.
+- [ ] Generation, player-visible wait and cancellation are measured separately for each feature.
 - [ ] All five features pass portrait and monochrome accessibility checks.
 - [ ] No feature logic is duplicated into shared integration files.

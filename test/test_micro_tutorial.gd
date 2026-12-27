@@ -287,6 +287,24 @@ func test_crosslights_guide_turns_a_then_b_and_leaves_the_crossing_empty() -> vo
 	assert_eq(model.history.undo_size(), 3)
 
 
+func test_detours_guide_shares_a_turn_and_steers_around_a_wall() -> void:
+	var tutorial := _mount_tutorial("crosslights")
+	assert_true(tutorial.setup("crosslights", "crosslights_detours"))
+	await wait_process_frames(3)
+	var board := tutorial.active_board as CrosslightsBoard
+	assert_eq(board.logic.progress(), Vector2i(1, 3))
+	_touch_tap(board, board.cell_rect(14).get_center())
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	assert_eq(tutorial.step_index, 0)
+	_touch_tap(board, board.cell_rect(15).get_center())
+	assert_eq(board.logic.progress(), Vector2i(2, 3))
+	_click(board, board.cell_rect(10).get_center())
+	assert_eq(board.logic.trace(3, board.logic.values), CrosslightsLogic.BLOCKED)
+	_click(board, board.cell_rect(13).get_center())
+	assert_true(board.logic.solved())
+	assert_true(tutorial.is_completed)
+
+
 func test_charge_grid_tutorial_drag_tap_touch_and_mistake_nudge() -> void:
 	var tutorial := _mount_tutorial("charge_grid")
 	await wait_process_frames(3)

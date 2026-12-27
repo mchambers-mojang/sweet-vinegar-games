@@ -86,12 +86,15 @@ func test_custom_glass_palette_follows_theme_changes_without_switching_tools() -
 	AppTheme.set_theme_mode(original_mode)
 
 
-func test_size_selection_launch_and_mouse_touch_input() -> void:
+func test_size_selection_launch_and_mouse_touch_input(n = use_parameters([9, 11, 13])) -> void:
 	var menu := load(Scenes.AKARI_MENU).instantiate() as GameMenu
 	add_child_autofree(menu)
 	var options := menu.get_node("%SizeButton") as MenuChoices
-	options.selected = 2
-	assert_eq(menu._get_leaderboard_entries().selected_index, 2)
+	options.selected = [5, 7, 9, 11, 13].find(n)
+	var entries := menu._get_leaderboard_entries()
+	assert_eq(entries.selected_index, options.selected)
+	assert_eq(entries.modes[entries.selected_index], str(n))
+	assert_eq(menu._get_prefetch_spec().key, PuzzlePrefetchCache.make_key("akari", n))
 	var screen = _screen()
 	screen.launch(menu._build_launch_params(menu._get_current_option_value()))
 	var deadline := Time.get_ticks_msec() + 3000
@@ -103,11 +106,11 @@ func test_size_selection_launch_and_mouse_touch_input() -> void:
 	await wait_process_frames(2)
 	var board: AkariBoard = screen.board
 	var logic: AkariLogic = screen.logic
-	assert_eq(logic.puzzle.size, 9)
+	assert_eq(logic.puzzle.size, n)
 	var grid := board.grid_rect()
 	assert_gt(grid.size.x, 0.0)
-	var index := logic.puzzle.tiles.find(AkariPuzzle.OPEN)
-	var pos := grid.position + Vector2(index % 9 + 0.5, index / 9 + 0.5) * grid.size.x / 9
+	var index := logic.puzzle.tiles.rfind(AkariPuzzle.OPEN)
+	var pos: Vector2 = grid.position + Vector2(index % n + 0.5, index / n + 0.5) * grid.size.x / n
 	var mouse := InputEventMouseButton.new()
 	mouse.position = pos
 	mouse.pressed = true
@@ -132,6 +135,22 @@ func test_size_selection_launch_and_mouse_touch_input() -> void:
 	screen.mark_button.button_pressed = true
 	board._gui_input(touch)
 	assert_eq(logic.cells[index], AkariLogic.MARK)
+
+
+func test_beams_reach_the_last_cell_across_the_full_master_board() -> void:
+	var tiles := PackedInt32Array()
+	tiles.resize(13 * 13)
+	tiles.fill(AkariPuzzle.OPEN)
+	var logic := AkariLogic.new(AkariPuzzle.new(13, tiles))
+	logic.toggle(12)
+	logic.toggle(12 * 13)
+	var board := AkariBoard.new()
+	add_child_autofree(board)
+	board.setup(logic)
+	var rays: PackedVector2Array = board._surface.get_shader_parameter("rays")
+	assert_eq(rays[168], Vector2(12, 12))
+	assert_eq(rays[166], Vector2(10, AkariBoard.UNLIT))
+	assert_gt(rays[14].x, rays[168].x, "An unlit cell must be distinct from the longest beam")
 
 
 func test_replay_light_crosses_marks_but_stops_at_walls_and_clears_on_seek() -> void:
@@ -240,9 +259,9 @@ func test_resuming_an_older_board_does_not_record_into_another_game() -> void:
 	assert_eq(recorded.get("header", {}).get("game_mode"), "akari")
 
 
-func test_resume_history_win_stats_leaderboard_and_replay_scrub() -> void:
+func test_resume_history_win_stats_leaderboard_and_replay_scrub(n = use_parameters([5, 11, 13])) -> void:
 	var screen = _screen()
-	screen.start_new_game(5, 0)
+	screen.start_new_game(n, 0)
 	await wait_until(func() -> bool: return screen._is_initialized(), 3.0)
 	assert_eq(screen.random_seed, 0)
 	var puzzle: AkariPuzzle = screen.logic.puzzle
@@ -254,6 +273,7 @@ func test_resume_history_win_stats_leaderboard_and_replay_scrub() -> void:
 	var adapter := AkariSaveAdapter.new()
 	var saved := adapter.restore_if_resumable()
 	assert_false(saved.is_empty())
+	assert_eq(PuzzleCode.from_state("akari", saved).text(), "AKARI-%dC-0" % n)
 	assert_eq(GameSaveManager.get_last_played(), "akari")
 	screen.queue_free()
 	await wait_process_frames(1)
@@ -262,7 +282,7 @@ func test_resume_history_win_stats_leaderboard_and_replay_scrub() -> void:
 	assert_eq(screen.elapsed_time, 32.5)
 	assert_eq(screen.logic.hints_used, 1)
 	assert_eq(screen.logic.cells[solution[0]], AkariLogic.MARK)
-	assert_eq(GameStatsManager.get_counter("akari", "started_s5"), 1)
+	assert_eq(GameStatsManager.get_counter("akari", "started_s%d" % n), 1)
 	screen.redo_button.pressed.emit()
 	assert_eq(screen.logic.cells[solution[0]], AkariLogic.BULB)
 	watch_signals(GameEvents)
@@ -271,11 +291,13 @@ func test_resume_history_win_stats_leaderboard_and_replay_scrub() -> void:
 	assert_true(screen.logic.is_completed)
 	assert_false(adapter.has_save())
 	assert_eq(GameSaveManager.get_last_played(), "")
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["akari", "5", 32.5])
-	assert_eq(GameStatsManager.get_counter("akari", "completed_s5"), 1)
-	assert_eq(GameStatsManager.get_counter("akari", "best_s5"), 32500)
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["akari", str(n), 32.5])
+	assert_eq(GameStatsManager.get_counter("akari", "completed_s%d" % n), 1)
+	assert_eq(GameStatsManager.get_counter("akari", "best_s%d" % n), 32500)
 	assert_eq(GameStatsManager.get_counter("akari", "unassisted_wins"), 0)
 	var replay: Dictionary = _replay.get_replay_by_id(screen.replay_id)
+	var label: String = {5: "Quick", 11: "Expert", 13: "Master"}[n]
+	assert_eq(ReplayUI.details(replay), "%s · %d×%d" % [label, n, n])
 	var player := AkariReplayAdapter.new()
 	var initial := player.get_initial_state(replay)
 	var visual := player.setup_playback(initial) as AkariBoard

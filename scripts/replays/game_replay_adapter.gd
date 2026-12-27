@@ -41,6 +41,15 @@ func show_saved_board(data: Dictionary, visual: Control) -> void:
 	reset_to_state(data, visual)
 
 
+## Only full puzzle models can fork into practice. A visual alone isn't enough.
+func can_practice(_visual: Control) -> bool:
+	return false
+
+
+func practice_state(_visual: Control) -> Dictionary:
+	return {}
+
+
 ## Which frame event types are visually meaningful (worth stepping through)?
 ## Return an empty array to include all frame types.
 func get_visual_event_types() -> Array[String]:

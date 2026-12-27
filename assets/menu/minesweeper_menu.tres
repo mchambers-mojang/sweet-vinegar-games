@@ -17,7 +17,8 @@ abandon_stat_prefix = "abandoned_s"
 abandon_stat_default = 6
 game_rules = {
 "auto_flag_numbers": false,
-"no_flag_mode": false
+"no_flag_mode": false,
+"tap_to_flag": false
 }
 leaderboard_modes = PackedStringArray("6", "9", "12")
 leaderboard_is_time_based = true

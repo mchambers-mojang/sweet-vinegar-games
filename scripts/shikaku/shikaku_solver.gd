@@ -171,17 +171,19 @@ static func is_human_solvable(width: int, height: int, anchors: Dictionary, canc
 ##
 ## Within one solve coverage and required cells only grow. A rejected candidate
 ## cannot become feasible again, so each pass filters the previous survivors.
+## [param placed] reports which entries were forced before a stall. It is
+## reset on each call and never used as a starting position.
 static func _is_human_solvable_from_entries(
 		width: int, height: int,
 		entries: Array[Dictionary],
 		base_candidates: Array,
-		cancel_check: Callable = Callable()) -> bool:
+		cancel_check: Callable = Callable(),
+		placed: PackedByteArray = PackedByteArray()) -> bool:
 	var do_cancel := cancel_check.is_valid()
 	var covered := PackedByteArray()
 	covered.resize(width * height)
 	covered.fill(0)
 	var n := entries.size()
-	var placed := PackedByteArray()
 	placed.resize(n)
 	placed.fill(0)
 	# Placed anchors are covered, so this index never needs rebuilding.

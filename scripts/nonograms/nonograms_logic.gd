@@ -156,6 +156,12 @@ func paint_cell_in_stroke(index: int, target_value: int) -> bool:
 	return true
 
 
+func retract_stroke_cell(index: int) -> bool:
+	if not _stroke_edits.has(index):
+		return false
+	return paint_cell_in_stroke(index, _stroke_edits[index]["prev"])
+
+
 func end_stroke() -> Array:
 	if not _stroke_open:
 		return []

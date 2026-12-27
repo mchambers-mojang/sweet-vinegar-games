@@ -1,13 +1,16 @@
 extends "res://scripts/ui/guides/deduction.gd"
 
 
-func build() -> void:
-	var model := CrosslightsGenerator.generate(0, 0)
+func _mount_crosslights(model: CrosslightsLogic) -> void:
 	var board := CrosslightsBoard.new()
 	_host.mount_board(board, model)
 	board.setup(model)
 	board.move_requested.connect(_on_move)
 	board.notice_changed.connect(_on_deduction_notice)
+
+
+func build() -> void:
+	_mount_crosslights(CrosslightsGenerator.generate(0, 0))
 	_host.steps = [
 		{
 			"cell": 7, "value": CrosslightsLogic.SLASH,

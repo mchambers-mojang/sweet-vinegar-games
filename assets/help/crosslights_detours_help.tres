@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Crosslights · Detours"
+body = "Light every ring at once. Match each beam to its letter. An × marks a wrong ring.\n\nTap an open tile to place a mirror, tap again to turn it, then tap to clear.\n\nStriped walls stop light. Beams cross on empty tiles, but one mirror can turn two beams."

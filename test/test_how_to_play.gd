@@ -18,6 +18,7 @@ const GAMES: Array[String] = [
 	"domino_weave",
 	"charge_grid",
 	"crosslights",
+	"crosslights_detours",
 	"parcel_post",
 	"nonograms",
 	"eclipse_grid",

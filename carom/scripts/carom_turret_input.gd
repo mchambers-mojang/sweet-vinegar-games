@@ -9,6 +9,7 @@ extends RefCounted
 ##   aim_offset: float — current aim offset in degrees
 ##   aim_arc: float — max aim arc in degrees
 ##   aim_speed: float — aim speed in degrees/sec
+##   viewport_width: float — width in logical touch coordinates
 ##   base_yaw: float — base yaw in degrees
 ##   ammo: int — current ammo
 ##   clip_size: int — max ammo
@@ -19,6 +20,7 @@ extends RefCounted
 ## Command dictionary (returned from process):
 ##   aim_target: float — desired aim offset in degrees (turret interpolates)
 ##   fire: bool — attempt to fire this frame
+##   hold_only: bool — fire is sustained, not a tap to queue for the next tick
 ##   start_reload: bool — start reloading
 ##   cancel_reload: bool — cancel active reload
 

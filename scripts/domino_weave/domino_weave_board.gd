@@ -55,7 +55,7 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and _tracking:
+	if _lost_input_focus(what) and _tracking:
 		select_tile()
 	elif what == NOTIFICATION_EXIT_TREE:
 		_stop_tracking()

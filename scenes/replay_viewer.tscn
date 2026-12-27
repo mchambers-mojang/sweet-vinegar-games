@@ -217,3 +217,12 @@ accessibility_name = "Playback speed"
 theme_override_fonts/font = SubResource("Bold")
 theme_override_font_sizes/font_size = 15
 text = "1×"
+
+[node name="PracticeButton" type="Button" parent="MarginContainer/Stack/Stage/Transport/Controls"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+tooltip_text = "Try a different move in practice. Your replay and saved game won't change."
+accessibility_description = "Start unsaved practice at the paused move"
+text = "Play from here"

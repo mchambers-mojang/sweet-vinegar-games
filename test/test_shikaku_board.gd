@@ -108,6 +108,26 @@ func test_precision_lens_tracks_large_board_drag_and_cancels_without_placing() -
 	board._gui_input(touch)
 	assert_false(lens.visible)
 	assert_eq(placements, [Rect2i(0, 0, 3, 1)])
+
+	board.setup(15, 15, {Vector2i(14, 14): {"perimeter": 12}}, ShikakuLogic.RULE_SET_PERIMETERS)
+	touch.position = board.get_cell_center(14, 14)
+	touch.pressed = true
+	board._gui_input(touch)
+	assert_true(lens.visible)
+	assert_true(board.get_viewport_rect().encloses(lens.get_global_rect()))
+	touch.pressed = false
+	board._gui_input(touch)
+	assert_false(lens.visible)
+	assert_true(board.has_corner())
+	touch.position = board.get_cell_center(12, 12)
+	touch.pressed = true
+	board._gui_input(touch)
+	assert_true(lens.visible)
+	assert_true(board._preview_feedback_state().valid_match)
+	touch.pressed = false
+	board._gui_input(touch)
+	assert_false(lens.visible)
+	assert_eq(placements.back(), Rect2i(12, 12, 3, 3))
 	PlatformSettings.precision_lens_enabled = original
 	await wait_process_frames(1)
 

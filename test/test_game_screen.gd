@@ -230,9 +230,11 @@ var screen: TestScreen
 var _had_sudoku_rules := false
 var _was_sudoku_registered := false
 var _original_sudoku_rules: Dictionary = {}
+var _original_pause_on_switch: bool
 
 
 func before_each() -> void:
+	_original_pause_on_switch = PlatformSettings.pause_on_app_switch
 	_had_sudoku_rules = GameRulesRegistry._rules.has(SudokuMenuConfig.game_id)
 	_was_sudoku_registered = GameRulesRegistry._registered.has(SudokuMenuConfig.game_id)
 	_original_sudoku_rules = GameRulesRegistry._rules.get(
@@ -253,6 +255,7 @@ func before_each() -> void:
 
 
 func after_each() -> void:
+	PlatformSettings.pause_on_app_switch = _original_pause_on_switch
 	screen.free()
 	if _had_sudoku_rules:
 		GameRulesRegistry._rules[SudokuMenuConfig.game_id] = _original_sudoku_rules
@@ -1572,6 +1575,225 @@ func test_timer_waits_for_first_move_and_handles_zero_vs_nonzero_resume() -> voi
 	assert_eq(timed.timer_label.text, "00:20")
 
 	PlatformSettings.show_timer = saved_show
+
+
+func _mount_puzzle(scene_path: String) -> GameScreen:
+	var game := load(scene_path).instantiate() as GameScreen
+	game._recorder = recorder
+	game._storage = storage
+	game._crash = crash
+	game._analytics = analytics
+	game._achievements = achievements
+	game._saves = saves
+	game._stats = stats
+	game._sound = sound
+	game._haptic = haptic
+	game._suppress_auto_resume = true
+	add_child_autofree(game)
+	game._save_adapter = null
+	game.set_process(false)
+	return game
+
+
+func test_app_interruption_preserves_move_and_clock_until_explicit_resume() -> void:
+	PlatformSettings.pause_on_app_switch = true
+	var game := _mount_puzzle(Scenes.AQUARIUM_GAME)
+	var store := preload("res://scripts/autoload/game_save_manager.gd").new()
+	autofree(store)
+	store.save_path = "user://test_interrupted_puzzle.cfg"
+	store.clear_all()
+	game._save_adapter = game._get_save_adapter()
+	game._save_adapter._store = store
+	game.start_new_game(5, 42)
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	assert_false(store.has_saved_game("aquarium"), "Do not save during generation")
+	await wait_until(game._is_initialized, 3.0)
+	game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	assert_false(game.is_paused, "An untouched board is still waiting for its first move")
+	game.board.cell_tapped.emit(0)
+	game._process(3.25)
+	assert_eq(game.elapsed_time, 3.25)
+	game.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	assert_false(game.is_paused, "Moving focus within the app is not an interruption")
+	watch_signals(store)
+	recorder.flushed = false
+	sound.calls.clear()
+	game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	game.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	game._process(30.0)
+	assert_eq(game.elapsed_time, 3.25)
+	assert_false(game.board.visible)
+	assert_true(game.get_node("%Paused").visible)
+	assert_eq(game.pause_button.text, "Resume")
+	assert_true(game.undo_button.disabled)
+	assert_true(sound.calls.is_empty())
+	assert_signal_emit_count(store, "game_saved", 1)
+	assert_true(recorder.flushed)
+	var saved := game._save_adapter.restore_if_resumable()
+	assert_eq(saved.get("elapsed_time"), 3.25)
+	assert_eq(saved.get("levels"), game.logic.levels)
+	assert_eq(saved.get("replay_frame_count"), 1)
+	game.pause_button.pressed.emit()
+	game._process(1.0)
+	assert_true(game.board.visible)
+	assert_eq(game.elapsed_time, 4.25)
+	game.logic.is_completed = true
+	game.clear_save()
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	assert_false(game.is_paused)
+	assert_false(store.has_saved_game("aquarium"))
+	store.clear_all()
+
+
+func test_app_interruption_reaches_the_puzzle_behind_settings() -> void:
+	PlatformSettings.pause_on_app_switch = true
+	const SettingsScreen := preload("res://scripts/settings_screen.gd")
+	var previous_return := SettingsScreen.return_scene
+	var game := _mount_puzzle(Scenes.PIPES_GAME)
+	game.start_new_game(4, 1403)
+	await wait_until(game._is_initialized, 3.0)
+	game._on_tile_tapped(0, true)
+	game._process(5.0)
+	var previous := get_tree().current_scene
+	game.reparent(get_tree().root)
+	get_tree().current_scene = game
+	game.get_node("%SettingsButton").pressed.emit()
+	await SceneTransition.transition_completed
+	assert_false(game.is_inside_tree())
+	assert_false(game.is_paused, "Opening Settings alone must not pause the board")
+	SceneTransition.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	assert_eq(saves.load_game("pipes").elapsed_time, 5.0)
+	SceneTransition.pop()
+	await SceneTransition.transition_completed
+	get_tree().current_scene = previous
+	SettingsScreen.return_scene = previous_return
+	game.reparent(self)
+	assert_true(game.get_node("%Paused").is_visible_in_tree())
+	assert_false(game.board.visible)
+	game._process(7.0)
+	assert_eq(game.elapsed_time, 5.0)
+	game.pause_button.pressed.emit()
+	assert_true(game.board.visible)
+	game.pause_button.pressed.emit()
+	recorder.flushed = false
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	assert_true(game.is_paused, "An interruption must not undo a manual pause")
+	assert_false(recorder.flushed)
+
+
+func test_app_interruption_behind_a_guide_keeps_practice_private() -> void:
+	PlatformSettings.pause_on_app_switch = true
+	var game := _mount_puzzle(Scenes.PIPES_GAME)
+	game.launch_practice(PuzzleCode.parse("PIPES-6W-42"), Scenes.GAME_PICKER)
+	await wait_until(game._is_initialized, 3.0)
+	game._on_tile_tapped(2, true)
+	game._process(2.0)
+	var guide := MicroTutorial.present(game, "pipes", Callable(), false)
+	assert_false(game.is_paused)
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	guide.skip_tutorial()
+	await wait_process_frames(1)
+	assert_true(game.is_paused)
+	game._process(9.0)
+	assert_eq(game.elapsed_time, 2.0)
+	assert_true(saves.data.is_empty())
+	assert_false(recorder.flushed)
+	assert_false(recorder.started)
+	assert_true(recorder.inputs.is_empty())
+
+
+func test_app_interruption_commits_first_nonogram_stroke_once(auto_pause = use_parameters([false, true])) -> void:
+	PlatformSettings.pause_on_app_switch = auto_pause
+	var game := _mount_puzzle(Scenes.NONOGRAMS_GAME)
+	game.start_new_game(5, 0)
+	await wait_until(game._is_initialized, 3.0)
+	watch_signals(GameEvents)
+	var board: NonogramsBoard = game.board
+	var point := board.get_cell_rect(0, 0).get_center()
+	board._gui_input(GutInputFactory.mouse_left_button_down(point))
+	assert_true(DragEffect._suppressed)
+	game.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	game.propagate_notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	assert_false(DragEffect._suppressed)
+	assert_eq(game.is_paused, auto_pause)
+	assert_signal_emit_count(GameEvents, "move_made", 1)
+	var saved := saves.load_game("nonograms")
+	assert_eq(saved.cells[0], NonogramsLogic.FILLED)
+	assert_eq(saved.undo.size(), 1)
+	if auto_pause:
+		game.pause_button.pressed.emit()
+	board._gui_input(GutInputFactory.mouse_left_button_up(point))
+	game.undo_button.pressed.emit()
+	assert_eq(game.logic.cells[0], NonogramsLogic.EMPTY)
+
+
+func test_app_interruption_discards_an_uncommitted_first_islands_drag() -> void:
+	var game := _mount_puzzle(Scenes.ISLANDS_GAME)
+	game.start_new_game(5, 42)
+	await wait_until(game._is_initialized, 3.0)
+	var board: IslandsBoard = game.board
+	var cell: int = game.logic.puzzle.clues.find(0)
+	var point := board.cell_rect(cell % 5, cell / 5).get_center()
+	board._gui_input(GutInputFactory.mouse_left_button_down(point))
+	assert_eq(game.logic.cells[cell], IslandsLogic.SEA)
+	game.propagate_notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	board._gui_input(GutInputFactory.mouse_left_button_up(point))
+	assert_eq(game.logic.cells[cell], IslandsLogic.EMPTY)
+	assert_false(game.is_timer_started())
+	assert_false(game.is_paused)
+	assert_false(DragEffect._suppressed)
+
+
+func test_app_interruption_across_native_puzzles() -> void:
+	for entry in GameRegistry.ENTRIES:
+		var config := entry.menu_config
+		if not config or not config.has_save_support:
+			continue
+		var game := _mount_puzzle(config.game_scene_path)
+		var option := 0 if config.option_values.is_empty() else config.option_values[0]
+		if entry.id == "nonograms":
+			game.start_new_game(option, 0)
+		else:
+			game.launch(config.build_launch_params(option))
+		await wait_until(game._is_initialized, 5.0)
+		assert_true(game._is_initialized(), entry.id)
+		if not game._is_initialized():
+			continue
+		game.start_timer()
+		PlatformSettings.pause_on_app_switch = false
+		game._process(5.0)
+		game.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		game.propagate_notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+		game.propagate_notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+		game.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+		game._process(1.0)
+		assert_true(game.board.visible, entry.id)
+		assert_false(game.get_node("%Paused").visible, entry.id)
+		assert_eq(game.elapsed_time, 6.0, entry.id)
+
+		PlatformSettings.pause_on_app_switch = true
+		game.propagate_notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+		game._process(20.0)
+		assert_eq(game.elapsed_time, 6.0, entry.id)
+		assert_eq(saves.load_game(entry.id).get("elapsed_time"), 6.0, entry.id)
+		assert_false(game.board.visible, entry.id)
+		var resume := game.get_node("%PauseButton") as Button
+		assert_true(resume.is_visible_in_tree(), entry.id)
+		assert_false(resume.disabled, entry.id)
+		assert_eq(resume.text, "Resume", entry.id)
+		resume.pressed.emit()
+		assert_true(game.board.visible, entry.id)
+		game._process(1.0)
+		assert_eq(game.elapsed_time, 7.0, entry.id)
+		remove_child(game)
+		game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+		add_child(game)
+		assert_false(game.board.visible, entry.id)
+		assert_true(game.get_node("%Paused").is_visible_in_tree(), entry.id)
+		game.queue_free()
+		await wait_process_frames(1)
 
 
 func test_real_puzzle_screens_wait_for_first_move_across_move_paths() -> void:

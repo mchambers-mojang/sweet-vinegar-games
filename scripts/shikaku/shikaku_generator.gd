@@ -7,10 +7,11 @@ extends RefCounted
 ## Perimeters mode: outside edge counts, without constraining the area.
 
 const MIN_AREA := 2
-## Maximum outer attempts to find a human-solvable Shapes puzzle.
+## Maximum partitions to try for Shapes and large Perimeters puzzles.
 const MAX_OUTER_ATTEMPTS := 8
 ## Maximum attempts to find a uniquely-solvable Standard puzzle.
 const MAX_STANDARD_ATTEMPTS := 50
+const MAX_PERIMETER_CLUE_ATTEMPTS := 12
 
 
 ## Size-dependent maximum rectangle area for the partition step.
@@ -50,13 +51,14 @@ static func generate(width: int, height: int, seed: int = -1, rule_set: int = Sh
 	if perimeters:
 		if width != height or width not in ShikakuLogic.PERIMETER_SIZES:
 			return {}
-		max_area = 9  # Include 3x3 as well as 1x5 and 2x4 for clue 12.
+		max_area = maxi(9, max_area)  # Include 3x3 as well as 1x5 and 2x4 for clue 12.
 	elif rule_set != ShikakuLogic.RULE_SET_STANDARD:
 		return {}
 
 	# As in Shapes, a complete solve using only forced placements proves
 	# uniqueness. Exhaustive counting would repeat that proof by backtracking.
-	for _attempt in range(MAX_STANDARD_ATTEMPTS):
+	var large_perimeters := perimeters and width > 7
+	for _attempt in range(MAX_OUTER_ATTEMPTS if large_perimeters else MAX_STANDARD_ATTEMPTS):
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
 		var solution := _generate_partition(width, height, rng, cancel_check, max_area)
@@ -64,11 +66,16 @@ static func generate(width: int, height: int, seed: int = -1, rule_set: int = Sh
 			if cancel_check.is_valid() and cancel_check.call():
 				return {}
 			continue
-		var anchors := _derive_numbered_anchors(solution, rng, perimeters)
-		if not ShikakuSolver.is_human_solvable(width, height, anchors, cancel_check):
-			if cancel_check.is_valid() and cancel_check.call():
-				return {}
-			continue
+		var anchors: Dictionary
+		if large_perimeters:
+			anchors = _derive_perimeter_anchors(solution, rng, width, cancel_check)
+			if anchors.is_empty():
+				continue
+		else:
+			# Preserve the original Standard and 5P/7P seed sequences.
+			anchors = _derive_numbered_anchors(solution, rng, perimeters)
+			if not ShikakuSolver.is_human_solvable(width, height, anchors, cancel_check):
+				continue
 		if not ShikakuSolver.validate_anchors(width, height, anchors, solution):
 			continue
 		return {
@@ -114,16 +121,48 @@ static func _generate_shapes(width: int, height: int, rng: RandomNumberGenerator
 	return {}
 
 
+static func _random_cell(rect: Rect2i, rng: RandomNumberGenerator) -> Vector2i:
+	return rect.position + Vector2i(rng.randi_range(0, rect.size.x - 1), rng.randi_range(0, rect.size.y - 1))
+
+
 static func _derive_numbered_anchors(solution: Array[Rect2i], rng: RandomNumberGenerator, perimeters: bool) -> Dictionary:
 	var anchors: Dictionary = {}
 	for rect in solution:
-		var col := rect.position.x + rng.randi_range(0, rect.size.x - 1)
-		var row := rect.position.y + rng.randi_range(0, rect.size.y - 1)
+		var pos := _random_cell(rect, rng)
 		if perimeters:
-			anchors[Vector2i(col, row)] = {"perimeter": ShikakuLogic.perimeter(rect.size)}
+			anchors[pos] = {"perimeter": ShikakuLogic.perimeter(rect.size)}
 		else:
-			anchors[Vector2i(col, row)] = {"area": rect.get_area(), "shape": ShikakuLogic.SHAPE_ABSENT}
+			anchors[pos] = {"area": rect.get_area(), "shape": ShikakuLogic.SHAPE_ABSENT}
 	return anchors
+
+
+## When deductions stall, only redraw the clues the solver couldn't place.
+## All positions stay eligible. Moving one clue can invalidate a deduction
+## elsewhere, so each attempt solves the whole board again from scratch.
+static func _derive_perimeter_anchors(
+		solution: Array[Rect2i], rng: RandomNumberGenerator, size: int, cancel_check: Callable) -> Dictionary:
+	var entries: Array[Dictionary] = []
+	var candidates: Array = []
+	entries.resize(solution.size())
+	candidates.resize(solution.size())
+	var placed := PackedByteArray()
+	for attempt in range(MAX_PERIMETER_CLUE_ATTEMPTS):
+		for i in solution.size():
+			if attempt > 0 and placed[i]:
+				continue
+			if cancel_check.is_valid() and cancel_check.call():
+				return {}
+			var rect := solution[i]
+			var pos := _random_cell(rect, rng)
+			var anchor := {"perimeter": ShikakuLogic.perimeter(rect.size)}
+			entries[i] = {"pos": pos, "anchor": anchor}
+			candidates[i] = ShikakuSolver._enumerate_rects_for_anchor_empty(pos, anchor, size, size)
+		if ShikakuSolver._is_human_solvable_from_entries(size, size, entries, candidates, cancel_check, placed):
+			var anchors := {}
+			for entry in entries:
+				anchors[entry.pos] = entry.anchor
+			return anchors
+	return {}
 
 
 ## Derive generalized anchors for Shapes mode.

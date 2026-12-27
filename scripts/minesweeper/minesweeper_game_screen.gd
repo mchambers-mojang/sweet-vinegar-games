@@ -38,13 +38,23 @@ func _should_tick_timer() -> bool:
 
 func _apply_game_theme() -> void:
 	%Layout.apply_theme()
+	%TouchMapping.add_theme_color_override("font_color", MenuStyle.ink())
 	if board != null:
 		board.queue_redraw()
 
 
+func _enter_tree() -> void:
+	super._enter_tree()
+	GameRulesRegistry.rule_changed.connect(_on_rule_changed)
+	# Settings pushes the game off-tree, so it misses rule_changed until pop.
+	if is_node_ready():
+		_sync_rules_from_registry()
+		_refresh_controls()
+
+
 func _on_game_screen_ready() -> void:
 	board.cell_tapped.connect(_on_cell_tapped)
-	GameRulesRegistry.rule_changed.connect(_on_rule_changed)
+	board.reveal_held.connect(_on_cell_tapped.bind(false, true))
 	%BackButton.pressed.connect(_on_back)
 	pause_button.pressed.connect(_on_pause)
 	reveal_button.pressed.connect(_on_tool_changed)
@@ -52,6 +62,7 @@ func _on_game_screen_ready() -> void:
 	undo_button.pressed.connect(_on_undo)
 	redo_button.pressed.connect(_on_redo)
 	hint_button.pressed.connect(_on_hint)
+	_sync_rules_from_registry()
 	_refresh_controls()
 
 
@@ -64,37 +75,27 @@ func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
 	_generator.cancel()
 	_last_hint_message = ""
 	var n := grid_size if grid_size in MinesweeperPuzzle.SIZES else 6
-	if forced_seed < 0:
-		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), n))
-		if not cached.is_empty() and cached.get("result") is MinesweeperPuzzle:
-			_generation_seed = int(cached["seed"])
-			_on_generated(cached["result"] as MinesweeperPuzzle)
-			return
-		if PuzzlePrefetchCache.is_generating():
-			PuzzlePrefetchCache.cancel()
-
-	_generation_seed = forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
-	var puzzle_seed := _generation_seed
 	_generator.animate_label(self, status)
-	_generator.start(
-		func(cancelled: Callable) -> MinesweeperPuzzle:
+	_generator.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), n), forced_seed,
+		func(cancelled: Callable, puzzle_seed: int) -> MinesweeperPuzzle:
 			return MinesweeperGenerator.generate(n, puzzle_seed, cancelled),
-		_on_generated
+		_on_generated,
+		func(puzzle: Variant) -> bool: return puzzle is MinesweeperPuzzle and puzzle.size == n
 	)
 
 
-func _on_generated(puzzle: MinesweeperPuzzle) -> void:
+func _on_generated(puzzle: MinesweeperPuzzle, puzzle_seed: int) -> void:
 	if puzzle == null or (_practice_code and puzzle.fallback_seed >= 0):
 		%Layout.set_status("Could not build this puzzle. Return to the menu to try again.", "text_error")
 		return
-	if puzzle.fallback_seed >= 0:
-		_generation_seed = puzzle.fallback_seed
+	_generation_seed = puzzle.fallback_seed if puzzle.fallback_seed >= 0 else puzzle_seed
 	logic = MinesweeperLogic.new(puzzle)
 	begin_session({}, _generation_seed)
 
 
 func resume_game(data: Dictionary) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
 	_last_hint_message = ""
 	logic = MinesweeperLogic.from_save(data)
 	if logic != null:
@@ -129,15 +130,17 @@ func _sync_rules_from_registry() -> void:
 	if logic != null:
 		logic.auto_flag_numbers = auto_flag
 		logic.no_flag_mode = no_flag
-	if no_flag:
+	board.sync_touch_controls()
+	reveal_button.text = "Mouse: Reveal" if board.tap_to_flag else "Reveal"
+	flag_button.text = "Mouse: Flag" if board.tap_to_flag else "Flag"
+	%Tools.visible = not no_flag and not (board.tap_to_flag and OS.has_feature("mobile"))
+	if not %Tools.visible:
 		reveal_button.set_pressed_no_signal(true)
 		flag_button.set_pressed_no_signal(false)
 
 
-func _on_rule_changed(game_id: String, key: String) -> void:
+func _on_rule_changed(game_id: String, _key: String) -> void:
 	if game_id != _get_game_id():
-		return
-	if key != "auto_flag_numbers" and key != "no_flag_mode":
 		return
 	_sync_rules_from_registry()
 	_refresh_controls()
@@ -179,7 +182,7 @@ func _on_tool_changed() -> void:
 	_refresh_controls()
 
 
-func _on_cell_tapped(index: int, flag_action: bool) -> void:
+func _on_cell_tapped(index: int, flag_action: bool, held := false) -> void:
 	if not _should_tick_timer():
 		return
 	_last_hint_message = ""
@@ -214,7 +217,7 @@ func _on_cell_tapped(index: int, flag_action: bool) -> void:
 			return
 		res = logic.reveal(index)
 		event_type = "reveal_applied"
-	elif flag_action or flag_button.button_pressed:
+	elif flag_action or (flag_button.button_pressed and not held):
 		res = logic.toggle_flag(index)
 		event_type = "flag_toggled"
 	else:
@@ -300,10 +303,7 @@ func _refresh_controls() -> void:
 	reveal_button.disabled = not active
 	flag_button.disabled = not active or no_flag
 	flag_button.visible = not no_flag
-	%Tools.visible = not no_flag
-	if no_flag:
-		reveal_button.set_pressed_no_signal(true)
-		flag_button.set_pressed_no_signal(false)
+	%TouchMapping.visible = board.tap_to_flag
 	if logic == null:
 		return
 	%Layout.set_progress(
@@ -325,9 +325,18 @@ func _refresh_controls() -> void:
 		%Layout.set_status("Too many flags around %d." % c, "text_error")
 	elif no_flag:
 		if logic.revealed_count == 0:
-			%Layout.set_status("Tap the ✦ square to open safely.")
+			%Layout.set_status("No-Flag mode: tap ✦ to open safely.")
 		else:
 			%Layout.set_status("No-Flag mode: tap safe squares to clear the field.")
+	elif board.tap_to_flag:
+		if logic.revealed_count == 0 and logic.cells[logic.puzzle.start_index] == MinesweeperLogic.FLAGGED:
+			%Layout.set_status("Unflag the starting square, then hold to open it.")
+		elif logic.revealed_count == 0:
+			%Layout.set_status("Hold the ✦ square to open safely.")
+		elif logic.auto_flag_numbers:
+			%Layout.set_status("Tap a number to chord or auto-flag.")
+		else:
+			%Layout.set_status("Tap a number once its mines are flagged.")
 	elif flag_button.button_pressed:
 		%Layout.set_status("Tap to place or remove a flag.")
 	elif logic.revealed_count == 0:

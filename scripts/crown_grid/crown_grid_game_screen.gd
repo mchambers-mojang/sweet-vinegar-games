@@ -3,24 +3,12 @@ class_name CrownGridGameScreen
 
 ## Crown Grid game screen — board, timer, controls, tier-based difficulty.
 
-const TIER_NAMES := {
-	CrownGridGenerator.TIER_EASY: "Easy",
-	CrownGridGenerator.TIER_MEDIUM: "Medium",
-	CrownGridGenerator.TIER_HARD: "Hard",
-	CrownGridGenerator.TIER_EXPERT: "Expert",
-}
-
-## Maps a tier constant to its leaderboard mode key (matches server BOARD_CONFIG).
-const TIER_KEYS := {
-	CrownGridGenerator.TIER_EASY: "easy",
-	CrownGridGenerator.TIER_MEDIUM: "medium",
-	CrownGridGenerator.TIER_HARD: "hard",
-	CrownGridGenerator.TIER_EXPERT: "expert",
-}
+const MENU: MenuConfig = preload("res://assets/menu/crown_grid_menu.tres")
 
 # Launch params
 var _tier: int = CrownGridGenerator.TIER_EASY
 var _tier_size: int = 6
+var _generator_version := CrownGridGenerator.GENERATOR_VERSION
 var _is_paused: bool = false
 
 # Logic
@@ -75,6 +63,7 @@ func _serialize_state() -> Dictionary:
 	var data := logic.serialize()
 	data["elapsed_time"] = elapsed_time
 	data["tier"] = _tier
+	data["generator_version"] = _generator_version
 	data["replay_id"] = replay_id
 	data["random_seed"] = random_seed
 	return data
@@ -121,6 +110,7 @@ func start_new_game(tier: int, rule_set := CrownGridLogic.RULE_CLASSIC, forced_s
 	_suppress_auto_resume = true  # prevent deferred auto-resume while generating
 	logic.rule_set = rule_set
 	_tier = tier
+	_generator_version = _practice_code.generator_version if _practice_code else CrownGridGenerator.GENERATOR_VERSION
 	var sizes := DoubleCrownGenerator.TIER_SIZES if rule_set == CrownGridLogic.RULE_DOUBLE else CrownGridGenerator.TIER_SIZES
 	if not sizes.has(tier) or rule_set not in [CrownGridLogic.RULE_CLASSIC, CrownGridLogic.RULE_DOUBLE]:
 		push_warning("Crown Grid: invalid rule set %d or tier %d" % [rule_set, tier])
@@ -135,7 +125,9 @@ func launch(params: LaunchParams) -> void:
 
 
 func resume_game(data: Dictionary) -> void:
+	_async_gen.cancel()
 	logic.rule_set = int(data.get("rule_set", CrownGridLogic.RULE_CLASSIC))
+	_generator_version = int(data.get("generator_version", 1))
 	_tier = int(data.get("tier", CrownGridGenerator.TIER_EASY))
 	_tier_size = int(data.get("size", 6))
 	begin_session(data)
@@ -160,6 +152,7 @@ func _get_resume_crash_params(_saved_data: Dictionary) -> Dictionary:
 func _get_initial_state() -> Dictionary:
 	return {
 		"tier": _tier,
+		"generator_version": _generator_version,
 		"rule_set": logic.rule_set,
 		"size": logic.size,
 		"regions": Array(logic.regions),
@@ -202,14 +195,6 @@ func _start_generation(forced_seed: int = -1) -> void:
 	var rule_set := logic.rule_set
 	var is_double := rule_set == CrownGridLogic.RULE_DOUBLE
 
-	if forced_seed < 0:
-		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), tier, rule_set))
-		if not cached.is_empty() and cached.get("result") is Dictionary:
-			_apply_generated_puzzle(cached["result"] as Dictionary, int(cached["seed"]))
-			return
-		if PuzzlePrefetchCache.is_generating():
-			PuzzlePrefetchCache.cancel()
-
 	if spinner:
 		spinner.visible = true
 	if settings_button:
@@ -218,14 +203,14 @@ func _start_generation(forced_seed: int = -1) -> void:
 		board.visible = false
 	_update_button_states()
 
-	var gen_seed := forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
-	_async_gen.start(
-		func(is_cancelled: Callable) -> Dictionary:
+	var legacy := _generator_version == 1
+	_async_gen.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), tier, rule_set), forced_seed,
+		func(is_cancelled: Callable, gen_seed: int) -> Dictionary:
 			if is_double:
-				return DoubleCrownGenerator.generate(tier, gen_seed, is_cancelled)
-			return CrownGridGenerator.generate(tier, gen_seed, is_cancelled),
-		func(result: Variant) -> void:
-			_on_generation_done(result if result is Dictionary else {}, gen_seed)
+				return DoubleCrownGenerator.generate(tier, gen_seed, is_cancelled, legacy)
+			return CrownGridGenerator.generate(tier, gen_seed, is_cancelled, legacy),
+		_on_generation_done,
+		func(puzzle: Variant) -> bool: return puzzle is Dictionary and puzzle.get("size") == _tier_size
 	)
 
 
@@ -275,7 +260,7 @@ func _load_from_save(data: Dictionary) -> void:
 func _apply_board_from_logic() -> void:
 	board.setup(logic.size, logic.regions, logic.rule_set, logic.auto_mark)
 	board.visible = true
-	%Title.text = _puzzle_name() + "  ·  " + TIER_NAMES.get(_tier, "")
+	%Title.text = _puzzle_name() + "  ·  " + DeductionPuzzle.mode_name(MENU.leaderboard_modes, _tier)
 	_refresh_board()
 	# _save_current_state() is not called here — begin_session() / callers handle it.
 
@@ -505,7 +490,7 @@ func _on_back() -> void:
 
 func _get_leaderboard_mode() -> String:
 	var prefix := "double_" if logic.rule_set == CrownGridLogic.RULE_DOUBLE else ""
-	return prefix + TIER_KEYS[_tier]
+	return prefix + MENU.leaderboard_modes[_tier]
 
 
 func _handle_win() -> void:
@@ -561,7 +546,7 @@ func _warm_next_puzzle() -> void:
 
 
 func _show_win_dialog() -> void:
-	var tier_name: String = TIER_NAMES.get(_tier, "")
+	var tier_name := DeductionPuzzle.mode_name(MENU.leaderboard_modes, _tier)
 	var body_text := "You solved the %s puzzle\nin %s!" % [tier_name, TimeFormat.format_time(elapsed_time, true)]
 	if logic.hints_used > 0:
 		body_text += "\nHints used: %d" % logic.hints_used

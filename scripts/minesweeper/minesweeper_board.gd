@@ -2,9 +2,12 @@ class_name MinesweeperBoard
 extends GlassBoard
 
 signal cell_tapped(index: int, flag_action: bool)
+signal reveal_held(index: int)
 
 const SLATE_SHADER := preload("res://scripts/minesweeper/minesweeper_slate.gdshader")
 const MAX_CELLS := 144
+const HOLD_MS := 450
+const TOUCH_SLOP := 10.0
 
 const DARK_NUMBERS := {
 	1: Color("78d8ff"),
@@ -31,6 +34,7 @@ const LIGHT_NUMBERS := {
 const WIN_ACCENT := Color("ffb852")
 
 var logic: MinesweeperLogic
+var tap_to_flag := false
 var _bold := MenuStyle.bold()
 var _highlight := -1
 var _hint_target := -1
@@ -45,16 +49,21 @@ var _prev_cells := PackedByteArray()
 var _revealed_mask := PackedInt32Array()
 var _lens := PrecisionLens.new()
 var _lens_button := MOUSE_BUTTON_NONE
+var _touch_id := -1
+var _touch_origin := Vector2.ZERO
+var _touch_start_ms := 0
+var _pressed_cell := -1
 
 
 func _init() -> void:
 	super(SLATE_SHADER)
 	_revealed_mask.resize(MAX_CELLS)
-	set_process(false)
 
 
 func _ready() -> void:
 	super._ready()
+	set_process(false)
+	set_process_input(false)
 	_connect_settings()
 	_sync_settings()
 
@@ -64,7 +73,7 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
-	_dismiss_lens()
+	_reset_input()
 	_kill_tweens()
 	if is_instance_valid(PlatformSettings) and PlatformSettings.settings_changed.is_connected(_sync_settings):
 		PlatformSettings.settings_changed.disconnect(_sync_settings)
@@ -73,6 +82,12 @@ func _exit_tree() -> void:
 func _connect_settings() -> void:
 	if is_instance_valid(PlatformSettings) and not PlatformSettings.settings_changed.is_connected(_sync_settings):
 		PlatformSettings.settings_changed.connect(_sync_settings)
+
+
+func sync_touch_controls() -> void:
+	_reset_input()
+	tap_to_flag = bool(GameRulesRegistry.get_rule("minesweeper", "tap_to_flag", false)) \
+			and not bool(GameRulesRegistry.get_rule("minesweeper", "no_flag_mode", false))
 
 
 func _apply_glass_theme() -> void:
@@ -159,7 +174,7 @@ func _kill_tweens() -> void:
 
 
 func setup(model: MinesweeperLogic) -> void:
-	_dismiss_lens()
+	_reset_input()
 	_kill_tweens()
 	logic = model
 	_hint_target = -1
@@ -195,7 +210,9 @@ func clear_hint_highlight() -> void:
 
 func refresh(index := -1, animate := true) -> void:
 	if logic == null or logic.is_game_over():
-		_dismiss_lens()
+		_reset_input()
+	else:
+		_cancel_press()
 	_kill_tweens()
 	_highlight = index
 	_pulse = 0.0
@@ -253,10 +270,106 @@ func cell_rect(index: int) -> Rect2:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_OUT \
-			or what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_RESIZED \
+	if _lost_input_focus(what) or what == NOTIFICATION_RESIZED \
+			or what == NOTIFICATION_PAUSED \
 			or (what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
+		_reset_input()
+
+
+func _reset_input() -> void:
+	_touch_id = -1
+	_cancel_press()
+	_dismiss_lens()
+
+
+func _cancel_press() -> void:
+	if _pressed_cell < 0:
+		return
+	_pressed_cell = -1
+	set_process(false)
+	set_process_input(false)
+	queue_redraw()
+
+
+func _input(event: InputEvent) -> void:
+	# A second contact may land on a control outside the board. Cancel without
+	# handing it the first finger's pending move or swallowing the control's input.
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if event is InputEventScreenTouch and event.pressed and event.index != _touch_id:
+		_cancel_press()
 		_dismiss_lens()
+	elif event is InputEventMouseButton and event.pressed:
+		_reset_input()
+
+
+func _process(_delta: float) -> void:
+	if SceneTransition.is_transitioning or mouse_filter == MOUSE_FILTER_IGNORE:
+		_reset_input()
+	elif Time.get_ticks_msec() - _touch_start_ms >= HOLD_MS:
+		_resolve_press(true)
+	elif logic.cells[_pressed_cell] == MinesweeperLogic.HIDDEN:
+		queue_redraw()
+
+
+func _resolve_press(held: bool) -> void:
+	var index := _pressed_cell
+	# Keep ownership for lens inspection, but consume the move before emitting.
+	_cancel_press()
+	if held:
+		if logic.cells[index] == MinesweeperLogic.HIDDEN:
+			reveal_held.emit(index)
+	else:
+		cell_tapped.emit(index, logic.cells[index] != MinesweeperLogic.REVEALED)
+
+
+func _gesture_input(event: InputEvent) -> void:
+	var pos: Vector2 = event.position
+	if event is InputEventScreenTouch and event.pressed and not event.canceled:
+		if _touch_id >= 0 or not grid_rect().has_point(pos):
+			return
+		_touch_id = event.index
+		_touch_origin = pos
+		_touch_start_ms = Time.get_ticks_msec()
+		_pressed_cell = _cell_at(pos)
+		set_process(true)
+		set_process_input(true)
+		queue_redraw()
+		_show_lens(_pressed_cell, MOUSE_BUTTON_NONE)
+		accept_event()
+		return
+	if event.index != _touch_id:
+		return
+	accept_event()
+	# Check release too: not every device sends a final drag before lifting.
+	if _pressed_cell >= 0 and (not cell_rect(_pressed_cell).has_point(pos) \
+			or pos.distance_to(_touch_origin) > TOUCH_SLOP):
+		_cancel_press()
+	if event is InputEventScreenDrag:
+		if _lens.is_active():
+			_show_lens(_cell_at(pos), MOUSE_BUTTON_NONE)
+		return
+	if _pressed_cell >= 0 and not event.canceled and not SceneTransition.is_transitioning:
+		# A release can arrive between the threshold and the next frame.
+		_resolve_press(Time.get_ticks_msec() - _touch_start_ms >= HOLD_MS)
+	_reset_input()
+
+
+func _cell_at(pos: Vector2) -> int:
+	var grid := grid_rect()
+	var n := logic.puzzle.size
+	var local := (pos - grid.position) * n / grid.size.x
+	var x := clampi(int(local.x), 0, n - 1)
+	var y := clampi(int(local.y), 0, n - 1)
+	return y * n + x
+
+
+func _show_lens(index: int, button: MouseButton) -> void:
+	if logic.puzzle.size == 12 and PlatformSettings.precision_lens_enabled and not logic.is_game_over():
+		_lens_button = button
+		_lens.show_cell(self, cell_rect(index))
+		if _lens.is_active():
+			DragEffect.suppress()
 
 
 func _dismiss_lens() -> void:
@@ -272,6 +385,9 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	var button := MOUSE_BUTTON_NONE
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		if tap_to_flag:
+			_gesture_input(event)
+			return
 		if event.index != 0:
 			return
 	elif event is InputEventMouseButton:
@@ -292,22 +408,12 @@ func _gui_input(event: InputEvent) -> void:
 		if button == _lens_button:
 			_dismiss_lens()
 		return
-	var grid := grid_rect()
-	if not motion and not grid.has_point(event.position):
+	if not motion and not grid_rect().has_point(event.position):
 		return
-	var n := logic.puzzle.size
-	var local: Vector2 = (event.position - grid.position) * n / grid.size.x
-	var x := clampi(int(local.x), 0, n - 1)
-	var y := clampi(int(local.y), 0, n - 1)
-	var index := y * n + x
-	# Keep reveal, chord and flag on press. Sliding only inspects the visible board.
+	var index := _cell_at(event.position)
 	if not motion:
 		cell_tapped.emit(index, button == MOUSE_BUTTON_RIGHT)
-	if n == 12 and PlatformSettings.precision_lens_enabled and not logic.is_game_over():
-		_lens_button = button
-		_lens.show_cell(self, cell_rect(index))
-		if not motion and _lens.is_active():
-			DragEffect.suppress()
+	_show_lens(index, button)
 	accept_event()
 
 
@@ -505,6 +611,19 @@ func _draw() -> void:
 		if i == _highlight and _pulse > 0.0:
 			var pcol := Color.WHITE if dark else Color("0e1e36")
 			draw_rect(inner.grow(-2.0), Color(pcol, _pulse * 0.82), false, maxf(2.0, side * 0.058))
+
+	if _pressed_cell >= 0:
+		var state := logic.cells[_pressed_cell]
+		var ink: Color = pal["hint_rev"] if state == MinesweeperLogic.REVEALED else pal["hint_hid"]
+		_draw_tile_ring(cell_rect(_pressed_cell).grow(-pad), side, ink, pal["hidden_edge"])
+		if state == MinesweeperLogic.HIDDEN:
+			# Keep progress visible outside the finger and magnified cell.
+			var width := minf(grid.size.x * 0.5, 180.0)
+			var start := Vector2(grid.get_center().x - width * 0.5, grid.end.y + 14.0)
+			var progress := clampf(float(Time.get_ticks_msec() - _touch_start_ms) / HOLD_MS, 0.0, 1.0)
+			var fill := MenuStyle.ink()
+			draw_line(start, start + Vector2.RIGHT * width, Color(fill, 0.25), 5.0)
+			draw_line(start, start + Vector2.RIGHT * width * progress, fill, 5.0)
 
 
 func _draw_raised_tile(inner: Rect2, side: float, pal: Dictionary) -> void:

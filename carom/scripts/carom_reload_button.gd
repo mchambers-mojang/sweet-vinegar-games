@@ -14,6 +14,8 @@ const RING_RADIUS: float = 42.0
 const RING_THICKNESS: float = 7.0
 ## Fraction of the per-segment arc used as a gap between segments.
 const GAP_FRACTION: float = 0.15
+const NO_POINTER := -2
+const MOUSE_POINTER := -1
 
 var current_ammo: int = 8
 var max_ammo: int = 8
@@ -23,7 +25,7 @@ var reload_rate: float = 0.5
 ## Per-segment brightness (0.0 = spent, 1.0 = fully loaded).
 var _segment_brightness: Array[float] = []
 var _segment_tweens: Array[Tween] = []
-var _is_pressed: bool = false
+var _pressed_pointer := NO_POINTER
 var _pulse_time: float = 0.0
 
 
@@ -113,7 +115,8 @@ func _draw() -> void:
 		draw_circle(center, BUTTON_RADIUS + 8.0 + pulse * 6.0, Color(1.0, 0.3, 0.2, 0.18 * pulse))
 
 	# Press highlight.
-	if _is_pressed:
+	var pressed := _pressed_pointer != NO_POINTER
+	if pressed:
 		draw_circle(center, BUTTON_RADIUS + 5.0, Color(0.3, 0.8, 1.0, 0.28))
 
 	# Button background.
@@ -127,7 +130,7 @@ func _draw() -> void:
 	draw_circle(center, BUTTON_RADIUS, bg_color)
 
 	# Button border ring.
-	var border_bright := 0.55 + (0.45 if _is_pressed else 0.0)
+	var border_bright := 0.55 + (0.45 if pressed else 0.0)
 	draw_arc(center, BUTTON_RADIUS, 0.0, TAU, 64,
 		Color(0.2, 0.55 * border_bright, 1.0 * border_bright, 0.7), 1.5, true)
 
@@ -168,29 +171,31 @@ func _draw_ammo_ring(center: Vector2) -> void:
 		draw_arc(center, RING_RADIUS, sa, ea, pts, color, RING_THICKNESS, true)
 
 
-func _gui_input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch:
-		var touch := event as InputEventScreenTouch
-		if touch.pressed:
-			_is_pressed = true
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_PAUSED, NOTIFICATION_APPLICATION_PAUSED, \
+				NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+			_pressed_pointer = NO_POINTER
 			queue_redraw()
-			get_viewport().set_input_as_handled()
-		else:
-			if _is_pressed:
-				_is_pressed = false
-				queue_redraw()
-				reload_requested.emit()
-			get_viewport().set_input_as_handled()
-	elif event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT:
-			if mb.pressed:
-				_is_pressed = true
-				queue_redraw()
-				get_viewport().set_input_as_handled()
-			else:
-				if _is_pressed:
-					_is_pressed = false
-					queue_redraw()
-					reload_requested.emit()
-				get_viewport().set_input_as_handled()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	var pointer: int
+	if event is InputEventScreenTouch:
+		pointer = event.index
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		pointer = MOUSE_POINTER
+	else:
+		return
+	accept_event()
+	if event.pressed and not event.canceled:
+		if _pressed_pointer == NO_POINTER:
+			_pressed_pointer = pointer
+			queue_redraw()
+	elif _pressed_pointer == pointer:
+		_pressed_pointer = NO_POINTER
+		queue_redraw()
+		if not event.canceled and Rect2(Vector2.ZERO, size).has_point(event.position):
+			reload_requested.emit()

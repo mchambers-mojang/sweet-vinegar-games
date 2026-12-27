@@ -288,6 +288,7 @@ func _spawn_multiplayer_entities() -> void:
 	# In multiplayer, turret logic is driven by tick (not _process)
 	_local_turret.multiplayer_driven = true
 	_remote_turret.multiplayer_driven = true
+	_local_turret.set_active(false)
 	# Remote turret has no local input — entirely driven by apply_tick
 	_remote_turret.input = null
 
@@ -412,6 +413,7 @@ func _on_match_disconnected() -> void:
 
 func _enter_disconnect_state(message: String) -> void:
 	phase = Phase.DISCONNECTED
+	_local_turret.set_active(false)
 	_disconnect_timer = BOT_DISCONNECT_TIMEOUT if is_bot_controlled() else DISCONNECT_TIMEOUT
 	hud.show_disconnect_overlay(message)
 	hud.update_disconnect_countdown(ceili(_disconnect_timer))
@@ -590,6 +592,7 @@ func _on_pause() -> void:
 	if _is_paused or phase != Phase.PLAYING:
 		return
 	_is_paused = true
+	_local_turret.cancel_human_input()
 	set_process(false)
 	hud.show_pause_overlay()
 	hud.set_pause_button_visible(false)
@@ -688,6 +691,7 @@ func _start_rematch() -> void:
 
 	# Reset turrets
 	_local_turret.reset_for_round()
+	_local_turret.set_active(false)
 	_remote_turret.reset_for_round()
 	_bridge.register_turret(_local_turret)
 	_bridge.register_turret(_remote_turret)
