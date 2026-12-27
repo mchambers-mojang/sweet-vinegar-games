@@ -176,12 +176,15 @@ func read_section(section: String, defaults: Dictionary = {}) -> Dictionary:
 
 
 ## Write every key/value pair in `values` into `section`, preserving other sections and keys.
-func write_section(section: String, values: Dictionary) -> void:
+func write_section(section: String, values: Dictionary) -> Error:
 	var config := ConfigFile.new()
-	config.load(save_path)
+	var error := config.load(save_path)
+	if error != OK and error != ERR_FILE_NOT_FOUND:
+		push_error("Cannot update settings: %s" % error_string(error))
+		return error
 	for key in values.keys():
 		config.set_value(section, str(key), values[key])
-	_save_config(config)
+	return _save_config(config)
 
 
 ## Read a single value from `section`/`key`, returning `default` if absent.
@@ -194,13 +197,7 @@ func get_section_value(section: String, key: String, default: Variant = null) ->
 
 ## Write a single value into `section`/`key`, preserving all other sections and keys.
 func set_section_value(section: String, key: String, value: Variant) -> Error:
-	var config := ConfigFile.new()
-	var error := config.load(save_path)
-	if error != OK and error != ERR_FILE_NOT_FOUND:
-		push_error("Cannot update settings: %s" % error_string(error))
-		return error
-	config.set_value(section, key, value)
-	return _save_config(config)
+	return write_section(section, {key: value})
 
 
 func _save_config(config: ConfigFile) -> Error:

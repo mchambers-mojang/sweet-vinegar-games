@@ -42,8 +42,13 @@ static func reveal_for_visit(entry: GameEntry) -> void:
 	_revealed_games[entry.id] = true
 
 
-static func is_visible_in_hub(entry: GameEntry) -> bool:
+## Collection history follows unlocks, not the player's gallery preferences.
+static func is_unlocked(entry: GameEntry) -> bool:
 	return entry.unlock_rule.is_empty() or _revealed_games.has(entry.id)
+
+
+static func is_visible_in_hub(entry: GameEntry, hidden: Array[String] = hidden_hub_games()) -> bool:
+	return is_unlocked(entry) and entry.id not in hidden
 
 
 static func default_hub_order() -> Array[String]:
@@ -52,6 +57,16 @@ static func default_hub_order() -> Array[String]:
 		if entry.unlock_rule.is_empty():
 			ids.append(entry.id)
 	return ids
+
+
+static func hidden_hub_games() -> Array[String]:
+	var saved: Variant = PlatformSettings.get_section_value("hub", "hidden_games", [])
+	var hidden: Array[String] = []
+	if saved is Array or saved is PackedStringArray:
+		for id in default_hub_order():
+			if id in saved:
+				hidden.append(id)
+	return hidden
 
 
 ## Unseen games lead in registry order. Remember them even if the player
@@ -71,8 +86,8 @@ static func hub_order() -> Array[String]:
 	return unseen
 
 
-static func save_hub_order(ids: Array[String]) -> Error:
-	return PlatformSettings.set_section_value("hub", "game_order", ids)
+static func save_hub_order(ids: Array[String], hidden: Array[String] = hidden_hub_games()) -> Error:
+	return PlatformSettings.write_section("hub", {"game_order": ids, "hidden_games": hidden})
 
 
 ## Return the GameEntry matching game_id, or null if not registered.

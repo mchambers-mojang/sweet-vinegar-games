@@ -49,7 +49,7 @@ static func parse(text: String) -> PuzzleCode:
 	if str(value) != number:
 		return null
 	for game in GameRegistry.ENTRIES:
-		if not supports(game) or _prefix(game) != parts[0].strip_edges():
+		if _prefix(game) != parts[0].strip_edges() or not supports(game):
 			continue
 		var token := parts[1].strip_edges()
 		var digits := 0

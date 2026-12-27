@@ -5,6 +5,7 @@ extends Control
 ## this script never needs editing.
 
 const GameCard := preload("res://scripts/menu/game_card.gd")
+const GameOrderDialog := preload("res://scripts/menu/game_order_dialog.gd")
 const HubResumeDrawerScript := preload("res://scripts/menu/resume_drawer.gd")
 const THREE_COLUMN_WIDTH := 520
 const FOUR_COLUMN_WIDTH := 840
@@ -52,10 +53,9 @@ func _ready() -> void:
 		return
 
 	_build_game_buttons()
-	_apply_game_order()
+	_refresh_hub()
 	# Settings is pushed over the Hub. On return the same cards re-enter the tree.
-	tree_entered.connect(_apply_game_order)
-	_build_resume()
+	tree_entered.connect(_refresh_hub)
 	%Content.resized.connect(_layout_gallery)
 	game_scroll.resized.connect(_size_cards)
 	%Footer.setup(Scenes.GAME_PICKER, game_scroll)
@@ -66,6 +66,11 @@ func _ready() -> void:
 
 	surprise_button.pressed.connect(_on_surprise_pressed)
 	%PuzzleCodeButton.pressed.connect(_open_puzzle_code)
+	%ChooseGamesButton.pressed.connect(func() -> void:
+		var dialog := GameOrderDialog.new()
+		dialog.saved.connect(_refresh_hub)
+		dialog.open(self)
+	)
 	title_label.resized.connect(_fit_wordmark)
 	settings_button.pressed.connect(func() -> void:
 		var SettingsScreen := load("res://scripts/settings_screen.gd")
@@ -102,8 +107,10 @@ func _build_game_buttons() -> void:
 	for entry: GameEntry in GameRegistry.ENTRIES:
 		var btn := GameCard.new(entry)
 		btn.add_theme_font_override("font", title_label.get_theme_font("font"))
-		btn.visible = GameRegistry.is_visible_in_hub(entry)
+		btn.visible = false
 		btn.pressed.connect(func() -> void:
+			if not btn.visible:
+				return
 			if ResourceLoader.exists(entry.menu_scene_path):
 				SceneTransition.navigate(entry.menu_scene_path)
 			else:
@@ -116,21 +123,30 @@ func _build_game_buttons() -> void:
 			_touch_taps[entry.id] = []
 
 
-func _apply_game_order() -> void:
+func _refresh_hub() -> void:
 	var order := GameRegistry.hub_order()
+	var hidden := GameRegistry.hidden_hub_games()
+	var visibility_changed := false
+	var has_codes := false
 	for index in order.size():
 		var card := _game_buttons[order[index]] as GameCard
+		var shown := GameRegistry.is_visible_in_hub(card.entry, hidden)
+		if card.visible != shown:
+			card.visible = shown
+			visibility_changed = true
+		if shown and not has_codes:
+			has_codes = PuzzleCode.supports(card.entry)
 		if card.get_index() != index:
 			game_buttons_container.move_child(card, index)
 			game_scroll.scroll_vertical = 0
+	%PuzzleCodeButton.visible = has_codes
+	if visibility_changed:
+		game_scroll.scroll_vertical = 0
+		_resumables = _collect_resumable_saves()
+		_sync_resume()
 
 
-func _build_resume() -> void:
-	_resumables = _collect_resumable_saves()
-	_sync_in_progress_badges()
-	if _resumables.is_empty():
-		return
-
+func _build_resume_section() -> void:
 	_resume_section = VBoxContainer.new()
 	_resume_section.name = "ResumeSection"
 	_resume_section.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -138,11 +154,6 @@ func _build_resume() -> void:
 	_resume_section.add_theme_constant_override("separation", 8)
 	%Cards.add_child(_resume_section)
 	%Cards.move_child(_resume_section, 0)
-
-	_mount_hero_resume(_resumables[0])
-	if _resumables.size() > 1:
-		_ensure_resume_drawer()
-		resume_drawer.set_entries(_resumables.slice(1))
 
 
 func _collect_resumable_saves() -> Array[Dictionary]:
@@ -154,8 +165,11 @@ func _collect_resumable_saves() -> Array[Dictionary]:
 	for game_id: String in recent:
 		if seen.has(game_id):
 			continue
-		var entry := GameRegistry.get_entry(game_id)
-		if not entry or not entry.unlock_rule.is_empty() or not entry.menu_config or not entry.menu_config.has_save_support:
+		var card := _game_buttons.get(game_id) as GameCard
+		if not card or not card.visible:
+			continue
+		var entry := card.entry
+		if not entry.menu_config or not entry.menu_config.has_save_support:
 			continue
 		var adapter := GameRegistry.create_save_adapter(entry.id)
 		if not adapter:
@@ -183,7 +197,7 @@ func _mount_hero_resume(item: Dictionary) -> void:
 	var data := item["data"] as Dictionary
 	resume_button = GameCard.new(entry, data)
 	resume_button.add_theme_font_override("font", title_label.get_theme_font("font"))
-	resume_button.pressed.connect(entry.menu_config.resume_game.bind(data))
+	resume_button.pressed.connect(_resume_game.bind(entry, data))
 	_resume_section.add_child(resume_button)
 	_resume_section.move_child(resume_button, 0)
 
@@ -192,14 +206,14 @@ func _ensure_resume_drawer() -> void:
 	if resume_drawer:
 		return
 	resume_drawer = HubResumeDrawerScript.new()
-	resume_drawer.resume_requested.connect(_on_drawer_resume_requested)
+	resume_drawer.resume_requested.connect(_resume_game)
 	resume_drawer.quit_requested.connect(_on_drawer_quit_requested)
 	resume_drawer.layout_changed.connect(_on_resume_layout_changed)
 	_resume_section.add_child(resume_drawer)
 
 
-func _on_drawer_resume_requested(entry: GameEntry, data: Dictionary) -> void:
-	if entry and entry.menu_config:
+func _resume_game(entry: GameEntry, data: Dictionary) -> void:
+	if entry and entry.menu_config and _game_buttons[entry.id].visible:
 		entry.menu_config.resume_game(data)
 
 
@@ -229,21 +243,24 @@ func _dismiss_resumable(game_id: String) -> void:
 	for i in range(_resumables.size() - 1, -1, -1):
 		if (_resumables[i]["entry"] as GameEntry).id == game_id:
 			_resumables.remove_at(i)
+	_sync_resume()
+
+
+func _sync_resume() -> void:
 	_sync_in_progress_badges()
 
 	if _resumables.is_empty():
-		if resume_button:
-			resume_button.queue_free()
-			resume_button = null
-		if resume_drawer:
-			resume_drawer.queue_free()
-			resume_drawer = null
 		if _resume_section:
+			_resume_section.hide()
 			_resume_section.queue_free()
 			_resume_section = null
+			resume_button = null
+			resume_drawer = null
 		_on_resume_layout_changed()
 		return
 
+	if not _resume_section:
+		_build_resume_section()
 	var primary := _resumables[0]
 	if not resume_button or resume_button.entry.id != (primary["entry"] as GameEntry).id:
 		if resume_button:
@@ -301,6 +318,9 @@ func _size_cards() -> void:
 	for button: Button in game_buttons_container.get_children():
 		if button.visible:
 			visible_count += 1
+	%EmptyGallery.visible = visible_count == 0
+	game_buttons_container.visible = visible_count > 0
+	surprise_button.visible = visible_count > 0
 	var rows := maxi(1, ceili(float(visible_count) / columns))
 	# Fit complete rows when possible. Otherwise reveal part of the next row.
 	var min_height := maxf(114, floorf(width * 0.8))
@@ -339,6 +359,9 @@ func _apply_theme() -> void:
 	MenuStyle.circle(surprise_button)
 	MenuStyle.circle(%PuzzleCodeButton)
 	MenuStyle.circle(settings_button)
+	%EmptyTitle.add_theme_color_override("font_color", MenuStyle.ink())
+	MenuStyle.primary(%ChooseGamesButton, MenuStyle.accent())
+	MenuStyle.pad_button(%ChooseGamesButton, 20)
 	if resume_button:
 		resume_button.queue_redraw()
 	if resume_drawer:

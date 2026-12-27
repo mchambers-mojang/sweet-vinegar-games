@@ -16,7 +16,9 @@ static func open(host: Control, origin: String, current: PuzzleCode = null, exam
 	dialog._origin = origin
 	dialog.setup(host, "", "Enter puzzle code", "Play this puzzle")
 	_limit_button_glow(dialog)
-	dialog._build(current, example.text() if example else "PIPES-4C-1403")
+	if not current and not example:
+		example = PuzzleCode.parse("PIPES-4C-1403")
+	dialog._build(current, example.text() if example else "")
 	dialog.present()
 	if not current:
 		dialog._field.grab_focus()
@@ -59,7 +61,7 @@ func _build(current: PuzzleCode, example: String) -> void:
 	if current:
 		_suggestion.add_child(MenuStyle.section("Current game · " + current.entry.title))
 		_suggestion.add_child(_copy_button(current))
-	else:
+	elif not example.is_empty():
 		var sample := Button.new()
 		sample.text = "Try " + example
 		sample.custom_minimum_size.y = 44
@@ -93,9 +95,9 @@ func _update_preview(input: String) -> void:
 	var code := PuzzleCode.parse(input)
 	get_ok_button().disabled = code == null
 	var empty := input.strip_edges().is_empty()
-	_suggestion.visible = empty
+	_suggestion.visible = empty and _suggestion.get_child_count() > 0
 	_feedback.visible = not empty and not code
-	_feedback.text = "Enter a full puzzle code, such as PIPES-4C-1403."
+	_feedback.text = "Enter a valid code for a game shown on the Hub."
 	_preview.visible = code != null
 	for child in _preview.get_children():
 		_preview.remove_child(child)

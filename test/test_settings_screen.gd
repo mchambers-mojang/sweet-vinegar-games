@@ -402,6 +402,7 @@ func test_game_order_keeps_edits_for_retry_when_saving_fails() -> void:
 	var dialog := _open_order(screen)
 	await wait_process_frames(4)
 	_order_button(dialog, "Blockudoku").pressed.emit()
+	_order_button(dialog, "Show Sudoku on Hub").button_pressed = false
 	await wait_process_frames(2)
 	dialog._scroll.scroll_vertical = 200
 	# The existing settings file cannot also be a directory.
@@ -415,10 +416,56 @@ func test_game_order_keeps_edits_for_retry_when_saving_fails() -> void:
 	assert_string_contains(dialog._message.text, "Could not save your game order")
 	assert_true(dialog._scroll.get_global_rect().encloses(dialog._message.get_global_rect()))
 	assert_eq(_read_persisted_value("hub", "game_order"), GameRegistry.default_hub_order())
+	assert_eq(GameRegistry.hidden_hub_games(), [])
 	dialog.confirmed.emit()
 	await wait_process_frames(2)
 	assert_false(is_instance_valid(dialog))
 	assert_eq(_read_persisted_value("hub", "game_order").front(), "blockudoku")
+	assert_eq(GameRegistry.hidden_hub_games(), ["sudoku"])
+
+
+func test_game_order_keeps_hidden_games_in_place_and_stages_visibility_until_save() -> void:
+	var screen := _open_phone(Scenes.GAME_PICKER)
+	var viewport := screen.get_viewport() as SubViewport
+	viewport.size = Vector2i(320, 568)
+	viewport.gui_embed_subwindows = true
+	var dialog := _open_order(screen)
+	await wait_process_frames(4)
+	var toggle := _order_button(dialog, "Show Minesweeper on Hub") as CheckButton
+	assert_true(toggle.button_pressed)
+	assert_gte(toggle.size.x, 44.0)
+	assert_gte(toggle.size.y, 44.0)
+	assert_true(dialog._scroll.get_global_rect().encloses(toggle.get_global_rect()))
+	assert_null(_order_button(dialog, "Show Carom on Hub"))
+	var point := Vector2(dialog.position) + toggle.get_global_rect().get_center()
+	viewport.push_input(GutInputFactory.mouse_motion(point), true)
+	viewport.push_input(GutInputFactory.mouse_left_button_down(point), true)
+	viewport.push_input(GutInputFactory.mouse_left_button_up(point), true)
+	assert_false(toggle.button_pressed)
+	_order_button(dialog, "Move Minesweeper down").pressed.emit()
+	assert_true(GameRegistry.hidden_hub_games().is_empty())
+	dialog.confirmed.emit()
+	await wait_process_frames(2)
+	var order := GameRegistry.hub_order()
+	assert_eq(order[1], "minesweeper")
+	assert_eq(GameRegistry.hidden_hub_games(), ["minesweeper"])
+
+	dialog = _open_order(screen)
+	toggle = _order_button(dialog, "Show Minesweeper on Hub")
+	assert_false(toggle.button_pressed)
+	assert_eq(toggle.get_parent().get_index(), 1)
+	_order_button(dialog, "Reset").pressed.emit()
+	assert_true(toggle.button_pressed)
+	_order_button(dialog, "Cancel").pressed.emit()
+	await wait_process_frames(2)
+	assert_eq(GameRegistry.hidden_hub_games(), ["minesweeper"])
+	assert_eq(GameRegistry.hub_order(), order)
+
+	dialog = _open_order(screen)
+	_order_button(dialog, "Show Minesweeper on Hub").button_pressed = true
+	dialog.confirmed.emit()
+	assert_true(GameRegistry.hidden_hub_games().is_empty())
+	assert_eq(GameRegistry.hub_order(), order)
 
 
 func test_shortcut_opens_the_game_section_after_layout() -> void:
