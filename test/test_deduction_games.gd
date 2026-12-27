@@ -197,6 +197,107 @@ func test_resume_without_recording_keeps_prior_undo_and_rejects_invalid_history(
 	assert_null(adapter.decode(save), "Already solved")
 
 
+func test_slitherlink_touch_stroke_is_one_checkpoint_save_and_replay_move() -> void:
+	var entry := GameRegistry.get_entry("slitherlink")
+	var screen := _screen(entry)
+	screen.start_new_game(0, 42)
+	await _wait_initialized(screen)
+	var board := screen.board as SlitherlinkBoard
+	var viewport := screen.get_viewport()
+	var transform := board.get_global_transform_with_canvas()
+	var grid := board.grid_rect()
+	var step := grid.size.x / (board.logic.size + 1)
+	var checkpoint := screen.get_node("%SecondTool") as Button
+	checkpoint.pressed.emit()
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.position = transform * board._dot_position(0, grid, step)
+	viewport.push_input(touch, true)
+	var drag := InputEventScreenDrag.new()
+	for dot in [3, 1, 6]:
+		drag.position = transform * board._dot_position(dot, grid, step)
+		viewport.push_input(drag, true)
+	assert_eq(board.logic.values, board.logic.initial)
+	assert_eq(board.logic.history.undo_size(), 0)
+	touch.pressed = false
+	touch.position = transform * board._dot_position(7, grid, step)
+	touch.index = 1
+	viewport.push_input(touch, true)
+	assert_eq(board.logic.history.undo_size(), 0)
+	touch.index = 0
+	viewport.push_input(touch, true)
+	var after := board.logic.values.duplicate()
+	assert_eq(after.count(SlitherlinkLogic.LINE), 3)
+	assert_eq(after[board.logic.edge_between(0, 1)], SlitherlinkLogic.LINE)
+	assert_eq(after[board.logic.edge_between(1, 6)], SlitherlinkLogic.LINE)
+	assert_eq(after[board.logic.edge_between(6, 7)], SlitherlinkLogic.LINE)
+	assert_eq(board.logic.history.undo_size(), 1)
+	checkpoint.pressed.emit()
+	assert_eq(board.logic.values, board.logic.initial)
+	var resumed := _screen(entry)
+	resumed._try_auto_resume()
+	assert_eq(resumed.logic.history.checkpoint_depth(), 0)
+	resumed.get_node("%RedoButton").pressed.emit()
+	assert_eq(resumed.logic.values, after)
+	var replay := _replays.finish_session("abandoned", 0, resumed.elapsed_time)
+	assert_eq(replay.frames.size(), 3)
+	var player := SlitherlinkReplayAdapter.new()
+	var initial := player.get_initial_state(replay)
+	var visual := player.setup_playback(initial) as SlitherlinkBoard
+	add_child_autofree(visual)
+	player.reset_to_state(initial, visual)
+	for i in replay.frames.size():
+		var frame: Dictionary = JSON.parse_string(JSON.stringify(replay.frames[i]))
+		assert_has(player.get_visual_event_types(), frame.input_event.type)
+		assert_true(player.should_include_frame(frame))
+		player.apply_frame(frame, visual, true)
+		assert_eq(visual.logic.values, visual.logic.initial if i == 1 else after)
+
+
+func test_skyscrapers_hold_and_shift_arrow_show_a_temporary_read_only_view() -> void:
+	var screen := _screen(GameRegistry.get_entry("skyscrapers"))
+	screen.start_new_game(1, 42)
+	await _wait_initialized(screen)
+	var board := screen.board as SkyscrapersBoard
+	var city := screen.logic as SkyscrapersLogic
+	var clue := city.clues.find(city.clues.max())
+	var line := city.lines[clue]
+	board.move_requested.emit(line[0], 2)
+	board.move_requested.emit(line[1], 1)
+	board.note_requested.emit(line[2], 4)
+	board.refresh(line[0], "Keep this hint")
+	var before := city.serialize()
+	var rect := board._city_rect()
+	var point := board._clue_center(clue, rect, rect.size.x / city.n)
+	var viewport := screen.get_viewport()
+	var transform := board.get_global_transform_with_canvas()
+	viewport.push_input(GutInputFactory.mouse_left_button_down(transform * point), true)
+	assert_string_contains(screen.status.text, "+ Visible: 2")
+	assert_string_contains(screen.status.text, "- Blocked: 1")
+	viewport.push_input(GutInputFactory.mouse_left_button_up(transform * rect.get_center()), true)
+	assert_eq(screen.status.text, "Keep this hint")
+	var touch := InputEventScreenTouch.new()
+	touch.position = point
+	touch.pressed = true
+	board._gui_input(touch)
+	assert_eq(board._view_clue, clue)
+	touch.pressed = false
+	touch.canceled = true
+	board._gui_input(touch)
+	assert_eq(screen.status.text, "Keep this hint")
+	var key := GutInputFactory.key_down([KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT][clue / city.n])
+	key.shift_pressed = true
+	viewport.push_input(key, true)
+	assert_eq(board._view_clue, clue)
+	viewport.push_input(GutInputFactory.key_up(key.keycode), true)
+	assert_eq(screen.status.text, "Keep this hint")
+	assert_eq(board.highlight, line[0])
+	assert_eq(board._selected, line[0])
+	assert_eq(city.serialize(), before)
+	var replay := _replays.finish_session("abandoned", 0, screen.elapsed_time)
+	assert_eq(replay.frames.size(), 3, "Two heights and a note, no view events")
+
+
 func test_largest_tier_save_resume_replay_and_leaderboard(game = use_parameters(GAMES)) -> void:
 	const GameCardScript := preload("res://scripts/menu/game_card.gd")
 	var entry := GameRegistry.get_entry(game)

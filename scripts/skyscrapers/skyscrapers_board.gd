@@ -2,6 +2,7 @@ class_name SkyscrapersBoard
 extends DeductionBoard
 
 signal note_requested(index: int, mask: int)
+signal sightline_changed
 
 const INK := Color("101734")
 const GOLD := Color("ffcf80")
@@ -11,8 +12,14 @@ const PALETTE: Array[Color] = [
 	Color("ff9b9c"), Color("c6a2ff"), Color("b8f285"),
 ]
 const DIRECTIONS := [Vector2.DOWN, Vector2.LEFT, Vector2.UP, Vector2.RIGHT]
+const SIDE_KEYS := [KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT]
 
 var notes_mode := false
+var sightline_text := ""
+var _view_clue := -1
+var _view_key := KEY_NONE
+var _view_touch := false
+var _view_states: Array[SkyscrapersLogic.Visibility] = []
 var _city: SkyscrapersLogic
 var _selected := -1
 var _bold := MenuStyle.bold()
@@ -21,7 +28,15 @@ var _rise_progress: Dictionary = {}
 var _rise_tweens: Dictionary = {}
 
 
+func _ready() -> void:
+	super._ready()
+	hidden.connect(_clear_sightline)
+	focus_exited.connect(_clear_sightline)
+
+
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_clear_sightline()
 	if what == NOTIFICATION_EXIT_TREE:
 		_clear_rise_tweens()
 
@@ -51,6 +66,7 @@ func setup(model: DeductionPuzzle) -> void:
 
 
 func refresh(highlight_index := -1, hint_reason := "") -> void:
+	_clear_sightline()
 	if _city:
 		_sync_rise_animations()
 		if highlight_index >= 0 and highlight_index < _city.values.size():
@@ -133,10 +149,19 @@ func _gui_input(event: InputEvent) -> void:
 			or not is_visible_in_tree() or event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 	if event is InputEventKey:
+		if not event.pressed and _view_key != KEY_NONE and event.keycode in [_view_key, KEY_SHIFT]:
+			_clear_sightline()
+			accept_event()
+			return
 		if not has_focus() or not event.pressed or event.echo or event.alt_pressed \
 				or event.ctrl_pressed or event.meta_pressed:
 			return
-		if event.keycode in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
+		if event.shift_pressed and event.keycode in SIDE_KEYS:
+			if _selected >= 0:
+				var side := SIDE_KEYS.find(event.keycode)
+				var line := _selected % _city.n if side % 2 == 0 else _selected / _city.n
+				_show_sightline(side * _city.n + line, event.keycode)
+		elif event.keycode in SIDE_KEYS:
 			var step := -1 if event.keycode in [KEY_LEFT, KEY_UP] else 1
 			if event.keycode in [KEY_UP, KEY_DOWN]:
 				step *= _city.n
@@ -158,12 +183,18 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 		return
 	if event is InputEventScreenTouch:
-		if not event.pressed or event.index != 0:
+		if event.index != 0:
 			return
 	elif event is InputEventMouseButton:
-		if not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
+		if event.button_index != MOUSE_BUTTON_LEFT:
 			return
 	else:
+		return
+	var touch := event is InputEventScreenTouch
+	if not event.pressed or event.canceled:
+		if _view_clue >= 0 and _view_key == KEY_NONE and _view_touch == touch:
+			_clear_sightline()
+			accept_event()
 		return
 	var city := _city_rect()
 	var keys := _keys_rect()
@@ -181,9 +212,49 @@ func _gui_input(event: InputEvent) -> void:
 		var key := int((event.position.x - keys.position.x) * (_city.n + 1) / keys.size.x)
 		_enter((key + 1) % (_city.n + 1))
 	else:
-		return
+		var clue := _clue_at(event.position)
+		if clue < 0:
+			return
+		_show_sightline(clue, KEY_NONE, touch)
 	grab_focus()
 	accept_event()
+
+
+func _show_sightline(index: int, key := KEY_NONE, touch := false) -> void:
+	if not _city.clues[index]:
+		return
+	_view_clue = index
+	_view_key = key
+	_view_touch = touch
+	_view_states = _city.sightline(index)
+	var seen := PackedStringArray()
+	var blocked := PackedStringArray()
+	for i in _city.n:
+		var height := _city.values[_city.lines[index][i]]
+		if _view_states[i] == SkyscrapersLogic.Visibility.VISIBLE:
+			seen.append(str(height))
+		elif _view_states[i] == SkyscrapersLogic.Visibility.BLOCKED:
+			blocked.append(str(height))
+	var side := index / _city.n
+	sightline_text = "%s %d from the %s%s\n+ Visible: %s    - Blocked: %s" % [
+		"Column" if side % 2 == 0 else "Row", index % _city.n + 1,
+		["top", "right", "bottom", "left"][side],
+		" (confirmed only)" if SkyscrapersLogic.Visibility.UNKNOWN in _view_states else "",
+		", ".join(seen) if not seen.is_empty() else "none",
+		", ".join(blocked) if not blocked.is_empty() else "none"]
+	queue_redraw()
+	sightline_changed.emit()
+
+
+func _clear_sightline() -> void:
+	if _view_clue < 0:
+		return
+	_view_clue = -1
+	_view_key = KEY_NONE
+	_view_states.clear()
+	sightline_text = ""
+	queue_redraw()
+	sightline_changed.emit()
 
 
 func _enter(height: int) -> void:
@@ -218,16 +289,72 @@ func _draw() -> void:
 	for i in _city.values.size():
 		var origin := city.position + Vector2(i % _city.n, i / _city.n) * side
 		_draw_cell(i, Rect2(origin, Vector2.ONE * side))
+	if _view_clue >= 0:
+		_draw_sightline(city, side)
 	if mouse_filter != MOUSE_FILTER_IGNORE:
 		_draw_keys()
 
 
-func _draw_clue(index: int, city: Rect2, side: float) -> void:
+func _clue_unit() -> float:
+	return grid_rect().size.x * (0.05 if _city.n <= 5 else 0.044)
+
+
+func _clue_center(index: int, city: Rect2, side: float) -> Vector2:
 	var first: int = _city.lines[index][0]
 	var direction: Vector2 = DIRECTIONS[index / _city.n]
 	var center := city.position + Vector2(first % _city.n + 0.5, first / _city.n + 0.5) * side
-	var unit := grid_rect().size.x * (0.05 if _city.n <= 5 else 0.044)
-	center -= direction * (side * 0.5 + unit * 1.05)
+	return center - direction * (side * 0.5 + _clue_unit() * 1.05)
+
+
+func _clue_at(point: Vector2) -> int:
+	var city := _city_rect()
+	var side := city.size.x / _city.n
+	var radius := minf(side * 0.5, _clue_unit() * 1.15)
+	for i in _city.clues.size():
+		if _city.clues[i]:
+			var delta := (_clue_center(i, city, side) - point).abs()
+			if maxf(delta.x, delta.y) < radius:
+				return i
+	return -1
+
+
+func _draw_sightline(city: Rect2, side: float) -> void:
+	var direction: Vector2 = DIRECTIONS[_view_clue / _city.n]
+	var start := _clue_center(_view_clue, city, side)
+	var first := start + direction * (side * 0.5 + _clue_unit() * 1.05)
+	var last := first + direction * (city.size.x - side)
+	var lane := Rect2(first, Vector2.ZERO).expand(last).grow(side * 0.5)
+	var accent := AppTheme.custom_color("text_secondary", Color("6af4d5"))
+	var border := MenuStyle.panel(Color.TRANSPARENT, roundi(side * 0.12), accent)
+	border.set_border_width_all(maxi(2, roundi(side * 0.05)))
+	draw_style_box(border, lane)
+	var unit := _clue_unit()
+	# Bracket the clue outside the existing check or conflict circle.
+	var offset := direction.orthogonal() * unit
+	var half_bar := direction * unit * 0.48
+	for end in [start - offset, start + offset]:
+		draw_line(end - half_bar, end + half_bar, accent, maxf(2.0, unit * 0.13), true)
+	for i in _city.n:
+		if _view_states[i] == SkyscrapersLogic.Visibility.UNKNOWN:
+			continue
+		var visible_tower := _view_states[i] == SkyscrapersLogic.Visibility.VISIBLE
+		var center := first + direction * side * i + Vector2(0.31, 0.31) * side
+		var fill := Color.WHITE if visible_tower else INK
+		var ink := INK if visible_tower else Color.WHITE
+		var radius := side * 0.155
+		var width := maxf(1.6, side * 0.043)
+		draw_circle(center, radius, fill, true, -1, true)
+		draw_circle(center, radius, ink, false, maxf(1.0, width * 0.65), true)
+		var bar := Vector2.RIGHT * radius * 0.60
+		draw_line(center - bar, center + bar, ink, width, true)
+		if visible_tower:
+			draw_line(center - bar.orthogonal(), center + bar.orthogonal(), ink, width, true)
+
+
+func _draw_clue(index: int, city: Rect2, side: float) -> void:
+	var center := _clue_center(index, city, side)
+	var direction: Vector2 = DIRECTIONS[index / _city.n]
+	var unit := _clue_unit()
 	var state := _city.sight(index)
 	var color := AppTheme.custom_color("text_primary", GOLD)
 	if state == SkyscrapersLogic.Sight.CONFLICT:

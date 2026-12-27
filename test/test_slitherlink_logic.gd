@@ -87,6 +87,80 @@ func test_clue_and_dot_feedback_tracks_history_and_optional_marks() -> void:
 	assert_true(model.dot_conflict(1))
 
 
+func test_stroke_validates_the_whole_path_and_restores_prior_marks() -> void:
+	var model := SlitherlinkLogic.from_puzzle({"clues": STARTER}, 0)
+	model.move(0, SlitherlinkLogic.LINE)
+	model.move(2, SlitherlinkLogic.CROSS)
+	var before := model.values.duplicate()
+	for invalid in [null, [], [0], [0, 1], [1, 2.5], [24, 25], [4, 5], [1, 2, 8], [1, 2, 1]]:
+		assert_false(model.apply_action("loop_stroke", {"dots": invalid}))
+		assert_eq(model.values, before)
+		assert_eq(model.history.undo_size(), 2)
+	assert_true(model.apply_action("loop_stroke", {"dots": [0, 1, 2, 7]}))
+	assert_eq(model.values.count(SlitherlinkLogic.LINE), 3)
+	assert_eq(model.values[2], SlitherlinkLogic.LINE)
+	var after := model.values.duplicate()
+	assert_true(model.move(0, SlitherlinkLogic.EMPTY))
+	assert_true(model.undo())
+	assert_true(model.undo())
+	assert_eq(model.values, before)
+	assert_true(model.redo())
+	assert_eq(model.values, after)
+	assert_true(model.reset())
+	assert_true(model.undo())
+	assert_eq(model.values, after)
+	assert_true(model.redo())
+	assert_eq(model.values, model.initial)
+
+
+func test_closed_stroke_can_finish_the_loop_but_cannot_resume_a_solved_game() -> void:
+	var model := SlitherlinkLogic.from_puzzle({"clues": [
+		3, 3, 1, 0,
+		1, 1, 0, 0,
+		0, 0, 0, 0,
+		0, 0, 0, 0,
+	]}, 0)
+	assert_true(model.apply_action("loop_stroke", {"dots": [0, 1, 2, 7, 6, 5, 0]}))
+	assert_true(model.solved())
+	assert_eq(model.history.undo_size(), 1)
+	assert_null(SlitherlinkSaveAdapter.new().decode(model.serialize()))
+
+
+func test_mouse_strokes_ignore_diagonals_cancel_and_allow_full_backtracking() -> void:
+	var board := SlitherlinkBoard.new()
+	board.size = Vector2(480, 360)
+	add_child_autofree(board)
+	var model := SlitherlinkLogic.from_puzzle({"clues": STARTER}, 0)
+	board.setup(model)
+	board.move_requested.connect(model.move)
+	var strokes := []
+	board.stroke_requested.connect(func(path: Array[int]) -> void: strokes.append(path))
+	var grid := board.grid_rect()
+	var step := grid.size.x / (model.size + 1)
+	var start := board._dot_position(0, grid, step)
+	var end := board._dot_position(3, grid, step)
+	board._gui_input(GutInputFactory.mouse_left_button_down(start))
+	board._gui_input(GutInputFactory.mouse_left_button_up(board._dot_position(6, grid, step)))
+	board._gui_input(GutInputFactory.mouse_left_button_down(start))
+	board._gui_input(GutInputFactory.mouse_motion(end))
+	board._gui_input(GutInputFactory.mouse_left_button_up(start))
+	board._gui_input(GutInputFactory.mouse_left_button_down(start))
+	board._gui_input(GutInputFactory.mouse_motion(end))
+	board.hide()
+	board.show()
+	board._gui_input(GutInputFactory.mouse_left_button_up(end))
+	assert_true(strokes.is_empty())
+	assert_eq(model.values, model.initial)
+	var near_dot := start + Vector2.RIGHT * step * 0.25
+	board._gui_input(GutInputFactory.mouse_left_button_down(near_dot))
+	board._gui_input(GutInputFactory.mouse_left_button_up(near_dot))
+	assert_eq(model.values[0], SlitherlinkLogic.LINE)
+	board._gui_input(GutInputFactory.mouse_left_button_down(start))
+	board._gui_input(GutInputFactory.mouse_left_button_up(end))
+	assert_eq(strokes, [[0, 1, 2, 3]])
+	assert_eq(model.history.undo_size(), 1, "The board requests a stroke without applying edits")
+
+
 func test_hints_repair_wrong_lines_and_crosses_without_erasing_correct_notes() -> void:
 	var model := SlitherlinkLogic.from_puzzle({"clues": STARTER}, 0)
 	var note := model.solution.find(0)

@@ -131,6 +131,7 @@ func get_visual_event_types() -> Array[String]
 
 - `DeductionReplayAdapter` reconstructs a unique board from its tier, clues and any locked towers. A list of prior edits plus a cursor preserves undo and redo when a recording starts on resume.
 - `puzzle_edit` and `hint_applied` record an index and the resulting value: bridge count, edge state (including optional X marks), or tower height. Routes and edges are indexed in row-major order, right before down; towers use row-major cell order. `board_reset`, `undo_applied` and `redo_applied` use the same history as live play.
+- Slitherlink records `loop_stroke` once on release, with `dots` in traversal order (row-major dot indices, after backtracking). Its saved action `["s", dots]` restores one undo step, including any X marks the stroke replaced. Skyscrapers sightline holds are visual only and are never recorded.
 
 ### Charge Grid
 

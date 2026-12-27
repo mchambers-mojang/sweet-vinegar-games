@@ -61,10 +61,10 @@ Rotate conduits 90° clockwise to energize every tile from the central power sou
 Divide the grid into rectangles that each satisfy one clue. In both Classic and Shapes, **Highlight mistakes** is off by default. Turn it on in Shikaku Settings to mark rectangles that differ from the solution with stripes.
 
 ### Skyscrapers
-Build a skyline with each height exactly once per row and column. Each arrow counts visible towers from that side; taller towers hide shorter ones. Select a square and tap or type a height. Starter (4×4) has two locked towers; Challenge (5×5) and Hard (6×6) start empty.
+Build a skyline with each height exactly once per row and column. Each arrow counts visible towers from that side; taller towers hide shorter ones. Select a square and tap or type a height. Hold a clue, or hold **Shift** and the arrow toward it, to see visible (+) and blocked (-) towers. Uncertain towers stay unmarked. Starter (4×4) has two locked towers; Challenge (5×5) and Hard (6×6) start empty.
 
 ### Slitherlink
-Draw a single loop without branches. Each number counts the edges of its square used by the loop. Tap between dots to cycle through line, X, and blank, or right-click to toggle an optional X. Choose Starter (4×4), Challenge (5×5), Hard (7×7) or Expert (9×9).
+Draw a single loop without branches. Each number counts the edges of its square used by the loop. Drag from dot to dot and backtrack to correct the stroke before releasing. Undo treats the stroke as one move. Tap between dots to cycle through line, X, and blank, or right-click to toggle an optional X. Choose Starter (4×4), Challenge (5×5), Hard (7×7) or Expert (9×9).
 
 ### Tents & Trees
 Pitch one orthogonal tent beside every tree so no two tents touch (even diagonally) and every row and column matches its tent count. Tap to pitch or remove a tent. Drag or select **Grass** to mark squares you've ruled out. Grass is optional, and **Auto-Mark Grass** is off by default. Choose Quick (5×5), Classic (7×7), or Challenge (9×9).

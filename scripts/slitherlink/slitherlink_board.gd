@@ -1,6 +1,8 @@
 class_name SlitherlinkBoard
 extends DeductionBoard
 
+signal stroke_requested(dots: Array[int])
+
 const CHART_SHADER := preload("res://scripts/slitherlink/slitherlink_chart.gdshader")
 const GOLD := Color("ffcf80")
 const ERROR := Color("ff899f")
@@ -13,6 +15,11 @@ var logic: SlitherlinkLogic:
 var _bold := MenuStyle.bold()
 var _hint_pulse := 0.0
 var _hint_tween: Tween
+var _stroke_dots: Array[int] = []
+var _stroke_edges: Array[int] = []
+var _touch_stroke := false
+var _last_point := Vector2.ZERO
+var _tap_edge := -1
 
 
 func _init() -> void:
@@ -22,8 +29,14 @@ func _init() -> void:
 
 func _ready() -> void:
 	super._ready()
+	hidden.connect(_cancel_stroke)
 	_connect_settings()
 	_sync_settings()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_EXIT_TREE:
+		_cancel_stroke()
 
 
 func _enter_tree() -> void:
@@ -115,6 +128,7 @@ func setup(model: DeductionPuzzle) -> void:
 
 
 func refresh(highlight_index := -1, hint_reason := "") -> void:
+	_cancel_stroke()
 	_kill_hint_tween()
 	_hint_pulse = 0.0
 	super(highlight_index, hint_reason)
@@ -130,27 +144,100 @@ func refresh(highlight_index := -1, hint_reason := "") -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if not logic or logic.is_completed or mouse_filter == MOUSE_FILTER_IGNORE \
-			or event.device == InputEvent.DEVICE_ID_EMULATION:
+			or not is_visible_in_tree() or event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 	if event is InputEventKey:
 		handle_link_key(event, _cycle)
 		return
-	var cross := false
-	if event is InputEventScreenTouch:
-		if not event.pressed or event.index != 0:
+	var touch := event is InputEventScreenTouch or event is InputEventScreenDrag
+	if touch:
+		if event.index != 0:
 			return
 	elif event is InputEventMouseButton:
-		if not event.pressed or not event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		if event.button_index not in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 			return
-		cross = event.button_index == MOUSE_BUTTON_RIGHT
-	else:
+	elif event is not InputEventMouseMotion:
 		return
-	var index := _edge_at(event.position)
+	if not _stroke_dots.is_empty() and _touch_stroke != touch:
+		return
+	if event is InputEventMouseMotion or event is InputEventScreenDrag:
+		if not _stroke_dots.is_empty():
+			_extend_stroke(event.position)
+			accept_event()
+		return
+	var cross: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT
+	if cross and not _stroke_dots.is_empty():
+		return
 	accept_event()
-	if index < 0:
-		set_notice("Tap between two dots to edit an edge.")
+	if event.canceled:
+		_cancel_stroke()
+	elif event.pressed:
+		_cancel_stroke()
+		var dot := _dot_at(event.position)
+		var edge := _edge_at(event.position)
+		if not cross and dot >= 0 and stroke_requested.has_connections():
+			_touch_stroke = touch
+			_stroke_dots = [dot]
+			_last_point = event.position
+			_tap_edge = edge
+			DragEffect.suppress()
+			queue_redraw()
+		elif edge >= 0:
+			_cycle(edge, cross)
+		else:
+			set_notice("Drag from a dot or tap between two dots.")
+	elif not _stroke_dots.is_empty():
+		_extend_stroke(event.position)
+		var path := _stroke_dots
+		var tap := _tap_edge
+		_cancel_stroke()
+		if path.size() > 1:
+			stroke_requested.emit(path)
+		elif tap >= 0 and _edge_at(event.position) == tap:
+			_cycle(tap)
+
+
+func _cancel_stroke() -> void:
+	if _stroke_dots.is_empty():
 		return
-	_cycle(index, cross)
+	_stroke_dots = []
+	_stroke_edges.clear()
+	DragEffect.unsuppress()
+	queue_redraw()
+
+
+func _dot_at(point: Vector2) -> int:
+	var grid := grid_rect()
+	if not grid.has_point(point):
+		return -1
+	var width := logic.size + 1
+	var pos := (point - grid.position) * width / grid.size.x - Vector2.ONE * 0.5
+	var nearest := pos.round()
+	if pos.distance_to(nearest) > 0.35:
+		return -1
+	return int(nearest.y) * width + int(nearest.x)
+
+
+func _extend_stroke(point: Vector2) -> void:
+	# Sample the actual pointer segment so fast swipes don't skip dots or invent diagonal turns.
+	var step := grid_rect().size.x / (logic.size + 1)
+	var samples := clampi(ceili(_last_point.distance_to(point) / maxf(step * 0.25, 1.0)), 1, 64)
+	for i in range(1, samples + 1):
+		var dot := _dot_at(_last_point.lerp(point, float(i) / samples))
+		if dot < 0 or dot == _stroke_dots.back():
+			continue
+		_tap_edge = -1
+		var edge := logic.edge_between(_stroke_dots.back(), dot)
+		if edge < 0:
+			continue
+		if not _stroke_edges.is_empty() and edge == _stroke_edges.back():
+			_stroke_edges.pop_back()
+			_stroke_dots.pop_back()
+		elif not _stroke_edges.has(edge):
+			_stroke_edges.append(edge)
+			_stroke_dots.append(dot)
+		queue_redraw()
+	_last_point = point
 
 
 func _cycle(index: int, cross := false) -> void:
@@ -304,19 +391,24 @@ func _draw() -> void:
 
 	var pal := _palette()
 	var dot_radius := maxf(step * 0.095, 3.0)
+	var preview := logic.values
+	if not _stroke_edges.is_empty():
+		preview = preview.duplicate()
+		for edge in _stroke_edges:
+			preview[edge] = SlitherlinkLogic.LINE
 
 	# Precompute incident LINE counts so connected ribbons & active pinheads energize smoothly.
 	var dot_degrees := PackedInt32Array()
 	dot_degrees.resize(logic.dots.size())
 	for i in logic.edges.size():
-		if logic.values[i] == SlitherlinkLogic.LINE:
+		if preview[i] == SlitherlinkLogic.LINE:
 			var e := logic.edges[i]
 			dot_degrees[e.x] += 1
 			dot_degrees[e.y] += 1
 
 	# Pass 1: Dotted guide tracks & X marks on non-LINE edges.
 	for i in logic.edges.size():
-		if logic.values[i] != SlitherlinkLogic.LINE:
+		if preview[i] != SlitherlinkLogic.LINE:
 			var edge := logic.edges[i]
 			_draw_guide_edge(i, _dot_position(edge.x, grid, step), _dot_position(edge.y, grid, step), step, dot_radius, pal)
 
@@ -328,7 +420,7 @@ func _draw() -> void:
 
 	# Pass 3: Luminous beveled constellation ribbons for LINE edges.
 	for i in logic.edges.size():
-		if logic.values[i] == SlitherlinkLogic.LINE:
+		if preview[i] == SlitherlinkLogic.LINE:
 			var edge := logic.edges[i]
 			var energized := logic.is_completed or i == highlight \
 					or dot_degrees[edge.x] >= 2 or dot_degrees[edge.y] >= 2
@@ -338,6 +430,8 @@ func _draw() -> void:
 	for dot in logic.dots.size():
 		var center := _dot_position(dot, grid, step)
 		_draw_pinhead(center, dot_radius, step, dot_degrees[dot], logic.dot_conflict(dot), pal)
+		if not _stroke_dots.is_empty() and dot == _stroke_dots.back():
+			draw_circle(center, step * 0.22, pal["accent"], false, maxf(1.8, step * 0.045), true)
 
 	# Pass 5: Crisp non-color hint & keyboard-focus target reticle (visible even on empty edges).
 	for i in logic.edges.size():
@@ -377,7 +471,7 @@ func _draw_cross_mark(center: Vector2, step: float, pal: Dictionary) -> void:
 
 
 func _draw_ribbon_edge(index: int, a: Vector2, b: Vector2, step: float, energized: bool, pal: Dictionary) -> void:
-	var is_hint := index == highlight
+	var is_hint := index == highlight or _stroke_edges.has(index)
 	var core: Color = pal["accent"] if is_hint else pal["ribbon_core"]
 	var casing: Color = pal["accent_casing"] if is_hint else pal["ribbon_casing"]
 	var glint: Color = pal["accent_glint"] if is_hint else pal["ribbon_glint"]

@@ -1,8 +1,8 @@
 class_name DeductionPuzzle
 extends RefCounted
 
-## A move changes one indexed route, edge or cell. The puzzle owns the rules;
-## undo, replay and hints use the same edit operation as the player.
+## A move changes an indexed route, edge or cell, or a whole-board snapshot.
+## The puzzle owns the rules; undo, replay and hints use the same edits as the player.
 const MODES: Array[String] = ["starter", "challenge", "hard", "expert"]
 const EVENTS: Array[String] = ["puzzle_edit", "hint_applied", "undo_applied", "redo_applied", "board_reset"]
 const MIN_VALUE := -1
@@ -116,7 +116,7 @@ func redo() -> bool:
 		return false
 	var entry := history.redo()
 	if entry.index == -1:
-		values = initial.duplicate()
+		values = entry.get("after", initial).duplicate()
 	else:
 		values[entry.index] = entry.value
 	return true

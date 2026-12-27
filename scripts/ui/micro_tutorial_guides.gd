@@ -70,12 +70,7 @@ static func needs_water_tick(game_id: String) -> bool:
 
 
 static func find_slitherlink_edge(model: SlitherlinkLogic, dot_a: int, dot_b: int) -> int:
-	var lo := mini(dot_a, dot_b)
-	var hi := maxi(dot_a, dot_b)
-	for i in model.edges.size():
-		if model.edges[i].x == lo and model.edges[i].y == hi:
-			return i
-	return -1
+	return model.edge_between(dot_a, dot_b)
 
 
 func build(game_id: String) -> void:
