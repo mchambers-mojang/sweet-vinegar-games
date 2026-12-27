@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="MenuConfig" format=3]
+
+[ext_resource type="Script" path="res://scripts/menu/menu_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+game_id = "parcel_post"
+display_name = "Parcel Post"
+help_topic = "parcel_post"
+menu_scene_path = "res://scenes/parcel_post_menu.tscn"
+game_scene_path = "res://scenes/parcel_post_game.tscn"
+stats_scene_path = "res://scenes/parcel_post_stats.tscn"
+option_button_unique_name = "TierButton"
+option_values = PackedInt32Array(0, 1, 2)
+abandon_stat_save_key = "tier"
+abandon_stat_prefix = "abandoned_t"
+leaderboard_modes = PackedStringArray("starter", "tricky", "challenge")
+leaderboard_is_time_based = true

@@ -106,6 +106,11 @@ const HARBOR_MENU := "res://scenes/harbor_menu.tscn"
 const HARBOR_GAME := "res://scenes/harbor_game.tscn"
 const HARBOR_STATS := "res://scenes/harbor_stats.tscn"
 
+# Parcel Post
+const PARCEL_POST_MENU := "res://scenes/parcel_post_menu.tscn"
+const PARCEL_POST_GAME := "res://scenes/parcel_post_game.tscn"
+const PARCEL_POST_STATS := "res://scenes/parcel_post_stats.tscn"
+
 # Calcudoku
 const CALCUDOKU_MENU := "res://scenes/calcudoku_menu.tscn"
 const CALCUDOKU_GAME := "res://scenes/calcudoku_game.tscn"

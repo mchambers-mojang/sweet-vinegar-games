@@ -1,0 +1,40 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/components/glass_puzzle.tscn" id="1"]
+[ext_resource type="Script" path="res://scripts/parcel_post/parcel_post_game_screen.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/parcel_post/parcel_post_board.gd" id="3"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/parcel_post_banner.svg" id="4"]
+[ext_resource type="Texture2D" path="res://assets/icons/charge_reset.svg" id="5"]
+
+[node name="ParcelPostGame" instance=ExtResource("1")]
+script = ExtResource("2")
+
+[node name="Layout" parent="MarginContainer" index=0]
+scenery = ExtResource("4")
+accent = Color(1, 0.85, 0.54, 1)
+board_gap = 14.0
+
+[node name="Title" parent="MarginContainer/Layout/Header" index=1]
+theme_override_font_sizes/font_size = 23
+text = "Parcel Post"
+
+[node name="ProgressMeter" parent="MarginContainer/Layout/Header/ProgressPanel/Counts" index=1]
+accessibility_name = "Parcels delivered"
+
+[node name="ParcelPostBoard" type="Control" parent="MarginContainer/Layout/BoardArea"]
+unique_name_in_owner = true
+layout_mode = 2
+accessibility_description = "Tap an adjacent stop, drag from the van or use the arrow keys. Each street can be used once."
+script = ExtResource("3")
+
+[node name="Tools" parent="MarginContainer/Layout/Deck" index=1]
+visible = false
+
+[node name="RestartButton" type="Button" parent="MarginContainer/Layout/Deck/Actions"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 54)
+size_flags_horizontal = 3
+text = "Restart"
+tooltip_text = "Return to the start without resetting the timer or hints"
+icon = ExtResource("5")

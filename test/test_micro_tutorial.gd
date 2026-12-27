@@ -231,6 +231,31 @@ func test_harbor_guide_extends_the_bow_then_fills_the_zero_row() -> void:
 	assert_false(tutorial.board_dock.get_child(0).button_pressed)
 
 
+func test_parcel_post_guide_fills_the_bag_then_delivers_only_the_matching_box() -> void:
+	var tutorial := _mount_tutorial("parcel_post")
+	await wait_process_frames(3)
+	var board := tutorial.active_board as ParcelPostBoard
+	var model := board.logic
+	_click(board, board.cell_rect(3).get_center())
+	assert_eq(tutorial.step_index, 0)
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	assert_eq(model.at, 6)
+	_touch_tap(board, board.cell_rect(7).get_center())
+	assert_eq(model.bag, "A")
+	_click(board, board.cell_rect(4).get_center())
+	assert_eq(model.bag, "AB")
+	_click(board, board.cell_rect(1).get_center())
+	assert_eq(tutorial.step_index, 2)
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	assert_eq(model.bag, "AB")
+	_touch_tap(board, board.cell_rect(5).get_center())
+	await wait_process_frames(1)
+	assert_true(tutorial.is_completed)
+	assert_eq(model.bag, "B")
+	assert_eq(model.delivered, "A")
+	assert_eq(model.history.undo_size(), 3)
+
+
 func test_charge_grid_tutorial_drag_tap_touch_and_mistake_nudge() -> void:
 	var tutorial := _mount_tutorial("charge_grid")
 	await wait_process_frames(3)
@@ -473,6 +498,7 @@ func test_first_play_menu_flow_for_slitherlink_and_domino_weave() -> void:
 		{"scene": Scenes.PIPES_MENU, "id": "pipes"},
 		{"scene": Scenes.TENTS_MENU, "id": "tents"},
 		{"scene": Scenes.HARBOR_MENU, "id": "harbor"},
+		{"scene": Scenes.PARCEL_POST_MENU, "id": "parcel_post"},
 		{"scene": Scenes.CALCUDOKU_MENU, "id": "calcudoku"},
 		{"scene": Scenes.NONOGRAMS_MENU, "id": "nonograms"},
 		{"scene": Scenes.SUDOKU_MENU, "id": "sudoku"},
@@ -1080,6 +1106,7 @@ func _trigger_wrong_move_for_regression(tut: MicroTutorial, gid: String) -> void
 		"pipes": tut.active_board.tile_tapped.emit(0, false)
 		"tents": tut.active_board.cell_tapped.emit(2)
 		"harbor": tut.active_board.cell_tapped.emit(0, false)
+		"parcel_post": tut.active_board.drive_requested.emit(3)
 		"calcudoku": tut.active_board.digit_entered.emit(0, 3)
 		"nonograms": tut.active_board.stroke_started.emit(0, false)
 		"aquarium": tut.active_board.cell_tapped.emit(0)

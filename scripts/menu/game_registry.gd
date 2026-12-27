@@ -12,6 +12,7 @@ static var ENTRIES: Array[GameEntry] = [
 	preload("res://assets/menu/islands_entry.tres"),
 	preload("res://assets/menu/tents_entry.tres"),
 	preload("res://assets/menu/harbor_entry.tres"),
+	preload("res://assets/menu/parcel_post_entry.tres"),
 	preload("res://assets/menu/calcudoku_entry.tres"),
 	preload("res://assets/menu/bridges_entry.tres"),
 	preload("res://assets/menu/slitherlink_entry.tres"),
