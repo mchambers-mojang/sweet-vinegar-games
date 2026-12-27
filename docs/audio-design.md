@@ -32,6 +32,12 @@ the `SFX` audio bus fader (`AudioServer.set_bus_volume_db` / `set_bus_mute`) on
 startup and whenever settings change, keeping individual player gains fixed to
 `PROFILES` and preserving the saved **Sound effects** toggle (muted by default).
 
+**Quiet sound mode** (`[feedback] quiet_sounds`, off by default) skips cues
+below priority 2 before they use a voice or start a cooldown. This silences
+UI clicks, routine moves and collisions but keeps hints, errors, completed
+units, shatters, goals, wins and losses. It never enables sound, changes the
+volume or affects vibration.
+
 Repeated textures alternate between two source takes and use bounded pitch
 variation with no immediately repeated pitch. Corrections, hints, unit completions
 and outcomes retain their tuning. A dedicated RNG never touches
@@ -57,6 +63,7 @@ events cannot overload the output.
 | Blockudoku | Grab, quiet grid preview, rotation, stone placement/rejection, undo/redo, glass shatter, game-over cadence |
 | Domino Weave | Tile placement, tray return/erase, conflict errors, undo/redo, hints, completion |
 | Charge Grid | Electric conduit moves, dead-end & rejected move errors, undo/redo/reset, hints, completion |
+| Crosslights | Electric mirror placements and turns, wrong ring and mirror limit errors, erasing, restart, undo/redo, hint previews, completion |
 | Bridges | Wood bridge placement, blocked/full route errors, checkpoint/revert, undo/redo/reset, hints, completion |
 | Slitherlink | Edge placement, X-mark pencil, clear/undo/reset, dot/clue conflict errors, checkpoint/revert, hints, completion |
 | Skyscrapers | Stone tower placement, notes toggle & pencil, locked/conflict errors, checkpoint/revert, undo/redo/reset, hints, completion |
@@ -65,6 +72,7 @@ events cannot overload the output.
 | Islands | Liquid Sea paint, Land dot pencil, erase, conflict errors, undo/redo, hints, completion |
 | Tents & Trees | Wood tent placement, grass pencil, erase, conflict errors, undo/redo, hints, completion |
 | Harbor | Wood ship placement, water marks and line fills, erase, undo/redo, conflict errors, hint previews, completion |
+| Parcel Post | Wood street steps, pop pickups, delivery chimes, blocked streets and full bags, undo/redo/restart, hints, completion |
 | Calcudoku | Selection, stone digit placement, notes pencil, erase/undo, cage completion, conflict & invalid-note errors, hints, completion |
 | Nonograms | Soft pop fills/redo, X-mark pencil, erase/undo, line conflict errors, hints, completion |
 | Carom, offline and online | Shots, projectile and puck collisions, reload start/ready, goals, win/loss and opponent-forfeit win |

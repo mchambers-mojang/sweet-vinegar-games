@@ -61,6 +61,11 @@ const CHARGE_GRID_MENU := "res://scenes/charge_grid_menu.tscn"
 const CHARGE_GRID_GAME := "res://scenes/charge_grid_game.tscn"
 const CHARGE_GRID_STATS := "res://scenes/charge_grid_stats.tscn"
 
+# Crosslights
+const CROSSLIGHTS_MENU := "res://scenes/crosslights_menu.tscn"
+const CROSSLIGHTS_GAME := "res://scenes/crosslights_game.tscn"
+const CROSSLIGHTS_STATS := "res://scenes/crosslights_stats.tscn"
+
 # Bridges
 const BRIDGES_MENU := "res://scenes/bridges_menu.tscn"
 const BRIDGES_GAME := "res://scenes/bridges_game.tscn"
@@ -105,6 +110,11 @@ const TENTS_STATS := "res://scenes/tents_stats.tscn"
 const HARBOR_MENU := "res://scenes/harbor_menu.tscn"
 const HARBOR_GAME := "res://scenes/harbor_game.tscn"
 const HARBOR_STATS := "res://scenes/harbor_stats.tscn"
+
+# Parcel Post
+const PARCEL_POST_MENU := "res://scenes/parcel_post_menu.tscn"
+const PARCEL_POST_GAME := "res://scenes/parcel_post_game.tscn"
+const PARCEL_POST_STATS := "res://scenes/parcel_post_stats.tscn"
 
 # Calcudoku
 const CALCUDOKU_MENU := "res://scenes/calcudoku_menu.tscn"

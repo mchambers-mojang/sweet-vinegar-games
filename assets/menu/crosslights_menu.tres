@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="MenuConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/menu/menu_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+game_id = "crosslights"
+display_name = "Crosslights"
+help_topic = "crosslights"
+menu_scene_path = "res://scenes/crosslights_menu.tscn"
+game_scene_path = "res://scenes/crosslights_game.tscn"
+stats_scene_path = "res://scenes/crosslights_stats.tscn"
+option_button_unique_name = "TierButton"
+option_values = PackedInt32Array(0, 1, 2)
+abandon_stat_save_key = "tier"
+abandon_stat_prefix = "abandoned_t"
+leaderboard_modes = PackedStringArray("starter", "tricky", "challenge")
+leaderboard_is_time_based = true

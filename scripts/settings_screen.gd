@@ -8,9 +8,8 @@ extends "res://scripts/menu/settings_page.gd"
 
 const Swatch := preload("res://scripts/menu/settings_swatch.gd")
 const GameOrderDialog := preload("res://scripts/menu/game_order_dialog.gd")
-const ICONS := preload("res://assets/icons/settings_rows.svg")
 const SLIDER_THUMB := preload("res://assets/icons/replays/thumb.svg")
-enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE, SEND, DELETE, RULE, RIPPLE, ORDER, REDUCE_MOTION, LENS }
+enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE, SEND, DELETE, RULE, RIPPLE, ORDER, REDUCE_MOTION, LENS, MIRROR, QUIET }
 
 static var return_scene: String = Scenes.SUDOKU_MENU
 
@@ -80,6 +79,8 @@ func _build_appearance(stack: VBoxContainer) -> void:
 
 	var order := Button.new()
 	_add_action(card, order, "Game order", Icon.ORDER)
+	order.accessibility_description = "Show, hide or reorder games on the Hub."
+	order.tooltip_text = order.accessibility_description
 	order.pressed.connect(func() -> void: GameOrderDialog.new().open(self))
 
 
@@ -106,6 +107,13 @@ func _build_general(stack: VBoxContainer) -> void:
 	)
 	lens.accessibility_description = "Magnify cells while pressing or dragging on Shikaku 15 by 15 and Minesweeper 12 by 12."
 	lens.tooltip_text = lens.accessibility_description
+	var mirror := _add_toggle(card, "Mirror puzzle controls", Icon.MIRROR, PlatformSettings.mirror_controls,
+		func(value: bool) -> void:
+			PlatformSettings.mirror_controls = value
+			PlatformSettings.save_settings()
+	)
+	mirror.accessibility_description = "Move Undo and the first tool to the right. Keep the board and number keys in their usual order."
+	mirror.tooltip_text = mirror.accessibility_description
 	_add_toggle(card, "Sound effects", Icon.SOUND, PlatformSettings.sound_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.sound_enabled = value
@@ -113,6 +121,13 @@ func _build_general(stack: VBoxContainer) -> void:
 			PlatformSettings.save_settings()
 	)
 	_add_volume_row(card)
+	var quiet := _add_toggle(card, "Quiet sound mode", Icon.QUIET, PlatformSettings.quiet_sounds,
+		func(value: bool) -> void:
+			PlatformSettings.quiet_sounds = value
+			PlatformSettings.save_settings()
+	)
+	quiet.accessibility_description = "Skip taps and placements. Keep hints, errors, completions and game results when sound effects are on."
+	quiet.tooltip_text = quiet.accessibility_description
 	_add_toggle(card, "Haptic feedback", Icon.HAPTIC, PlatformSettings.haptic_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.haptic_enabled = value
@@ -349,14 +364,6 @@ func _find_enum_index(values: Array, current_value: Variant, option_count: int) 
 	return clampi(maxi(0, idx), 0, maxi(0, option_count - 1))
 
 
-func _icon(region: Rect2) -> AtlasTexture:
-	var texture := AtlasTexture.new()
-	texture.atlas = ICONS
-	texture.region = region
-	texture.filter_clip = true
-	return texture
-
-
 func _add_toggle(card: VBoxContainer, label: String, icon: Icon, initial: bool, callback: Callable) -> CheckButton:
 	var toggle := CheckButton.new()
 	toggle.accessibility_name = label
@@ -488,11 +495,3 @@ func _show_delete_result_dialog(success: bool, stop_tracking: bool) -> void:
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered()
-
-
-func _style_settings() -> void:
-	super()
-	var styles := columns.theme
-	styles.set_color("button_checked_color", "CheckButton", MenuStyle.accent())
-	styles.set_icon("checked", "CheckButton", _icon(Rect2(0, 20, 43, 25)))
-	styles.set_icon("unchecked", "CheckButton", _icon(Rect2(44, 20, 43, 25)))

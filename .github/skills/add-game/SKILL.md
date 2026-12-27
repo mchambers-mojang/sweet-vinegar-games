@@ -36,9 +36,14 @@ For a read-only audit, report gaps with file references instead of building anyt
    `test/test_audio_coverage.gd`). If the task explicitly defers shared wiring,
    identify what remains for integration rather than treating the feature as
    shipped.
-5. **Exercise the actual addition.** Run the [relevant tests](../../../docs/architecture.md#running-tests)
+5. **Review art and help in Godot.** Follow the [shared checks](../../../docs/architecture.md#shared-integration-checks).
+   Compare phone and wide captures side by side with a shipped Game (for a
+   Mode, its parent Game), from the Hub through the guide, board, Resume and replay.
+   Keep How to Play to the goal, first move and essential rules (aim for
+   40–60 words). Check that the active rules fit on a phone without scrolling.
+6. **Exercise the actual addition.** Run the [relevant tests](../../../docs/architecture.md#running-tests)
    and the [accessibility checks](../../../docs/architecture.md#accessibility-and-player-settings).
    Check a populated board, including a hint or conflict, after returning
    from Settings. A headless test cannot establish rendered contrast.
-6. **Close the checklist.** Report any missing, intentionally unsupported
+7. **Close the checklist.** Report any missing, intentionally unsupported
    or unverified items and why.

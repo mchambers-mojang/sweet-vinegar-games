@@ -185,7 +185,7 @@ func _on_move(index: int, value: int) -> void:
 # Handled in _shortcut_input (after board _gui_input, before GameScreen._unhandled_key_input)
 # so unhandled desktop shortcuts like Pause/Hint pass straight through to GameScreen.
 func _shortcut_input(event: InputEvent) -> void:
-	if not _should_tick_timer():
+	if not _should_tick_timer() or not _can_handle_shortcuts():
 		return
 	if event.is_action_pressed("ui_undo", false, true):
 		_act("undo_applied")

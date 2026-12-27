@@ -172,7 +172,7 @@ static func save_details(data: Dictionary, config: MenuConfig = null) -> String:
 	if w > 0:
 		var h := int(data.get("height", w))
 		details = config.size_label(data, w, h) if config else "%d×%d" % [w, h]
-	if config and config.game_id in ["bridges", "slitherlink", "skyscrapers"] \
+	if config and config.game_id in MenuConfig.TIER_ONLY_GAMES \
 			and DeductionPuzzle.in_range(data.get("tier"), 0, config.leaderboard_modes.size() - 1):
 		details = DeductionPuzzle.mode_name(config.leaderboard_modes, int(data.tier))
 	if config and config.game_id == "crown_grid" and data.get("rule_set", 0) == CrownGridLogic.RULE_DOUBLE:

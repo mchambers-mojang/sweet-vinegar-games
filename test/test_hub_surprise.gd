@@ -128,6 +128,133 @@ func test_code_opens_practice_from_hub_and_returns_to_hub() -> void:
 	assert_true(GameSaveManager.get_recent_played().is_empty())
 
 
+func test_hidden_game_code_button_refreshes_when_the_same_menu_returns() -> void:
+	var menu := load(Scenes.PIPES_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	var button := menu.get_node("%PuzzleCodeButton") as Button
+	assert_true(button.visible)
+	remove_child(menu)
+	PlatformSettings.set_section_value("hub", "hidden_games", ["pipes"])
+	add_child(menu)
+	assert_false(button.visible)
+	remove_child(menu)
+	PlatformSettings.set_section_value("hub", "hidden_games", [])
+	add_child(menu)
+	assert_true(button.visible)
+
+
+func test_hidden_game_keeps_open_practice_restart_and_play_again_but_rejects_new_codes() -> void:
+	PlatformSettings.reduce_motion = true
+	SceneTransition._nav_stack.clear()
+	var code := PuzzleCode.parse("PIPES-4C-1403")
+	var game := load(Scenes.PIPES_GAME).instantiate() as GameScreen
+	_nav_cleanup_nodes.append(game)
+	get_tree().root.add_child(game)
+	get_tree().current_scene = game
+	game.launch_practice(code, Scenes.GAME_PICKER)
+	await wait_until(game._is_initialized, 4.0)
+	SceneTransition.push(Scenes.SETTINGS)
+	await SceneTransition.transition_completed
+	PlatformSettings.set_section_value("hub", "hidden_games", ["pipes"])
+	SceneTransition.pop()
+	await SceneTransition.transition_completed
+	assert_null(PuzzleCode.parse(code.text()))
+
+	for action in ["Restart puzzle", "Play this puzzle again"]:
+		var dialog: AcceptDialog
+		if action == "Restart puzzle":
+			game.get_node("%PauseButton").pressed.emit()
+			var paused := game.get_node("%Paused")
+			for button: Button in paused.find_children("*", "Button", true, false):
+				if button.text == action:
+					button.pressed.emit()
+					break
+			dialog = paused.find_children("*", "ConfirmationDialog", false, false).front()
+		else:
+			dialog = game.show_completion_dialog("Solved", "Complete", Scenes.PIPES_MENU, Callable())
+		dialog.confirmed.emit()
+		assert_true(SceneTransition.is_transitioning, action + " should reopen the active practice puzzle")
+		if not SceneTransition.is_transitioning:
+			return
+		await SceneTransition.transition_completed
+		game = get_tree().current_scene as GameScreen
+		_nav_cleanup_nodes.append(game)
+		await wait_until(game._is_initialized, 4.0)
+		assert_true(game._is_initialized())
+		assert_same(game.puzzle_code(), code)
+	assert_false(GameSaveManager.has_saved_game("pipes"))
+	assert_null(PuzzleCode.parse(code.text()))
+
+
+func test_all_hidden_offers_game_order_and_restores_only_selected_games() -> void:
+	var order := GameRegistry.default_hub_order()
+	order.reverse()
+	GameRegistry.save_hub_order(order, order)
+	var hub := _spawn_hub(Vector2i(320, 568))
+	await wait_process_frames(4)
+	var choose := hub.get_node("%ChooseGamesButton") as Button
+	assert_true(choose.is_visible_in_tree())
+	assert_true(hub.game_scroll.get_global_rect().encloses(choose.get_global_rect()))
+	assert_false(hub.surprise_button.visible)
+	assert_false(hub.get_node("%PuzzleCodeButton").visible)
+	assert_null(hub.pick_surprise_entry())
+	assert_null(PuzzleCode.parse("PIPES-4C-1403"))
+	(hub._game_buttons.pipes as Button).pressed.emit()
+	assert_false(SceneTransition.is_transitioning)
+
+	choose.pressed.emit()
+	var dialog := hub.find_children("*", "AcceptDialog", true, false).front() as GameDialog
+	var switches := dialog.find_children("*", "CheckButton", true, false)
+	assert_eq(switches.size(), order.size())
+	for toggle: CheckButton in switches:
+		assert_false(toggle.button_pressed)
+		if toggle.accessibility_name == "Show Sudoku on Hub":
+			toggle.button_pressed = true
+	dialog.confirmed.emit()
+	await wait_process_frames(3)
+	assert_false(choose.is_visible_in_tree())
+	assert_true(hub._game_buttons.sudoku.is_visible_in_tree())
+	assert_eq(hub.pick_surprise_entry().id, "sudoku")
+	assert_true(hub.surprise_button.visible)
+	assert_true(hub.get_node("%PuzzleCodeButton").visible)
+	assert_eq(GameRegistry.hub_order(), order)
+	assert_false(hub._game_buttons.carom.visible)
+	hub.get_node("%PuzzleCodeButton").pressed.emit()
+	var code := hub.find_children("*", "AcceptDialog", true, false).front() as PuzzleCodeDialog
+	assert_false(code._suggestion.visible, "Don't suggest a hidden Pipes puzzle")
+	code._fill("PIPES-4C-1403")
+	assert_true(code.get_ok_button().disabled)
+	code._fill("SUDOKU-0C-42")
+	assert_false(code.get_ok_button().disabled)
+
+
+func test_visibility_survives_order_migration_without_overriding_secret_taps() -> void:
+	PlatformSettings.write_section("hub", {
+		"game_order": ["pipes", "sudoku"],
+		"hidden_games": ["pipes", "pipes", 42, "retired", "carom"],
+	})
+	var hub := _spawn_hub()
+	await wait_process_frames(3)
+	assert_eq(GameRegistry.hidden_hub_games(), ["pipes"])
+	assert_false(hub._game_buttons.pipes.visible)
+	assert_true(hub._game_buttons.nonograms.visible)
+	assert_false(hub._game_buttons.carom.visible)
+	var carom := GameRegistry.get_entry("carom")
+	for i in carom.tap_mouse_count:
+		hub._register_secret_tap(carom, float(i) * 0.1, false)
+	await wait_process_frames(3)
+	var viewport := hub.get_viewport()
+	viewport.remove_child(hub)
+	PlatformSettings.set_section_value("hub", "hidden_games", ["sudoku"])
+	viewport.add_child(hub)
+	await wait_process_frames(3)
+	assert_true(hub._game_buttons.carom.visible)
+	assert_true(hub._game_buttons.pipes.visible)
+	assert_not_null(PuzzleCode.parse("PIPES-4C-1403"))
+	assert_false(hub._game_buttons.sudoku.visible)
+	assert_false(_spawn_hub()._game_buttons.carom.visible)
+
+
 func test_surprise_button_exists_and_fits_header_without_overlap_at_phone_and_desktop() -> void:
 	for vp_size: Vector2i in [Vector2i(320, 640), Vector2i(390, 844), Vector2i(1280, 844)]:
 		var hub := _spawn_hub(vp_size)

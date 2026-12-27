@@ -273,11 +273,23 @@ func test_load_from_missing_keys_uses_defaults() -> void:
 	var s := _make_settings()
 	s._load_from_config(config)
 	assert_true(s.show_timer)
+	assert_false(s.mirror_controls)
 	assert_false(s.sound_enabled)
+	assert_false(s.quiet_sounds)
 	assert_true(s.haptic_enabled)
 	assert_true(s.screen_shake_enabled)
 	assert_true(s.shockwave_enabled)
 	assert_true(s.particle_effects_enabled)
+
+
+func test_malformed_preferences_do_not_opt_in_to_quiet_sounds_or_mirroring() -> void:
+	var config := ConfigFile.new()
+	config.set_value("display", "mirror_controls", "false")
+	config.set_value("feedback", "quiet_sounds", 1)
+	var s := _make_settings()
+	s._load_from_config(config)
+	assert_false(s.mirror_controls)
+	assert_false(s.quiet_sounds)
 
 
 # --- Section persistence API (isolated via temporary save_path) ---

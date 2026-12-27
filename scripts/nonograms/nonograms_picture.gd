@@ -2,6 +2,7 @@ class_name NonogramsPicture
 extends RefCounted
 
 const CODE_RULE := 1
+const CANVAS := Color("0d1526")
 
 ## Each non-dot pixel is one filled square. The letters only matter on reveal.
 const COLORS := {

@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Nonograms · Picture Logic"
-body = "Fill squares to reveal the hidden picture. Its name and colors appear when you solve it. Tap Continue when you're ready to see your results.\n\nEach number beside a row or above a column tells you the length of an unbroken run of filled squares in that line, in order. Separate runs have at least one empty square between them. A 0 means the entire line stays empty.\n\nTap or drag to paint a continuous stroke. Dragging from an empty square fills or marks X; dragging from a filled or X square erases.\n\nSwitch between Fill and Mark X below the board, or right-click to mark squares you know are empty. X marks are optional. Completed lines dim with a checkmark; overfilled or impossible lines show a warning."
+body = "Fill squares to reveal the picture. Read each row's clues from left to right and each column's from top to bottom.\n\nFor 3 1, fill three squares together, skip at least one, then fill one. A 0 means leave the line empty.\n\nTap or drag to fill or erase. Mark X for known blanks."

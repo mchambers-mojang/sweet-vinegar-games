@@ -1,6 +1,20 @@
 extends CollectionPage
 
 ## Shared cards and fields for Settings and the palette editor.
+static func _icon(region: Rect2) -> AtlasTexture:
+	var texture := AtlasTexture.new()
+	texture.atlas = preload("res://assets/icons/settings_rows.svg")
+	texture.region = region
+	texture.filter_clip = true
+	return texture
+
+
+static func style_switches(styles: Theme) -> void:
+	styles.set_color("button_checked_color", "CheckButton", MenuStyle.accent())
+	styles.set_icon("checked", "CheckButton", _icon(Rect2(0, 20, 43, 25)))
+	styles.set_icon("unchecked", "CheckButton", _icon(Rect2(44, 20, 43, 25)))
+
+
 func setup_settings(title: String) -> void:
 	setup_page(title)
 	AppTheme.bind_theme_changed(self, _style_settings)
@@ -44,6 +58,7 @@ func _add_row(card: VBoxContainer, row: Control) -> void:
 func _style_settings() -> void:
 	var styles := Theme.new()
 	styles.default_font_size = 15
+	style_switches(styles)
 	styles.set_stylebox("panel", "PanelContainer", MenuStyle.card())
 	styles.set_color("font_color", "Label", MenuStyle.ink())
 	var line := Color(MenuStyle.ink(), 0.14)

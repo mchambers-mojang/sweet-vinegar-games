@@ -79,7 +79,8 @@ func test_every_puzzle_game_in_registry_has_visible_wired_undo_button() -> void:
 					"Puzzle '%s' %%UndoButton must have pressed signal wired" % entry.id)
 		screen.queue_free()
 		audited_count += 1
-	assert_gte(audited_count, 20, "Expected all 20 registered puzzle games to be audited")
+	assert_eq(audited_count, GameRegistry.default_hub_order().size(),
+			"Expected all public puzzle games to be audited")
 
 
 func test_blockudoku_undo_button_is_visible_functional_and_guards_clear_animation() -> void:

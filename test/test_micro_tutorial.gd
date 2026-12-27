@@ -203,6 +203,10 @@ func test_harbor_guide_extends_the_bow_then_fills_the_zero_row() -> void:
 	await wait_process_frames(3)
 	var board := tutorial.active_board as HarborBoard
 	var model := tutorial.active_logic as HarborLogic
+	var ship := tutorial.board_dock.get_child(0) as Button
+	_click(ship, ship.size * 0.5)
+	assert_true(ship.button_pressed)
+	assert_eq(tutorial.step_index, 0)
 	_right_click(board, board.cell_rect(2).get_center())
 	assert_eq(tutorial.step_index, 0)
 	assert_true(tutorial.get_node("%NudgeCard").visible)
@@ -222,6 +226,65 @@ func test_harbor_guide_extends_the_bow_then_fills_the_zero_row() -> void:
 	assert_eq(model.history.undo_size(), 3)
 	for i in range(5, 10):
 		assert_eq(model.cells[i], HarborLogic.WATER)
+	assert_true(ship.button_pressed)
+	tutorial.replay_tutorial()
+	assert_false(tutorial.board_dock.get_child(0).button_pressed)
+
+
+func test_parcel_post_guide_fills_the_bag_then_delivers_only_the_matching_box() -> void:
+	var tutorial := _mount_tutorial("parcel_post")
+	await wait_process_frames(3)
+	var board := tutorial.active_board as ParcelPostBoard
+	var model := board.logic
+	_click(board, board.cell_rect(3).get_center())
+	assert_eq(tutorial.step_index, 0)
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	assert_eq(model.at, 6)
+	_touch_tap(board, board.cell_rect(7).get_center())
+	assert_eq(model.bag, "A")
+	_click(board, board.cell_rect(4).get_center())
+	assert_eq(model.bag, "AB")
+	var bag := tutorial.get_node("%StatusSecondary") as Label
+	assert_eq(bag.accessibility_name, "Carrying A and B")
+	_click(board, board.cell_rect(1).get_center())
+	assert_eq(tutorial.step_index, 2)
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	assert_eq(model.bag, "AB")
+	_touch_tap(board, board.cell_rect(5).get_center())
+	await wait_process_frames(1)
+	assert_true(tutorial.is_completed)
+	assert_eq(model.bag, "B")
+	assert_eq(model.delivered, "A")
+	assert_eq(model.history.undo_size(), 3)
+	assert_eq(bag.accessibility_name, "Carrying B")
+	tutorial.replay_tutorial()
+	await wait_process_frames(2)
+	assert_eq(bag.accessibility_name, "Bag empty")
+
+
+func test_crosslights_guide_turns_a_then_b_and_leaves_the_crossing_empty() -> void:
+	var tutorial := _mount_tutorial("crosslights")
+	await wait_process_frames(3)
+	var board := tutorial.active_board as CrosslightsBoard
+	var model := tutorial.active_logic as CrosslightsLogic
+	_right_click(board, board.cell_rect(7).get_center())
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	assert_false(model.history.can_undo())
+	_touch_tap(board, board.cell_rect(7).get_center())
+	await wait_process_frames(1)
+	assert_eq(model.values[7], CrosslightsLogic.SLASH)
+	_click(board, board.cell_rect(7).get_center())
+	await wait_process_frames(1)
+	assert_eq(model.progress(), Vector2i(1, 2))
+	_click(board, board.cell_rect(6).get_center())
+	assert_eq(tutorial.step_index, 2)
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	assert_eq(model.values[6], CrosslightsLogic.EMPTY)
+	_touch_tap(board, board.cell_rect(10).get_center())
+	await wait_process_frames(1)
+	assert_true(tutorial.is_completed)
+	assert_true(model.solved())
+	assert_eq(model.history.undo_size(), 3)
 
 
 func test_charge_grid_tutorial_drag_tap_touch_and_mistake_nudge() -> void:
@@ -413,7 +476,11 @@ func test_how_to_play_shows_interactive_guide_only_for_supported_games_and_launc
 	var host := Control.new()
 	add_child_autofree(host)
 
-	assert_eq(MicroTutorial.SUPPORTED_GAMES.size(), 20, "All 20 puzzle games should have Quick Guides")
+	var public_games := GameRegistry.default_hub_order()
+	var guides := MicroTutorial.SUPPORTED_GAMES.duplicate()
+	public_games.sort()
+	guides.sort()
+	assert_eq(guides, public_games, "Every public puzzle should have a Quick Guide")
 
 	# Unsupported game (Carom): no interactive guide action button
 	HowToPlay.show_for(host, "carom", "carom")
@@ -460,12 +527,14 @@ func test_how_to_play_shows_interactive_guide_only_for_supported_games_and_launc
 func test_first_play_menu_flow_for_slitherlink_and_domino_weave() -> void:
 	for pair in [
 		{"scene": Scenes.SLITHERLINK_MENU, "id": "slitherlink"},
+		{"scene": Scenes.CROSSLIGHTS_MENU, "id": "crosslights"},
 		{"scene": Scenes.DOMINO_WEAVE_MENU, "id": "domino_weave"},
 		{"scene": Scenes.ISLANDS_MENU, "id": "islands"},
 		{"scene": Scenes.MINESWEEPER_MENU, "id": "minesweeper"},
 		{"scene": Scenes.PIPES_MENU, "id": "pipes"},
 		{"scene": Scenes.TENTS_MENU, "id": "tents"},
 		{"scene": Scenes.HARBOR_MENU, "id": "harbor"},
+		{"scene": Scenes.PARCEL_POST_MENU, "id": "parcel_post"},
 		{"scene": Scenes.CALCUDOKU_MENU, "id": "calcudoku"},
 		{"scene": Scenes.NONOGRAMS_MENU, "id": "nonograms"},
 		{"scene": Scenes.SUDOKU_MENU, "id": "sudoku"},
@@ -1065,6 +1134,7 @@ func _trigger_wrong_move_for_regression(tut: MicroTutorial, gid: String) -> void
 	match gid:
 		"slitherlink": tut.active_board.move_requested.emit(0, SlitherlinkLogic.LINE)
 		"charge_grid": tut.active_board.move_requested.emit(1, 0)
+		"crosslights": tut.active_board.move_requested.emit(6, 1)
 		"domino_weave": tut.active_board.placement_requested.emit(1, Vector2i(1, 2))
 		"islands":
 			var bad: Array[Dictionary] = [{"index": 2, "from": IslandsLogic.EMPTY, "to": IslandsLogic.SEA}]
@@ -1073,6 +1143,7 @@ func _trigger_wrong_move_for_regression(tut: MicroTutorial, gid: String) -> void
 		"pipes": tut.active_board.tile_tapped.emit(0, false)
 		"tents": tut.active_board.cell_tapped.emit(2)
 		"harbor": tut.active_board.cell_tapped.emit(0, false)
+		"parcel_post": tut.active_board.drive_requested.emit(3)
 		"calcudoku": tut.active_board.digit_entered.emit(0, 3)
 		"nonograms": tut.active_board.stroke_started.emit(0, false)
 		"aquarium": tut.active_board.cell_tapped.emit(0)

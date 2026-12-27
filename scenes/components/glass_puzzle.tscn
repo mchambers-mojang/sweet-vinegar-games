@@ -139,7 +139,7 @@ horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 3
 
-[node name="Tools" type="HBoxContainer" parent="MarginContainer/Layout/Deck"]
+[node name="Tools" type="HBoxContainer" parent="MarginContainer/Layout/Deck" groups=["mirrorable_controls"]]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 10
@@ -163,7 +163,7 @@ theme_override_fonts/font = SubResource("Bold")
 toggle_mode = true
 button_group = SubResource("Tools")
 
-[node name="Actions" type="HBoxContainer" parent="MarginContainer/Layout/Deck"]
+[node name="Actions" type="HBoxContainer" parent="MarginContainer/Layout/Deck" groups=["mirrorable_controls"]]
 unique_name_in_owner = true
 layout_mode = 2
 

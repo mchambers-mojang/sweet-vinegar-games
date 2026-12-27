@@ -7,6 +7,7 @@ var _generation_seed := 0
 var _notice := ""
 
 @onready var board: HarborBoard = %HarborBoard
+@onready var fleet: HarborFleet = %Fleet
 @onready var ship_button: Button = %FirstTool
 @onready var water_button: Button = %SecondTool
 
@@ -43,6 +44,8 @@ func _apply_game_theme() -> void:
 func _on_game_screen_ready() -> void:
 	board.cell_tapped.connect(_on_cell)
 	board.line_tapped.connect(_on_line)
+	fleet.changed.connect(save_progress)
+	%Layout.resized.connect(_fit_header)
 	%BackButton.pressed.connect(_on_back)
 	%PauseButton.pressed.connect(_on_pause)
 	%HintButton.pressed.connect(_on_hint)
@@ -51,6 +54,16 @@ func _on_game_screen_ready() -> void:
 	ship_button.pressed.connect(_on_tool)
 	water_button.pressed.connect(_on_tool)
 	GameRulesRegistry.rule_changed.connect(_on_rule_changed)
+
+
+func _fit_header() -> void:
+	var compact: bool = %Layout.size.y < 640
+	%Title.visible = not compact
+	%Header.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if compact else Control.SIZE_FILL
+	%Header.add_theme_constant_override("separation", 4 if compact else 8)
+	%ProgressPanel.custom_minimum_size.y = 26 if compact else 40
+	for button: Button in fleet.get_children():
+		button.custom_minimum_size.y = 32 if compact else 44
 
 
 func _on_rule_changed(game_id: String, key: String) -> void:
@@ -112,6 +125,7 @@ func _deserialize_state(data: Dictionary) -> void:
 func _serialize_state() -> Dictionary:
 	var data := logic.serialize()
 	data.merge({"elapsed_time": elapsed_time, "random_seed": random_seed, "replay_id": replay_id,
+			"fleet_marks": fleet.marks(),
 			"tool": HarborLogic.WATER if water_button.button_pressed else HarborLogic.SHIP})
 	return data
 
@@ -131,6 +145,8 @@ func _setup_game(saved_data: Dictionary) -> void:
 		ship_button.button_pressed = true
 	board.show()
 	board.setup(logic)
+	fleet.setup(logic.puzzle.fleet, saved_data.get("fleet_marks", 0))
+	_fit_header()
 	_refresh()
 
 
@@ -267,13 +283,16 @@ func _refresh() -> void:
 	%RedoButton.disabled = not active or not logic.history.can_redo()
 	ship_button.disabled = not active
 	water_button.disabled = not active
+	fleet.visible = logic != null
+	for button: Button in fleet.get_children():
+		button.disabled = not active
 	if not logic:
 		return
 	board.show_counts = bool(GameRulesRegistry.get_rule("harbor", "show_counts", false))
 	board.refresh()
 	var chart := logic.puzzle
 	%Layout.set_progress("Ship squares  %d / %d" % [logic.ship_count, chart.total],
-			logic.ship_count, chart.total, "Fleet  " + " ".join(chart.fleet))
+			logic.ship_count, chart.total, "Tap to cross off")
 	if is_paused:
 		%Layout.set_status("Tap Resume to continue.")
 	elif logic.is_completed:

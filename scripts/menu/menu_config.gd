@@ -30,6 +30,9 @@ extends Resource
 
 # --- Save / continue flow ---
 
+## For these games a board's dimensions alone don't describe its mode.
+const TIER_ONLY_GAMES := ["bridges", "slitherlink", "skyscrapers", "crosslights", "parcel_post"]
+
 ## Whether this menu offers a save-and-continue flow.
 ## Set false for games with no persistent save (e.g. Carom).
 @export var has_save_support: bool = true

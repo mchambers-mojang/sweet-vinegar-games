@@ -21,6 +21,7 @@ const PIPES_SCENE := preload("res://scenes/pipes_game.tscn")
 const ISLANDS_SCENE := preload("res://scenes/islands_game.tscn")
 const TENTS_SCENE := preload("res://scenes/tents_game.tscn")
 const HARBOR_SCENE := preload("res://scenes/harbor_game.tscn")
+const PARCEL_POST_SCENE := preload("res://scenes/parcel_post_game.tscn")
 const CALCUDOKU_SCENE := preload("res://scenes/calcudoku_game.tscn")
 const COLLECTION_STATS_SCENE := preload("res://scenes/collection_stats.tscn")
 const SETTINGS_PATH := "user://settings.cfg"
@@ -220,6 +221,8 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		var setup := _setup_number_path_scenario(container, opts)
 		meta = setup["meta"]
 		rois = setup["rois"]
+	elif str(opts["scenario"]) == "crosslights":
+		meta = _setup_crosslights_scenario(container, str(opts["preset"]))
 	elif str(opts["scenario"]) == "micro_tutorial":
 		var setup := _setup_micro_tutorial_scenario(container, opts)
 		meta = setup["meta"]
@@ -246,6 +249,8 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		rois = setup["rois"]
 	elif str(opts["scenario"]) == "harbor":
 		meta = _setup_harbor_scenario(container, str(opts["preset"]))
+	elif str(opts["scenario"]) == "parcel_post":
+		meta = _setup_parcel_post_scenario(container, str(opts["preset"]))
 	elif str(opts["scenario"]) == "calcudoku":
 		var setup := _setup_calcudoku_scenario(container, opts)
 		meta = setup["meta"]
@@ -263,7 +268,18 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		await RenderingServer.frame_post_draw
 
 	# Refresh ROI coordinates after layout has settled
-	if str(opts["scenario"]) == "number_path" and meta.has("_board_ref"):
+	if str(opts["scenario"]) == "crosslights" and meta.has("_board_ref"):
+		var board_node: CrosslightsBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		var xform := get_viewport().get_final_transform() * board_node.get_global_transform_with_canvas()
+		var grid := xform * board_node.tiles_rect()
+		var side := grid.size.x / board_node.logic.side
+		meta["board_rect"] = {"x": grid.position.x, "y": grid.position.y, "w": grid.size.x,
+				"h": grid.size.y, "cell_size": side}
+		for edge in board_node.logic.ports + board_node.logic.ends:
+			var center := xform * board_node.edge_center(edge)
+			rois.append({"label": "edge_%d" % edge, "cx": center.x, "cy": center.y, "radius": side * 0.26})
+	elif str(opts["scenario"]) == "number_path" and meta.has("_board_ref"):
 		var board_node: NumberPathBoard = meta["_board_ref"]
 		meta.erase("_board_ref")
 		rois = _collect_number_path_rois(board_node)
@@ -358,6 +374,14 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		var grid := xform * board_node.grid_rect()
 		meta["board_rect"] = {"x": grid.position.x, "y": grid.position.y, "w": grid.size.x,
 				"h": grid.size.y, "cell_size": grid.size.x / (board_node.logic.puzzle.size + 1)}
+	elif str(opts["scenario"]) == "parcel_post" and meta.has("_board_ref"):
+		var board_node: ParcelPostBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		var xform := get_viewport().get_final_transform() * board_node.get_global_transform_with_canvas()
+		rois = _collect_parcel_post_rois(board_node, xform)
+		var grid := xform * board_node.grid_rect()
+		meta["board_rect"] = {"x": grid.position.x, "y": grid.position.y, "w": grid.size.x,
+				"h": grid.size.y, "cell_size": grid.size.x / (board_node.logic.size + 0.18)}
 	elif str(opts["scenario"]) == "calcudoku" and meta.has("_board_ref"):
 		var board_node: CalcudokuBoard = meta["_board_ref"]
 		meta.erase("_board_ref")
@@ -639,6 +663,24 @@ func _collect_number_path_rois(board: NumberPathBoard) -> Array:
 	return rois
 
 
+func _setup_crosslights_scenario(container: Control, preset: String) -> Dictionary:
+	var screen := (load(Scenes.CROSSLIGHTS_GAME) as PackedScene).instantiate() as DeductionGameScreen
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+	var tier := 0 if preset == "starter" else (1 if preset == "conflict" else 2)
+	var model := CrosslightsGenerator.generate(tier, 0)
+	for i in (3 if tier == 2 else 1):
+		var move := model.hint()
+		model.move(move.x, move.y)
+	screen.logic = model
+	screen._setup_game({})
+	if tier != 1:
+		var hint := model.hint_with_reason()
+		screen.board.refresh(hint.index, hint.reason)
+	screen.timer_label.text = "01:12"
+	return {"scenario": "crosslights", "preset": preset, "_board_ref": screen.board}
+
+
 func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dictionary:
 	var preset := str(opts["preset"]).to_lower()
 	var game_id := "slitherlink"
@@ -665,6 +707,8 @@ func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dic
 				tutorial.active_board.move_requested.emit(int(step["edge"]), SlitherlinkLogic.LINE)
 			"charge_grid":
 				tutorial.active_board.move_requested.emit(int(step["source"]), int(step["target"]))
+			"crosslights":
+				tutorial.active_board.move_requested.emit(int(step.cell), int(step.value))
 			"domino_weave":
 				tutorial.active_board.placement_requested.emit(int(step["slot"]), step["pair"])
 			"islands":
@@ -675,6 +719,8 @@ func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dic
 				tutorial.active_board.tile_tapped.emit(int(step["cell"]), false)
 			"tents":
 				tutorial.active_board.tent_toggled.emit(int(step["cell"]))
+			"parcel_post":
+				tutorial.active_board.drive_requested.emit(int(step.cell))
 			"harbor":
 				if step.has("line"):
 					tutorial.active_board.line_tapped.emit(int(step.line))
@@ -1127,6 +1173,39 @@ func _collect_tents_rois(board: TentsBoard) -> Array:
 	return rois
 
 
+func _setup_parcel_post_scenario(container: Control, preset: String) -> Dictionary:
+	var screen := PARCEL_POST_SCENE.instantiate()
+	container.add_child(screen)
+	var code := PuzzleCode.new()
+	code.entry = GameRegistry.get_entry("parcel_post")
+	code.option = 0 if preset == "starter" else (1 if preset == "conflict" else 2)
+	screen.launch_practice(code, Scenes.GAME_PICKER)
+	screen.set_process(false)
+	for i: int in screen.logic.route.slice(1, [2, 5, 4][code.option]):
+		screen._on_drive(i)
+	if preset == "conflict":
+		screen._on_drive(7)
+	else:
+		screen._on_hint()
+	screen.timer_label.text = "01:12"
+	return {"scenario": "parcel_post", "preset": preset, "tier": code.option, "_board_ref": screen.board}
+
+
+func _collect_parcel_post_rois(board: ParcelPostBoard, xform: Transform2D) -> Array:
+	var rois := []
+	for i in board.logic.stops.length():
+		var item := board.logic.stops[i]
+		if item == "." or (board.logic.served(i) and i != board.logic.at):
+			continue
+		var rect := xform * board.cell_rect(i)
+		var van := i == board.logic.at
+		var offset := ParcelPostBoard.BADGE_OFFSET if van else ParcelPostBoard.LETTER_OFFSET
+		var center := rect.get_center() + rect.size * offset
+		rois.append({"label": ("van_" if van else "stop_") + item, "cx": center.x, "cy": center.y,
+				"radius": rect.size.x * (0.15 if van else 0.23)})
+	return rois
+
+
 func _setup_harbor_scenario(container: Control, preset: String) -> Dictionary:
 	var screen := HARBOR_SCENE.instantiate()
 	screen._suppress_auto_resume = true
@@ -1145,7 +1224,7 @@ func _setup_harbor_scenario(container: Control, preset: String) -> Dictionary:
 		if preset == "conflict":
 			model.mark(15, HarborLogic.SHIP)
 	screen.logic = model
-	screen._setup_game({})
+	screen._setup_game({"fleet_marks": 0b0100 if n == 5 else 0b00100101})
 	if preset != "conflict":
 		screen.board.hint = model.hint_cell()
 		screen._refresh()
@@ -1155,6 +1234,12 @@ func _setup_harbor_scenario(container: Control, preset: String) -> Dictionary:
 
 func _collect_harbor_rois(board: HarborBoard, xform: Transform2D) -> Array:
 	var rois := []
+	for button: Button in board.get_node("%Fleet").get_children():
+		var transform := get_viewport().get_final_transform() * button.get_global_transform_with_canvas()
+		var rect := transform * Rect2(Vector2.ZERO, button.size)
+		var center := rect.get_center()
+		rois.append({"label": "ship_%d" % button.get_index(), "cx": center.x, "cy": center.y,
+				"radius": rect.size.y * 0.44})
 	for line in board.logic.counts.size():
 		var rect := xform * board.line_rect(line)
 		var center := rect.get_center()

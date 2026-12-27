@@ -260,7 +260,8 @@ func _ready() -> void:
 	_on_menu_ready()
 	_warm_prefetch()
 	if has_node("%MenuScroll"):
-		%PuzzleCodeButton.visible = PuzzleCode.supports(GameRegistry.get_entry(_get_game_id()))
+		_sync_puzzle_code_button()
+		tree_entered.connect(_sync_puzzle_code_button)
 		%PuzzleCodeButton.pressed.connect(_open_puzzle_code)
 		%LeaderboardButton.visible = not _get_leaderboard_entries().modes.is_empty()
 		%LeaderboardButton.pressed.connect(_open_leaderboard)
@@ -273,6 +274,10 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_cancel_owned_prefetch()
+
+
+func _sync_puzzle_code_button() -> void:
+	%PuzzleCodeButton.visible = PuzzleCode.supports(GameRegistry.get_entry(_get_game_id()))
 
 
 func _open_puzzle_code() -> void:
@@ -306,24 +311,26 @@ func _on_continue_pressed() -> void:
 	_resume_game(data)
 
 
-func _on_new_game_pressed() -> void:
+## Carry an explicit selection through confirmation and the guide without
+## changing the next New Game if the player cancels.
+func _on_new_game_pressed(start: Callable = _start_game) -> void:
 	var has_game: bool = _save_adapter.has_save() if _save_adapter else GameSaveManager.has_saved_game(_get_game_id())
 	if has_game:
-		_show_abandon_dialog()
+		_show_abandon_dialog(true, start)
 		return
-	_start_with_guide()
+	_start_with_guide(start)
 
 
-func _start_with_guide() -> void:
+func _start_with_guide(start: Callable) -> void:
 	var id := _get_game_id()
 	var topic := _get_help_topic()
 	if MicroTutorial.is_supported(id) and not MicroTutorial.has_seen(MicroTutorial.guide_id(id, topic)):
-		MicroTutorial.present(self, id, _start_game, true, null, topic)
+		MicroTutorial.present(self, id, start, true, null, topic)
 	else:
-		_start_game()
+		start.call()
 
 
-func _show_abandon_dialog(start_replacement := true) -> void:
+func _show_abandon_dialog(start_replacement := true, start: Callable = _start_game) -> void:
 	var dialog := ConfirmationDialog.new()
 	dialog.title = "Start a new game?" if start_replacement else "Quit %s?" % _get_display_name()
 	dialog.dialog_text = "%s\nYou'll lose your current progress." % dialog.title
@@ -337,7 +344,7 @@ func _show_abandon_dialog(start_replacement := true) -> void:
 		else:
 			GameSaveManager.clear_save(_get_game_id())
 		if start_replacement:
-			_start_with_guide()
+			_start_with_guide(start)
 		else:
 			SceneTransition.navigate(Scenes.GAME_PICKER)
 	)

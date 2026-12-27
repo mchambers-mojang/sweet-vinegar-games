@@ -35,7 +35,7 @@ script = ExtResource("3")
 [node name="Tools" parent="MarginContainer/Layout/Deck" index=1]
 visible = false
 
-[node name="NotesRow" type="HBoxContainer" parent="MarginContainer/Layout/Deck" index=1]
+[node name="NotesRow" type="HBoxContainer" parent="MarginContainer/Layout/Deck" index=1 groups=["mirrorable_controls"]]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2

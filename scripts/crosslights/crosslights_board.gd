@@ -1,0 +1,258 @@
+class_name CrosslightsBoard
+extends DeductionBoard
+
+const BEAMS: Array[Color] = [Color("55eee7"), Color("ffb65f"), Color("eea0ff"), Color("afceff")]
+const INK := Color("061225")
+const GUTTER := 0.73
+
+var logic: CrosslightsLogic
+var _font := MenuStyle.bold()
+var _keyboard := false
+
+
+func _init() -> void:
+	super(preload("res://scripts/crosslights/crosslights_glass.gdshader"))
+
+
+func _ready() -> void:
+	super()
+	focus_entered.connect(func() -> void:
+		_keyboard = true
+		_describe()
+	)
+
+
+func setup(model: DeductionPuzzle) -> void:
+	logic = model as CrosslightsLogic
+	_keyboard = false
+	if logic:
+		_setup_tiles(logic.side, logic.side, Color("16334f"))
+	else:
+		_tray.hide()
+	super(model)
+
+
+func refresh(highlight_index := -1, hint_reason := "") -> void:
+	_describe()
+	super(highlight_index, hint_reason)
+
+
+func _describe() -> void:
+	if not logic:
+		return
+	var cell := keyboard_link
+	var shapes := ["empty", "slash mirror", "backslash mirror"]
+	accessibility_name = "Row %d, column %d: %s." % [
+			cell / logic.side + 1, cell % logic.side + 1, shapes[logic.values[cell]]]
+	var routes := PackedStringArray()
+	for i in logic.limit:
+		var exit := logic.trace(logic.ports[i], logic.values)
+		routes.append("%s from %s to ring at %s. %s" % [logic.LETTERS[i], _edge_name(logic.ports[i]),
+				_edge_name(logic.ends[i]), "Linked." if exit == logic.ends[i] else "Exits " + _edge_name(exit) + "."])
+	accessibility_description = "%s %d mirrors left. Arrows move. Space cycles, Shift reverses." % [
+			" ".join(routes), logic.mirrors_left()]
+
+
+func _edge_name(edge: int) -> String:
+	return "%s %d" % [["left row", "top column", "right row", "bottom column"][edge / logic.side],
+			edge % logic.side + 1]
+
+
+func _layout_glass() -> void:
+	if logic:
+		var rect := tiles_rect()
+		_tray.position = rect.position
+		_tray.size = rect.size
+
+
+func tiles_rect() -> Rect2:
+	var grid := grid_rect()
+	return grid.grow(-GUTTER * grid.size.x / (logic.side + GUTTER * 2.0))
+
+
+func cell_rect(index: int) -> Rect2:
+	var tiles := tiles_rect()
+	var unit := tiles.size.x / logic.side
+	return Rect2(tiles.position + Vector2(index % logic.side, index / logic.side) * unit, Vector2.ONE * unit)
+
+
+func edge_center(edge: int) -> Vector2:
+	var tiles := tiles_rect()
+	var unit := tiles.size.x / logic.side
+	var direction := logic.STEPS[edge / logic.side]
+	return tiles.position + (Vector2(logic.edge_position(edge)) + Vector2.ONE * 0.5
+			+ Vector2(direction) * (0.5 - GUTTER * 0.5)) * unit
+
+
+func _gui_input(event: InputEvent) -> void:
+	if not logic or logic.is_completed or mouse_filter == MOUSE_FILTER_IGNORE \
+			or event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if event is InputEventKey:
+		if not has_focus() or not event.pressed or event.alt_pressed or event.ctrl_pressed or event.meta_pressed:
+			return
+		var n := logic.side
+		match event.keycode:
+			KEY_LEFT: keyboard_link = maxi(keyboard_link - 1, keyboard_link / n * n)
+			KEY_RIGHT: keyboard_link = mini(keyboard_link + 1, keyboard_link / n * n + n - 1)
+			KEY_UP: keyboard_link = maxi(keyboard_link - n, keyboard_link % n)
+			KEY_DOWN: keyboard_link = mini(keyboard_link + n, n * (n - 1) + keyboard_link % n)
+			KEY_SPACE, KEY_ENTER, KEY_KP_ENTER:
+				if not event.echo:
+					_cycle(event.shift_pressed)
+			_: return
+		_keyboard = true
+		_describe()
+		queue_redraw()
+		accept_event()
+		return
+	var point: Vector2
+	var reverse := false
+	if event is InputEventScreenTouch and event.pressed and not event.canceled and event.index == 0:
+		point = event.position
+	elif event is InputEventMouseButton and event.pressed and not event.canceled \
+			and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		point = event.position
+		reverse = event.button_index == MOUSE_BUTTON_RIGHT
+	else:
+		return
+	var tiles := tiles_rect()
+	if tiles.has_point(point):
+		var pos := Vector2i((point - tiles.position) * logic.side / tiles.size.x)
+		keyboard_link = pos.y * logic.side + pos.x
+		_keyboard = false
+		_cycle(reverse)
+		accept_event()
+
+
+func _cycle(reverse: bool) -> void:
+	var value := posmod(logic.values[keyboard_link] + (-1 if reverse else 1), 3)
+	if not logic.can_set(keyboard_link, value):
+		highlight = -1
+		set_notice("No spare mirrors. Turn a mirror already on the board, or tap it until it clears.", "text_error")
+		return
+	move_requested.emit(keyboard_link, value)
+
+
+func _draw() -> void:
+	if not logic or grid_rect().size.x < 1.0:
+		return
+	var tiles := tiles_rect()
+	var unit := tiles.size.x / logic.side
+	var primary := AppTheme.custom_color("text_primary", Color("cadeff"))
+	var secondary := AppTheme.custom_color("text_secondary", Color("ffe795"))
+	var error := AppTheme.custom_color("text_error", Color("ff808c"))
+	for i in logic.values.size():
+		var center := cell_rect(i).get_center()
+		draw_circle(center, unit * 0.055, Color(primary, 0.26), true, -1.0, true)
+		draw_circle(center, unit * 0.036, INK, true, -1.0, true)
+	var exits: Array[int] = []
+	for i in logic.limit:
+		var bends: Array[Vector2i] = []
+		var exit := logic.trace(logic.ports[i], logic.values, bends)
+		exits.append(exit)
+		var points := PackedVector2Array([edge_center(logic.ports[i])])
+		for bend in bends:
+			points.append(tiles.position + (Vector2(bend) + Vector2.ONE * 0.5) * unit)
+		points.append(edge_center(exit))
+		_draw_beam(points, unit, i, exit in logic.ports)
+	for i in logic.values.size():
+		if logic.values[i] != CrosslightsLogic.EMPTY:
+			_draw_mirror(cell_rect(i).get_center(), unit, logic.values[i], primary)
+	for i in logic.limit:
+		_draw_source(i, unit)
+		_draw_receiver(i, unit, exits.find(logic.ends[i]), error)
+	if highlight >= 0:
+		var rect := cell_rect(highlight).grow(-unit * 0.035)
+		var outline := Color.WHITE if ThemePalette.is_dark_color(secondary) else INK
+		_draw_tile_ring(rect, unit, secondary, outline)
+	if _keyboard and has_focus():
+		_draw_tile_ring(cell_rect(keyboard_link).grow(-unit * 0.14), unit, Color.WHITE, INK)
+
+
+func _draw_beam(points: PackedVector2Array, unit: float, i: int, opposed: bool) -> void:
+	var color := BEAMS[i]
+	# Two emitters pointing into each other share a path in opposite directions.
+	# Split them into two tracks so the second never hides the first.
+	if opposed:
+		for j in points.size() - 1:
+			var offset := (points[j + 1] - points[j]).normalized().orthogonal() * unit * 0.06
+			_draw_beam([points[j] + offset, points[j + 1] + offset], unit * 0.68, i, false)
+		return
+	if AppTheme.uses_glow():
+		draw_polyline(points, Color(color, 0.13), unit * 0.29, true)
+	draw_polyline(points, Color(INK, 0.9), unit * 0.18, true)
+	draw_polyline(points, color, unit * 0.11, true)
+	draw_polyline(points, color.lightened(0.52), unit * 0.05, true)
+	if i == 0:
+		draw_polyline(points, Color.WHITE, unit * 0.033, true)
+	else:
+		for j in points.size() - 1:
+			draw_dashed_line(points[j], points[j + 1], Color(INK, 0.85), unit * 0.035,
+					unit * [0.0, 0.22, 0.09, 0.43][i], true, true)
+
+
+func _draw_mirror(center: Vector2, unit: float, shape: int, trim: Color) -> void:
+	var angle := -PI / 4.0 if shape == CrosslightsLogic.SLASH else PI / 4.0
+	draw_set_transform(center, angle, Vector2.ONE * unit)
+	var frame := PackedVector2Array([Vector2(-0.49, -0.066), Vector2(-0.44, -0.12),
+			Vector2(0.44, -0.12), Vector2(0.49, -0.066), Vector2(0.49, 0.066),
+			Vector2(0.44, 0.12), Vector2(-0.44, 0.12), Vector2(-0.49, 0.066), Vector2(-0.49, -0.066)])
+	draw_polyline(frame, INK, 0.067, true)
+	draw_colored_polygon(frame, Color("344f76"))
+	draw_polyline(frame, trim, 0.018, true)
+	draw_rect(Rect2(-0.41, -0.081, 0.82, 0.166), Color("101b31"))
+	var silver := [Color("6d99ca"), Color("f8ffff"), Color("a2c5ef"), Color("7595ca")]
+	for j in 3:
+		var x := -0.40 + j * 0.26
+		draw_polygon([Vector2(x, -0.06), Vector2(x + 0.26, -0.06),
+				Vector2(x + 0.28, 0.06), Vector2(x + 0.02, 0.06)],
+				[silver[j], silver[j + 1], silver[j + 1], silver[j]])
+	draw_line(Vector2(-0.39, -0.05), Vector2(0.38, -0.05), Color.WHITE, 0.022, true)
+	for x in [-0.44, 0.44]:
+		draw_circle(Vector2(x, 0), 0.022, Color("beeaff"), true, -1.0, true)
+	var glint := Vector2(-0.13, -0.05)
+	draw_line(glint - Vector2.UP * 0.095, glint + Vector2.UP * 0.095, Color.WHITE, 0.023, true)
+	draw_set_transform(Vector2.ZERO)
+
+
+func _draw_source(i: int, unit: float) -> void:
+	var center := edge_center(logic.ports[i])
+	draw_set_transform(center, (logic.ports[i] / logic.side) * PI / 2.0, Vector2.ONE * unit)
+	var arrow := PackedVector2Array([Vector2(-0.3, -0.23), Vector2(-0.24, -0.30),
+			Vector2(0.12, -0.30), Vector2(0.36, 0), Vector2(0.12, 0.30), Vector2(-0.24, 0.30),
+			Vector2(-0.3, 0.23), Vector2(-0.3, -0.23)])
+	draw_polyline(arrow, INK, 0.075, true)
+	draw_colored_polygon(arrow, BEAMS[i])
+	draw_polyline([arrow[0], arrow[1], arrow[2], arrow[3]], BEAMS[i].lightened(0.68), 0.028, true)
+	draw_polyline([arrow[4], arrow[5], arrow[6]], BEAMS[i].darkened(0.33), 0.045, true)
+	draw_set_transform(Vector2.ZERO)
+	_letter(center, unit, i, INK)
+
+
+func _draw_receiver(i: int, unit: float, hit: int, error: Color) -> void:
+	var center := edge_center(logic.ends[i])
+	var linked := i == hit
+	draw_circle(center, unit * 0.333, INK, true, -1.0, true)
+	draw_arc(center, unit * 0.311, PI, TAU, 24, BEAMS[i].darkened(0.28), unit * 0.022, true)
+	draw_circle(center, unit * 0.26, BEAMS[i], linked, -1.0 if linked else unit * 0.052, true)
+	_letter(center, unit, i, INK if linked else BEAMS[i])
+	if hit < 0:
+		return
+	var badge := center + Vector2(0.21, -0.21) * unit
+	var fill := Color("dcfff6") if linked else error
+	var ink := Color.WHITE if ThemePalette.is_dark_color(fill) else INK
+	draw_circle(badge, unit * 0.14, INK, true, -1.0, true)
+	draw_circle(badge, unit * 0.12, fill, true, -1.0, true)
+	if linked:
+		draw_polyline([badge + Vector2(-0.068, -0.01) * unit, badge + Vector2(-0.02, 0.046) * unit,
+				badge + Vector2(0.071, -0.055) * unit], ink, unit * 0.04, true)
+	else:
+		_draw_mark(badge, unit * 0.41, ink)
+
+
+func _letter(center: Vector2, unit: float, i: int, color: Color) -> void:
+	var pixels := maxi(1, roundi(unit * 0.35))
+	var baseline := (_font.get_ascent(pixels) - _font.get_descent(pixels)) * 0.5
+	draw_string(_font, center + Vector2(-unit * 0.5, baseline), logic.LETTERS[i],
+			HORIZONTAL_ALIGNMENT_CENTER, unit, pixels, color)

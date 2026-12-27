@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Crosslights"
+body = "Guide each beam from its solid letter to the matching ring.\n\nTap to place a mirror, tap again to turn it, then tap to clear it. Right-click cycles backwards.\n\nBeams cross on empty tiles. A mirror turns every beam that hits it. An × means the wrong beam reached a ring."

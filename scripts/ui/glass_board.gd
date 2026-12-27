@@ -65,6 +65,16 @@ func _layout_glass() -> void:
 	_tray.size = grid.size
 
 
+func _draw_tile_ring(tile: Rect2, side: float, color: Color, backing: Color) -> void:
+	var radius := maxi(3, roundi(side * 0.11))
+	var back_box := MenuStyle.panel(Color.TRANSPARENT, radius, Color(backing, 0.85))
+	back_box.set_border_width_all(maxi(3, roundi(side * 0.08)))
+	draw_style_box(back_box, tile)
+	var ring_box := MenuStyle.panel(Color.TRANSPARENT, radius, color)
+	ring_box.set_border_width_all(maxi(2, roundi(side * 0.045)))
+	draw_style_box(ring_box, tile)
+
+
 func _draw_mark(center: Vector2, side: float, ink: Color, outline := false) -> void:
 	var a := Vector2(1, 1) * side * 0.15
 	var b := a.orthogonal()

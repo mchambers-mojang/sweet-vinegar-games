@@ -194,10 +194,67 @@ func test_keyboard_focus_describes_bows_and_reaches_line_controls() -> void:
 	assert_string_contains(board.accessibility_name, "Press Space")
 
 
+func test_fleet_is_manual_and_saves_each_duplicate_without_starting_play() -> void:
+	var screen = _screen()
+	screen._on_generated(HarborGenerator.example(7))
+	await wait_process_frames(3)
+	var fleet: HarborFleet = screen.fleet
+	var first := fleet.get_child(2) as Button
+	var second := fleet.get_child(3) as Button
+	var single := fleet.get_child(7) as Button
+	assert_string_contains(first.accessibility_name, "2-square ship, 1 of 2")
+	assert_string_contains(second.accessibility_name, "2-square ship, 2 of 2")
+	assert_string_contains(single.accessibility_name, "1-square ship, 4 of 4")
+	var board_state: Dictionary = screen.logic.serialize()
+	watch_signals(GameEvents)
+	_click(first, first.size * 0.5)
+	_click(single, single.size * 0.5)
+	assert_true(first.button_pressed)
+	assert_false(second.button_pressed)
+	assert_string_contains(first.accessibility_description, "Crossed off")
+	second.grab_focus()
+	var key := InputEventKey.new()
+	key.keycode = KEY_SPACE
+	for pressed in [true, false]:
+		key.pressed = pressed
+		screen.get_viewport().push_input(key, true)
+	_click(first, first.size * 0.5)
+	assert_false(first.button_pressed)
+	assert_true(second.button_pressed)
+	assert_true(single.button_pressed)
+	var saved := HarborSaveAdapter.new().restore_if_resumable()
+	screen.queue_free()
+	await wait_process_frames(2)
+	screen = _screen()
+	screen.resume_game(saved)
+	await wait_process_frames(3)
+	fleet = screen.fleet
+	for button: Button in fleet.get_children():
+		assert_eq(button.button_pressed, button.get_index() in [3, 7])
+		if not button.button_pressed:
+			_click(button, button.size * 0.5)
+	assert_false(screen.logic.is_completed)
+	assert_false(screen.is_timer_started())
+	assert_eq(screen.logic.serialize(), board_state)
+	assert_signal_not_emitted(GameEvents, "move_made")
+	assert_eq(_replay._active_replay.frames.size(), 0)
+	screen._on_pause()
+	first = fleet.get_child(0)
+	_click(first, first.size * 0.5)
+	assert_true(first.button_pressed)
+	screen._on_pause()
+	screen._on_generated(HarborGenerator.example(5))
+	assert_eq(fleet.get_child_count(), 4)
+	assert_eq(fleet.marks(), 0)
+
+
 func test_preview_resume_undo_and_replay_seek_preserve_whole_line_moves() -> void:
 	var screen = _screen()
 	screen._on_generated(HarborGenerator.example(5))
 	screen.set_process(false)
+	await wait_process_frames(3)
+	var single := screen.fleet.get_child(2) as Button
+	_click(single, single.size * 0.5)
 	screen.elapsed_time = 24.75
 	screen._on_line(1)
 	screen._on_cell(2, false)
@@ -219,6 +276,8 @@ func test_preview_resume_undo_and_replay_seek_preserve_whole_line_moves() -> voi
 	screen = _screen()
 	screen.set_process(false)
 	screen.resume_game(saved)
+	assert_true(screen.fleet.get_child(2).button_pressed)
+	assert_false(screen.fleet.get_child(3).button_pressed)
 	assert_true(screen.water_button.button_pressed)
 	assert_eq(screen.elapsed_time, 24.75)
 	assert_eq(screen.logic.cells, preview.logic.cells)
@@ -227,6 +286,8 @@ func test_preview_resume_undo_and_replay_seek_preserve_whole_line_moves() -> voi
 	_solve(screen)
 	screen._on_undo()
 	assert_true(screen.logic.is_completed)
+	assert_true(screen.fleet.get_child(0).disabled)
+	assert_false(screen.fleet.get_child(0).button_pressed)
 	assert_eq(screen._sound.calls.back(), "play_win")
 	assert_false(adapter.has_save())
 	assert_eq(GameSaveManager.get_last_played(), "")
@@ -267,6 +328,11 @@ func test_challenge_code_zero_hinted_win_and_return_from_settings() -> void:
 	var i := model.hint_cell()
 	screen._on_cell(i, true)
 	screen._on_hint()
+	var ship := screen.fleet.get_child(1) as Button
+	var hint_count := model.hints_used
+	_click(ship, ship.size * 0.5)
+	assert_true(ship.button_pressed)
+	assert_eq(model.hints_used, hint_count)
 	var before := model.cells.duplicate()
 	var palette := AppTheme.palette
 	var mode := palette.get_mode()
@@ -284,6 +350,7 @@ func test_challenge_code_zero_hinted_win_and_return_from_settings() -> void:
 		await wait_process_frames(2)
 		assert_eq(board.logic.cells, before)
 		assert_eq(board.hint, i)
+		assert_true(ship.button_pressed)
 		assert_true(board.show_counts)
 		assert_true(screen.water_button.button_pressed)
 		assert_false(screen.timer_label.visible)
@@ -299,6 +366,12 @@ func test_challenge_code_zero_hinted_win_and_return_from_settings() -> void:
 		assert_true(bounds.encloses(board.get_global_rect()))
 		assert_true(bounds.encloses(screen.get_node("%Deck").get_global_rect()))
 		assert_gt(board.grid_rect().size.x, 190.0)
+		for button: Button in screen.fleet.get_children():
+			var rect := button.get_global_rect()
+			assert_true(bounds.encloses(rect), "%s at %s" % [rect, size])
+			assert_false(board.get_global_rect().intersects(rect))
+			assert_gte(rect.size.x, 44.0)
+			assert_gte(rect.size.y, 32.0 if size.y == 568 else 44.0)
 	screen._on_cell(i, false)
 	screen.ship_button.button_pressed = true
 	screen.elapsed_time = 60.0

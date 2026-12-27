@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Parcel Post"
+body = "Deliver each box to the house with the same letter. Pickups and deliveries are automatic. Your bag holds two boxes.\n\nTap a neighboring stop or drag from the van along dotted streets. Drag back to undo.\n\nYou can revisit a stop, but you can't reuse a street in either direction."

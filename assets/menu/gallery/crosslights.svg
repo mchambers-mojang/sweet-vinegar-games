@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="768" height="708" viewBox="0 0 512 472">
+  <defs>
+    <radialGradient id="sky" cx=".52" cy=".39" r=".64">
+      <stop stop-color="#25659b"/><stop offset=".52" stop-color="#153768"/><stop offset="1" stop-color="#08112a"/>
+    </radialGradient>
+    <linearGradient id="fade" x2="0" y2="1">
+      <stop stop-color="#08112a" stop-opacity="0"/><stop offset="1" stop-color="#08112a"/>
+    </linearGradient>
+    <linearGradient id="silver" x2="1" y2=".18">
+      <stop stop-color="#5a7bab"/><stop offset=".15" stop-color="#a0d6ff"/><stop offset=".34" stop-color="#fff"/>
+      <stop offset=".48" stop-color="#d3fcff"/><stop offset=".57" stop-color="#749cda"/><stop offset=".9" stop-color="#bdecff"/><stop offset="1" stop-color="#7195d4"/>
+    </linearGradient>
+    <radialGradient id="aqua">
+      <stop stop-color="#e2ffff"/><stop offset=".19" stop-color="#1efefa" stop-opacity=".91"/><stop offset="1" stop-color="#0de6ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="amber">
+      <stop stop-color="#fffedf"/><stop offset=".25" stop-color="#ffbc59" stop-opacity=".9"/><stop offset="1" stop-color="#ff8d38" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="crop"><rect width="512" height="472" rx="52"/></clipPath>
+    <g id="tile">
+      <rect x="-69" y="-69" width="138" height="138" rx="19" fill="#0e1d43" fill-opacity=".34" stroke="#8ebdf8" stroke-opacity=".26" stroke-width="2"/>
+      <path d="M-47-62H28" stroke="#9ad3ff" stroke-opacity=".29" stroke-width="3" stroke-linecap="round"/>
+      <circle r="8" fill="#081b3c" stroke="#83dbff" stroke-opacity=".32" stroke-width="2"/>
+    </g>
+    <g id="row">
+      <use xlink:href="#tile" x="-288"/><use xlink:href="#tile" x="-144"/><use xlink:href="#tile"/><use xlink:href="#tile" x="144"/><use xlink:href="#tile" x="288"/>
+    </g>
+    <g id="mirror">
+      <rect x="-100" y="-20" width="200" height="54" rx="14" fill="#03091e" fill-opacity=".76"/>
+      <rect x="-100" y="-26" width="200" height="52" rx="14" fill="#243658" stroke="#06172f" stroke-width="10"/>
+      <rect x="-100" y="-26" width="200" height="52" rx="14" fill="none" stroke="url(#silver)" stroke-width="5"/>
+      <rect x="-85" y="-16" width="170" height="32" rx="6" fill="url(#silver)" stroke="#081832" stroke-width="4"/>
+      <path d="M-76-11H77M-52 11l19-22m-10 22 19-22M34 11l19-22" stroke="white" stroke-width="4" opacity=".81"/>
+      <g fill="#b0cbea"><circle cx="-92" r="3"/><circle cx="92" r="3"/></g>
+    </g>
+    <path id="star" d="M0-29 4-5 21 0 4 4 0 30-4 4-22 0-4-5Z" fill="white"/>
+  </defs>
+  <g clip-path="url(#crop)">
+    <rect width="512" height="472" fill="url(#sky)"/>
+    <g transform="translate(0 -11) rotate(-12 256 208)">
+      <g transform="translate(189 136)">
+        <use xlink:href="#row" y="-144"/><use xlink:href="#row"/><use xlink:href="#row" y="144"/><use xlink:href="#row" y="288"/>
+      </g>
+      <g fill="none" stroke-linejoin="round">
+        <path d="M-80 136H333V360" stroke="#2ceefc" stroke-width="60" opacity=".1"/>
+        <path d="M-80 136H333V360" stroke="#2ceefc" stroke-width="31" opacity=".28"/>
+        <path d="M-80 136H333V360" stroke="#28f4ef" stroke-width="17"/>
+        <path d="M-80 136H333V360" stroke="#f4ffff" stroke-width="6"/>
+        <path d="M189-80V280H52" stroke="#ff9e32" stroke-width="61" opacity=".1"/>
+        <path d="M189-80V280H52" stroke="#ff9e32" stroke-width="32" opacity=".27"/>
+        <path d="M189-80V280H52" stroke="#ffb041" stroke-width="17"/>
+        <path d="M189-80V280H52" stroke="#fff6c0" stroke-width="6"/>
+      </g>
+      <circle cx="333" cy="360" r="75" fill="url(#aqua)"/>
+      <circle cx="52" cy="280" r="69" fill="url(#amber)"/>
+      <g fill="#0b1a37" stroke-width="10">
+        <circle cx="333" cy="360" r="30" stroke="#60fff1"/><circle cx="52" cy="280" r="30" stroke="#ffb85c"/>
+      </g>
+      <circle cx="333" cy="360" r="18" fill="url(#aqua)"/><circle cx="52" cy="280" r="18" fill="url(#amber)"/>
+      <circle cx="333" cy="136" r="124" fill="url(#aqua)"/>
+      <circle cx="189" cy="280" r="122" fill="url(#amber)"/>
+      <use xlink:href="#mirror" transform="translate(333 136) rotate(45)"/>
+      <use xlink:href="#mirror" transform="translate(189 280) rotate(-45)"/>
+      <use xlink:href="#star" transform="translate(323 101) rotate(12)"/>
+      <use xlink:href="#star" transform="translate(140 306) rotate(12) scale(.82)"/>
+      <use xlink:href="#star" transform="translate(189 136) scale(.55)"/>
+    </g>
+    <g fill="#abedff">
+      <circle cx="95" cy="54" r="3"/><circle cx="430" cy="178" r="3"/><circle cx="225" cy="356" r="2"/>
+      <circle cx="225" cy="92" r="3"/><circle cx="32" cy="113" r="2"/><circle cx="467" cy="246" r="4"/>
+    </g>
+    <use xlink:href="#star" transform="translate(78 91) scale(.38)"/>
+    <use xlink:href="#star" transform="translate(450 215) scale(.43)"/>
+    <rect y="322" width="512" height="101" fill="url(#fade)"/>
+    <rect y="423" width="512" height="49" fill="#08112a"/>
+  </g>
+  <rect x="1.5" y="1.5" width="509" height="469" rx="50.5" stroke="#dbfaff" stroke-opacity=".23" stroke-width="3" fill="none"/>
+</svg>

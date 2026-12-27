@@ -8,6 +8,27 @@ extends Container
 @export_range(1.0, 2.0) var portrait_board_ratio := 1.0
 
 var _status_role := ""
+var _mirrored := false
+
+
+func _enter_tree() -> void:
+	PlatformSettings.settings_changed.connect(_sync_controls)
+	_sync_controls()
+
+
+func _exit_tree() -> void:
+	PlatformSettings.settings_changed.disconnect(_sync_controls)
+
+
+func _sync_controls() -> void:
+	if _mirrored == PlatformSettings.mirror_controls:
+		return
+	_mirrored = PlatformSettings.mirror_controls
+	# Reverse only opted-in rows, not keypads, trays or the contents of nested palettes.
+	for row in %Deck.get_children():
+		if row.is_in_group(&"mirrorable_controls"):
+			for control in row.get_children():
+				row.move_child(control, 0)
 
 
 func _notification(what: int) -> void:
