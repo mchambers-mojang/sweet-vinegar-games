@@ -162,6 +162,7 @@ func show_game_over(winner: String, player_score: int, ai_score: int, current_di
 	button_row.add_child(rematch_button)
 
 	var menu_button := Button.new()
+	MenuStyle.bind_back_shortcut(menu_button)
 	menu_button.text = "Menu"
 	menu_button.custom_minimum_size = Vector2(120, 44)
 	MenuStyle.button(menu_button, Color.WHITE, Color("272949"), Color("555b84"))

@@ -11,7 +11,7 @@ A multi-game collection built with Godot 4.6, published on iOS, Android, and Win
 ## Games
 
 ### Sudoku
-Classic number puzzle with pencil marks, cell coloring, difficulty tiers, error modes, and undo/redo.
+Classic number puzzle with pencil marks, cell coloring, difficulty tiers, error modes, and undo/redo. The selected square has a solid fill, matching digits have an outline, and double-tapping a cell highlights its row, column and box when enabled. The six Notes colors stay consistent across themes.
 In the Sudoku menu, choose a board, a chess rule and any extra rules. **How to Play** explains your selections first, then the other options. During a puzzle, tap **?** for just the active rules and controls.
 
 On a Standard board, choose **None**, **Anti-Knight** (equal digits cannot be a chess knight's move apart), or **Anti-King** (equal digits cannot touch diagonally). From Easy through Expert you can add any combination of:
@@ -35,7 +35,7 @@ Connect all the numbered islands in one network. Each number counts the bridges 
 Fill 1–N once per row and column while matching every bold cage's arithmetic target (`+`, `−`, `×`, `÷`, or single-cell `=`). Supports Starter (4×4), Classic (5×5), Challenge (6×6), and Expert (7×7) with pencil marks, explainable hints, and desktop keyboard entry.
 
 ### Charge Grid
-Fill two batteries exactly on a 4×3, 4×4 or 5×4 circuit. Each battery shows its target beside A or B and the charge left to deliver underneath. Drag a number onto a connected neighbor or tap the two squares in order. Numbers add up at the destination, even when they differ. The square you leave goes dark, so moving a 2 onto a 5 can leave a different route than moving the 5 onto the 2. A battery can take several deliveries but never more than its target. **Hint** previews a safe move; **Play hint** makes it. If you cut off the last route, undo the move or reset the board.
+Fill two batteries exactly on a 4×3, 4×4 or 5×4 circuit. Each battery shows how much charge it still needs. After the first delivery, its original target appears beside A or B. Drag a number onto a connected neighbor or tap the two squares in order. Numbers add up at the destination, even when they differ. The square you leave goes dark, so moving a 2 onto a 5 can leave a different route than moving the 5 onto the 2. A battery can take several deliveries but never more than its target. **Hint** previews a safe move; **Play hint** makes it. If you cut off the last route, undo the move or reset the board.
 
 ### Crown Grid
 Choose **Classic** for one crown per row, column and outlined region, or **Double Crown** for two of each on an 8×8, 9×9 or 10×10 board. Crowns cannot touch, even diagonally. Tap to cycle through a mark, a crown and an empty square. Swipe from an empty square to mark a path or from a mark to erase. In Double Crown, right-click to toggle a crown directly. Both variants share one save slot but have separate best times and leaderboards.
@@ -84,6 +84,7 @@ A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into 
 
 ## Platform Features
 
+- **Escape** — Go back one menu, cancel the open dialog or collapse the paused-games drawer. During a puzzle, Escape still toggles pause.
 - **Remembered puzzle setups** — Each puzzle menu remembers your last size or difficulty and rule choices, including Shikaku Shapes and combined Sudoku rules. Playing a puzzle code leaves those choices alone.
 - **Puzzle codes** — Tap **#** next to Surprise Me on the Hub or next to Settings in a puzzle menu. Paste a full code (try `PIPES-6W-42`) to open the same starting puzzle, size and mode. Tap the code in Pause, on the results screen or under **# → Current game** to copy it. Practice is temporary and unranked: it never replaces Continue, records a replay or changes stats, streaks or achievements. Leaving discards your moves. Codes are for grid puzzles, not Blockudoku or Carom.
 - **Themes** — System, Light, Dark, Neon, and custom palettes. In Settings → Appearance → Customize palette, preview clues, moves, hints and errors, check contrast, or start with Blue & gold. Choose **Apply & save** to use the palette.

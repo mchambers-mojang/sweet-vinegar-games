@@ -276,6 +276,15 @@ func test_hub_with_three_paused_games_orders_by_recency_toggles_drawer_and_rende
 	assert_true(hub.resume_drawer.visible)
 	assert_false(hub.resume_drawer.is_expanded)
 	assert_false(hub.resume_drawer.drawer_panel.visible)
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	hub.get_viewport().push_input(escape, true)
+	assert_false(hub.resume_drawer.is_expanded, "Escape must not open a closed drawer")
+	hub.resume_drawer.set_expanded(true, false)
+	hub.get_viewport().push_input(escape, true)
+	assert_false(hub.resume_drawer.is_expanded, "Escape closes the drawer without quitting a game")
+	assert_eq(hub.resume_drawer.row_count(), 2)
 	assert_gte(hub.resume_drawer.toggle_button.custom_minimum_size.y, 44.0)
 	assert_eq(hub.resume_drawer._toggle_label.text, "+2 more paused")
 	assert_eq(hub.resume_drawer.toggle_button.accessibility_name, "Show 2 more paused games")
@@ -600,6 +609,9 @@ func test_multi_resume_adapts_cleanly_across_all_palettes() -> void:
 			"Row details contrast must be >= 4.5 in %s" % str(cfg))
 
 		var chip_box := (row["chip"] as PanelContainer).get_theme_stylebox("panel") as StyleBoxFlat
+		var other := drawer.get_row("shikaku")
+		var other_box := (other["chip"] as PanelContainer).get_theme_stylebox("panel") as StyleBoxFlat
+		assert_eq(chip_box.bg_color, other_box.bg_color, "Resume actions share one accent across games")
 		var chip_fg := (row["chip_label"] as Label).get_theme_color("font_color")
 		assert_ne(chip_box.bg_color, Color.MAGENTA)
 		assert_gte(ThemePalette.contrast_ratio(chip_fg, chip_box.bg_color), 4.5,

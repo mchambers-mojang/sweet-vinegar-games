@@ -164,8 +164,8 @@ func refresh(arrived := -1) -> void:
 		queue_redraw()
 		return
 
-	accessibility_description = "Battery A: target %d, %d left. Battery B: target %d, %d left." % [
-			-logic.initial[0], -logic.values[0], -logic.initial[-1], -logic.values[-1]]
+	accessibility_description = "Battery A: %s. Battery B: %s." % [
+			_battery_description(0), _battery_description(logic.values.size() - 1)]
 	var allow_motion := not PlatformSettings.reduce_motion \
 			and mouse_filter != MOUSE_FILTER_IGNORE and is_inside_tree()
 
@@ -625,12 +625,21 @@ func _draw_chip_node(cell: int, rect: Rect2, pal: Dictionary) -> void:
 			HORIZONTAL_ALIGNMENT_CENTER, side, font_size, ink)
 
 
+func _battery_description(cell: int) -> String:
+	var remaining := -logic.values[cell]
+	if logic.values[cell] == logic.initial[cell]:
+		return "%d left" % remaining
+	return "target %d, %d left" % [-logic.initial[cell], remaining]
+
+
 func _battery_readout(cell: int) -> PackedStringArray:
 	var letter := "A" if cell == 0 else "B"
 	var goal := -logic.initial[cell]
 	var remaining := -logic.values[cell]
 	if mouse_filter == MOUSE_FILTER_IGNORE:
 		return [letter, "%d/%d" % [goal - remaining, goal]]
+	if remaining == goal:
+		return [letter, "%d left" % remaining]
 	return ["%s %d" % [letter, goal], "%d left" % remaining if remaining else "Full"]
 
 

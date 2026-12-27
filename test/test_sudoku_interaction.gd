@@ -277,6 +277,27 @@ func test_color_palettes_light_and_neon() -> void:
 	assert_eq(SudokuInteraction.CELL_COLORS.size(), SudokuInteraction.NEON_CELL_COLORS.size())
 
 
+func test_note_colors_still_match_after_resume_and_theme_change() -> void:
+	logic.set_cell_color(2, SudokuInteraction.CELL_COLORS[2])
+	logic.set_cell_color(3, SudokuInteraction.NEON_CELL_COLORS[2])
+	logic.set_cell_color(5, SudokuInteraction.CELL_COLORS[3])
+	var saved := logic.serialize()
+	var resumed := SudokuLogic.new()
+	resumed.init_from_save(saved)
+	var orange := SudokuInteraction.NEON_CELL_COLORS[2]
+	interaction.on_color_pressed(resumed, orange, 1.0)
+	var board := SudokuBoard.new()
+	add_child_autofree(board)
+	board.filter_color = interaction.filter_color
+	board.load_state(resumed.current_grid, resumed.puzzle, {}, saved.cell_colors)
+	assert_true(board.cells[2].is_same_color)
+	assert_true(board.cells[3].is_same_color)
+	assert_false(board.cells[5].is_same_color)
+	interaction.on_color_pressed(resumed, orange, 1.15)
+	assert_eq(interaction.multi_selected_cells, [2, 3])
+	assert_eq(resumed.serialize().cell_colors, saved.cell_colors)
+
+
 func test_color_paint_double_tap_color_button_and_batch_notes_and_number() -> void:
 	var red: Color = SudokuInteraction.CELL_COLORS[1]
 	var blue: Color = SudokuInteraction.CELL_COLORS[5]

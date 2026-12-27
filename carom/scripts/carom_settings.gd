@@ -218,6 +218,7 @@ func _build_ui() -> void:
 
 	# Close button
 	var close_btn := Button.new()
+	MenuStyle.bind_back_shortcut(close_btn)
 	close_btn.text = "Close"
 	close_btn.custom_minimum_size = Vector2(100, 40)
 	close_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER

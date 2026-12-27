@@ -37,9 +37,12 @@ func _apply_glass_theme() -> void:
 	var line := AppTheme.get_color("grid_line_thin").lerp(rim.clamp(), 0.35)
 	_surface.set_shader_parameter("line", line)
 	_surface.set_shader_parameter("neon_rim", rim)
+	_surface.set_shader_parameter("dark_mode", AppTheme.is_dark)
 	if AppTheme.is_neon:
 		var frame := _tray.get_theme_stylebox("panel") as StyleBoxFlat
 		frame.border_color = line.lerp(rim.clamp(), 0.25)
+		if not AppTheme.is_dark:
+			frame.bg_color = rim.clamp()
 	for cell in cells:
 		cell.self_modulate = MenuStyle.content_tint()
 		cell.queue_redraw()
@@ -110,9 +113,9 @@ func _update_highlighting() -> void:
 		# Same-color: from selected cell or filter
 		var show_same_col := false
 		if filter_color != Color.TRANSPARENT:
-			show_same_col = cell.cell_color == filter_color
-		elif selected_index >= 0 and sel_color != Color.TRANSPARENT and cell.cell_color == sel_color and cell.index != selected_index:
-			show_same_col = true
+			show_same_col = SudokuInteraction.same_paint(cell.cell_color, filter_color)
+		elif sel_color != Color.TRANSPARENT and cell.index != selected_index:
+			show_same_col = SudokuInteraction.same_paint(cell.cell_color, sel_color)
 		cell.set_same_color(show_same_col)
 
 

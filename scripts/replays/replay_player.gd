@@ -37,6 +37,7 @@ const FRAME_INTERVAL := 0.6
 
 
 func _ready() -> void:
+	MenuStyle.bind_back_shortcut(back_button)
 	back_button.pressed.connect(func() -> void:
 		SceneTransition.navigate(Scenes.REPLAYS)
 	)

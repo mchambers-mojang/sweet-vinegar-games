@@ -36,6 +36,8 @@ var thermo_in := Vector2.ZERO
 var thermo_out := Vector2.ZERO
 var dots: Array[int] = [0, 0, 0, 0]
 
+const PAINT := [Color.TRANSPARENT, Color("ff7487"), Color("ffa047"), Color("ffe455"),
+		Color("50da95"), Color("63baff"), Color("c993ff")]
 static var _digit_font := MenuStyle.bold()
 var _digit_scale := 1.0
 var _bounce_tween: Tween
@@ -250,6 +252,11 @@ func _on_gui_input(event: InputEvent) -> void:
 			accept_event()
 
 
+static func paint_fill(color: Color) -> Color:
+	var slot := SudokuInteraction.paint_slot(color)
+	return PAINT[slot] if slot >= 0 else color
+
+
 func _draw() -> void:
 	if size.x < 1.0:
 		return
@@ -261,8 +268,14 @@ func _draw() -> void:
 	var on_clue := thermo_in != Vector2.ZERO or thermo_out != Vector2.ZERO \
 			or (show_diagonals and (row == col or row + col == grid_size - 1))
 	if value:
-		if cell_color == Color.TRANSPARENT and not is_error:
-			ink = AppTheme.get_color("text_given" if is_given else "text_placed")
+		if cell_color == Color.TRANSPARENT and not is_error and _select_alpha < 0.5 and not is_multi_selected:
+			var digit := AppTheme.get_color("text_given" if is_given else "text_placed")
+			if ThemePalette.contrast_ratio(digit, bg) >= 4.5:
+				ink = digit
+			else:
+				var stronger := digit.clamp().lerp(ink, 0.45)
+				if ThemePalette.contrast_ratio(stronger, bg) >= 4.5:
+					ink = stronger
 		var center := size * 0.5
 		if cage_anchor_sum:
 			center += size * Vector2(0.055, 0.09)
@@ -274,38 +287,39 @@ func _draw() -> void:
 
 
 func _draw_face() -> Color:
-	var neon := AppTheme.is_neon
+	var neon := AppTheme.uses_glow()
 	var base := AppTheme.get_color("cell_background")
-	var accent := AppTheme.get_color("grid_line_thick").clamp()
+	var accent := AppTheme.custom_color("text_primary", Color("72eaff") if neon else MenuStyle.accent())
 	var secondary := AppTheme.get_color("text_placed").clamp()
 	var placed := value != 0 and not is_given
 	var fill := Color.TRANSPARENT
 	if cell_color != Color.TRANSPARENT:
-		fill = cell_color
+		fill = paint_fill(cell_color)
 	else:
 		if placed:
 			fill = base.lerp(secondary, 0.18) if neon else AppTheme.get_color("cell_given")
 		if _highlight_alpha > 0:
-			var highlight := AppTheme.get_color("cell_highlighted")
-			if neon:
-				highlight = base.lerp(secondary, 0.23) if placed else base.lerp(accent, 0.29)
+			var highlight := base.lerp(accent, 0.30 if AppTheme.is_dark else 0.23)
+			if neon and placed:
+				highlight = base.lerp(secondary, 0.23)
 			fill = base.blend(fill).lerp(highlight, _highlight_alpha)
 
 	var rect := Rect2(Vector2.ZERO, size).grow(-size.x * 0.076)
 	var radius := roundi(size.x * 0.14)
 	var selection := 1.0 if is_multi_selected else _select_alpha
 	var match_alpha := maxf(_same_num_alpha, _same_color_alpha)
-	var key := AppTheme.get_color("cell_selected")
 	var rim := Color.TRANSPARENT
 	if selection > 0:
 		if cell_color == Color.TRANSPARENT:
-			fill = base.blend(fill).lerp(key, selection)
+			fill = base.blend(fill).lerp(accent, selection)
 		rim = MenuStyle.on_accent(base.blend(fill))
 	elif match_alpha > 0:
-		var match_color := secondary.lerp(accent, 0.35) if neon else MenuStyle.accent()
+		var match_color := AppTheme.custom_color("text_secondary", Color("ffdc84") if neon else MenuStyle.accent())
+		if cell_color != Color.TRANSPARENT:
+			match_color = MenuStyle.on_accent(fill)
 		rim = Color(match_color, match_alpha)
-		if fill == Color.TRANSPARENT:
-			fill = Color(key, 0.42 * match_alpha)
+		if cell_color == Color.TRANSPARENT:
+			fill = base.blend(fill).lerp(base.lerp(match_color, 0.17), match_alpha)
 	if is_error:
 		fill = AppTheme.get_color("cell_error")
 		if neon:
@@ -317,6 +331,10 @@ func _draw_face() -> Color:
 		var panel := MenuStyle.panel(fill, radius, rim)
 		if rim.a > 0:
 			panel.set_border_width_all(maxi(2, roundi(size.x * 0.055)))
+			if cell_color != Color.TRANSPARENT and selection > 0 and not is_error:
+				var outer := MenuStyle.panel(Color.TRANSPARENT, radius + 1, Color(rim.inverted(), selection))
+				outer.set_border_width_all(maxi(1, roundi(size.x * 0.038)))
+				draw_style_box(outer, rect.grow(outer.border_width_left))
 		elif placed and neon:
 			panel.border_color = Color(secondary.lightened(0.26), 0.55)
 			panel.border_width_top = maxi(1, roundi(size.y * 0.035))
@@ -337,9 +355,10 @@ func _draw_digit(text: String, center: Vector2, pixels: int, ink: Color, bg: Col
 
 func _draw_notes(ink: Color, bg: Color, on_clue: bool) -> void:
 	var rows := ceili(sym_count / 3.0)
-	var inset := size.x * (0.135 if cage_edges.has(true) else 0.115)
+	var painted := cell_color != Color.TRANSPARENT
+	var inset := size.x * (0.14 if cage_edges.has(true) or painted else 0.115)
 	var slot := (size - Vector2.ONE * 2 * inset) / Vector2(3, rows)
-	var pixels := roundi(minf(slot.x, slot.y) * 1.15)
+	var pixels := roundi(minf(slot.x, slot.y) * (1.25 if painted else 1.15))
 	for mark in pencil_marks:
 		var center := Vector2.ONE * inset + slot * (Vector2((mark - 1) % 3, (mark - 1) / 3) + Vector2.ONE * 0.5)
 		var font_size := pixels
