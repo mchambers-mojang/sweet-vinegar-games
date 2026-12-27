@@ -84,25 +84,21 @@ func start_new_game(n: int, preset_seed := -1) -> void:
 	if n not in HarborPuzzle.SIZES:
 		%Layout.set_status("Unknown size. Choose Starter or Challenge.", "text_error")
 		return
-	if preset_seed < 0:
-		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key("harbor", n))
-		if cached.get("result") is HarborPuzzle and cached.result.size == n:
-			_generation_seed = cached.seed
-			_on_generated(cached.result)
-			return
-		PuzzlePrefetchCache.cancel()
-	_generation_seed = preset_seed if preset_seed >= 0 else PuzzlePrefetchCache.create_seed()
-	var puzzle_seed := _generation_seed
 	_generator.animate_label(self, %Status, "Charting the harbor")
-	_generator.start(func(cancel: Callable) -> HarborPuzzle:
-		return HarborGenerator.generate(n, puzzle_seed, cancel), _on_generated)
+	_generator.start_puzzle(PuzzlePrefetchCache.make_key("harbor", n), preset_seed,
+		func(cancel: Callable, puzzle_seed: int) -> HarborPuzzle:
+			return HarborGenerator.generate(n, puzzle_seed, cancel),
+		_on_generated,
+		func(puzzle: Variant) -> bool: return puzzle is HarborPuzzle and puzzle.size == n
+	)
 
 
-func _on_generated(puzzle: HarborPuzzle) -> void:
+func _on_generated(puzzle: HarborPuzzle, puzzle_seed := 0) -> void:
 	if not puzzle:
 		%Layout.set_status("Could not build this chart. Return to the menu.", "text_error")
 		return
 	logic = HarborLogic.new(puzzle)
+	_generation_seed = puzzle_seed
 	begin_session({}, _generation_seed)
 
 

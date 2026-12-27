@@ -6,18 +6,20 @@ signal cell_tapped(index: int, mark: bool)
 const BULB := preload("res://assets/icons/golden_bulb.svg")
 const INK := Color("28213b")
 const SUN := Color("ffbd33")
-const UNLIT := 10.0
+const MAX_SIDE: int = AkariPuzzle.SIZES[-1]
+const UNLIT := float(MAX_SIDE)
 
 var logic: AkariLogic
 var _highlight := -1
 var _pulse := 0.0
 var _tween: Tween
 var _rays := PackedVector2Array()
+var _bold := MenuStyle.bold()
 
 
 func _init() -> void:
 	super(preload("res://scripts/akari/golden_hour.gdshader"))
-	_rays.resize(81)
+	_rays.resize(MAX_SIDE * MAX_SIDE)
 
 
 func setup(model: AkariLogic) -> void:
@@ -138,13 +140,18 @@ func _draw_wall(index: int, rect: Rect2, clue: int) -> void:
 			center + Vector2.DOWN * r, center + Vector2.LEFT * r,
 		]), Color("514663"))
 		return
-	var font := get_theme_default_font()
-	var font_size := maxi(1, roundi(side * 0.53))
+	var font := _bold if n > 9 else get_theme_default_font()
+	var font_size := maxi(1, roundi(side * (0.58 if n > 9 else 0.53)))
 	var text_pos := rect.position + Vector2(0, side * 0.47 + (
 			font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5)
 	var color := AppTheme.custom_color("text_primary", Color.WHITE)
 	if logic.counts[index] == clue:
 		color = AppTheme.custom_color("text_secondary", Color("ffe094"))
+	# Leave headroom for the glass tint, subpixel strokes and bloom from neighboring beams.
+	if n > 9 and AppTheme.palette.is_custom():
+		var paper := AppTheme.get_color("cell_background")
+		if ThemePalette.contrast_ratio(color * self_modulate, paper) < 10.0:
+			color = color.lerp(MenuStyle.on_accent(paper), 0.75)
 	draw_string(font, text_pos, str(clue), HORIZONTAL_ALIGNMENT_CENTER, side, font_size, color)
 	if logic.conflicts[index]:
 		draw_rect(rect.grow(-side * 0.05), AppTheme.custom_color("text_error", Color("ff556b")), false, side * 0.055)

@@ -124,7 +124,7 @@ func refresh(highlight_index := -1, hint_reason := "") -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_EXIT_TREE:
+	if _lost_input_focus(what) or what == NOTIFICATION_EXIT_TREE:
 		_stop_tracking()
 		if what == NOTIFICATION_EXIT_TREE:
 			set_process(false)

@@ -27,6 +27,23 @@ func test_seed_zero_matches_the_three_playtest_maps() -> void:
 		assert_false(model.restart())
 
 
+func test_original_codes_keep_their_stops_streets_and_routes() -> void:
+	# Seeds 0 through 64 from the original generator, before Challenge changed.
+	var fingerprints := [
+		"f321e7e755e0d9d0c29c9e2e60b39bfc2d26dcfd90238be9320600f109d9d7f2",
+		"24d9f3d10a47e467b42c285c248cc330b49860dbf1f10b0b146b9472f05891fb",
+		"bd91242c78e4bc624b1badbbf54813ce316f48a483f9af579a36a875ad0cc060",
+	]
+	for tier in 3:
+		var boards := ""
+		for puzzle_seed in 65:
+			var model := ParcelPostGenerator.generate(tier, puzzle_seed, true)
+			boards += JSON.stringify([model.stops, model.roads, model.route])
+			if tier < 2 or puzzle_seed == 0:
+				assert_eq(ParcelPostGenerator.generate(tier, puzzle_seed).serialize(), model.serialize())
+		assert_eq(boards.sha256_text(), fingerprints[tier], "Legacy tier %d" % tier)
+
+
 func test_generated_routes_vary_and_use_both_slots_without_reusing_roads() -> void:
 	for tier in 3:
 		var maps := {}
@@ -47,6 +64,72 @@ func test_generated_routes_vary_and_use_both_slots_without_reusing_roads() -> vo
 			assert_eq(model.delivered.length(), tier + 2)
 		assert_gt(maps.size(), 48)
 		assert_gt(networks.size(), 8)
+
+
+func test_challenge_can_cancel_the_search_before_accepting_a_route() -> void:
+	var checks := [0]
+	var map := ParcelPostGenerator.generate(2, 42, false, func() -> bool:
+		checks[0] += 1
+		return checks[0] >= 2
+	)
+	assert_null(map)
+	assert_eq(checks[0], 2)
+
+
+func test_challenge_forces_different_schedules_and_junction_decisions() -> void:
+	var schedules := {}
+	var lengths := {}
+	var revisits := {}
+	var deferred_houses := 0
+	var full_bag_forks := 0
+	for puzzle_seed in range(1, 33):
+		var model := ParcelPostGenerator.generate(2, puzzle_seed)
+		var schedule := ""
+		var forks := 0
+		var seen := {model.at: true}
+		for target: int in model.route.slice(1):
+			var fork := false
+			for other: int in model.neighbors[model.at]:
+				if other == target or model.used & ParcelPostLogic.edge(model.at, other):
+					continue
+				if not model.drive(other):
+					full_bag_forks += 1
+					continue
+				fork = true
+				if _can_finish(model):
+					fail_test("Seed %d also wins via %s" % [puzzle_seed, model.path])
+					return
+				assert_true(model.undo())
+			forks += int(fork)
+			var before := model.bag.length()
+			assert_true(model.drive(target))
+			seen[target] = true
+			if model.bag.length() != before:
+				schedule += "P" if model.bag.length() > before else "D"
+			elif model.stops[target] != "." and not model.served(target):
+				deferred_houses += 1
+		assert_true(model.is_completed)
+		assert_gte(forks, 7, "Seed %d" % puzzle_seed)
+		schedules[schedule] = true
+		lengths[model.path.size() - 1] = true
+		revisits[model.path.size() - seen.size()] = true
+	assert_eq(schedules.size(), 7)
+	assert_gte(lengths.size(), 4)
+	assert_gte(revisits.size(), 3)
+	assert_gt(deferred_houses, 0)
+	assert_gt(full_bag_forks, 0)
+
+
+# Explore every legal deviation using the player's moves, not the hint solver.
+func _can_finish(model: ParcelPostLogic) -> bool:
+	if model.is_completed:
+		return true
+	for i: int in model.neighbors[model.at]:
+		if model.drive(i):
+			if _can_finish(model):
+				return true
+			model.undo()
+	return false
 
 
 func test_full_bag_blocks_an_uncollected_box_and_undo_restores_both_slots() -> void:

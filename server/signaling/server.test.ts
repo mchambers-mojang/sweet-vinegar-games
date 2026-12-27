@@ -1096,7 +1096,7 @@ import { BOARD_CONFIG } from './db';
 
 describe('Logic Games Integration — leaderboard registry', () => {
   const NEW_KEYS = [
-    'crown_grid:easy', 'crown_grid:medium', 'crown_grid:hard', 'crown_grid:expert',
+    'crown_grid:easy', 'crown_grid:medium', 'crown_grid:hard', 'crown_grid:expert', 'crown_grid:master',
     'crown_grid:double_easy', 'crown_grid:double_medium', 'crown_grid:double_hard',
     'charge_grid:easy', 'charge_grid:medium', 'charge_grid:hard',
     'bridges:starter', 'bridges:challenge', 'bridges:hard', 'bridges:expert',
@@ -1105,11 +1105,11 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'calcudoku:4', 'calcudoku:5', 'calcudoku:6', 'calcudoku:7',
     'eclipse_grid:4', 'eclipse_grid:6', 'eclipse_grid:8', 'eclipse_grid:10',
     'number_path:easy', 'number_path:medium', 'number_path:hard', 'number_path:expert',
-    'akari:5', 'akari:7', 'akari:9',
+    'akari:5', 'akari:7', 'akari:9', 'akari:11', 'akari:13',
     'islands:5', 'islands:7', 'islands:9',
     'tents:5', 'tents:7', 'tents:9',
     'harbor:5', 'harbor:7',
-    'crosslights:starter', 'crosslights:tricky', 'crosslights:challenge',
+    'crosslights:starter', 'crosslights:tricky', 'crosslights:challenge', 'crosslights:detours',
     'parcel_post:starter', 'parcel_post:tricky', 'parcel_post:challenge',
     'aquarium:5', 'aquarium:7', 'aquarium:9', 'aquarium:11',
     'domino_weave:6', 'domino_weave:7', 'domino_weave:8',
@@ -1121,7 +1121,8 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'sudoku:mini',
     'shikaku:shapes_5', 'shikaku:shapes_7', 'shikaku:shapes_8',
     'shikaku:shapes_10', 'shikaku:shapes_12', 'shikaku:shapes_15',
-    'shikaku:perimeter_5', 'shikaku:perimeter_7',
+    'shikaku:perimeter_5', 'shikaku:perimeter_7', 'shikaku:perimeter_8',
+    'shikaku:perimeter_10', 'shikaku:perimeter_12', 'shikaku:perimeter_15',
   ];
 
   test('all new game:mode boards are registered', () => {
@@ -1179,6 +1180,8 @@ describe('Logic Games Integration — score submission', () => {
       { game: 'eclipse_grid', mode: '4', value: 15 },
       { game: 'number_path', mode: 'easy', value: 30 },
       { game: 'akari', mode: '9', value: 120 },
+      { game: 'akari', mode: '11', value: 240 },
+      { game: 'akari', mode: '13', value: 360 },
       { game: 'aquarium', mode: '7', value: 65 },
       { game: 'aquarium', mode: '9', value: 130 },
       { game: 'aquarium', mode: '11', value: 240 },
@@ -1210,9 +1213,10 @@ describe('Logic Games Integration — score submission', () => {
   });
 
   test.each([
-    { game: 'crosslights', minimums: { starter: 0.1, tricky: 0.2, challenge: 0.3 } },
+    { game: 'akari', minimums: { '11': 12, '13': 16 } },
+    { game: 'crosslights', minimums: { starter: 0.1, tricky: 0.2, challenge: 0.3, detours: 0.5 } },
     { game: 'parcel_post', minimums: { starter: 0.25, tricky: 0.5, challenge: 0.75 } },
-  ])('keeps separate $game tier records in fractional seconds', async ({ game, minimums }) => {
+  ])('keeps separate $game mode records in fractional seconds', async ({ game, minimums }) => {
     const submit = (mode: string, value: number) => httpRequest({
       method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game, mode, value },
     });
@@ -1321,6 +1325,11 @@ describe('Logic Games Integration — score submission', () => {
       expect((await submit(`double_${tier}`, 90)).body).toMatchObject({ accepted: true });
       expect((await submit(tier, 45)).body).toMatchObject({ accepted: false, personal_best: 30 });
     }
+    expect((await submit('master', 14)).status).toBe(400);
+    expect((await submit('master', 3601)).status).toBe(400);
+    expect((await submit('master', 120)).body).toMatchObject({ accepted: true });
+    expect((await submit('master', 15)).body).toMatchObject({ accepted: true });
+    expect((await submit('double_hard', 120)).body).toMatchObject({ accepted: false, personal_best: 90 });
     expect((await submit('double_expert', 120)).status).toBe(400);
   });
 
@@ -1351,13 +1360,13 @@ describe('Logic Games Integration — score submission', () => {
       method: 'POST', port, path: '/scores',
       body: { device_id: TEST_UUID, game: 'shikaku', mode: `perimeter_${size}`, value },
     });
-    for (const [size, min] of [[5, 3], [7, 5]]) {
+    for (const [size, min] of [[5, 3], [7, 5], [8, 8], [10, 10], [12, 15], [15, 20]]) {
       expect((await submit(size, min - 1)).status).toBe(400);
       expect((await submit(size, 3601)).status).toBe(400);
       expect((await submit(size, 3600)).body).toMatchObject({ accepted: true });
       expect((await submit(size, min)).body).toMatchObject({ accepted: true });
     }
-    expect((await submit(8, 60)).status).toBe(400);
+    expect((await submit(9, 60)).status).toBe(400);
   });
 
   test('rejects scores below the min bound for a new board', async () => {

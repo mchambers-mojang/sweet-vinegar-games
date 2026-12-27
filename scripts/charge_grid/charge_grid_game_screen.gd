@@ -73,24 +73,12 @@ func start_new_game(tier: int, preset_seed := -1) -> void:
 	logic = null
 	_refresh()
 
-	if preset_seed < 0:
-		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), tier))
-		if not cached.is_empty() and cached.get("result") is ChargeGridLogic:
-			_generation_seed = int(cached["seed"])
-			logic = cached["result"] as ChargeGridLogic
-			begin_session({}, _generation_seed)
-			return
-		if PuzzlePrefetchCache.is_generating():
-			PuzzlePrefetchCache.cancel()
-
-	_generation_seed = preset_seed if preset_seed >= 0 else PuzzlePrefetchCache.create_seed()
-	var gen_seed := _generation_seed
 	_async_gen.animate_label(self, status, "Generating")
-	_async_gen.start(
-		func(is_cancelled: Callable) -> ChargeGridLogic:
+	_async_gen.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), tier), preset_seed,
+		func(is_cancelled: Callable, gen_seed: int) -> ChargeGridLogic:
 			return ChargeGridGenerator.generate(tier, gen_seed, is_cancelled),
-		func(result: Variant) -> void:
-			_on_generation_done(result, gen_seed)
+		_on_generation_done,
+		func(data: Variant) -> bool: return data is ChargeGridLogic and data.tier == tier
 	)
 
 

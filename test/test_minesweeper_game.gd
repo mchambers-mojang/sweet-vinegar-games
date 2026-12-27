@@ -8,6 +8,8 @@ var _stats_path: String
 var _submission_enabled: bool
 var _orig_auto_flag: bool
 var _orig_no_flag: bool
+var _orig_tap_to_flag: bool
+var _orig_lens: bool
 var _replay: Node
 
 
@@ -15,8 +17,11 @@ func before_each() -> void:
 	PuzzlePrefetchCache.clear()
 	_orig_auto_flag = bool(GameRulesRegistry.get_rule("minesweeper", "auto_flag_numbers", false))
 	_orig_no_flag = bool(GameRulesRegistry.get_rule("minesweeper", "no_flag_mode", false))
+	_orig_tap_to_flag = bool(GameRulesRegistry.get_rule("minesweeper", "tap_to_flag", false))
+	_orig_lens = PlatformSettings.precision_lens_enabled
 	GameRulesRegistry.set_rule("minesweeper", "auto_flag_numbers", false)
 	GameRulesRegistry.set_rule("minesweeper", "no_flag_mode", false)
+	GameRulesRegistry.set_rule("minesweeper", "tap_to_flag", false)
 	_save_path = GameSaveManager.save_path
 	_stats_path = GameStatsManager.save_path
 	_submission_enabled = PlayerIdentity.leaderboard_data_enabled
@@ -36,6 +41,8 @@ func after_each() -> void:
 	PuzzlePrefetchCache.clear()
 	GameRulesRegistry.set_rule("minesweeper", "auto_flag_numbers", _orig_auto_flag)
 	GameRulesRegistry.set_rule("minesweeper", "no_flag_mode", _orig_no_flag)
+	GameRulesRegistry.set_rule("minesweeper", "tap_to_flag", _orig_tap_to_flag)
+	PlatformSettings.precision_lens_enabled = _orig_lens
 	PlayerIdentity.leaderboard_data_enabled = _submission_enabled
 	GameStatsManager.clear_all()
 	GameSaveManager.save_path = _save_path
@@ -48,12 +55,193 @@ func after_each() -> void:
 		DirAccess.remove_absolute(TEST_ROOT)
 
 
-func _screen():
+func _screen(viewport: SubViewport = null):
 	var screen := GAME.instantiate()
 	screen._recorder = _replay
 	screen._storage = _replay
-	add_child_autofree(screen)
+	if viewport:
+		viewport.add_child(screen)
+	else:
+		add_child_autofree(screen)
 	return screen
+
+
+func _gesture_viewport() -> SubViewport:
+	GameRulesRegistry.set_rule("minesweeper", "tap_to_flag", true)
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	viewport.notify_mouse_entered()
+	return viewport
+
+
+func _gesture_screen(side := 6):
+	var screen = _screen(_gesture_viewport())
+	var mines := PackedByteArray()
+	mines.resize(side * side)
+	mines[0] = 1
+	mines[3] = 1
+	screen.logic = MinesweeperLogic.new(MinesweeperPuzzle.new(side, mines, 1))
+	screen.begin_session({}, 55)
+	await wait_process_frames(3)
+	return screen
+
+
+func _touch(board: MinesweeperBoard, pos: Vector2, down: bool, finger := 0, canceled := false) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = finger
+	event.pressed = down
+	event.canceled = canceled
+	event.position = board.get_global_transform_with_canvas() * pos
+	board.get_viewport().push_input(event, true)
+
+
+func _drag(board: MinesweeperBoard, pos: Vector2) -> void:
+	var drag := InputEventScreenDrag.new()
+	drag.position = board.get_global_transform_with_canvas() * pos
+	board.get_viewport().push_input(drag, true)
+
+
+func test_touch_toggles_flags_holds_once_and_chords_regardless_of_mouse_tool() -> void:
+	var screen = await _gesture_screen()
+	var board: MinesweeperBoard = screen.board
+	var logic := board.logic
+	var mine := board.cell_rect(0).get_center()
+	var safe := board.cell_rect(1).get_center()
+	assert_true(screen.get_node("%TouchMapping").visible)
+	assert_string_contains(screen.status.text, "Hold")
+	assert_string_contains(screen.flag_button.text, "Mouse")
+	_touch(board, mine, true)
+	assert_false(logic.history.can_undo())
+	var duplicate := GutInputFactory.mouse_left_button_down(board.global_position + mine)
+	duplicate.device = InputEvent.DEVICE_ID_EMULATION
+	board.get_viewport().push_input(duplicate, true)
+	_drag(board, mine + Vector2(4, 3))
+	_touch(board, mine + Vector2(4, 3), false)
+	assert_eq(logic.cells[0], MinesweeperLogic.FLAGGED)
+	_touch(board, mine, true)
+	board._touch_start_ms -= MinesweeperBoard.HOLD_MS
+	_touch(board, mine, false)
+	assert_eq(logic.cells[0], MinesweeperLogic.FLAGGED, "A long release cannot undo a flag")
+	_touch(board, mine, true)
+	_touch(board, mine, false)
+	assert_eq(logic.cells[0], MinesweeperLogic.HIDDEN)
+
+	screen.flag_button.button_pressed = true
+	var point := board.get_global_transform_with_canvas() * mine
+	board.get_viewport().push_input(GutInputFactory.mouse_left_button_down(point), true)
+	assert_eq(logic.cells[0], MinesweeperLogic.FLAGGED)
+	board.get_viewport().push_input(GutInputFactory.mouse_left_button_up(point), true)
+	_touch(board, safe, true, 3)
+	await wait_until(func() -> bool: return logic.revealed_count > 0, 1.5)
+	assert_eq(logic.revealed_count, 1, "Hold commits before release even with the Flag tool")
+	_touch(board, safe, false, 3)
+	assert_eq(_replay.active_frame_count(), 4, "No follow-up chord on release")
+	assert_false(board.is_processing())
+	_touch(board, safe, true)
+	board._touch_start_ms -= MinesweeperBoard.HOLD_MS
+	_touch(board, safe, false)
+	assert_eq(logic.revealed_count, 1, "Long contact on a clue must not chord")
+	_touch(board, safe, true)
+	_touch(board, safe, false)
+	assert_eq(logic.cells[2], MinesweeperLogic.REVEALED, "Short tap still chords the 1")
+	assert_eq(_replay.active_frame_count(), 5)
+
+
+func test_touch_cancel_drift_second_finger_and_lens_inspection_cannot_commit() -> void:
+	PlatformSettings.precision_lens_enabled = true
+	var screen = await _gesture_screen(12)
+	var board: MinesweeperBoard = screen.board
+	var cell := board.cell_rect(1)
+	var pos := cell.get_center()
+	_touch(board, pos, true)
+	var lens := board.get_node("PrecisionLens") as ColorRect
+	var start := lens.position
+	_drag(board, board.cell_rect(143).get_center())
+	assert_ne(lens.position, start)
+	_drag(board, pos)
+	_touch(board, pos, false)
+	assert_false(lens.visible)
+	_touch(board, pos, true)
+	_touch(board, pos, false, 0, true)
+	assert_false(lens.visible)
+	_touch(board, pos, true)
+	_touch(board, pos, true, 1)
+	_touch(board, pos, false, 1)
+	_touch(board, pos, false)
+	assert_false(lens.visible)
+	# Cross an edge within the slop, then release back where the gesture began.
+	var edge := Vector2(cell.end.x - 1.0, pos.y)
+	_touch(board, edge, true)
+	_drag(board, edge + Vector2(2, 0))
+	_touch(board, edge, false)
+	_touch(board, pos, true)
+	_touch(board, pos + Vector2(11, 0), false)
+	assert_false(board.logic.history.can_undo())
+	assert_false(board.is_processing())
+	_touch(board, pos, true)
+	board._touch_start_ms -= MinesweeperBoard.HOLD_MS
+	_touch(board, pos, false)
+	assert_eq(board.logic.cells[1], MinesweeperLogic.REVEALED, "Release between frames is still a hold")
+	assert_false(lens.visible)
+
+
+func test_pause_focus_and_settings_return_discard_pending_touch_and_resync_controls() -> void:
+	var screen = await _gesture_screen()
+	var board: MinesweeperBoard = screen.board
+	var pos := board.cell_rect(1).get_center()
+	_touch(board, pos, true)
+	board.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_touch(board, pos, false)
+	_touch(board, pos, true)
+	screen.pause_button.pressed.emit()
+	screen.pause_button.pressed.emit()
+	_touch(board, pos, false)
+	_touch(board, pos, true)
+	var viewport := board.get_viewport()
+	viewport.remove_child(screen)
+	GameRulesRegistry.set_rule("minesweeper", "no_flag_mode", true)
+	viewport.add_child(screen)
+	await wait_process_frames(3)
+	_touch(board, pos, false)
+	assert_false(board.logic.history.can_undo())
+	assert_false(board.is_processing())
+	assert_false(screen.get_node("%TouchMapping").visible)
+	assert_false(screen.get_node("%Tools").visible)
+	_touch(board, pos, true)
+	assert_eq(board.logic.cells[1], MinesweeperLogic.REVEALED, "No-Flag takes precedence on press")
+	_touch(board, pos, false)
+	GameRulesRegistry.set_rule("minesweeper", "no_flag_mode", false)
+	assert_true(screen.get_node("%TouchMapping").visible)
+	_touch(board, pos, true)
+	GameRulesRegistry.set_rule("minesweeper", "tap_to_flag", false)
+	_touch(board, pos, false)
+	assert_false(board.is_processing())
+	assert_eq(screen.flag_button.text, "Flag")
+
+
+func test_touch_guide_uses_hold_flag_and_chord_without_switching_tools() -> void:
+	var viewport := _gesture_viewport()
+	var guide := preload("res://scenes/components/micro_tutorial.tscn").instantiate() as MicroTutorial
+	guide.reduce_motion = true
+	viewport.add_child(guide)
+	assert_true(guide.setup("minesweeper"))
+	await wait_process_frames(3)
+	var board := guide.active_board as MinesweeperBoard
+	assert_false(guide.action_button().visible)
+	assert_string_contains(guide.steps[0].instruction, "Hold")
+	var start := board.cell_rect(12).get_center()
+	_touch(board, start, true)
+	board._touch_start_ms -= MinesweeperBoard.HOLD_MS
+	_touch(board, start, false)
+	assert_eq(guide.step_index, 1)
+	for index in [2, 6]:
+		await wait_process_frames(2)
+		var pos := board.cell_rect(index).get_center()
+		_touch(board, pos, true)
+		_touch(board, pos, false)
+	assert_true(guide.is_completed)
+	assert_true(board.logic.is_completed)
 
 
 func test_losing_a_practice_board_cannot_reset_streaks_or_clear_the_regular_board() -> void:

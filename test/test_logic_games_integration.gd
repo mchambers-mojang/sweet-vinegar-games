@@ -17,10 +17,10 @@ const PUZZLE_GAME_IDS := [
 ]
 
 const EXPECTED_LEADERBOARD_MODES := {
-	"crown_grid": ["easy", "medium", "hard", "expert"],
+	"crown_grid": ["easy", "medium", "hard", "expert", "master"],
 	"eclipse_grid": ["4", "6", "8", "10"],
 	"number_path": ["easy", "medium", "hard", "expert"],
-	"akari": ["5", "7", "9"],
+	"akari": ["5", "7", "9", "11", "13"],
 	"aquarium": ["5", "7", "9", "11"],
 	"domino_weave": ["8", "9", "10", "11", "12"],
 	"charge_grid": ["easy", "medium", "hard"],
@@ -33,8 +33,8 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"tents": ["5", "7", "9"],
 	"harbor": ["5", "7"],
 	"calcudoku": ["4", "5", "6", "7"],
-	"crosslights": ["starter", "tricky", "challenge"],
-	"parcel_post": ["starter", "tricky", "challenge"],
+	"crosslights": ["challenge", "detours"],
+	"parcel_post": ["challenge"],
 }
 
 var _settings_path: String
@@ -764,6 +764,7 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"crown_grid_first_win": "crown_grid.games_won",
 		"crown_grid_easy_win": "crown_grid.completed_t0",
 		"crown_grid_expert_win": "crown_grid.completed_t3",
+		"crown_grid_master_win": "crown_grid.completed_t4",
 		"crown_grid_double_hard": "crown_grid.completed_double_t2",
 		"crown_grid_10_wins": "crown_grid.games_won",
 		"crown_grid_streak_5": "crown_grid.current_streak",
@@ -827,6 +828,7 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"crosslights_first_win": "crosslights.games_won",
 		"crosslights_unassisted": "crosslights.unassisted_wins",
 		"crosslights_challenge_win": "crosslights.completed_t2",
+		"crosslights_detours_win": "crosslights.completed_t3",
 		"crosslights_streak_5": "crosslights.current_streak",
 		"parcel_post_first_win": "parcel_post.games_won",
 		"parcel_post_unassisted": "parcel_post.unassisted_wins",
@@ -883,7 +885,7 @@ func test_menu_config_builds_launch_params_without_rule_set() -> void:
 func test_crosslights_and_parcel_post_share_tier_names_across_resume_codes_and_history() -> void:
 	const GameCard := preload("res://scripts/menu/game_card.gd")
 	var examples := {
-		"crosslights": {"prefix": "CROSSLIGHTS", "sizes": [4, 5, 5]},
+		"crosslights": {"prefix": "CROSSLIGHTS", "sizes": [4, 5, 5, 5]},
 		"parcel_post": {"prefix": "PARCELPOST", "sizes": [3, 4, 5]},
 	}
 	for id in examples:
@@ -891,8 +893,8 @@ func test_crosslights_and_parcel_post_share_tier_names_across_resume_codes_and_h
 		assert_not_null(entry, id)
 		if not entry:
 			continue
-		for tier in 3:
-			var label: String = ["Starter", "Tricky", "Challenge"][tier]
+		for tier in examples[id].sizes.size():
+			var label: String = ["Starter", "Tricky", "Challenge", "Detours"][tier]
 			var saved := {"tier": tier, "size": examples[id].sizes[tier], "random_seed": 0}
 			var text := "%s-%dC-0" % [examples[id].prefix, tier]
 			assert_eq(GameCard.save_details(saved, entry.menu_config), label)
@@ -907,7 +909,7 @@ func test_crosslights_and_parcel_post_share_tier_names_across_resume_codes_and_h
 			if parsed:
 				assert_eq(parsed.description(), label)
 				assert_eq(parsed.seed_value, 0)
-		assert_null(PuzzleCode.parse(examples[id].prefix + "-3C-0"))
+		assert_null(PuzzleCode.parse("%s-%dC-0" % [examples[id].prefix, examples[id].sizes.size()]))
 
 
 func test_sudoku_mini_is_a_mode_not_a_hub_game() -> void:
@@ -940,7 +942,7 @@ func test_shikaku_variants_are_modes_not_hub_games() -> void:
 	assert_eq(Array(menu.SHAPES_LEADERBOARD_MODES),
 		["shapes_5", "shapes_7", "shapes_8", "shapes_10", "shapes_12", "shapes_15"])
 	menu._mode_index = menu.MODE_PERIMETERS
-	for size in [5, 7]:
+	for size in sizes:
 		var params: LaunchParams = menu._build_launch_params(size)
 		assert_eq(params.rule_set, 2)
 		assert_eq(params.option_value, size)
@@ -1014,10 +1016,12 @@ func test_mini_stats_history_excludes_standard_sudoku() -> void:
 
 
 func test_crown_grid_option_values_map_to_leaderboard_modes() -> void:
-	# Crown Grid tier options (0..3) map positionally to easy/medium/hard/expert.
 	var config: MenuConfig = load("res://assets/menu/crown_grid_menu.tres")
-	assert_eq(config.option_values.size(), config.leaderboard_modes.size(),
-		"Each Crown Grid option value must map to one leaderboard mode")
+	assert_eq(Array(config.option_values), [0, 1, 2, 3, 4])
+	var entry := GameRegistry.get_entry("crown_grid")
+	var saved := {"tier": 4, "rule_set": CrownGridLogic.RULE_CLASSIC, "size": 10}
+	assert_eq(CollectionStatsScreen._format_history_detail(entry, saved), "Master")
+	assert_eq(ReplayUI.details({"header": {"game_mode": entry.id, "initial_state": saved}}), "Master · 10×10")
 
 
 func test_eclipse_grid_option_values_are_raw_sizes() -> void:

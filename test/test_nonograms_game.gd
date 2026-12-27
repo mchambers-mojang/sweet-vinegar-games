@@ -361,9 +361,9 @@ func test_menu_launch_is_unranked_and_supports_all_sizes() -> void:
 	assert_string_contains(screen.get_node("%Title").text, "10×10")
 
 
-func test_drag_paint_mouse_touch_right_click_emulation_and_single_stroke_undo() -> void:
+func _drag_screen(n: int, viewport_size := Vector2i(390, 844)) -> GameScreen:
 	var viewport := SubViewport.new()
-	viewport.size = Vector2i(390, 844)
+	viewport.size = viewport_size
 	add_child_autofree(viewport)
 	var screen := GAME.instantiate()
 	screen._recorder = _replay
@@ -371,11 +371,14 @@ func test_drag_paint_mouse_touch_right_click_emulation_and_single_stroke_undo() 
 	screen._suppress_auto_resume = true
 	viewport.add_child(screen)
 
-	var puzzle := NonogramsGenerator.fallback_puzzle(5)
-	screen.logic = NonogramsLogic.new(5, puzzle["row_clues"], puzzle["col_clues"], puzzle["solution"])
+	screen.logic = NonogramsLogic.from_puzzle(NonogramsGenerator.fallback_puzzle(n))
 	screen.begin_session({}, 42)
 	await wait_process_frames(3)
+	return screen
 
+
+func test_drag_paint_mouse_touch_right_click_emulation_and_single_stroke_undo() -> void:
+	var screen := await _drag_screen(5)
 	var board: NonogramsBoard = screen.board
 	var logic: NonogramsLogic = screen.logic
 	assert_gt(board.grid_rect().size.x, 0.0)
@@ -462,6 +465,129 @@ func test_drag_paint_mouse_touch_right_click_emulation_and_single_stroke_undo() 
 	screen.undo_button.pressed.emit()
 	for c in [0, 1, 2, 3]:
 		assert_eq(logic.cells[5 + c], NonogramsLogic.FILLED)
+
+
+func test_straight_drag_waits_out_corner_jitter_then_retracts_across_the_start() -> void:
+	var screen := await _drag_screen(10, Vector2i(320, 568))
+	var board: NonogramsBoard = screen.board
+	var logic: NonogramsLogic = screen.logic
+	var start := board.get_cell_rect(2, 4).end - Vector2.ONE
+	board._gui_input(GutInputFactory.mouse_left_button_down(start))
+	board._gui_input(GutInputFactory.mouse_motion(start + Vector2(0, 3)))
+	board._gui_input(GutInputFactory.mouse_motion(_cell_center(board, 3, 5)))
+	assert_eq(logic.filled_count, 1, "A corner crossing must not paint either neighbor")
+	assert_eq(board.stroke_length(), 0)
+	board._gui_input(GutInputFactory.mouse_motion(_cell_center(board, 7, 5)))
+	assert_eq(board.stroke_length(), 6)
+	assert_eq(logic.filled_count, 6)
+	for i in range(42, 48):
+		assert_eq(logic.cells[i], NonogramsLogic.FILLED)
+	board._gui_input(GutInputFactory.mouse_motion(_cell_center(board, 2, 9)))
+	assert_eq(board.stroke_length(), 1)
+	assert_eq(logic.filled_count, 1)
+	var end := _cell_center(board, 1, 9)
+	board._gui_input(GutInputFactory.mouse_motion(end))
+	assert_eq(board.stroke_length(), 2)
+	assert_eq(_replay.active_frame_count(), 0)
+	board._gui_input(GutInputFactory.mouse_left_button_up(end))
+	assert_eq(board.stroke_length(), 0)
+	assert_eq(logic.filled_count, 2)
+	assert_eq(logic.cells[41], NonogramsLogic.FILLED)
+	assert_eq(logic.cells[42], NonogramsLogic.FILLED)
+	assert_eq(logic.history.undo_size(), 1)
+	assert_eq(_replay.active_frame_count(), 1)
+	var frame: Dictionary = _replay._active_replay.frames[0]
+	assert_eq(frame.input_event.payload.edits, [
+		{"index": 42, "value": NonogramsLogic.FILLED},
+		{"index": 41, "value": NonogramsLogic.FILLED},
+	])
+	screen.undo_button.pressed.emit()
+	assert_eq(logic.filled_count, 0)
+	screen.redo_button.pressed.emit()
+	assert_eq(logic.filled_count, 2)
+
+
+func test_locked_column_counts_protected_cells_and_settles_on_cancel_and_pause() -> void:
+	var screen := await _drag_screen(10, Vector2i(320, 568))
+	var board: NonogramsBoard = screen.board
+	var logic: NonogramsLogic = screen.logic
+	var filled := _cell_center(board, 4, 5)
+	board._gui_input(GutInputFactory.mouse_left_button_down(filled))
+	board._gui_input(GutInputFactory.mouse_left_button_up(filled))
+	screen.mark_button.button_pressed = true
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.position = _cell_center(board, 4, 0)
+	board._gui_input(touch)
+	var drag := InputEventScreenDrag.new()
+	drag.position = _cell_center(board, 4, 4)
+	board._gui_input(drag)
+	var mirrored := PlatformSettings.mirror_controls
+	PlatformSettings.mirror_controls = false
+	assert_lt(board.stroke_badge_rect().get_center().x, drag.position.x)
+	PlatformSettings.mirror_controls = true
+	assert_gt(board.stroke_badge_rect().get_center().x, drag.position.x)
+	drag.position = _cell_center(board, 9, 9)
+	board._gui_input(drag)
+	assert_true(Rect2(Vector2.ZERO, board.size).encloses(board.stroke_badge_rect()))
+	PlatformSettings.mirror_controls = mirrored
+	assert_eq(board.stroke_length(), 10)
+	assert_eq(logic.cells[54], NonogramsLogic.FILLED)
+	assert_eq(logic.cells[94], NonogramsLogic.MARKED_X)
+	assert_eq(logic.cells[99], NonogramsLogic.EMPTY)
+	touch.pressed = false
+	touch.canceled = true
+	board._gui_input(touch)
+	assert_eq(board.stroke_length(), 0)
+	assert_false(DragEffect._suppressed)
+	assert_eq(logic.history.undo_size(), 2)
+	assert_eq(_replay.active_frame_count(), 2)
+	assert_eq(_replay._active_replay.frames.back().input_event.payload.edits.size(), 9)
+
+	# Erase from the other end, then shorten the line before pausing.
+	board._gui_input(GutInputFactory.mouse_right_button_down(_cell_center(board, 4, 9)))
+	board._gui_input(GutInputFactory.mouse_motion(_cell_center(board, 4, 0)))
+	board._gui_input(GutInputFactory.mouse_motion(_cell_center(board, 1, 7)))
+	assert_eq(board.stroke_length(), 3)
+	screen.pause_button.pressed.emit()
+	assert_eq(board.stroke_length(), 0)
+	assert_false(DragEffect._suppressed)
+	assert_eq(logic.cells[64], NonogramsLogic.MARKED_X)
+	assert_eq(logic.cells[54], NonogramsLogic.FILLED)
+	assert_eq(logic.cells[74], NonogramsLogic.EMPTY)
+	screen.pause_button.pressed.emit()
+	board._gui_input(GutInputFactory.mouse_right_button_up(_cell_center(board, 4, 0)))
+	assert_eq(_replay.active_frame_count(), 3)
+	assert_eq(_replay._active_replay.frames.back().input_event.payload.edits.size(), 3)
+	screen.undo_button.pressed.emit()
+	assert_eq(logic.cells[74], NonogramsLogic.MARKED_X)
+	assert_eq(logic.cells[94], NonogramsLogic.MARKED_X)
+
+
+func test_focus_loss_finishes_once_and_next_stroke_can_be_freehand() -> void:
+	var screen := await _drag_screen(5)
+	var board: NonogramsBoard = screen.board
+	var logic: NonogramsLogic = screen.logic
+	board._gui_input(GutInputFactory.mouse_left_button_down(_cell_center(board, 0, 0)))
+	board._gui_input(GutInputFactory.mouse_motion(_cell_center(board, 2, 0)))
+	board.notification(NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	assert_eq(board.stroke_length(), 0)
+	assert_eq(_replay.active_frame_count(), 1)
+	assert_eq(logic.history.undo_size(), 1)
+	var original: String = GameRulesRegistry.get_rule("nonograms", "drag_style")
+	GameRulesRegistry.set_rule("nonograms", "drag_style", "freehand")
+	board._gui_input(GutInputFactory.mouse_left_button_down(_cell_center(board, 0, 1)))
+	board._gui_input(GutInputFactory.mouse_motion(_cell_center(board, 2, 3)))
+	board._gui_input(GutInputFactory.mouse_motion(_cell_center(board, 2, 1)))
+	assert_eq(board.stroke_length(), 0)
+	board._gui_input(GutInputFactory.mouse_left_button_up(_cell_center(board, 2, 1)))
+	GameRulesRegistry.set_rule("nonograms", "drag_style", original)
+	assert_eq(logic.cells[11], NonogramsLogic.FILLED)
+	assert_eq(logic.cells[17], NonogramsLogic.FILLED)
+	assert_eq(logic.cells[7], NonogramsLogic.FILLED)
+	assert_eq(_replay.active_frame_count(), 2)
+	screen.undo_button.pressed.emit()
+	assert_eq(logic.filled_count, 3)
 
 
 func test_pause_blocks_input_and_preserves_state() -> void:

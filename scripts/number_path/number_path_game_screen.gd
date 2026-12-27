@@ -28,9 +28,6 @@ var logic: NumberPathLogic = NumberPathLogic.new()
 var _async_gen: AsyncPuzzleGenerator = AsyncPuzzleGenerator.new()
 var _pending_gen_data: Dictionary = {}
 var _pending_seed: int = -1
-# Optional fixed generation seed for puzzle codes and deterministic tests.
-var _forced_gen_seed: int = -1
-var _forced_gen_budget_msec: int = -1
 
 # Node refs
 @onready var board: NumberPathBoard = %NumberPathBoard
@@ -110,39 +107,19 @@ func start_new_game(
 	_suppress_auto_resume = true
 	_async_gen.cancel()
 	_tier = tier
-	_forced_gen_seed = forced_seed
-	_forced_gen_budget_msec = forced_budget_msec
 	_pending_gen_data = {}
 	logic = NumberPathLogic.new()
 	_update_button_states()
 
-	if forced_seed < 0 and forced_budget_msec < 0:
-		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), tier))
-		if not cached.is_empty() and cached.get("result") is Dictionary:
-			var data := cached["result"] as Dictionary
-			if data.has("width"):
-				_set_spinner_visible(false)
-				var used_seed := int(data.get("_used_seed", cached["seed"]))
-				_pending_gen_data = data
-				_pending_seed = used_seed
-				begin_session({}, used_seed)
-				return
-		if PuzzlePrefetchCache.is_generating():
-			PuzzlePrefetchCache.cancel()
-
-	# Generation runs in a background thread.
-	# Show spinner and start worker; begin_session() is called from _on_generation_done().
 	_set_spinner_visible(true)
-
-	var tier_val := _tier
-	var seed_val := _forced_gen_seed if _forced_gen_seed >= 0 else PuzzlePrefetchCache.create_seed()
-	var primary_budget := GENERATION_BUDGET_MSEC \
-			if _forced_gen_budget_msec < 0 else _forced_gen_budget_msec
+	var key := PuzzlePrefetchCache.make_key(_get_game_id(), tier) if forced_budget_msec < 0 else ""
+	var primary_budget := GENERATION_BUDGET_MSEC if forced_budget_msec < 0 else forced_budget_msec
 	var allow_fallback := _practice_code == null
-	_async_gen.start(
-		func(is_cancelled: Callable) -> Dictionary:
-			return generate_puzzle_for_tier(tier_val, seed_val, primary_budget, is_cancelled, allow_fallback),
-		_on_generation_done
+	_async_gen.start_puzzle(key, forced_seed,
+		func(is_cancelled: Callable, seed_val: int) -> Dictionary:
+			return generate_puzzle_for_tier(tier, seed_val, primary_budget, is_cancelled, allow_fallback),
+		_on_generation_done,
+		func(data: Variant) -> bool: return data is Dictionary and data.has("width")
 	)
 
 
@@ -151,6 +128,7 @@ func launch(params: LaunchParams) -> void:
 
 
 func resume_game(data: Dictionary) -> void:
+	_async_gen.cancel()
 	_tier = int(data.get("tier", NumberPathLogic.TIER_EASY))
 	begin_session(data)
 
@@ -193,7 +171,7 @@ func _generate_puzzle(
 	return generate_puzzle_for_tier(tier_val, seed_val, primary_budget, is_cancelled)
 
 
-func _on_generation_done(result: Variant) -> void:
+func _on_generation_done(result: Variant, puzzle_seed: int) -> void:
 	if _async_gen.is_cancelled():
 		return
 	_set_spinner_visible(false)
@@ -204,7 +182,7 @@ func _on_generation_done(result: Variant) -> void:
 		_pending_gen_data = {}
 		_show_generation_failed_dialog()
 		return
-	var used_seed := int(data.get("_used_seed", 0))
+	var used_seed := int(data.get("_used_seed", puzzle_seed))
 	_pending_gen_data = data
 	_pending_seed = used_seed
 	begin_session({}, used_seed)

@@ -165,7 +165,7 @@ static func _limit_button_glow(dialog: GameDialog) -> void:
 		dialog.get_ok_button().self_modulate = Color(0.8, 0.8, 0.8)
 
 
-static func show_paused_code(paused: Label, code: PuzzleCode, origin: String) -> void:
+static func show_paused_code(paused: Label, code: PuzzleCode, restart_action: Callable, from_replay := false) -> void:
 	var previous := paused.get_node_or_null("PuzzleActions")
 	if previous:
 		# Re-entering the tree after Settings also changes the pause label's visibility.
@@ -186,9 +186,9 @@ static func show_paused_code(paused: Label, code: PuzzleCode, origin: String) ->
 	actions.offset_top = 22
 	actions.add_theme_constant_override("separation", 10)
 	actions.add_child(_copy_button(code))
-	if not origin.is_empty():
+	if restart_action.is_valid():
 		var restart := Button.new()
-		restart.text = "Restart puzzle"
+		restart.text = "Retry from here" if from_replay else "Restart puzzle"
 		restart.custom_minimum_size.y = 44
 		actions.add_child(restart)
 		AppTheme.bind_theme_changed(restart, func() -> void:
@@ -196,20 +196,20 @@ static func show_paused_code(paused: Label, code: PuzzleCode, origin: String) ->
 		)
 		restart.pressed.connect(func() -> void:
 			var confirm := ConfirmationDialog.new()
-			confirm.title = "Restart puzzle?"
-			confirm.dialog_text = "Restart this puzzle? Your practice moves will be lost."
+			confirm.title = "Retry from the replay position?" if from_replay else "Restart puzzle?"
+			confirm.dialog_text = confirm.title + " Your practice moves will be lost."
 			confirm.ok_button_text = "Restart"
-			MenuStyle.destructive_confirmation(paused, confirm, code.play.bind(origin))
+			MenuStyle.destructive_confirmation(paused, confirm, restart_action)
 		)
 	AppTheme.bind_theme_changed(actions, func() -> void: actions.modulate = MenuStyle.content_tint())
 
 
-static func mark_practice(host: Control) -> void:
+static func mark_practice(host: Control, from_replay := false) -> void:
 	var back := host.get_node("%BackButton") as Button
-	back.accessibility_name = "Leave practice"
-	back.tooltip_text = "Leave practice"
+	back.accessibility_name = "Back to replay" if from_replay else "Leave practice"
+	back.tooltip_text = back.accessibility_name
 	var header := host.get_node("%Header") as VBoxContainer
-	var label := MenuStyle.section("Practice · Not saved")
+	var label := MenuStyle.section("Replay practice · Not saved" if from_replay else "Practice · Not saved")
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	header.add_child(label)
@@ -225,15 +225,15 @@ static func mark_practice(host: Control) -> void:
 	)
 
 
-static func confirm_leave(host: Control, code: PuzzleCode, origin: String) -> void:
+static func confirm_leave(host: Control, code: PuzzleCode, leave: Callable) -> void:
 	var dialog := GameDialog.new()
 	dialog.setup(host, code.entry.id, "Leave practice?", "Keep playing")
-	dialog.set_result("Practice moves aren't saved. Copy the code to play this puzzle again.")
+	dialog.set_result("Practice moves aren't saved. The puzzle code opens the starting board.")
 	add_copy_action(dialog, code)
 	dialog.add_action("Leave practice", &"leave")
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.custom_action.connect(func(_action: StringName) -> void:
 		dialog.queue_free()
-		SceneTransition.navigate(origin)
+		leave.call()
 	)
 	dialog.present()

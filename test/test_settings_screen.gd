@@ -27,6 +27,7 @@ var _orig_palette_index: int
 var _orig_sound_enabled: bool
 var _orig_quiet_sounds: bool
 var _orig_mirror_controls: bool
+var _orig_pause_on_app_switch: bool
 var _orig_sfx_volume: float
 var _orig_screen_shake: bool
 var _orig_shockwave: bool
@@ -51,6 +52,7 @@ func before_each() -> void:
 	_orig_sound_enabled = PlatformSettings.sound_enabled
 	_orig_quiet_sounds = PlatformSettings.quiet_sounds
 	_orig_mirror_controls = PlatformSettings.mirror_controls
+	_orig_pause_on_app_switch = PlatformSettings.pause_on_app_switch
 	_orig_sfx_volume = PlatformSettings.sfx_volume
 	_orig_screen_shake = PlatformSettings.screen_shake_enabled
 	_orig_shockwave = PlatformSettings.shockwave_enabled
@@ -64,6 +66,7 @@ func before_each() -> void:
 	PlatformSettings.sound_enabled = false
 	PlatformSettings.quiet_sounds = false
 	PlatformSettings.mirror_controls = false
+	PlatformSettings.pause_on_app_switch = false
 	PlatformSettings.sfx_volume = 1.0
 	PlatformSettings.screen_shake_enabled = true
 	PlatformSettings.shockwave_enabled = true
@@ -99,6 +102,7 @@ func after_each() -> void:
 	PlatformSettings.sound_enabled = _orig_sound_enabled
 	PlatformSettings.quiet_sounds = _orig_quiet_sounds
 	PlatformSettings.mirror_controls = _orig_mirror_controls
+	PlatformSettings.pause_on_app_switch = _orig_pause_on_app_switch
 	PlatformSettings.sfx_volume = _orig_sfx_volume
 	PlatformSettings.screen_shake_enabled = _orig_screen_shake
 	PlatformSettings.shockwave_enabled = _orig_shockwave
@@ -264,6 +268,17 @@ func test_harbor_live_counts_are_opt_in_and_shared_between_menu_and_board() -> v
 	assert_true((_find_row_control(game, "Show live line counts") as CheckButton).button_pressed)
 
 
+func test_nonograms_drag_style_is_shared_between_board_and_menu() -> void:
+	var game := _open_settings(Scenes.NONOGRAMS_GAME)
+	var style := _find_row_control(game, "Drag painting") as OptionButton
+	assert_eq(_get_option_items(style), ["Straight", "Freehand"])
+	assert_eq(style.selected, 0)
+	style.item_selected.emit(1)
+	assert_eq(_read_persisted_value("nonograms", "drag_style", ""), "freehand")
+	var menu := _open_settings(Scenes.NONOGRAMS_MENU)
+	assert_eq((_find_row_control(menu, "Drag painting") as OptionButton).selected, 1)
+
+
 func test_tents_and_minesweeper_scenes_render_opt_in_smart_assist_controls_off_by_default() -> void:
 	for scene_path in [Scenes.TENTS_MENU, Scenes.TENTS_GAME]:
 		var screen := _open_settings(scene_path)
@@ -287,16 +302,22 @@ func test_tents_and_minesweeper_scenes_render_opt_in_smart_assist_controls_off_b
 		var no_flag := _find_row_control(screen, "No-Flag Mode") as CheckButton
 		assert_not_null(no_flag)
 		assert_false(no_flag.button_pressed)
+		var touch := _find_row_control(screen, "Tap to flag, hold to reveal") as CheckButton
+		assert_not_null(touch)
+		assert_false(touch.button_pressed)
 
 	var ms_screen := _open_settings(Scenes.MINESWEEPER_GAME)
 	var auto_flag_toggle := _find_row_control(ms_screen, "Auto-Flag Saturated Numbers") as CheckButton
 	var no_flag_toggle := _find_row_control(ms_screen, "No-Flag Mode") as CheckButton
+	var touch_toggle := _find_row_control(ms_screen, "Tap to flag, hold to reveal") as CheckButton
 	auto_flag_toggle.button_pressed = true
+	touch_toggle.button_pressed = true
 	no_flag_toggle.button_pressed = true
 	assert_true(GameRulesRegistry.get_rule("minesweeper", "auto_flag_numbers"))
 	assert_true(GameRulesRegistry.get_rule("minesweeper", "no_flag_mode"))
 	assert_true(_read_persisted_value("minesweeper", "auto_flag_numbers", false))
 	assert_true(_read_persisted_value("minesweeper", "no_flag_mode", false))
+	assert_true(_read_persisted_value("minesweeper", "tap_to_flag", false))
 
 
 func test_blockudoku_scenes_render_expected_header_and_controls() -> void:
@@ -725,6 +746,26 @@ func test_platform_and_local_only_submission_switches_persist() -> void:
 	assert_eq(_read_persisted_value("display", "show_timer"), not original_timer)
 	assert_eq(_read_persisted_value("profile", "data_enabled"), not _orig_submission)
 	PlatformSettings.show_timer = original_timer
+
+
+func test_pause_when_switching_apps_is_opt_in_and_persists_across_games() -> void:
+	var reader := PlatformSettingsScript.new()
+	autofree(reader)
+	reader.save_path = TEST_SETTINGS_PATH
+	assert_false(reader.pause_on_app_switch)
+	var screen := _open_phone(Scenes.GAME_PICKER)
+	var toggle := _find_row_control(screen, "Pause when switching apps") as CheckButton
+	assert_false(toggle.button_pressed)
+	assert_string_contains(toggle.accessibility_description, "Resume")
+	toggle.button_pressed = true
+	reader.load_settings()
+	assert_true(reader.pause_on_app_switch)
+	var game := _open_phone(Scenes.NONOGRAMS_GAME)
+	var shared := _find_row_control(game, "Pause when switching apps") as CheckButton
+	assert_true(shared.button_pressed)
+	shared.button_pressed = false
+	reader.load_settings()
+	assert_false(reader.pause_on_app_switch)
 
 
 func test_precision_lens_is_opt_in_and_shared_across_games() -> void:

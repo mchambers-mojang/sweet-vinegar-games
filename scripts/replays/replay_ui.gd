@@ -27,7 +27,7 @@ static func details(replay: Dictionary) -> String:
 	var tier := int(state.get("tier", state.get("difficulty", final.get("tier", final.get("difficulty", -1)))))
 	if header.get("game_mode") in MenuConfig.TIER_ONLY_GAMES:
 		var entry := game(replay)
-		return DeductionPuzzle.mode_name(entry.menu_config.leaderboard_modes, tier) if entry and entry.menu_config else ""
+		return DeductionPuzzle.mode_name(entry.menu_config.tier_modes, tier) if entry and entry.menu_config else ""
 	match header.get("game_mode"):
 		"sudoku":
 			var rules := int(state.get("rule_set", SudokuVariants.STANDARD))
@@ -42,12 +42,16 @@ static func details(replay: Dictionary) -> String:
 		"crown_grid":
 			if int(state.get("rule_set", final.get("rule_set", 0))) == CrownGridLogic.RULE_DOUBLE:
 				parts.append("Double Crown")
+			var label := DeductionPuzzle.mode_name(game(replay).menu_config.leaderboard_modes, tier)
+			if not label.is_empty():
+				parts.append(label)
+			tier = -1
 		"domino_weave":
 			if DominoWeaveLogic.in_range(width, DominoWeaveLogic.MIN_SAVED_TILES, DominoWeaveLogic.MAX_TILES):
 				return "%d tiles" % width
 			return ""
 		"akari":
-			var labels := {5: "Quick", 7: "Classic", 9: "Hard"}
+			var labels := {5: "Quick", 7: "Classic", 9: "Hard", 11: "Expert", 13: "Master"}
 			if labels.has(width):
 				parts.append(labels[width])
 		"minesweeper":

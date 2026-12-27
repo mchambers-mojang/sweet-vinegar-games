@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Nonograms · Picture Logic"
-body = "Fill squares to reveal the picture. Read each row's clues from left to right and each column's from top to bottom.\n\nFor 3 1, fill three squares together, skip at least one, then fill one. A 0 means leave the line empty.\n\nTap or drag to fill or erase. Mark X for known blanks."
+body = "Fill squares to reveal the picture. Read clues across or down. For 3 1, fill three together, skip at least one, then fill one. A 0 means leave the line empty.\n\nDrag along a row or column to count squares. Retrace to shorten. Use Mark X for blanks. Tap again to erase. Choose Freehand in Settings."

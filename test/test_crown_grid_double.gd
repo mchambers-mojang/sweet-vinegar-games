@@ -48,6 +48,80 @@ func test_generation_cancels_during_deductions_and_ambiguous_board_is_not_accept
 	assert_true(DoubleCrownSolver.new(8, stripes).solve().is_empty())
 
 
+func test_larger_boards_require_deductions_beyond_single_groups() -> void:
+	var techniques := {}
+	for tier in [1, 2]:
+		for puzzle_seed in [0, 1, 53]:
+			var puzzle := DoubleCrownGenerator.generate(tier, puzzle_seed)
+			var solver := DoubleCrownSolver.new(puzzle.size, puzzle.regions)
+			assert_true(solver.solve(Callable(), false).is_empty(), "Single-group pairs alone should stall")
+			assert_eq(solver.solve(), puzzle.solution)
+			assert_gte(solver.locks + solver.bands, tier)
+			techniques[Vector2i(signi(solver.locks), signi(solver.bands))] = true
+	assert_has(techniques, Vector2i(1, 0), "A region quota can fill a run of lines")
+	assert_has(techniques, Vector2i(0, 1), "Adjacent lines can force a gap without a region lock")
+	assert_has(techniques, Vector2i(1, 1), "Some boards require both techniques")
+
+
+func test_no_region_gives_away_even_one_crown_on_its_own() -> void:
+	for tier in 3:
+		for puzzle_seed in [0, 1, 42, 73, 88812]:
+			var puzzle := DoubleCrownGenerator.generate(tier, puzzle_seed)
+			var label := "tier %d seed %d" % [tier, puzzle_seed]
+			assert_false(puzzle.is_empty(), label)
+			if puzzle.is_empty():
+				continue
+			var n: int = puzzle.size
+			var regions: PackedInt32Array = puzzle.regions
+			assert_true(CrownGridGenerator._verify_connectivity(n, regions), label)
+			assert_true(CrownGridSolver.validate_solution(n, regions, puzzle.solution, 2), label)
+			var small := 0
+			var solid := 0
+			for region in n:
+				var cells: Array[Vector2i] = []
+				for i in regions.size():
+					if regions[i] == region:
+						cells.append(Vector2i(i % n, i / n))
+				assert_between(cells.size(), 5, 2 * n, label)
+				assert_false(cells.all(func(c): return c.x == cells[0].x), label)
+				assert_false(cells.all(func(c): return c.y == cells[0].y), label)
+				if cells.size() == 5:
+					small += 1
+				for cell in cells:
+					if cells.has(cell + Vector2i.RIGHT) and cells.has(cell + Vector2i.DOWN) and cells.has(cell + Vector2i.ONE):
+						solid += 1
+						break
+				var required := cells.duplicate()
+				for a in cells:
+					for b in cells:
+						if a >= b or a.distance_squared_to(b) <= 2:
+							continue
+						required = required.filter(func(c): return c == a or c == b)
+				assert_true(required.is_empty(), "%s region %d forces %s" % [label, region, required])
+			assert_lte(small, 2, label)
+			assert_gte(solid, n - 3, label)
+
+
+func test_pair_exclusions_cross_the_64_cell_boundary() -> void:
+	var regions := PackedInt32Array()
+	for i in 100:
+		regions.append(i / 10)
+	var solver := DoubleCrownSolver.new(10, regions)
+	var cells := PackedByteArray()
+	cells.resize(100)
+	# The four remaining cells admit three pairs. Each pair touches the
+	# same four squares above (indices 52-55) and below (72-75).
+	for i in range(60, 70):
+		if i < 62 or i > 65:
+			cells[i] = X
+	var step := solver.find_next_step(cells)
+	assert_eq(step.result, X)
+	assert_eq(step.affected_cells.size(), 8)
+	for col in range(2, 6):
+		assert_has(step.affected_cells, Vector2i(col, 5))
+		assert_has(step.affected_cells, Vector2i(col, 7))
+
+
 func test_strict_mode_accepts_both_columns_and_rejects_incorrect_crowns() -> void:
 	var game := _game()
 	game.assistance_mode = CrownGridLogic.ASSISTANCE_STRICT

@@ -23,6 +23,17 @@ func reset_to_state(initial_state: Dictionary, visual: Control) -> void:
 	(visual as DeductionBoard).setup(model)
 
 
+func can_practice(visual: Control) -> bool:
+	var puzzle := (visual as DeductionBoard).puzzle
+	return puzzle != null and not puzzle.is_completed
+
+
+func practice_state(visual: Control) -> Dictionary:
+	var state := (visual as DeductionBoard).puzzle.serialize()
+	state["hints_used"] = 0
+	return state
+
+
 func get_visual_event_types() -> Array[String]:
 	return DeductionPuzzle.EVENTS
 

@@ -871,6 +871,8 @@ func _draw_drag_preview(origin: Vector2, side: float) -> void:
 
 func _draw_anchors(origin: Vector2, side: float) -> void:
 	var substrate := _substrate_sample_color()
+	var dense_perimeters := mode == ShikakuLogic.RULE_SET_PERIMETERS and grid_width == 15
+	var reinforce := dense_perimeters and side * get_viewport().get_final_transform().get_scale().x < 22.0
 	for pos: Vector2i in anchors:
 		var anchor: Dictionary = anchors[pos]
 		var number := int(anchor.get("perimeter", anchor.get("area", 0)))
@@ -883,20 +885,29 @@ func _draw_anchors(origin: Vector2, side: float) -> void:
 		var center := origin + (Vector2(pos) + Vector2.ONE * 0.5) * side
 		var both := number > 0 and shape != ShikakuLogic.SHAPE_ABSENT
 
-		# On striped wrong tiles, add a crisp frosted pill plate behind the clue so stripes never hurt contrast.
-		if wrong:
-			var plate_r := maxf(side * (0.40 if number >= 10 else 0.36), 9.0)
+		# Separate small perimeter digits from the colored tiles and their bloom.
+		var protect_clue := covered and mode == ShikakuLogic.RULE_SET_PERIMETERS and grid_width >= 8
+		if wrong or protect_clue:
+			var plate_r := side * 0.43 if protect_clue else maxf(side * (0.40 if number >= 10 else 0.36), 9.0)
 			var plate_rect := Rect2(center - Vector2.ONE * plate_r, Vector2.ONE * (plate_r * 2.0))
 			var plate_color := surface_bg
-			if AppTheme.uses_glow():
+			if protect_clue:
+				plate_color = Color("030817")
+				ink = Color.WHITE / MenuStyle.content_tint()
+			elif AppTheme.uses_glow():
 				plate_color = _ensure_readable_tile(surface_bg, 7.0)["fill"]
 			var plate_box := MenuStyle.panel(plate_color, clampi(roundi(plate_r * 0.45), 4, 9), Color(ink, 0.32))
-			plate_box.set_border_width_all(1)
+			plate_box.set_border_width_all(0 if protect_clue else 1)
 			draw_style_box(plate_box, plate_rect)
 
 		if number > 0:
-			_draw_label(str(number), center - Vector2.DOWN * side * (0.16 if both else 0.0),
-					side * (0.39 if both else 0.53), ink)
+			var number_scale := 0.60 if dense_perimeters and not covered else 0.53
+			var label_center := center - Vector2.DOWN * side * (0.16 if both else 0.0)
+			var label_height := side * (0.39 if both else number_scale)
+			_draw_label(str(number), label_center, label_height, ink)
+			# A second pass strengthens antialiased strokes on downscaled cells.
+			if reinforce and not covered:
+				_draw_label(str(number), label_center, label_height, ink)
 		if shape != ShikakuLogic.SHAPE_ABSENT:
 			_draw_shape(shape, center + Vector2.DOWN * side * (0.21 if both else 0.0),
 					side * (0.58 if both else 0.96), ink)

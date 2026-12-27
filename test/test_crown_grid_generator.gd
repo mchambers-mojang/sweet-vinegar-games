@@ -319,6 +319,7 @@ func test_generate_all_tiers_succeed_and_match_spec() -> void:
 		[CrownGridGenerator.TIER_MEDIUM, 7, CrownGridSolver.RANK_COMBINED],
 		[CrownGridGenerator.TIER_HARD, 8, CrownGridSolver.RANK_LOCKED],
 		[CrownGridGenerator.TIER_EXPERT, 9, CrownGridSolver.RANK_CHAIN],
+		[CrownGridGenerator.TIER_MASTER, 10, CrownGridSolver.RANK_CHAIN],
 	]
 	for spec in tier_specs:
 		var tier: int = spec[0]
@@ -334,12 +335,56 @@ func test_generate_all_tiers_succeed_and_match_spec() -> void:
 					"Size mismatch for tier %d seed %d" % [tier, s])
 			assert_eq(res["rank"], expected_rank,
 					"Rank mismatch for tier %d seed %d" % [tier, s])
+			var singles := 0
+			for region in expected_size:
+				if res.regions.count(region) == 1:
+					singles += 1
+			assert_lte(singles, 1 if tier < CrownGridGenerator.TIER_HARD else 0,
+					"Too many free crowns on tier %d seed %d" % [tier, s])
 			assert_true(_verify_connectivity(expected_size, res["regions"]),
 					"Regions must be connected for tier %d seed %d" % [tier, s])
 			assert_true(CrownGridSolver.validate_solution(expected_size, res["regions"], res["solution"]),
 					"Solution must be valid for tier %d seed %d" % [tier, s])
 			assert_eq(CrownGridSolver.count_solutions(expected_size, res["regions"]), 1,
 					"Solution must be unique for tier %d seed %d" % [tier, s])
+			if tier == CrownGridGenerator.TIER_MASTER:
+				var regions: PackedInt32Array = res.regions
+				for region in expected_size:
+					assert_gte(regions.count(region), 2)
+				var analysis := CrownGridSolver.analyze_difficulty_detailed(expected_size, regions)
+				assert_eq(analysis.rank, CrownGridSolver.RANK_CHAIN)
+				assert_gte(analysis.chains, 2)
+				assert_lt(analysis.first_chain_at, 5)
+
+
+func test_master_is_repeatable_and_solvable_by_hints_alone() -> void:
+	var puzzle := CrownGridGenerator.generate(CrownGridGenerator.TIER_MASTER, 6)
+	assert_false(puzzle.is_empty())
+	if puzzle.is_empty():
+		return
+	assert_eq(CrownGridGenerator.generate(CrownGridGenerator.TIER_MASTER, 6), puzzle)
+	var game := CrownGridLogic.new()
+	game.init_new_game(puzzle.size, puzzle.regions, puzzle.solution, true)
+	for i in game.size * game.size:
+		var hint := game.use_hint()
+		if not hint.applied or hint.reason.is_empty():
+			fail_test("Master hint stalled at step %d" % i)
+			break
+		if hint.game_won:
+			break
+	assert_true(game.is_completed)
+	assert_eq(game.cells.count(CrownGridLogic.CELL_CROWN), 10)
+	assert_true(game.get_violations().is_empty())
+
+
+func test_master_stops_during_generation() -> void:
+	var checks := [0]
+	var result := CrownGridGenerator.generate(CrownGridGenerator.TIER_MASTER, 42, func() -> bool:
+		checks[0] += 1
+		return checks[0] >= 20
+	)
+	assert_true(result.is_empty())
+	assert_gte(checks[0], 20)
 
 
 func test_generate_expert_respects_cancellation() -> void:

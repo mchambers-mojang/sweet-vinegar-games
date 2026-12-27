@@ -91,32 +91,24 @@ func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
 	var n := grid_size if grid_size in IslandsPuzzle.SIZES else 5
 	logic = null
 	_refresh_controls()
-	if forced_seed < 0:
-		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), n))
-		if not cached.is_empty() and cached.get("result") is IslandsPuzzle:
-			_generation_seed = int(cached["seed"])
-			_on_generated(cached["result"] as IslandsPuzzle)
-			return
-		if PuzzlePrefetchCache.is_generating():
-			PuzzlePrefetchCache.cancel()
-	_generation_seed = forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
-	var puzzle_seed := _generation_seed
 	var fallback := _practice_code != null and _practice_code.fallback
 	_generator.animate_label(self, status)
-	_generator.start(
-		func(cancelled: Callable) -> IslandsPuzzle:
+	_generator.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), n), forced_seed,
+		func(cancelled: Callable, puzzle_seed: int) -> IslandsPuzzle:
 			if fallback:
 				return IslandsGenerator.fallback_puzzle(n, puzzle_seed)
 			return IslandsGenerator.generate(n, puzzle_seed, cancelled),
-		_on_generated
+		_on_generated,
+		func(puzzle: Variant) -> bool: return puzzle is IslandsPuzzle and puzzle.size == n
 	)
 
 
-func _on_generated(puzzle: IslandsPuzzle) -> void:
+func _on_generated(puzzle: IslandsPuzzle, puzzle_seed: int) -> void:
 	if puzzle == null or (_practice_code and not _practice_code.fallback and puzzle.fallback_seed >= 0):
 		%Layout.set_status("Could not build this puzzle. Return to the menu to try again.", "text_error")
 		return
 	logic = IslandsLogic.new(puzzle)
+	_generation_seed = puzzle_seed
 	begin_session({}, _generation_seed)
 
 

@@ -74,7 +74,11 @@ func test_numbered_wall_requires_exactly_its_side_neighbors() -> void:
 func test_seeded_generation_produces_distinct_complete_proofs_at_every_size() -> void:
 	for n: int in AkariPuzzle.SIZES:
 		var layouts := []
-		for puzzle_seed in [1, 42, 100, 982451653]:
+		var seeds := [1, 42, 100, 982451653]
+		if n == 13:
+			# Both exhaust the initial search. They must not share a fixed fallback.
+			seeds.append_array([527, 735])
+		for puzzle_seed in seeds:
 			var puzzle := AkariGenerator.generate(n, puzzle_seed)
 			assert_eq(puzzle.tiles, AkariGenerator.generate(n, puzzle_seed).tiles)
 			assert_false(layouts.has(puzzle.tiles))
@@ -84,6 +88,52 @@ func test_seeded_generation_produces_distinct_complete_proofs_at_every_size() ->
 				logic.toggle(cell)
 			assert_true(logic.is_completed, "Proof for %d×%d seed %d" % [n, n, puzzle_seed])
 	assert_null(AkariGenerator.generate(9, 42, func() -> bool: return true))
+
+
+func test_large_boards_vary_wall_shapes_and_chain_wall_and_beam_deductions() -> void:
+	for n: int in [11, 13]:
+		var densities := {}
+		var symmetries := {}
+		var distant_source := false
+		var constrained_wall := false
+		for puzzle_seed in 4:
+			var puzzle := AkariGenerator.generate(n, puzzle_seed)
+			var tiles := puzzle.tiles
+			densities[tiles.count(O)] = true
+			var rotational := true
+			var mirrored := true
+			for i in tiles.size():
+				if tiles[i] == O:
+					rotational = rotational and tiles[tiles.size() - 1 - i] == O
+					mirrored = mirrored and tiles[i / n * n + n - 1 - i % n] == O
+			if rotational:
+				symmetries["rotational"] = true
+			elif mirrored:
+				symmetries["mirrored"] = true
+			else:
+				symmetries["irregular"] = true
+			var steps := puzzle.solve_steps()
+			assert_false(steps.is_empty())
+			for step in steps:
+				if step.clue == O:
+					var offset := absi(step.source - step.cell)
+					if offset > 1 and offset != n:
+						distant_source = true
+				elif step.clue < puzzle.sources[step.source].size():
+					constrained_wall = true
+		assert_gt(densities.size(), 1)
+		assert_eq(symmetries.size(), 3, "Include rotational, mirrored and irregular layouts")
+		assert_true(distant_source)
+		assert_true(constrained_wall)
+
+
+func test_cancelling_during_large_board_search_discards_partial_results() -> void:
+	var polls := [0]
+	var puzzle := AkariGenerator.generate(13, 42, func() -> bool:
+		polls[0] += 1
+		return polls[0] >= 70
+	)
+	assert_null(puzzle)
 
 
 func test_generated_small_boards_have_only_one_solution_by_enumeration() -> void:

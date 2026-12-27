@@ -1,22 +1,27 @@
 class_name CrosslightsLogic
 extends DeductionPuzzle
 
-const SIZES: Array[int] = [4, 5, 5]
+const CLASSIC_SIZES: Array[int] = [4, 5, 5]
+const DETOURS := 3
+const BLOCKED := -1
 const EMPTY := 0
 const SLASH := 1
 const BACKSLASH := 2
-const LETTERS := "ABCD"
+const LETTERS := "ABCDE"
 const STEPS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 
 var side: int
 var limit: int
+var beam_count: int
 var ports: Array[int] = []
 var ends: Array[int] = []
+var walls: Array[int] = []
 
 
-func _init(level: int) -> void:
-	side = SIZES[level]
-	limit = level + 2
+func _init(level: int, detour_side := 5) -> void:
+	side = detour_side if level == DETOURS else CLASSIC_SIZES[level]
+	limit = side + 1 if level == DETOURS else level + 2
+	beam_count = 3 if level == DETOURS else limit
 	var blank: Array[int] = []
 	blank.resize(side * side)
 	configure(level, blank, [])
@@ -33,11 +38,17 @@ func edge_position(edge: int) -> Vector2i:
 
 
 # Each mirror is reversible, so a ray from the boundary cannot enter a closed loop.
-func trace(port: int, mirrors: Array[int], bends: Array[Vector2i] = []) -> int:
+# A blocked path ends with the wall cell instead of an edge port.
+func trace(port: int, mirrors: Array[int], bends: Array[Vector2i] = [], path: Array[int] = []) -> int:
 	var direction := port / side
 	var pos := edge_position(port) + STEPS[direction]
 	while pos.x >= 0 and pos.x < side and pos.y >= 0 and pos.y < side:
-		var mirror := mirrors[pos.y * side + pos.x]
+		var index := pos.y * side + pos.x
+		if index in walls:
+			bends.append(pos)
+			return BLOCKED
+		path.append(index)
+		var mirror := mirrors[index]
 		if mirror != EMPTY:
 			bends.append(pos)
 			direction ^= 3 if mirror == SLASH else 1
@@ -58,7 +69,7 @@ func max_value() -> int:
 
 
 func can_set(index: int, value: int) -> bool:
-	return super.can_set(index, value) and value >= EMPTY and value <= BACKSLASH \
+	return super.can_set(index, value) and index not in walls and value >= EMPTY and value <= BACKSLASH \
 			and (values[index] != EMPTY or mirrors_left() > 0)
 
 
@@ -67,7 +78,7 @@ func progress() -> Vector2i:
 	for i in ports.size():
 		if trace(ports[i], values) == ends[i]:
 			linked += 1
-	return Vector2i(linked, limit)
+	return Vector2i(linked, beam_count)
 
 
 func solved() -> bool:
@@ -78,7 +89,7 @@ func _matches(mirrors: Array[int]) -> bool:
 	for i in ports.size():
 		if trace(ports[i], mirrors) != ends[i]:
 			return false
-	return ports.size() == limit
+	return ports.size() == beam_count
 
 
 func wrong_receiver() -> String:
@@ -95,6 +106,8 @@ func status_role() -> String:
 
 func status_text() -> String:
 	if not can_reset():
+		if tier == DETOURS:
+			return "Striped walls stop light. Tap to place or turn a mirror. Try sharing turns."
 		return "Tap to place a mirror. Tap again to turn it, then once more to clear."
 	var wrong := wrong_receiver()
 	if not wrong.is_empty():
@@ -124,14 +137,47 @@ func _mirror_hint(i: int) -> Dictionary:
 
 
 func puzzle_data() -> Dictionary:
-	return {"ports": ports.duplicate(), "ends": ends.duplicate()}
+	var data := {"ports": ports.duplicate(), "ends": ends.duplicate()}
+	if tier == DETOURS:
+		data.merge({"side": side, "walls": walls.duplicate()})
+		if side >= 7:
+			data.limit = limit
+	return data
 
 
-static func from_puzzle(data: Dictionary, level: int) -> CrosslightsLogic:
-	if level < 0 or level >= SIZES.size() or not data.get("ports") is Array \
-			or not data.get("ends") is Array or data.ports.size() != level + 2 or data.ends.size() != level + 2:
+func serialize() -> Dictionary:
+	var data := super.serialize()
+	if tier == DETOURS and side >= 7:
+		data.rule_set = 1
+	return data
+
+
+static func from_puzzle(data: Dictionary, level: int, cancel := Callable()) -> CrosslightsLogic:
+	if level < 0 or level > DETOURS or not data.get("ports") is Array or not data.get("ends") is Array:
 		return null
-	var model := CrosslightsLogic.new(level)
+	var detour_side := 5
+	if level == DETOURS:
+		if not in_range(data.get("side"), 5, 8) or not data.get("walls") is Array:
+			return null
+		detour_side = int(data.side)
+		if detour_side >= 7:
+			if not in_range(data.get("limit"), 9, 11) or not in_range(data.ports.size(), 4, 5) \
+					or not in_range(data.walls.size(), 13, 24):
+				return null
+		elif data.has("limit") or (data.walls.size() != detour_side and not (detour_side == 6 and data.walls.size() == 9)):
+			return null
+	elif data.has("walls"):
+		return null
+	var model := CrosslightsLogic.new(level, detour_side)
+	if detour_side >= 7:
+		model.limit = int(data.limit)
+		model.beam_count = data.ports.size()
+	if data.ports.size() != model.beam_count or data.ends.size() != model.beam_count:
+		return null
+	for wall in data.get("walls", []):
+		if not in_range(wall, 0, model.values.size() - 1) or int(wall) in model.walls:
+			return null
+		model.walls.append(int(wall))
 	var seen := {}
 	for edge in data.ports + data.ends:
 		if not in_range(edge, 0, model.side * 4 - 1) or seen.has(int(edge)):
@@ -139,13 +185,14 @@ static func from_puzzle(data: Dictionary, level: int) -> CrosslightsLogic:
 		seen[int(edge)] = true
 	model.ports.assign(data.ports)
 	model.ends.assign(data.ends)
-	return model if model.solve_unique() else null
+	return model if model.solve_unique(cancel) else null
 
 
-# Each mirror joins one row to one column. Require each letter pair to join
-# two previously separate groups of lanes: that already costs the whole cap.
-# No solution can then afford a mirror outside these groups.
-func solve_unique() -> bool:
+func solve_unique(cancel := Callable()) -> bool:
+	if tier == DETOURS:
+		return DetourSearch.new().solve(self, cancel)
+	# In the classic tiers each letter pair must join two previously separate
+	# groups of lanes. That costs the whole cap, so no other mirrors can fit.
 	var groups := range(side * 2)
 	for i in ports.size():
 		var a: int = groups[ports[i] % (side * 2)]
@@ -179,3 +226,113 @@ func _search(candidates: Array[int], start: int, left: int, mirrors: Array[int])
 				return count
 		mirrors[index] = EMPTY
 	return count
+
+
+# Follow each beam to its own ring. Keep every traversed square decided (even
+# blanks) while routing the next beam, so later turns cannot break earlier links.
+class DetourSearch:
+	const UNDECIDED := -1
+	const WALL := -2
+	var model: CrosslightsLogic
+	var cells: Array[int] = []
+	var remaining: int
+	var cancel: Callable
+	var order: Array[int]
+	var budgets: Array[int]
+
+	func solve(puzzle: CrosslightsLogic, cancel_check: Callable) -> bool:
+		model = puzzle
+		cancel = cancel_check
+		remaining = 80000 if model.side >= 7 else 30000
+		cells.resize(model.values.size())
+		model.solution.clear()
+		var beams: Array[int] = []
+		var limits: Array[int] = []
+		for i in model.beam_count:
+			beams.append(i)
+			limits.append(model.limit)
+		if _count(beams, limits) != 1:
+			model.solution.clear()
+			return false
+		return true
+
+	# A player can light any single ring more than one way. At least one
+	# shortcut even lights two rings for less than their true combined cost.
+	func has_decoys() -> bool:
+		var turns: Array[Dictionary] = []
+		for i in model.beam_count:
+			var bends: Array[Vector2i] = []
+			model.trace(model.ports[i], model.solution, bends)
+			var mirrors := {}
+			for bend in bends:
+				mirrors[bend] = true
+			turns.append(mirrors)
+			if _count([i], [mini(4, mirrors.size())]) < 2:
+				return false
+		for i in model.beam_count:
+			if turns[i].size() < 3:
+				continue
+			for j in model.beam_count:
+				if i == j:
+					continue
+				var pair_cost := turns[i].merged(turns[j]).size()
+				if _count([i, j], [turns[i].size() - 1, pair_cost - 1]) > 0:
+					return true
+		return false
+
+	# Budgets cap the cumulative number of distinct mirrors after each ray.
+	func _count(beams: Array[int], limits: Array[int]) -> int:
+		order = beams
+		budgets = limits
+		cells.fill(UNDECIDED)
+		for index in model.walls:
+			cells[index] = WALL
+		var count := _start(0, 0)
+		return count if remaining >= 0 else 0
+
+	func _start(beam: int, used: int) -> int:
+		if beam == order.size():
+			if beam < model.beam_count:
+				return 1
+			# A cheaper solution can also waste spare mirrors off the paths.
+			if used < model.limit:
+				return 2
+			model.solution = model.initial.duplicate()
+			for i in cells.size():
+				if cells[i] > EMPTY:
+					model.solution[i] = cells[i]
+			return 1
+		var port := model.ports[order[beam]]
+		var direction := port / model.side
+		return _follow(beam, model.edge_position(port) + STEPS[direction], direction, used)
+
+	func _follow(beam: int, pos: Vector2i, direction: int, used: int) -> int:
+		remaining -= 1
+		if remaining < 0 or (remaining % 128 == 0 and cancel.is_valid() and cancel.call()):
+			remaining = -1
+			return 2
+		var n := model.side
+		while pos.x >= 0 and pos.x < n and pos.y >= 0 and pos.y < n:
+			var index := pos.y * n + pos.x
+			var cell := cells[index]
+			if cell == WALL:
+				return 0
+			# If only this ray ran out of mirrors, keep its remaining blanks
+			# locked: the next ray may still have mirrors to place.
+			if cell == UNDECIDED and used < budgets[-1]:
+				var count := 0
+				for shape in (3 if used < budgets[beam] else 1):
+					cells[index] = shape
+					var turn := direction
+					if shape != EMPTY:
+						turn ^= 3 if shape == SLASH else 1
+					count += _follow(beam, pos + STEPS[turn], turn, used + int(shape != EMPTY))
+					if count > 1:
+						return count
+				cells[index] = UNDECIDED
+				return count
+			if cell > EMPTY:
+				direction ^= 3 if cell == SLASH else 1
+			pos += STEPS[direction]
+		var exit := (direction ^ 2) * n + (pos.y if direction % 2 == 0 else pos.x)
+		return _start(beam + 1, used) if exit == model.ends[order[beam]] else 0

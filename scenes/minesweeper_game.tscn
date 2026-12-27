@@ -32,3 +32,12 @@ icon = ExtResource("5")
 [node name="SecondTool" parent="MarginContainer/Layout/Deck/Tools" index=1]
 text = "Flag"
 icon = ExtResource("6")
+
+[node name="TouchMapping" type="Label" parent="MarginContainer/Layout/Deck" index=0]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "Tap to flag or unflag  ·  Hold to reveal"
+horizontal_alignment = 1
+autowrap_mode = 3

@@ -65,6 +65,7 @@ var replay_id: String = ""
 
 var _practice_code: PuzzleCode
 var _practice_origin := ""
+var _practice_position: Dictionary = {}
 var _launch_seed: int:
 	get: return _practice_code.seed_value if _practice_code else -1
 
@@ -78,6 +79,7 @@ var _save_adapter: GameSaveAdapter = null
 var _suppress_auto_resume: bool = false
 var _last_displayed_second: int = -1
 var _timer_started: bool = false
+var _interrupting := false
 
 @onready var timer_label: Label = get_node_or_null("%TimerLabel") as Label
 
@@ -112,17 +114,36 @@ func launch(_params: LaunchParams) -> void:
 	pass
 
 
-func launch_practice(code: PuzzleCode, origin: String) -> void:
+func launch_practice(code: PuzzleCode, origin: String, replay_position: Dictionary = {}) -> void:
 	if not code.can_play() or code.entry.id != _get_game_id():
 		push_error("Puzzle code does not match this game")
 		return
 	_suppress_auto_resume = true
 	_practice_code = code
 	_practice_origin = origin
+	_practice_position = replay_position.duplicate(true)
+	PuzzleCodeDialog.mark_practice(self, not _practice_position.is_empty())
+	if not _practice_position.is_empty():
+		_practice_position["random_seed"] = code.seed_value
+		_restart_practice()
+		return
 	var params := code.entry.menu_config.build_launch_params(code.option)
 	params.rule_set = code.rules
-	PuzzleCodeDialog.mark_practice(self)
 	launch(params)
+
+
+func _restart_practice() -> void:
+	if _practice_position.is_empty():
+		_practice_code.play(_practice_origin)
+	else:
+		_deserialize_state(_practice_position.duplicate(true))
+
+
+func _leave_practice() -> void:
+	if _practice_position.is_empty():
+		SceneTransition.navigate(_practice_origin)
+	else:
+		SceneTransition.pop()
 
 
 func puzzle_code() -> PuzzleCode:
@@ -221,6 +242,16 @@ func _should_tick_timer() -> bool:
 	return true
 
 
+## Settle screen-owned input before the app backgrounds or Settings detaches us.
+func _finish_interaction() -> void:
+	pass
+
+
+## The same toggle used by this Game's Pause/Resume button.
+func _on_pause() -> void:
+	pass
+
+
 ## Return true when elapsed_time should hold at 00:00 until the player makes
 ## their first move (or resumes a session with prior elapsed time).
 func _wait_for_first_move() -> bool:
@@ -269,6 +300,24 @@ func _get_difficulty() -> int:
 
 
 # --- Lifecycle ---
+
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_APPLICATION_FOCUS_OUT and what != NOTIFICATION_APPLICATION_PAUSED:
+		return
+	if not is_node_ready() or is_queued_for_deletion() or not _is_initialized() \
+			or _is_completed() or not _should_tick_timer():
+		return
+	# Always settle gestures. Only coalesce their saves when auto-pause
+	# will write a final snapshot after the board has settled.
+	_interrupting = PlatformSettings.pause_on_app_switch
+	_finish_interaction()
+	var pause := _interrupting and _timer_started and not _is_completed()
+	if pause:
+		_on_pause()
+	_interrupting = false
+	if pause:
+		_save_current_state()
+
 
 func _enter_tree() -> void:
 	if is_instance_valid(PlatformSettings) and not PlatformSettings.settings_changed.is_connected(_sync_timer_visibility):
@@ -584,18 +633,21 @@ func show_completion_dialog(
 	menu_text: String = "Menu"
 ) -> AcceptDialog:
 	var dialog := GameDialog.new()
-	dialog.setup(self, _get_game_id(), title, "Play this puzzle again" if _practice_code else ok_text)
+	if _practice_code:
+		ok_text = "Play this puzzle again" if _practice_position.is_empty() else "Retry from here"
+		menu_text = "Back" if _practice_position.is_empty() else "Back to replay"
+	dialog.setup(self, _get_game_id(), title, ok_text)
 	dialog.set_result(body_text)
 	PuzzleCodeDialog.add_copy_action(dialog, puzzle_code())
-	if _practice_code or not menu_text.is_empty():
-		dialog.add_action("Back" if _practice_code else menu_text, &"menu")
+	if not menu_text.is_empty():
+		dialog.add_action(menu_text, &"menu")
 	if not _practice_code:
 		dialog.add_action("Save Replay", &"bookmark")
 	dialog.present()
 	dialog.confirmed.connect(func() -> void:
 		dialog.queue_free()
 		if _practice_code:
-			_practice_code.play(_practice_origin)
+			_restart_practice()
 		elif on_play_again.is_valid():
 			on_play_again.call()
 	)
@@ -615,7 +667,8 @@ func _update_pause_code(paused: Label) -> void:
 		return
 	var code := puzzle_code()
 	if code:
-		PuzzleCodeDialog.show_paused_code(paused, code, _practice_origin)
+		PuzzleCodeDialog.show_paused_code(paused, code, _restart_practice if _practice_code else Callable(),
+				not _practice_position.is_empty())
 
 
 # --- Timed puzzle helpers ---
@@ -629,7 +682,8 @@ func toggle_pause_ui(
 	crash_action: String = ""
 ) -> bool:
 	var next_paused := not currently_paused
-	_sound.play_select()
+	if not _interrupting:
+		_sound.play_select()
 	if pause_button != null:
 		pause_button.text = "Resume" if next_paused else "Pause"
 	if board_control != null:
@@ -739,7 +793,7 @@ func _try_auto_resume() -> void:
 ## Save current game state to disk and flush the active replay.
 ## Defined here so subclasses do not need to repeat the two-line body.
 func _save_current_state(mark_played := false) -> void:
-	if _practice_code:
+	if _practice_code or _interrupting:
 		return
 	# Persist the frames before a save that references them.
 	_recorder.flush_active_replay()
@@ -749,6 +803,7 @@ func _save_current_state(mark_played := false) -> void:
 # --- Navigation ---
 
 func _on_settings_pressed() -> void:
+	_finish_interaction()
 	var SettingsScreen := load("res://scripts/settings_screen.gd")
 	SettingsScreen.return_scene = _get_scene_path()
 	SceneTransition.push(Scenes.SETTINGS)
@@ -758,9 +813,9 @@ func navigate_to_menu(menu_scene: String) -> void:
 	if not _practice_code:
 		SceneTransition.navigate(menu_scene)
 	elif _timer_started and not _is_completed():
-		PuzzleCodeDialog.confirm_leave(self, _practice_code, _practice_origin)
+		PuzzleCodeDialog.confirm_leave(self, _practice_code, _leave_practice)
 	else:
-		SceneTransition.navigate(_practice_origin)
+		_leave_practice()
 
 
 # --- Help Button ---

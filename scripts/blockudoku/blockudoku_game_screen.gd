@@ -13,6 +13,7 @@ const COMBO_PULSE_HALF_DURATION := 0.15
 # Pure game logic — all rule decisions delegated here
 var logic: BlockudokuLogic
 
+var is_paused := false
 var _new_best_shown: bool = false
 
 # Drag state
@@ -101,6 +102,7 @@ func _apply_game_theme() -> void:
 
 func _on_game_screen_ready() -> void:
 	back_button.pressed.connect(_on_back)
+	%PauseButton.pressed.connect(_on_pause)
 	undo_button.pressed.connect(_on_undo_pressed)
 	redo_button.pressed.connect(_on_redo_pressed)
 	board.clear_sweep_started.connect(_play_shatter_sound)
@@ -134,7 +136,23 @@ func resume_game(data: Dictionary) -> void:
 # --- Session ceremony hooks ---
 
 func _should_tick_timer() -> bool:
-	return logic != null and not logic.is_game_over
+	return logic != null and not logic.is_game_over and not is_paused
+
+
+func _on_pause() -> void:
+	is_paused = toggle_pause_ui(is_paused, %PauseButton, board, "blockudoku_pause_toggled")
+	%Paused.visible = is_paused
+	%PauseButton.visible = is_paused
+	block_tray.visible = not is_paused
+	_update_status()
+	_update_undo_redo_buttons()
+
+
+func _update_status() -> void:
+	if is_paused:
+		%Status.text = "Tap Resume to continue."
+	else:
+		%Status.text = "Drag to place  ·  Tap to rotate" if logic.rotation_mode else "Drag a piece onto the board"
 
 
 func _handle_shortcut_undo() -> bool:
@@ -170,7 +188,7 @@ func _get_settings_snapshot() -> Dictionary:
 func _setup_game(saved_data: Dictionary) -> void:
 	var rotation_mode: bool = GameRulesRegistry.get_rule("blockudoku", "rotation_mode")
 	logic = BlockudokuLogic.new(rotation_mode)
-	%Status.text = "Drag to place  ·  Tap to rotate" if rotation_mode else "Drag a piece onto the board"
+	_update_status()
 	logic.clear_undo_history()
 	if saved_data.is_empty():
 		_rng.seed = random_seed
@@ -249,7 +267,7 @@ func _draw_slot(panel: Control, index: int) -> void:
 
 
 func _on_slot_input(event: InputEvent, panel: Control, index: int) -> void:
-	if not logic or logic.is_game_over or board.is_clear_animating or event.device == InputEvent.DEVICE_ID_EMULATION:
+	if not _should_tick_timer() or board.is_clear_animating or event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 	if event is InputEventMouseButton and event.button_index != MOUSE_BUTTON_LEFT:
 		return
@@ -258,7 +276,9 @@ func _on_slot_input(event: InputEvent, panel: Control, index: int) -> void:
 	# GUI events are slot-local, including the scaled deck on wide screens.
 	if event is InputEventMouseButton or event is InputEventScreenTouch:
 		var screen_pos: Vector2 = panel.get_global_transform() * event.position
-		if event.pressed and not _dragging:
+		if event.canceled:
+			_finish_interaction()
+		elif event.pressed and not _dragging:
 			_start_drag(index, screen_pos)
 		elif not event.pressed and _drag_block_index == index:
 			_end_drag(screen_pos)
@@ -329,12 +349,19 @@ func _update_board_preview(screen_pos: Vector2) -> void:
 	board.show_preview(_drag_shape, grid_pos.x, grid_pos.y)
 
 
-func _end_drag(screen_pos: Vector2) -> void:
+func _finish_interaction() -> void:
 	if not _dragging:
 		return
+	_release_drag()
+	_drag_block_index = -1
+	_drag_shape = []
+
+
+func _release_drag() -> void:
 	_dragging = false
 	_haptic.stop()
 	DragEffect.unsuppress()
+	board.clear_preview()
 
 	# Reset tray panel visual
 	if _drag_block_index >= 0 and _drag_block_index < _tray_panels.size():
@@ -345,11 +372,14 @@ func _end_drag(screen_pos: Vector2) -> void:
 		tw.tween_property(panel, "scale", Vector2(1.0, 1.0), 0.12).set_ease(Tween.EASE_OUT)
 		tw.tween_property(panel, "modulate", Color(1.0, 1.0, 1.0, 1.0), 0.12)
 
+
+func _end_drag(screen_pos: Vector2) -> void:
+	if not _dragging:
+		return
+	_release_drag()
 	var cell_size := board._get_cell_size()
 	var origin := board._get_grid_origin()
 	var grid_pos := _drag_grid_position(screen_pos)
-
-	board.clear_preview()
 
 	# Tap = rotate (when rotation mode enabled)
 	if logic.rotation_mode and not _drag_moved and _drag_block_index >= 0 and _drag_block_index < logic.available_blocks.size():
@@ -683,7 +713,7 @@ func _update_score_display() -> void:
 
 
 func _on_undo_pressed() -> void:
-	if _dragging or (board != null and board.is_clear_animating):
+	if is_paused or _dragging or (board != null and board.is_clear_animating):
 		return
 	var result := logic.undo()
 	if not result.success:
@@ -700,7 +730,7 @@ func _on_undo_pressed() -> void:
 
 
 func _on_redo_pressed() -> void:
-	if _dragging or (board != null and board.is_clear_animating):
+	if is_paused or _dragging or (board != null and board.is_clear_animating):
 		return
 	var result := logic.redo()
 	if not result.success:
@@ -717,8 +747,8 @@ func _on_redo_pressed() -> void:
 
 
 func _update_undo_redo_buttons() -> void:
-	undo_button.disabled = logic.is_game_over or not logic.can_undo()
-	redo_button.disabled = logic.is_game_over or not logic.can_redo()
+	undo_button.disabled = not _should_tick_timer() or not logic.can_undo()
+	redo_button.disabled = not _should_tick_timer() or not logic.can_redo()
 
 
 func _serialize_blocks(blocks: Array) -> Array:

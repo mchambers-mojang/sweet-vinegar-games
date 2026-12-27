@@ -22,6 +22,7 @@ const DOT_INTERVAL_SEC := 0.4
 const DOT_CYCLE_COUNT := 4
 
 var _thread: Thread = null
+var _prefetch: PuzzlePrefetchCache.Job
 var _mutex: Mutex = Mutex.new()
 var _cancelled: bool = false
 var _generation_id: int = 0
@@ -29,6 +30,40 @@ var _generation_id: int = 0
 var _overlay_label: Label = null
 var _animated_label: Label = null
 var _overlay_tween: Tween = null
+
+
+## Consume a ready board synchronously or continue its menu worker. Only a
+## miss (including a failed prefetch) needs fresh work. Both callbacks carry
+## the actual seed: work_fn(cancel_check, seed), on_complete(result, seed).
+func start_puzzle(key: String, forced_seed: int, work_fn: Callable, on_complete: Callable,
+		accept_cached := Callable()) -> void:
+	if forced_seed < 0 and not key.is_empty():
+		_join_worker()
+		_prefetch = PuzzlePrefetchCache.claim(key)
+		if _prefetch != null:
+			_mutex.lock()
+			_cancelled = false
+			_mutex.unlock()
+			if _prefetch.is_generating():
+				_prefetch.finished.connect(_finish_prefetch.bind(key, work_fn, on_complete, accept_cached), CONNECT_ONE_SHOT)
+			else:
+				_finish_prefetch(key, work_fn, on_complete, accept_cached)
+			return
+		if PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
+	var puzzle_seed := forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
+	start(work_fn.bind(puzzle_seed), on_complete.bind(puzzle_seed))
+
+
+func _finish_prefetch(key: String, work_fn: Callable, on_complete: Callable, accept_cached: Callable) -> void:
+	var entry := _prefetch.take(key)
+	_prefetch = null
+	if entry.is_empty() or (accept_cached.is_valid() and not accept_cached.call(entry.result)):
+		var puzzle_seed := PuzzlePrefetchCache.create_seed()
+		start(work_fn.bind(puzzle_seed), on_complete.bind(puzzle_seed))
+		return
+	hide_overlay()
+	on_complete.call(entry.result, entry.seed)
 
 
 ## Start a background generation task.
@@ -61,7 +96,7 @@ func start(work_fn: Callable, on_complete: Callable) -> void:
 
 ## True while a worker thread is active and has not yet been joined on the main thread.
 func is_running() -> bool:
-	return _thread != null
+	return _thread != null or _prefetch != null
 
 
 ## Thread-safe read of the current cancellation flag.
@@ -153,6 +188,9 @@ func _join_worker() -> void:
 	_generation_id += 1
 	_mutex.unlock()
 
+	if _prefetch != null:
+		_prefetch.cancel()
+		_prefetch = null
 	if _thread != null:
 		if _thread.is_started():
 			_thread.wait_to_finish()

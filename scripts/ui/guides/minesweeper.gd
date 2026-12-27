@@ -15,7 +15,9 @@ func build() -> void:
 	var board := MinesweeperBoard.new()
 	_host.mount_board(board, model)
 	board.setup(model)
+	board.sync_touch_controls()
 	board.cell_tapped.connect(_on_minesweeper_tap)
+	board.reveal_held.connect(_on_minesweeper_tap.bind(false))
 
 	_host.steps = [
 		{
@@ -40,9 +42,17 @@ func build() -> void:
 			"nudge": "Turn off Flag mode and tap the pulsing top-right square to win.",
 		},
 	]
+	if board.tap_to_flag:
+		_host.steps[0].instruction = "Hold the glowing ✦ square or left-click it."
+		_host.steps[0].nudge = "Hold the bottom-left ✦ until it opens."
+		_host.steps[1].instruction = "Tap the hidden mine next to the 1 to flag it."
+		_host.steps[1].why = "The top-left 1 touches only one covered square. That must be the mine."
+		_host.steps[1].nudge = "Tap or right-click the pulsing square next to the 1."
+		_host.steps[2].instruction = "Hold the final safe corner or left-click it."
+		_host.steps[2].nudge = "Hold the pulsing top-right square to win."
 	_host.set_copy(
 		"Every safe square cleared by pure deduction — zero guessing needed! Tap any satisfied number to chord its safe neighbors.",
-		"Tap to reveal; right-click or toggle Flag to mark mines."
+		"Tap to flag or unflag. Hold to reveal." if board.tap_to_flag else "Tap to reveal; right-click or toggle Flag to mark mines."
 	)
 
 
@@ -65,7 +75,7 @@ func _on_minesweeper_tap(index: int, flag_action: bool) -> void:
 				board.refresh(target, _host.animations_enabled())
 				_host.advance_step(board.cell_rect(target).get_center())
 				return
-		if index == target and is_flag:
+		if index == target and is_flag and not board.tap_to_flag:
 			_host.show_nudge("Turn off Flag below (or left-click) so you reveal this safe square instead of flagging it.")
 		else:
 			_host.show_nudge(str(step["nudge"]))
@@ -77,7 +87,7 @@ func _on_minesweeper_tap(index: int, flag_action: bool) -> void:
 				board.refresh(target, _host.animations_enabled())
 				_host.advance_step(board.cell_rect(target).get_center())
 				return
-		if index == target and not is_flag:
+		if index == target and not is_flag and not board.tap_to_flag:
 			_host.show_nudge("Careful — that's a mine! Tap the Flag button below (or right-click) to flag it safely.")
 		else:
 			_host.show_nudge(str(step["nudge"]))
@@ -93,6 +103,10 @@ func handle_action_button() -> void:
 
 
 func _configure_action_button(btn: Button) -> void:
+	if (_host.active_board as MinesweeperBoard).tap_to_flag:
+		btn.visible = false
+		btn.disabled = true
+		return
 	btn.visible = true
 	btn.icon = FLAG_ICON
 	btn.text = "Flag: ON" if _minesweeper_flag_mode else "Flag"

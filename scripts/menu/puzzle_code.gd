@@ -7,6 +7,7 @@ var option: int
 var rules: int
 var seed_value: int
 var fallback: bool
+var generator_version := 1
 
 
 static func supports(game: GameEntry) -> bool:
@@ -20,7 +21,8 @@ func can_play() -> bool:
 
 static func _supports_practice(game: GameEntry) -> bool:
 	return game != null and game.menu_config != null \
-			and game.menu_config.has_save_support and not game.menu_config.option_button_unique_name.is_empty()
+			and game.menu_config.has_save_support and (not game.menu_config.option_button_unique_name.is_empty() \
+			or game.menu_config.option_values.size() == 1)
 
 
 static func from_state(game_id: String, data: Dictionary) -> PuzzleCode:
@@ -42,7 +44,10 @@ static func from_state(game_id: String, data: Dictionary) -> PuzzleCode:
 		value = data.fallback_seed
 	if not value is int or not choice is int or not mode is int:
 		return null
-	return _make(game, choice, mode, value, use_fallback)
+	var version: Variant = data.get("generator_version", 1) if game_id in ["crown_grid", "parcel_post"] else 1
+	if not version is int or version not in [1, 2]:
+		return null
+	return _make(game, choice, mode, value, use_fallback, version)
 
 
 static func parse(text: String) -> PuzzleCode:
@@ -68,6 +73,10 @@ static func parse(text: String) -> PuzzleCode:
 			return null
 		var choice := token.left(digits).to_int()
 		var suffix := token.substr(digits)
+		var version := 1
+		if (game.id == "crown_grid" and suffix in ["C2", "D2"]) or (game.id == "parcel_post" and suffix == "C2"):
+			version = 2
+			suffix = suffix.left(1)
 		var mode := 0
 		if game.id == "pipes" and suffix == "S":
 			mode = PipesPuzzle.RULE_SPLIT
@@ -79,7 +88,7 @@ static func parse(text: String) -> PuzzleCode:
 			mode = ShikakuLogic.RULE_SET_PERIMETERS
 		elif suffix.begins_with("V") and suffix.length() <= 3 and suffix.substr(1).is_valid_int():
 			mode = suffix.substr(1).to_int()
-		var result := _make(game, choice, mode, value, suffix == "F")
+		var result := _make(game, choice, mode, value, suffix == "F", version)
 		if result and result._option_token() == token:
 			return result
 	return null
@@ -90,6 +99,12 @@ static func example(game: GameEntry, params: LaunchParams) -> PuzzleCode:
 		return null
 	if game.id == "nonograms":
 		return _make(game, params.option_value, NonogramsPicture.CODE_RULE, 0)
+	if game.id == "crown_grid":
+		return _make(game, params.option_value, params.rule_set, 1403, false, CrownGridGenerator.GENERATOR_VERSION)
+	if game.id == "parcel_post":
+		return _make(game, params.option_value, 0, 42, false, ParcelPostGenerator.GENERATOR_VERSION)
+	if game.id == "crosslights" and params.option_value == CrosslightsLogic.DETOURS:
+		return _make(game, params.option_value, 1, 1403)
 	return _make(game, params.option_value, params.rule_set, 1403)
 
 
@@ -97,8 +112,11 @@ static func _prefix(game: GameEntry) -> String:
 	return game.id.replace("_", "").to_upper()
 
 
-static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallback := false) -> PuzzleCode:
+static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallback := false,
+		version := 1) -> PuzzleCode:
 	if value < 0:
+		return null
+	if game.id == "parcel_post" and version == 2 and choice != ParcelPostGenerator.CHALLENGE:
 		return null
 	if use_fallback and (game.id not in ["islands", "tents", "calcudoku"] or mode != 0 or value > 7):
 		return null
@@ -110,7 +128,8 @@ static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallb
 		if choice == SudokuSolver.Difficulty.EVIL and (mode == SudokuVariants.KILLER or mode >= SudokuVariants.X):
 			return null
 	else:
-		if not game.menu_config.option_values.has(choice):
+		if not game.menu_config.option_values.has(choice) \
+				and not (choice >= 0 and choice < game.menu_config.retired_tier_modes.size()):
 			return null
 		if mode != 0:
 			match game.id:
@@ -126,6 +145,9 @@ static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallb
 				"crown_grid":
 					if mode != CrownGridLogic.RULE_DOUBLE or not DoubleCrownGenerator.TIER_SIZES.has(choice):
 						return null
+				"crosslights":
+					if choice != CrosslightsLogic.DETOURS or mode != 1:
+						return null
 				"nonograms":
 					if mode != NonogramsPicture.CODE_RULE or value >= NonogramsPicture.count(choice):
 						return null
@@ -137,12 +159,16 @@ static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallb
 	result.rules = mode
 	result.seed_value = value
 	result.fallback = use_fallback
+	result.generator_version = version
 	return result
 
 
 func _option_token() -> String:
 	if fallback:
 		return "%dF" % option
+	if entry.id in ["crown_grid", "parcel_post"]:
+		var suffix := "D" if rules == CrownGridLogic.RULE_DOUBLE else "C"
+		return str(option) + suffix + (str(generator_version) if generator_version > 1 else "")
 	if rules == 0:
 		return "%dC" % option
 	if entry.id == "sudoku":
@@ -151,7 +177,7 @@ func _option_token() -> String:
 		return "%dS" % option
 	if entry.id == "shikaku" and rules == ShikakuLogic.RULE_SET_PERIMETERS:
 		return "%dP" % option
-	return str(option) + {"pipes": "W", "crown_grid": "D", "shikaku": "S", "nonograms": "P"}[entry.id]
+	return str(option) + {"pipes": "W", "crosslights": "D", "shikaku": "S", "nonograms": "P"}[entry.id]
 
 
 func text() -> String:
@@ -181,7 +207,7 @@ func description() -> String:
 			return ("Double Crown · " if rules == CrownGridLogic.RULE_DOUBLE else "") \
 					+ config.leaderboard_modes[option].capitalize()
 	if config.abandon_stat_save_key == "tier":
-		return DeductionPuzzle.mode_name(config.leaderboard_modes, option)
+		return DeductionPuzzle.mode_name(config.tier_modes, option)
 	if not config.save_size_unit.is_empty():
 		return "%d %s" % [option, config.save_size_unit]
 	return size

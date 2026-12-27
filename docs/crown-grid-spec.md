@@ -31,6 +31,7 @@ The mechanic is inspired by region-based crown puzzles, but the name, presentati
   | Medium | 7×7 | 9×9 |
   | Hard | 8×8 | 10×10 |
   | Expert | 9×9 | — |
+  | Master | 10×10 | — |
 
   - Classic solver steps carry a stable reasoning rank:
     - Rank 1: one row, column, region, or adjacency constraint directly determines a cell.
@@ -38,6 +39,7 @@ The mechanic is inspired by region-based crown puzzles, but the name, presentati
     - Rank 3: a locked candidate set or region-line interaction propagates across multiple units.
     - Rank 4: a non-branching chain of three or more dependent eliminations is required.
   - Easy puzzles use Rank 1 only; Medium require at least one Rank 2 step; Hard require at least one Rank 3 step; Expert require at least one Rank 4 step. No rank may encode trial placement, speculative branching, or guessing.
+  - Master requires at least two Rank 4 deductions, the first before the solver places five Crowns. Every region has at least two squares. Shuffle region numbers before grading so Inspect does not reveal the solution row.
 - Tapping a cell cycles `Empty → Excluded → Crown → Empty`. In Double Crown, right-clicking toggles a Crown directly.
 - Swiping from an empty cell paints Excluded marks; starting on an Excluded mark erases instead. A swipe starting on a Crown still paints empty cells. Neither action changes Crowns.
 - Pressing shows directional cues. The board previews changes until release, when the entire swipe becomes one undoable move. Canceling the gesture discards the preview.
@@ -48,6 +50,14 @@ The mechanic is inspired by region-based crown puzzles, but the name, presentati
 ## Generation and Difficulty
 
 The selected rule set determines the generator and board size. On an 8×8 Double Crown board, only two placements meet all row, column and non-touching constraints before considering regions. Easy varies the region boundaries to select one of them.
+
+New layouts use generator version 2. Classic shuffles region IDs before grading and allows at most one single-square region on Easy and Medium and none on Hard, Expert or Master, including after uniqueness repair and difficulty refinement.
+
+Double Crown must offer a legal pair omitting each individual square in every region. Two possible pairs aren't enough if both require the same crown. The generator widens the planted paths before filling the grid, then grows smaller territories by moving non-crown boundary squares, favoring moves that shorten shared borders. Each transfer must preserve connectivity and a complete deduction trace.
+
+No region fits in a single row or column. Regions span 5 to `2N` squares, at most two have only five squares, and at least `N - 3` contain a solid 2×2 block. These limits apply to the final layout, including regions that donated squares. When a region still looks like a long strip, keep the graded board and try up to 96 more layouts for a less elongated one.
+
+Easy can be solved by checking legal pairs in individual groups. Medium and Hard must stall with that technique alone. On the final layout the solver must then make at least one cross-group deduction on Medium and two on Hard. It can use region totals to reserve a run of rows or columns, or compare adjacent lines to find where four non-touching crowns can fit. The same deductions are available as undoable hints. Old `D` codes still select layouts using only the original pair solver.
 
 Every accepted puzzle must:
 
@@ -66,7 +76,7 @@ Use the existing pure puzzle pattern:
 - `CrownGridLogic` owns state, validation, completion, hints, and `UndoStack`; it has no Node or autoload dependency.
 - `CrownGridGenerator` and `DoubleCrownGenerator` own deterministic generation and bounded retries for their respective modes.
 - `CrownGridSolver` validates both modes, counts Classic solutions, and ranks Classic deductions.
-- `DoubleCrownSolver` examines legal pairs in each row, column and region. It places a Crown required by every pair or excludes squares that no pair permits. Generation accepts only boards these deductions solve completely from a blank grid.
+- `DoubleCrownSolver` examines legal pairs in each row, column and region before comparing groups. It places a Crown required by every pair or excludes squares that no arrangement permits. Generation accepts only boards these deductions solve completely from a blank grid.
 - `CrownGridBoard` owns drawing and input translation only.
 - `CrownGridGameScreen` extends `GameScreen` and owns Platform side effects.
 - `CrownGridMenu` uses `MenuConfig` and launches through `launch(params: LaunchParams)`.
@@ -87,7 +97,7 @@ Game-specific paths:
 
 Persist a versioned state containing:
 
-- rule set (0 or missing for Classic, 1 for Double Crown), tier, size, seed, region ID per cell, and solution;
+- rule set (0 or missing for Classic, 1 for Double Crown), generator version (missing means version 1), tier, size, seed, region ID per cell, and solution;
 - current Crown and Excluded states;
 - elapsed time, assistance mode, hints used, and completion/failure state;
 - undo/redo entries or enough action history to reconstruct them.
@@ -110,6 +120,8 @@ Replay playback must reconstruct the exact board, filter non-visual ceremony, an
 
 Both modes support save/resume, undo/redo, deterministic seeds, timer, immediate hints, statistics, achievements, replay, themes, haptics/effects, analytics/crash context, and time-based leaderboards. Classic retains its original time records. Double Crown uses separate time records for Easy, Medium and Hard.
 
+Classic Master uses tier `4`, statistics bucket `t4` and leaderboard `crown_grid:master`. Double Crown Hard remains tier `2`, bucket `double_t2` and leaderboard `crown_grid:double_hard` despite the shared 10×10 dimensions.
+
 ## Accessibility and Layout
 
 - Portrait-first board and controls; no zoom required at 10×10.
@@ -120,7 +132,7 @@ Both modes support save/resume, undo/redo, deterministic seeds, timer, immediate
 
 ## Performance and Cancellation
 
-- Target generation: at most 500 ms median and 3 seconds p95 on target mobile hardware.
+- [Measure generation and wait time separately](logic-games-integration-spec.md#performance-validation). Keep the difficulty checks even on slower devices.
 - Generation that can exceed one frame runs on a background `Thread` with an animated spinner.
 - Cancellation propagates through generator and solver loops using synchronized cross-thread state.
 - Scene teardown cancels and joins promptly; it must not wait for a full solve.
@@ -138,7 +150,7 @@ Cover region connectivity, rule validation, adjacent-versus-long diagonal behavi
 
 ## Acceptance Criteria
 
-- All four Classic and three Double Crown tiers generate deterministic, uniquely solvable boards with the specified sizes.
+- All five Classic and three Double Crown tiers generate deterministic, uniquely solvable boards with the specified sizes.
 - Every generated region is orthogonally connected and contains exactly the selected number of solution Crowns.
 - Crowns cannot touch; distant same-diagonal Crowns are allowed.
 - Tap cycling, drag exclusion, optional auto-mark, hints, and undo/redo behave atomically.

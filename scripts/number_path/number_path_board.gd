@@ -78,11 +78,12 @@ func _exit_tree() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+	if _lost_input_focus(what):
 		_end_drag()
 		_stop_pulse_animation()
 	elif what == NOTIFICATION_VISIBILITY_CHANGED and is_node_ready():
 		if not is_visible_in_tree():
+			_end_drag()
 			_stop_pulse_animation()
 		else:
 			_sync_motion_state()

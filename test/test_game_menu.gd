@@ -807,20 +807,22 @@ func test_named_tiers_keep_launch_and_leaderboard_separate_from_resume() -> void
 			continue
 		var menu := _open_menu(entry.menu_scene_path)
 		var modes := menu.config.leaderboard_modes
+		var all_modes := menu.config.tier_modes
 		assert_eq(menu._get_help_topic(), entry.id)
-		assert_eq(Array(menu.config.option_values), range(modes.size()))
+		assert_eq(Array(menu.config.option_values), range(menu.config.retired_tier_modes.size(), all_modes.size()))
 		assert_eq(menu.config.abandon_stat_save_key, "tier")
 		assert_eq(menu.config.abandon_stat_prefix, "abandoned_t")
-		for tier in modes.size():
-			menu._choices.selected = tier
+		for index in modes.size():
+			if menu._choices:
+				menu._choices.selected = index
 			var params := menu._build_launch_params(menu._get_current_option_value())
-			assert_eq(params.option_value, tier)
+			assert_eq(params.option_value, menu.config.option_values[index])
 			var entries := menu._get_leaderboard_entries()
-			assert_eq(entries.modes[entries.selected_index], modes[tier])
-			assert_string_contains(entries.labels[entries.selected_index], modes[tier].capitalize())
-			var saved_tier := (tier + 1) % modes.size()
+			assert_eq(entries.modes[entries.selected_index], modes[index])
+			assert_string_contains(entries.labels[entries.selected_index], modes[index].capitalize())
+		for saved_tier in all_modes.size():
 			menu._update_details({"tier": saved_tier})
-			assert_eq(menu.get_node("%Details").text, modes[saved_tier].capitalize())
+			assert_eq(menu.get_node("%Details").text, all_modes[saved_tier].capitalize())
 
 
 func test_crown_grid_continue_distinguishes_same_size_saves_by_recorded_variant() -> void:
@@ -830,6 +832,33 @@ func test_crown_grid_continue_distinguishes_same_size_saves_by_recorded_variant(
 	assert_eq(menu.get_node("%Details").text, "Double 8×8")
 	menu._update_details({"size": 8})
 	assert_eq(menu.get_node("%Details").text, "8×8")
+
+
+func test_classic_master_tile_restores_launch_prefetch_and_leaderboard() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	var scene := load(Scenes.CROWN_GRID_MENU) as PackedScene
+	var menu := scene.instantiate() as CrownGridMenu
+	viewport.add_child(menu)
+	await wait_process_frames(3)
+	var tile := menu.get_node("%TierButton").get_child(4) as Button
+	assert_eq(tile.accessibility_name, "Master 10×10")
+	assert_gte(tile.size.x, 44.0)
+	assert_lte(tile.get_global_rect().end.x, 390.0)
+	var center := tile.get_global_rect().get_center()
+	viewport.push_input(GutInputFactory.mouse_left_button_down(center), true)
+	viewport.push_input(GutInputFactory.mouse_left_button_up(center), true)
+	var launch := menu._build_launch_params(menu._get_current_option_value())
+	assert_eq(launch.rule_set, CrownGridLogic.RULE_CLASSIC)
+	assert_eq(launch.option_value, 4)
+	var entries := menu._get_leaderboard_entries()
+	assert_eq(entries.modes[entries.selected_index], "master")
+	assert_eq(entries.labels[entries.selected_index], "Master 10×10")
+	var reopened := scene.instantiate() as CrownGridMenu
+	viewport.add_child(reopened)
+	assert_true(reopened.get_node("%TierButton").get_child(4).button_pressed)
+	assert_eq(reopened._get_prefetch_spec().key, PuzzlePrefetchCache.make_key("crown_grid", 4, 0))
 
 
 func test_double_crown_tile_switches_launch_help_and_leaderboard_together() -> void:
@@ -863,21 +892,21 @@ func test_shikaku_menu_leaderboard_entries_include_shapes_modes() -> void:
 	var menu := ShikakuMenuScript.new()
 	menu._mode_index = menu.MODE_STANDARD
 	var std_entries := menu._get_leaderboard_entries()
-	assert_eq(std_entries["modes"].size(), 14)
+	assert_eq(std_entries["modes"].size(), 18)
 	assert_eq(std_entries["modes"][0], "5")
 	assert_eq(std_entries["modes"][6], "shapes_5")
 	assert_eq(int(std_entries["selected_index"]), 0)
 
 	menu._mode_index = menu.MODE_SHAPES
 	var shapes_entries := menu._get_leaderboard_entries()
-	assert_eq(shapes_entries["modes"].size(), 14)
+	assert_eq(shapes_entries["modes"].size(), 18)
 	assert_eq(int(shapes_entries["selected_index"]), 6)
 	menu.free()
 
 
 func test_shikaku_perimeters_remembers_its_own_supported_size_and_prefetch() -> void:
 	PlatformSettings.set_section_value("last_mode", "shikaku", 5)
-	PlatformSettings.set_section_value("last_mode", "shikaku_perimeters", 4)
+	PlatformSettings.set_section_value("last_mode", "shikaku_perimeters", 6)
 	var menu := _open_menu(Scenes.SHIKAKU_MENU)
 	var modes := menu.get_node("%ModeButton") as MenuChoices
 	modes.get_child(2).pressed.emit()
@@ -885,6 +914,17 @@ func test_shikaku_perimeters_remembers_its_own_supported_size_and_prefetch() -> 
 	assert_true(sizes.visible)
 	assert_false(menu.get_node("%SizeButton").visible)
 	assert_eq(menu._get_current_option_value(), 5)
+	assert_eq(sizes.labels, menu.get_node("%SizeButton").labels)
+	for i in menu.config.option_values.size():
+		var n := menu.config.option_values[i]
+		sizes.get_child(i).pressed.emit()
+		var selection := menu._build_launch_params(menu._get_current_option_value())
+		assert_eq(selection.option_value, n)
+		assert_eq(selection.rule_set, ShikakuLogic.RULE_SET_PERIMETERS)
+		assert_eq(PuzzlePrefetchCache.active_key(), "shikaku:%d:2" % n)
+		var boards := menu._get_leaderboard_entries()
+		assert_eq(boards.modes[boards.selected_index], "perimeter_%d" % n)
+		assert_eq(boards.labels[boards.selected_index], "Perimeters %d×%d" % [n, n])
 	sizes.get_child(1).pressed.emit()
 	var reopened := _open_menu(Scenes.SHIKAKU_MENU)
 	var params := reopened._build_launch_params(reopened._get_current_option_value())
@@ -895,8 +935,12 @@ func test_shikaku_perimeters_remembers_its_own_supported_size_and_prefetch() -> 
 	var entries := reopened._get_leaderboard_entries()
 	assert_eq(entries.modes[entries.selected_index], "perimeter_7")
 	assert_eq(entries.labels[entries.selected_index], "Perimeters 7×7")
-	reopened.get_node("%ModeButton").get_child(0).pressed.emit()
-	assert_eq(reopened._get_current_option_value(), 15)
+	reopened.get_node("%PerimeterSizeButton").get_child(4).pressed.emit()
+	var large := _open_menu(Scenes.SHIKAKU_MENU)
+	assert_eq(large._get_current_option_value(), 12)
+	assert_eq(PuzzlePrefetchCache.active_key(), "shikaku:12:2")
+	large.get_node("%ModeButton").get_child(0).pressed.emit()
+	assert_eq(large._get_current_option_value(), 15)
 
 
 func test_reopen_shikaku_restores_shapes_and_size_from_tile_clicks() -> void:

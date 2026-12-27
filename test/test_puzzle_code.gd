@@ -18,6 +18,10 @@ func test_codes_round_trip_game_settings_without_using_the_current_menu() -> voi
 		["shikaku", {"width": 5, "mode": 1, "random_seed": 88}, "SHIKAKU-5S-88"],
 		["shikaku", {"width": 5, "mode": 2, "random_seed": 0}, "SHIKAKU-5P-0"],
 		["shikaku", {"width": 7, "mode": 2, "random_seed": 42}, "SHIKAKU-7P-42"],
+		["shikaku", {"width": 8, "mode": 2, "random_seed": 42}, "SHIKAKU-8P-42"],
+		["shikaku", {"width": 10, "mode": 2, "random_seed": 42}, "SHIKAKU-10P-42"],
+		["shikaku", {"width": 12, "mode": 2, "random_seed": 42}, "SHIKAKU-12P-42"],
+		["shikaku", {"width": 15, "mode": 2, "random_seed": 42}, "SHIKAKU-15P-42"],
 		["crown_grid", {"tier": 2, "rule_set": 1, "random_seed": 73}, "CROWNGRID-2D-73"],
 		["sudoku", {"difficulty": 0, "rule_set": 4, "random_seed": 15}, "SUDOKU-0V4-15"],
 		["sudoku", {"difficulty": 1, "rule_set": 25, "random_seed": 8}, "SUDOKU-1V25-8"],
@@ -41,10 +45,11 @@ func test_codes_round_trip_game_settings_without_using_the_current_menu() -> voi
 
 func test_reject_incomplete_codes_unsupported_combinations_and_hidden_games() -> void:
 	for text in ["", "42", "PIPES-42", "PIPES-4-42", "PIPES-4C-", "PIPES-4C--1",
+			"CROWNGRID-2D3-73", "CROWNGRID-3D2-73", "PIPES-4C2-42",
 			"PIPES-4C-12.0", "PIPES-4C-9223372036854775808", "PIPES-5C-42", "PIPES-4D-42",
 			"AKARI-7W-42", "PIPES-6F-2", "TENTS-5F-8", "CROWNGRID-3D-42", "SUDOKU-1V4-1",
 			"SUDOKU-4V3-1", "SUDOKU-0V5-1", "PIPES-5S-42", "PIPES-6V2-42",
-			"SHIKAKU-8P-42", "SHIKAKU-7V2-42", "AKARI-5P-42", "PIPES-6P-42",
+			"SHIKAKU-9P-42", "SHIKAKU-7V2-42", "AKARI-5P-42", "PIPES-6P-42",
 			"NONOGRAMS-6P-1", "CAROM-0C-42", "BLOCKUDOKU-0C-42", "MISSING-1C-42"]:
 		assert_null(PuzzleCode.parse(text), text)
 	assert_null(PuzzleCode.from_state("pipes", {"size": 4}))

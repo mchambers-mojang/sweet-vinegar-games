@@ -17,17 +17,21 @@ extends RefCounted
 ##   TIER_MEDIUM → 7×7
 ##   TIER_HARD   → 8×8
 ##   TIER_EXPERT → 9×9
+##   TIER_MASTER → 10×10
 
 const TIER_EASY := 0
 const TIER_MEDIUM := 1
 const TIER_HARD := 2
 const TIER_EXPERT := 3
+const TIER_MASTER := 4
+const GENERATOR_VERSION := 2
 
 const TIER_SIZES := {
 	TIER_EASY: 6,
 	TIER_MEDIUM: 7,
 	TIER_HARD: 8,
 	TIER_EXPERT: 9,
+	TIER_MASTER: 10,
 }
 
 # Required minimum rank per tier.
@@ -36,6 +40,7 @@ const TIER_MIN_RANK := {
 	TIER_MEDIUM: CrownGridSolver.RANK_COMBINED,
 	TIER_HARD: CrownGridSolver.RANK_LOCKED,
 	TIER_EXPERT: CrownGridSolver.RANK_CHAIN,  # must require at least one rank-4 step
+	TIER_MASTER: CrownGridSolver.RANK_CHAIN,
 }
 
 # Max rank allowed per tier
@@ -44,9 +49,11 @@ const TIER_MAX_RANK := {
 	TIER_MEDIUM: CrownGridSolver.RANK_COMBINED,
 	TIER_HARD: CrownGridSolver.RANK_LOCKED,
 	TIER_EXPERT: CrownGridSolver.RANK_CHAIN,  # chain steps are valid on 9×9
+	TIER_MASTER: CrownGridSolver.RANK_CHAIN,
 }
 
 const MAX_OUTER_ATTEMPTS := 150
+const MAX_MASTER_ATTEMPTS := 750
 const MAX_REGION_ATTEMPTS := 50
 const MAX_REFINE_STEPS := 25
 const MAX_MOVES_PER_REFINE_STEP := 14
@@ -55,7 +62,8 @@ const MAX_MOVES_PER_REFINE_STEP := 14
 ## Generate a puzzle for the given tier and seed.
 ## cancel_check: Callable() -> bool, return true to abort.
 ## Returns {} on cancellation or exhaustion.
-static func generate(tier: int, seed: int, cancel_check: Callable = Callable()) -> Dictionary:
+static func generate(tier: int, seed: int, cancel_check: Callable = Callable(),
+		legacy := false) -> Dictionary:
 	var size: int = TIER_SIZES.get(tier, 6)
 	var min_rank: int = TIER_MIN_RANK.get(tier, CrownGridSolver.RANK_SINGLE)
 	var max_rank: int = TIER_MAX_RANK.get(tier, CrownGridSolver.RANK_CHAIN)
@@ -66,8 +74,10 @@ static func generate(tier: int, seed: int, cancel_check: Callable = Callable()) 
 	rng.seed = int(seed) + int(tier) * 4294967296
 
 	var pref_min_reg := 1 if min_rank <= CrownGridSolver.RANK_SINGLE else 2
+	var max_singles := size if legacy else (1 if tier < TIER_HARD else 0)
 
-	for _attempt in range(MAX_OUTER_ATTEMPTS):
+	var attempts := MAX_MASTER_ATTEMPTS if tier == TIER_MASTER else MAX_OUTER_ATTEMPTS
+	for _attempt in range(attempts):
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
 
@@ -87,14 +97,18 @@ static func generate(tier: int, seed: int, cancel_check: Callable = Callable()) 
 			if cancel_check.is_valid() and cancel_check.call():
 				return {}
 			continue
+		if not _within_singleton_limit(regions, size, max_singles):
+			continue
 
 		# 4. Analyze difficulty and refine region boundaries toward [min_rank, max_rank]
+		if not legacy or tier == TIER_MASTER:
+			_shuffle_region_ids(size, regions, rng)
 		var info := CrownGridSolver.analyze_difficulty_detailed(size, regions, max_rank, cancel_check)
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
 
 		var cur_rank: int = int(info["rank"])
-		if cur_rank >= min_rank and cur_rank <= max_rank:
+		if _meets_difficulty(size, info, min_rank, max_rank):
 			var verified := _finalize_puzzle(size, regions, crown_cols, seed, cur_rank, cancel_check)
 			if not verified.is_empty():
 				return verified
@@ -103,7 +117,7 @@ static func generate(tier: int, seed: int, cancel_check: Callable = Callable()) 
 			continue
 
 		var refined := _refine_to_rank(
-				size, regions, crown_cols, rng, info, min_rank, max_rank, cancel_check)
+				size, regions, crown_cols, rng, info, min_rank, max_rank, max_singles, cancel_check)
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
 		if not refined.is_empty():
@@ -113,6 +127,30 @@ static func generate(tier: int, seed: int, cancel_check: Callable = Callable()) 
 				return verified
 
 	return {}
+
+
+## Region numbers are visible in Inspect. Don't disclose the planted row.
+static func _shuffle_region_ids(size: int, regions: PackedInt32Array, rng: RandomNumberGenerator) -> void:
+	var ids := range(size)
+	_shuffle_array(ids, rng)
+	for i in regions.size():
+		regions[i] = ids[regions[i]]
+
+
+static func _meets_difficulty(size: int, info: Dictionary, min_rank: int, max_rank: int) -> bool:
+	return info.rank >= min_rank and info.rank <= max_rank \
+			and (size != TIER_SIZES[TIER_MASTER] or (info.chains >= 2 and info.first_chain_at < size / 2))
+
+
+static func _within_singleton_limit(regions: PackedInt32Array, size: int, limit: int) -> bool:
+	if limit >= size:
+		return true
+	for r in size:
+		if regions.count(r) == 1:
+			limit -= 1
+			if limit < 0:
+				return false
+	return true
 
 
 ## Final safety check ensuring connectivity, uniqueness, and solution validity.
@@ -156,6 +194,12 @@ static func _repair_to_unique(
 	if max_steps < 0:
 		max_steps = size * size * 2
 
+	var master := size == TIER_SIZES[TIER_MASTER]
+	if master:
+		for reg in size:
+			if regions.count(reg) < 2:
+				return false
+
 	for _step in range(max_steps):
 		if cancel_check.is_valid() and cancel_check.call():
 			return false
@@ -177,8 +221,8 @@ static func _repair_to_unique(
 			reg_sizes[v] += 1
 
 		var moved := false
-		# Pass 0 prefers keeping regions >= min_reg_size; Pass 1 allows shrinking to 1.
-		for pass_idx in range(2):
+		# Master restarts rather than using a repair that can leave a singleton.
+		for pass_idx in range(1 if master else 2):
 			var req_min := min_reg_size if pass_idx == 0 else 1
 			for cell in diff_cells:
 				var idx := cell.y * size + cell.x
@@ -196,7 +240,7 @@ static func _repair_to_unique(
 			if moved:
 				break
 
-		if not moved:
+		if not moved and not master:
 			# Fallback: carve any non-crown boundary cell from a region involved in diff_cells.
 			var target_regs: Dictionary = {}
 			for cell in diff_cells:
@@ -237,6 +281,7 @@ static func _refine_to_rank(
 		initial_info: Dictionary,
 		min_rank: int,
 		max_rank: int,
+		max_singles: int,
 		cancel_check: Callable) -> Dictionary:
 
 	var regions := initial_regions.duplicate()
@@ -297,6 +342,8 @@ static func _refine_to_rank(
 			var idx: int = int(mv[0])
 			var old_reg: int = int(mv[1])
 			var new_reg: int = int(mv[2])
+			if size == TIER_SIZES[TIER_MASTER] and reg_sizes[old_reg] <= 2:
+				continue
 			if not _is_region_connected_without(size, regions, old_reg, idx):
 				continue
 			tried += 1
@@ -315,7 +362,7 @@ static func _refine_to_rank(
 				if cancel_check.is_valid() and cancel_check.call():
 					return {}
 
-			if not is_uniq:
+			if not is_uniq or not _within_singleton_limit(regions, size, max_singles):
 				regions = backup
 				continue
 
@@ -323,7 +370,7 @@ static func _refine_to_rank(
 			if cancel_check.is_valid() and cancel_check.call():
 				return {}
 			var nrk: int = int(ninfo["rank"])
-			if nrk >= min_rank and nrk <= max_rank:
+			if _meets_difficulty(size, ninfo, min_rank, max_rank):
 				return {"regions": regions, "rank": nrk}
 
 			var accept := false

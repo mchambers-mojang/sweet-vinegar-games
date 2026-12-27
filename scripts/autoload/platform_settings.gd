@@ -13,6 +13,7 @@ var save_path: String = DEFAULT_SAVE_PATH
 
 ## Display settings
 var _show_timer: bool = true
+var pause_on_app_switch := false
 var precision_lens_enabled := false
 var mirror_controls := false
 
@@ -214,6 +215,7 @@ func _save_config(config: ConfigFile) -> Error:
 
 func _save_to_config(config: ConfigFile) -> void:
 	config.set_value("display", "show_timer", _show_timer)
+	config.set_value("display", "pause_on_app_switch", pause_on_app_switch)
 	config.set_value("display", "precision_lens", precision_lens_enabled)
 	config.set_value("display", "mirror_controls", mirror_controls)
 	config.set_value("feedback", "sound_enabled", _sound_enabled)
@@ -230,6 +232,8 @@ func _save_to_config(config: ConfigFile) -> void:
 
 func _load_from_config(config: ConfigFile) -> void:
 	show_timer = config.get_value("display", "show_timer", _show_timer)
+	var pause: Variant = config.get_value("display", "pause_on_app_switch", false)
+	pause_on_app_switch = pause is bool and pause
 	var lens: Variant = config.get_value("display", "precision_lens", false)
 	precision_lens_enabled = lens is bool and lens
 	var mirror: Variant = config.get_value("display", "mirror_controls", false)
@@ -279,6 +283,7 @@ func _has_restorable_motion_effects() -> bool:
 func _snapshot() -> Dictionary:
 	return {
 		"show_timer": show_timer,
+		"pause_on_app_switch": pause_on_app_switch,
 		"precision_lens": precision_lens_enabled,
 		"mirror_controls": mirror_controls,
 		"sound_enabled": sound_enabled,

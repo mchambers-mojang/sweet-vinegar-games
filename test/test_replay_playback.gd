@@ -244,6 +244,7 @@ func test_shikaku_replay_recovers_missing_initial_state_from_seed() -> void:
 	await get_tree().process_frame
 
 	assert_false(viewer.bookmark_button.visible, "An imported id is not a local bookmark target")
+	assert_false(viewer.practice_button.visible, "A visual-only replay must not offer a playable position")
 	assert_true(viewer.get_node("%ShareButton").visible)
 	assert_eq(viewer.get_node("%GameTitle").text, "Shikaku")
 	assert_true(viewer.get_node("%GameDetails").text.contains("5×5"))

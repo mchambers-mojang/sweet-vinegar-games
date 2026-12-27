@@ -165,31 +165,15 @@ func launch_new_game(sz_param: int, forced_seed: int = -1) -> void:
 	_pending_data = {}
 	_update_button_states()
 
-	if forced_seed < 0:
-		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), grid_size))
-		if not cached.is_empty() and cached.get("result") is Dictionary:
-			var data := cached["result"] as Dictionary
-			if data.has("givens"):
-				if settings_button:
-					settings_button.disabled = false
-				var cached_seed := int(cached["seed"])
-				_pending_data = data
-				_pending_seed = cached_seed
-				begin_session({}, cached_seed)
-				return
-		if PuzzlePrefetchCache.is_generating():
-			PuzzlePrefetchCache.cancel()
-
 	if settings_button:
 		settings_button.disabled = true
 	_async_gen.animate_label(self, status, "Generating")
 	var sz := grid_size
-	var gen_seed := forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
-	_async_gen.start(
-		func(is_cancelled: Callable) -> Dictionary:
+	_async_gen.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), sz), forced_seed,
+		func(is_cancelled: Callable, gen_seed: int) -> Dictionary:
 			return _generate_puzzle(sz, gen_seed, is_cancelled),
-		func(result: Variant) -> void:
-			_on_generation_complete(result if result is Dictionary else {}, gen_seed)
+		_on_generation_complete,
+		func(data: Variant) -> bool: return data is Dictionary and data.has("givens")
 	)
 
 
@@ -199,6 +183,7 @@ func start_new_game(sz: int) -> void:
 
 
 func resume_game(data: Dictionary) -> void:
+	_cancel_generation()
 	grid_size = int(data.get("size", 4))
 	begin_session(data)
 

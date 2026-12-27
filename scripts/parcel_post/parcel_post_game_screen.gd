@@ -5,6 +5,8 @@ const CONFIG := preload("res://assets/menu/parcel_post_menu.tres")
 var logic: ParcelPostLogic
 var is_paused := false
 var _generation_seed := 0
+var _generator := AsyncPuzzleGenerator.new()
+var _generator_version := ParcelPostGenerator.GENERATOR_VERSION
 var _notice := ""
 
 @onready var board: ParcelPostBoard = %ParcelPostBoard
@@ -73,18 +75,40 @@ func launch(params: LaunchParams) -> void:
 
 func start_new_game(tier: int, preset_seed := -1) -> void:
 	_suppress_auto_resume = true
-	_generation_seed = preset_seed if preset_seed >= 0 else PuzzlePrefetchCache.create_seed()
-	logic = ParcelPostGenerator.generate(tier, _generation_seed)
+	_generator.cancel()
+	_generator_version = _practice_code.generator_version if _practice_code else ParcelPostGenerator.GENERATOR_VERSION
+	if preset_seed == 0 or tier != ParcelPostGenerator.CHALLENGE or _generator_version == 1:
+		_generator_version = 1
+		var puzzle_seed := preset_seed if preset_seed >= 0 else PuzzlePrefetchCache.create_seed()
+		_on_generated(ParcelPostGenerator.generate(tier, puzzle_seed, true), puzzle_seed)
+		return
+	logic = null
+	board.setup(null)
+	_refresh()
+	_generator.animate_label(self, %Status, "Planning route")
+	_generator.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), tier), preset_seed,
+		func(cancelled: Callable, puzzle_seed: int) -> ParcelPostLogic:
+			return ParcelPostGenerator.generate(tier, puzzle_seed, false, cancelled),
+		_on_generated,
+		func(model: Variant) -> bool: return model is ParcelPostLogic and model.tier == tier
+	)
+
+
+func _on_generated(model: ParcelPostLogic, puzzle_seed: int) -> void:
+	logic = model
 	if not logic:
 		board.setup(null)
 		_refresh()
 		%Layout.set_status("Could not build this map. Return to the menu.", "text_error")
 		return
+	_generation_seed = puzzle_seed
 	begin_session({}, _generation_seed)
 
 
 func resume_game(data: Dictionary) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
+	_generator_version = data.get("generator_version", 1)
 	logic = ParcelPostLogic.from_state(data)
 	if not logic:
 		board.setup(null)
@@ -99,7 +123,7 @@ func _deserialize_state(data: Dictionary) -> void:
 
 
 func _serialize_state() -> Dictionary:
-	var data := logic.serialize()
+	var data := _get_initial_state()
 	data.merge({"random_seed": random_seed, "elapsed_time": elapsed_time, "replay_id": replay_id})
 	return data
 
@@ -110,7 +134,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 	is_paused = false
 	%Paused.hide()
 	%PauseButton.text = "Pause"
-	%Title.text = "Parcel Post  ·  " + DeductionPuzzle.mode_name(CONFIG.leaderboard_modes, logic.tier)
+	%Title.text = "Parcel Post  ·  " + DeductionPuzzle.mode_name(CONFIG.tier_modes, logic.tier)
 	_notice = ""
 	board.show()
 	board.setup(logic)
@@ -118,7 +142,9 @@ func _setup_game(saved_data: Dictionary) -> void:
 
 
 func _get_initial_state() -> Dictionary:
-	return logic.serialize()
+	var data := logic.serialize()
+	data["generator_version"] = _generator_version
+	return data
 
 
 func _get_settings_snapshot() -> Dictionary:
@@ -279,15 +305,21 @@ func _on_pause() -> void:
 
 
 func _on_back() -> void:
+	_generator.cancel()
 	if logic and not logic.is_completed:
 		_save_current_state()
 	navigate_to_menu(Scenes.PARCEL_POST_MENU)
 
 
+func _exit_tree() -> void:
+	_generator.cancel()
+	super._exit_tree()
+
+
 func _handle_win() -> void:
 	var tier := logic.tier
 	var result := {"tier": tier, "streets": logic.path.size() - 1, "hints_used": logic.hints_used}
-	complete_session("win", logic.total, result, CONFIG.leaderboard_modes[tier], elapsed_time)
+	complete_session("win", logic.total, result, CONFIG.tier_modes[tier], elapsed_time)
 	var extra: Array[String] = []
 	if logic.hints_used == 0:
 		extra.append("unassisted_wins")
@@ -296,16 +328,19 @@ func _handle_win() -> void:
 	_log_game_over(result.merged({"game": "parcel_post", "won": true, "elapsed_time": elapsed_time}))
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, ParcelPostBoard.GOLD, grid.size.x)
+	if not _practice_code:
+		var spec := ParcelPostGenerator.prefetch_spec()
+		PuzzlePrefetchCache.prefetch(spec.key, spec.seed, spec.work)
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
 
 
 func _show_win_dialog() -> void:
 	var tier := logic.tier
 	var body := "%s in %s\n%d streets, no repeats. Hints used: %d" % [
-			DeductionPuzzle.mode_name(CONFIG.leaderboard_modes, tier), TimeFormat.format_time(elapsed_time, true),
+			DeductionPuzzle.mode_name(CONFIG.tier_modes, tier), TimeFormat.format_time(elapsed_time, true),
 			logic.path.size() - 1, logic.hints_used]
 	show_completion_dialog("All parcels delivered!", body, Scenes.PARCEL_POST_MENU, func() -> void:
 		SceneTransition.navigate(Scenes.PARCEL_POST_GAME, func(scene: Node) -> void:
-			scene.start_new_game(tier)
+			scene.start_new_game(CONFIG.next_playable_tier(tier))
 		)
 	)

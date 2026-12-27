@@ -56,22 +56,67 @@ func test_twelve_accepts_all_orientations_but_not_area_twelve() -> void:
 	assert_false(example.place_rectangle(3, 0, 1, 5).valid, "Overlap")
 
 
+func test_existing_perimeter_codes_keep_their_clues() -> void:
+	# Row-major clue positions from the original generator, before adding larger sizes.
+	var expected := {
+		5: {0: 10, 4: 8, 8: 8, 12: 8, 19: 6, 21: 12, 22: 6},
+		7: {0: 12, 2: 10, 3: 6, 12: 6, 18: 6, 19: 10, 20: 10, 23: 6,
+				31: 10, 37: 8, 39: 8, 41: 6, 42: 6, 43: 6, 45: 6, 48: 8},
+	}
+	for n: int in expected:
+		var puzzle := ShikakuGenerator.generate(n, n, 42, MODE)
+		var clues := {}
+		for pos: Vector2i in puzzle.anchors:
+			clues[pos.y * n + pos.x] = puzzle.anchors[pos].perimeter
+		assert_eq(clues, expected[n], "SHIKAKU-%dP-42" % n)
+
+
 func test_seeded_generation_is_unique_deducible_and_cancellable() -> void:
-	for n in [5, 7]:
-		for puzzle_seed in [0, 1, 42, 88, 1403, 9223372036854775807]:
-			var puzzle := ShikakuGenerator.generate(n, n, puzzle_seed, MODE)
-			assert_false(puzzle.is_empty(), "%dP-%d" % [n, puzzle_seed])
+	for n in [5, 7, 8, 10, 12, 15]:
+		for puzzle_seed in [0, 1, 3, 42, 88, 1403, 9223372036854775807]:
+			var deadline := Time.get_ticks_msec() + 3000
+			var expired := func() -> bool: return Time.get_ticks_msec() >= deadline
+			var puzzle := ShikakuGenerator.generate(n, n, puzzle_seed, MODE, expired)
+			assert_false(puzzle.is_empty() or expired.call(), "%dP-%d" % [n, puzzle_seed])
 			if puzzle.is_empty():
 				continue
 			assert_eq(ShikakuGenerator.generate(n, n, puzzle_seed, MODE), puzzle)
 			assert_true(ShikakuSolver.validate_anchors(n, n, puzzle.anchors, puzzle.solution))
 			assert_true(ShikakuSolver.is_human_solvable(n, n, puzzle.anchors))
-			assert_eq(ShikakuSolver.count_solutions(n, n, puzzle.anchors), 1)
+			# A full forced solve proves uniqueness. Keep the independent
+			# exhaustive check on the small boards where it is bounded.
+			if n <= 7:
+				assert_eq(ShikakuSolver.count_solutions(n, n, puzzle.anchors), 1)
 			for clue in puzzle.anchors.values():
 				assert_has(clue, "perimeter")
 		assert_true(ShikakuGenerator.generate(n, n, 42, MODE, func(): return true).is_empty())
-	assert_true(ShikakuGenerator.generate(8, 8, 42, MODE).is_empty())
+	assert_true(ShikakuGenerator.generate(9, 9, 42, MODE).is_empty())
 	assert_true(ShikakuGenerator.generate(5, 7, 42, MODE).is_empty())
+
+
+func test_large_generation_stops_mid_work_without_returning_a_partial_board() -> void:
+	for n in [12, 15]:
+		var checks := [0]
+		var cancel := func() -> bool:
+			checks[0] += 1
+			return checks[0] >= 50
+		assert_true(ShikakuGenerator.generate(n, n, 3, MODE, cancel).is_empty())
+		assert_between(checks[0], 50, 52)
+
+
+func test_large_perimeters_do_not_give_away_a_common_corner() -> void:
+	# These seeds used to align at least 90% of the clues at the same corner.
+	for n in [12, 15]:
+		var puzzle := ShikakuGenerator.generate(n, n, 6, MODE)
+		var counts := [0, 0, 0, 0]
+		for rect: Rect2i in puzzle.solution:
+			var first := rect.position
+			var last := rect.end - Vector2i.ONE
+			var corners := [first, Vector2i(last.x, first.y), Vector2i(first.x, last.y), last]
+			for i in corners.size():
+				if puzzle.anchors.has(corners[i]):
+					counts[i] += 1
+		assert_lt(counts.max() * 4, puzzle.solution.size() * 3, "No corner should predict 75%% of %dP-6" % n)
 
 
 func test_save_allows_a_locally_valid_dead_end_but_rejects_corruption() -> void:
@@ -148,17 +193,17 @@ func test_tap_corners_cancel_measure_drag_and_erase_on_the_real_board() -> void:
 	assert_false(board.has_corner(), "Only Perimeters uses a pending corner")
 
 
-func test_practice_opens_the_requested_seed_and_keeps_the_regular_save() -> void:
+func test_practice_opens_the_requested_seed_and_keeps_the_regular_save(n = use_parameters([7, 15])) -> void:
 	var screen = load(Scenes.SHIKAKU_GAME).instantiate()
 	add_child_autofree(screen)
 	var previous := GameSaveManager.load_game("shikaku")
-	var code := PuzzleCode.parse("SHIKAKU-7P-0")
+	var code := PuzzleCode.parse("SHIKAKU-%dP-0" % n)
 	screen.launch_practice(code, Scenes.GAME_PICKER)
 	await wait_until(screen._is_initialized, 5.0)
 	assert_true(screen._is_initialized())
 	if not screen._is_initialized():
 		return
-	assert_eq(screen.logic.anchors, ShikakuGenerator.generate(7, 7, 0, MODE).anchors)
+	assert_eq(screen.logic.anchors, ShikakuGenerator.generate(n, n, 0, MODE).anchors)
 	screen._on_hint()
 	var restored := ShikakuLogic.new()
 	restored.init_from_save(screen._serialize_state())

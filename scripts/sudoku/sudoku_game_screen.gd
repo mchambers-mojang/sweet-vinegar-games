@@ -181,7 +181,7 @@ func _on_game_screen_ready() -> void:
 	undo_button.pressed.connect(_on_undo_pressed)
 	redo_button.pressed.connect(_on_redo_pressed)
 	erase_button.pressed.connect(_on_erase_pressed)
-	pause_button.pressed.connect(_on_pause_pressed)
+	pause_button.pressed.connect(_on_pause)
 	back_button.pressed.connect(_on_back_pressed)
 	_setup_number_buttons(board.spec.sym_max)
 	_update_button_states()
@@ -199,26 +199,13 @@ func start_new_game(diff: int, forced_seed: int = -1) -> void:
 	_async_gen.cancel()
 
 	var use_cache := forced_seed < 0 and (constraints.is_empty() or rule_set != RULE_SET_STANDARD)
-	if use_cache:
-		var cached := PuzzlePrefetchCache.take(SudokuVariants.prefetch_key(difficulty, rule_set))
-		if not cached.is_empty() and cached.get("result") is Dictionary:
-			var data := cached["result"] as Dictionary
-			var expected_cells := SudokuGridSpec.MINI_6X6.cell_count if rule_set == RULE_SET_MINI else SudokuGridSpec.STANDARD_9X9.cell_count
-			if (data.get("puzzle", []) as Array).size() == expected_cells:
-				_suppress_auto_resume = true
-				settings_button.disabled = false
-				pause_button.disabled = false
-				_pending_puzzle = data
-				_pending_seed = int(cached["seed"])
-				begin_session({}, _pending_seed)
-				return
-		if PuzzlePrefetchCache.is_generating():
-			PuzzlePrefetchCache.cancel()
-
-	if is_killer or rule_set >= SudokuVariants.X:
+	var warmed := use_cache and PuzzlePrefetchCache.active_key() == SudokuVariants.prefetch_key(difficulty, rule_set)
+	if is_killer or rule_set >= SudokuVariants.X or warmed:
 		_suppress_auto_resume = true
 		_start_generation(forced_seed)
 	else:
+		if use_cache and PuzzlePrefetchCache.is_generating():
+			PuzzlePrefetchCache.cancel()
 		if forced_seed >= 0:
 			_pending_seed = forced_seed
 		begin_session({}, forced_seed if forced_seed >= 0 else 0)
@@ -229,6 +216,7 @@ func launch(params: LaunchParams) -> void:
 	start_new_game(params.option_value, _launch_seed)
 
 func resume_game(data: Dictionary) -> void:
+	_async_gen.cancel()
 	difficulty = data.get("difficulty", 0)
 	# Legacy replay hashes cannot regenerate a board without its original seed.
 	_generation_difficulty = data.get("generation_difficulty", difficulty) if data.has("random_seed") else -1
@@ -249,7 +237,7 @@ func _exit_tree() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Killer and mixed-rule generation (background thread)
+# Menu handoff and background generation
 # ---------------------------------------------------------------------------
 
 func _start_generation(forced_seed: int = -1) -> void:
@@ -258,23 +246,23 @@ func _start_generation(forced_seed: int = -1) -> void:
 	pause_button.disabled = true
 	var diff := difficulty
 	var rules := rule_set
-	var gen_seed := forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
-	_async_gen.start(
-		func(is_cancelled: Callable) -> Dictionary:
+	_async_gen.start_puzzle(SudokuVariants.prefetch_key(diff, rules), forced_seed,
+		func(is_cancelled: Callable, gen_seed: int) -> Dictionary:
 			return SudokuVariants.generate_for_mode(diff, rules, gen_seed, is_cancelled),
-		func(result: Variant) -> void:
-			_on_generation_complete(result if result is Dictionary else {}, gen_seed)
+		_on_generation_complete,
+		_matches_grid
 	)
+
+
+func _matches_grid(result: Variant) -> bool:
+	var spec := SudokuGridSpec.MINI_6X6 if rule_set == RULE_SET_MINI else SudokuGridSpec.STANDARD_9X9
+	return result is Dictionary and result.get("puzzle") is Array and result.puzzle.size() == spec.cell_count
 
 
 func _on_generation_complete(result: Dictionary, gen_seed: int) -> void:
 	if _async_gen.is_cancelled():
 		return
-	var puzzle = result.get("puzzle", [])
-	if (puzzle as Array).size() != 81:
-		# Generator exhausted all attempts and returned {} — .get() above yields an
-		# empty array, so the size check catches any invalid or missing puzzle.
-		# Treat as a standard generation failure: discard state and navigate back to menu.
+	if not _matches_grid(result):
 		push_warning("Sudoku generation failed for rule set %d" % rule_set)
 		_pending_puzzle = {}
 		_pending_seed = -1
@@ -595,16 +583,12 @@ func _on_erase_pressed() -> void:
 	_apply_interaction_result(res)
 
 
-func _on_pause_pressed() -> void:
-	_sound.play_select()
-	is_paused = not is_paused
-	pause_button.text = "Resume" if is_paused else "Pause"
-	board.visible = not is_paused
+func _on_pause() -> void:
+	is_paused = toggle_pause_ui(is_paused, pause_button, board, "sudoku_pause_toggled")
 	%Paused.visible = is_paused
 	_sync_notes_button_ui()
 	_update_button_states()
 	_update_number_completion()
-	_crash.register_user_action("sudoku_pause_toggled", {"is_paused": is_paused})
 
 
 func _on_back_pressed() -> void:

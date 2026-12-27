@@ -125,6 +125,21 @@ func test_injected_stats_dependency_is_used() -> void:
 	screen.free()
 
 
+func test_retired_tiers_show_existing_records_but_not_empty_buckets() -> void:
+	var mock := MockStatsStore.new()
+	mock.set_counter("crosslights", "completed_t1", 1)
+	mock.set_counter("crosslights", "best_t1", 12000)
+	var scene := load(GameRegistry.get_entry("crosslights").menu_config.stats_scene_path) as PackedScene
+	var screen := scene.instantiate() as GameStatsScreen
+	screen._stats = mock
+	add_child_autofree(screen)
+	var headers := _collect_headers(screen.columns)
+	assert_has(headers, "Tricky")
+	assert_does_not_have(headers, "Starter")
+	assert_has(headers, "Challenge")
+	assert_has(headers, "Detours")
+
+
 # ---------------------------------------------------------------------------
 # _compute_average
 # ---------------------------------------------------------------------------
@@ -346,6 +361,7 @@ func test_crown_grid_stats_screen_renders_with_mock_stats() -> void:
 	mock.set_counter("crown_grid", "started_t0", 5)
 	mock.set_counter("crown_grid", "completed_t0", 4)
 	mock.record("crown_grid", {"tier": 0, "time": 42.5})
+	mock.record("crown_grid", {"tier": 4, "rule_set": CrownGridLogic.RULE_CLASSIC, "time": 132.0})
 	mock.set_counter("crown_grid", "best_double_t0", 96000)
 	mock.record("crown_grid", {"tier": 0, "rule_set": CrownGridLogic.RULE_DOUBLE, "time": 96.0})
 
@@ -356,7 +372,7 @@ func test_crown_grid_stats_screen_renders_with_mock_stats() -> void:
 
 	var headers := _collect_headers(screen.columns)
 	assert_eq(headers, ["Overall", "Classic Easy (6×6)", "Classic Medium (7×7)",
-			"Classic Hard (8×8)", "Classic Expert (9×9)", "Double Crown Easy (8×8)",
+			"Classic Hard (8×8)", "Classic Expert (9×9)", "Classic Master (10×10)", "Double Crown Easy (8×8)",
 			"Double Crown Medium (9×9)", "Double Crown Hard (10×10)"])
 
 	var rows := _collect_stat_rows(screen.columns)
@@ -365,6 +381,7 @@ func test_crown_grid_stats_screen_renders_with_mock_stats() -> void:
 	assert_eq(_find_row_value(rows, "Average Time"), "00:42.50")
 	assert_has(rows, ["Best Time", "01:36.00"])
 	assert_has(rows, ["Average Time", "01:36.00"])
+	assert_has(rows, ["Average Time", "02:12.00"])
 
 
 func test_domino_weave_stats_group_times_and_counts_by_tray_size() -> void:
@@ -452,9 +469,9 @@ func test_shikaku_stats_screen_renders_with_mock_stats() -> void:
 	assert_true(headers.has("Overall"))
 	assert_has(headers, "Standard 5×5")
 	assert_has(headers, "Shapes 5×5")
-	assert_has(headers, "Perimeters 5×5")
-	assert_has(headers, "Perimeters 7×7")
-	assert_eq(headers.size(), 15)
+	for n in [5, 7, 8, 10, 12, 15]:
+		assert_has(headers, "Perimeters %d×%d" % [n, n])
+	assert_eq(headers.size(), 19)
 
 
 func test_sudoku_stats_screen_renders_with_mock_stats() -> void:

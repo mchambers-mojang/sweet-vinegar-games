@@ -8,6 +8,10 @@ func _init() -> void:
 
 
 func _generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> DeductionPuzzle:
+	if tier == CrosslightsLogic.DETOURS and _practice_code:
+		if _practice_code.rules == 0:
+			return CrosslightsGenerator.generate_legacy_detours(puzzle_seed, cancel_check)
+		return CrosslightsGenerator.generate_network(puzzle_seed, cancel_check)
 	return CrosslightsGenerator.generate(tier, puzzle_seed, cancel_check)
 
 
@@ -19,6 +23,10 @@ func _get_place_cue() -> StringName:
 	return &"electric"
 
 
+func _get_help_topic() -> String:
+	return "crosslights_detours" if _get_difficulty() == CrosslightsLogic.DETOURS else config.help_topic
+
+
 func _handle_shortcut_key(event: InputEvent) -> bool:
 	if event is InputEventKey and event.pressed and not event.echo and _has_no_modifiers(event):
 		match _effective_keycode(event):
@@ -28,7 +36,7 @@ func _handle_shortcut_key(event: InputEvent) -> bool:
 
 
 func _setup_game(saved_data: Dictionary) -> void:
-	%Title.text = "Crosslights  ·  " + DeductionPuzzle.mode_name(config.leaderboard_modes, logic.tier)
+	%Title.text = "Crosslights  ·  " + DeductionPuzzle.mode_name(config.tier_modes, logic.tier)
 	super._setup_game(saved_data)
 
 

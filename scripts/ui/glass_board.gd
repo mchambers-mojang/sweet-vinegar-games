@@ -26,6 +26,12 @@ func _ready() -> void:
 	AppTheme.bind_theme_changed(self, _apply_glass_theme)
 
 
+## Even before the first move, a gesture may lose its release event.
+static func _lost_input_focus(what: int) -> bool:
+	return what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_OUT \
+			or what == NOTIFICATION_APPLICATION_PAUSED
+
+
 func _apply_glass_theme() -> void:
 	var neon := AppTheme.is_neon
 	var rim := AppTheme.get_color("grid_line_thick")

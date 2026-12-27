@@ -52,6 +52,7 @@ func _apply_game_theme() -> void:
 func _on_game_screen_ready() -> void:
 	board.stroke_started.connect(_on_stroke_started)
 	board.stroke_continued.connect(_on_stroke_continued)
+	board.stroke_retracted.connect(_on_stroke_retracted)
 	board.stroke_ended.connect(_on_stroke_ended)
 	%BackButton.pressed.connect(_on_back)
 	pause_button.pressed.connect(_on_pause)
@@ -216,6 +217,12 @@ func _on_stroke_continued(index: int) -> void:
 		_paint_stroke_cell(index)
 
 
+func _on_stroke_retracted(index: int) -> void:
+	if _stroke_active and _should_tick_timer() and logic.retract_stroke_cell(index):
+		board.refresh()
+		_refresh_controls()
+
+
 func _on_stroke_ended() -> void:
 	_commit_stroke()
 
@@ -273,7 +280,7 @@ func _commit_stroke() -> void:
 func _on_undo() -> void:
 	if not _should_tick_timer():
 		return
-	_commit_stroke()
+	board.cancel_drag()
 	var changes := logic.undo()
 	if changes.is_empty():
 		return
@@ -293,7 +300,7 @@ func _on_undo() -> void:
 func _on_redo() -> void:
 	if not _should_tick_timer():
 		return
-	_commit_stroke()
+	board.cancel_drag()
 	var changes := logic.redo()
 	if changes.is_empty():
 		return
@@ -316,7 +323,7 @@ func _on_redo() -> void:
 func _on_hint() -> void:
 	if not _should_tick_timer():
 		return
-	_commit_stroke()
+	board.cancel_drag()
 	var hint := logic.use_hint()
 	if hint.is_empty():
 		return
@@ -387,11 +394,15 @@ func _refresh_controls() -> void:
 		%Layout.set_status("Tap or drag to fill squares. Right-click to mark X.")
 
 
+func _finish_interaction() -> void:
+	_commit_stroke()
+	board.cancel_drag()
+
+
 func _on_pause() -> void:
 	if not _is_initialized() or logic.is_completed:
 		return
-	_commit_stroke()
-	board.cancel_drag()
+	_finish_interaction()
 	is_paused = toggle_pause_ui(is_paused, pause_button, board, "nonograms_pause_toggled")
 	%Paused.visible = is_paused
 	_refresh_controls()
@@ -401,8 +412,7 @@ func _on_pause() -> void:
 
 func _on_back() -> void:
 	_generator.cancel()
-	_commit_stroke()
-	board.cancel_drag()
+	_finish_interaction()
 	if _is_initialized() and not logic.is_completed:
 		_save_current_state()
 	navigate_to_menu(Scenes.NONOGRAMS_MENU)

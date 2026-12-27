@@ -9,7 +9,7 @@ extends "res://scripts/menu/settings_page.gd"
 const Swatch := preload("res://scripts/menu/settings_swatch.gd")
 const GameOrderDialog := preload("res://scripts/menu/game_order_dialog.gd")
 const SLIDER_THUMB := preload("res://assets/icons/replays/thumb.svg")
-enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE, SEND, DELETE, RULE, RIPPLE, ORDER, REDUCE_MOTION, LENS, MIRROR, QUIET }
+enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE, SEND, DELETE, RULE, RIPPLE, ORDER, PAUSE, LENS, MIRROR, QUIET }
 
 static var return_scene: String = Scenes.SUDOKU_MENU
 
@@ -100,6 +100,13 @@ func _build_general(stack: VBoxContainer) -> void:
 			PlatformSettings.show_timer = value
 			PlatformSettings.save_settings()
 	)
+	var pause := _add_toggle(card, "Pause when switching apps", Icon.PAUSE, PlatformSettings.pause_on_app_switch,
+		func(value: bool) -> void:
+			PlatformSettings.pause_on_app_switch = value
+			PlatformSettings.save_settings()
+	)
+	pause.accessibility_description = "Stop the puzzle clock and cover the board until you tap Resume."
+	pause.tooltip_text = pause.accessibility_description
 	var lens := _add_toggle(card, "Precision lens", Icon.LENS, PlatformSettings.precision_lens_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.precision_lens_enabled = value
@@ -221,7 +228,7 @@ func _style_volume_row() -> void:
 
 func _build_effects(stack: VBoxContainer) -> void:
 	var card := _add_section(stack, "Effects")
-	_reduce_motion_toggle = _add_toggle(card, "Reduce motion", Icon.REDUCE_MOTION, PlatformSettings.reduce_motion,
+	_reduce_motion_toggle = _add_toggle(card, "Reduce motion", Icon.PAUSE, PlatformSettings.reduce_motion,
 		func(value: bool) -> void:
 			PlatformSettings.reduce_motion = value
 			_sync_effect_toggles()

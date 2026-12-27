@@ -6,7 +6,7 @@ extends Control
 ## Instantiate as a Control to show the settings UI panel.
 
 enum AimMode {
-	DRAG = 0,       ## Drag anywhere to aim; tap to fire.
+	DRAG = 0,       ## Drag to aim; tap or hold still to fire.
 	HOLD_ZONES = 1, ## Hold left/right half of screen to turn; tap to fire.
 	GYROSCOPE = 2,  ## Tilt device to aim; tap to fire.
 }
@@ -232,7 +232,7 @@ func _build_ui() -> void:
 func _get_aim_mode_description(mode: int) -> String:
 	match mode:
 		CaromSettings.AimMode.DRAG:
-			return "Drag anywhere on screen to aim. Tap (no drag) to fire."
+			return "Drag half the screen for a full turn. Tap or hold still to fire, even with a second finger."
 		CaromSettings.AimMode.HOLD_ZONES:
 			return "Hold left half to turn left, right half to turn right. Tap to fire."
 		CaromSettings.AimMode.GYROSCOPE:

@@ -77,7 +77,7 @@ func launch(params: LaunchParams) -> void:
 func start_new_game(tier: int, preset_seed := -1) -> void:
 	_suppress_auto_resume = true
 	_generator.cancel()
-	if tier < 0 or tier >= config.leaderboard_modes.size():
+	if tier < 0 or tier >= config.tier_modes.size():
 		logic = null
 		board.setup(null)
 		push_warning("%s: unknown difficulty %d" % [config.display_name, tier])
@@ -91,35 +91,24 @@ func start_new_game(tier: int, preset_seed := -1) -> void:
 	board.setup(null)
 	_refresh()
 
-	if preset_seed < 0:
-		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), tier))
-		if not cached.is_empty() and cached.get("result") is DeductionPuzzle:
-			var puzzle := cached["result"] as DeductionPuzzle
-			if puzzle.tier == tier:
-				_generation_seed = int(cached["seed"])
-				_on_generated(puzzle)
-				return
-		if PuzzlePrefetchCache.is_generating():
-			PuzzlePrefetchCache.cancel()
-
-	_generation_seed = preset_seed if preset_seed >= 0 else PuzzlePrefetchCache.create_seed()
-	var puzzle_seed := _generation_seed
 	%Layout.set_status("Generating puzzle", "")
 	_generator.animate_label(self, status, "Generating puzzle")
-	_generator.start(
-		func(cancel_check: Callable) -> DeductionPuzzle:
+	_generator.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), tier), preset_seed,
+		func(cancel_check: Callable, puzzle_seed: int) -> DeductionPuzzle:
 			return _generate(tier, puzzle_seed, cancel_check),
-		_on_generated
+		_on_generated,
+		func(puzzle: Variant) -> bool: return puzzle is DeductionPuzzle and puzzle.tier == tier
 	)
 
 
-func _on_generated(puzzle: DeductionPuzzle) -> void:
+func _on_generated(puzzle: DeductionPuzzle, puzzle_seed: int) -> void:
 	if not puzzle:
 		push_error("%s: could not generate puzzle" % config.display_name)
 		%Layout.set_status("Could not generate a puzzle. Return to the menu to try again.", "text_error")
 		_refresh()
 		return
 	logic = puzzle
+	_generation_seed = puzzle_seed
 	begin_session({}, _generation_seed)
 
 
@@ -342,7 +331,7 @@ func _refresh() -> void:
 		return
 	var counts := logic.progress()
 	%Layout.set_progress("%d / %d %s" % [counts.x, counts.y, progress_unit], counts.x, counts.y,
-			DeductionPuzzle.mode_name(config.leaderboard_modes, logic.tier))
+			DeductionPuzzle.mode_name(config.tier_modes, logic.tier))
 	if is_paused:
 		%Layout.set_status("Tap Resume to continue.")
 	elif logic.is_completed:
@@ -373,14 +362,14 @@ func _on_back() -> void:
 func _handle_win() -> void:
 	var tier := logic.tier
 	var result := {"tier": tier, "hints_used": logic.hints_used}
-	complete_session("win", logic.history.undo_size(), result, config.leaderboard_modes[tier], elapsed_time)
+	complete_session("win", logic.history.undo_size(), result, config.tier_modes[tier], elapsed_time)
 	var best := record_timed_win("best_t%d" % tier, "completed_t%d" % tier,
 			{"type": "completion", "tier": tier, "time": elapsed_time, "hints_used": logic.hints_used})
 	_log_game_over({"game": config.game_id, "won": true, "tier": tier,
 			"elapsed_time": elapsed_time, "hints_used": logic.hints_used})
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, %Layout.accent, grid.size.x)
-	_warm_next_puzzle(tier)
+	_warm_next_puzzle(config.next_playable_tier(tier))
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
 
 
@@ -404,9 +393,9 @@ static func _make_prefetch_work(gen: Callable, tier: int, puzzle_seed: int) -> C
 func _show_win_dialog() -> void:
 	var tier := logic.tier
 	var body := "%s solved in %s\nHints used: %d" % [
-			DeductionPuzzle.mode_name(config.leaderboard_modes, tier), TimeFormat.format_time(elapsed_time, true), logic.hints_used]
+			DeductionPuzzle.mode_name(config.tier_modes, tier), TimeFormat.format_time(elapsed_time, true), logic.hints_used]
 	show_completion_dialog("Puzzle solved!", body, config.menu_scene_path, func() -> void:
 		SceneTransition.navigate(config.game_scene_path, func(scene: Node) -> void:
-			scene.start_new_game(tier)
+			scene.start_new_game(config.next_playable_tier(tier))
 		)
 	)

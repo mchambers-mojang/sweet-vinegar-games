@@ -5,7 +5,7 @@ extends RefCounted
 const RULE_SET_STANDARD := 0
 const RULE_SET_SHAPES := 1
 const RULE_SET_PERIMETERS := 2
-const PERIMETER_SIZES := [5, 7]
+const PERIMETER_SIZES := [5, 7, 8, 10, 12, 15]
 const MODE_NAMES := {RULE_SET_STANDARD: "Standard", RULE_SET_SHAPES: "Shapes", RULE_SET_PERIMETERS: "Perimeters"}
 const MODE_PREFIXES := {RULE_SET_STANDARD: "", RULE_SET_SHAPES: "shapes_", RULE_SET_PERIMETERS: "perimeter_"}
 const HELP_TOPICS := {RULE_SET_STANDARD: "shikaku", RULE_SET_SHAPES: "shikaku_shapes", RULE_SET_PERIMETERS: "shikaku_perimeters"}

@@ -61,34 +61,27 @@ func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
 	var n := grid_size if grid_size in AkariPuzzle.SIZES else 5
 	logic = null
 	_refresh_controls()
-	if forced_seed < 0:
-		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), n))
-		if not cached.is_empty() and cached.get("result") is AkariPuzzle:
-			_generation_seed = int(cached["seed"])
-			_on_generated(cached["result"] as AkariPuzzle)
-			return
-		if PuzzlePrefetchCache.is_generating():
-			PuzzlePrefetchCache.cancel()
-	_generation_seed = forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
-	var puzzle_seed := _generation_seed
 	_generator.animate_label(self, status)
-	_generator.start(
-		func(cancelled: Callable) -> AkariPuzzle:
+	_generator.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), n), forced_seed,
+		func(cancelled: Callable, puzzle_seed: int) -> AkariPuzzle:
 			return AkariGenerator.generate(n, puzzle_seed, cancelled),
-		_on_generated
+		_on_generated,
+		func(puzzle: Variant) -> bool: return puzzle is AkariPuzzle and puzzle.size == n
 	)
 
 
-func _on_generated(puzzle: AkariPuzzle) -> void:
+func _on_generated(puzzle: AkariPuzzle, puzzle_seed: int) -> void:
 	if puzzle == null:
 		%Layout.set_status("Could not build this puzzle. Return to the menu to try again.", "text_error")
 		return
 	logic = AkariLogic.new(puzzle)
+	_generation_seed = puzzle_seed
 	begin_session({}, _generation_seed)
 
 
 func resume_game(data: Dictionary) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
 	logic = AkariLogic.from_save(data)
 	if logic != null:
 		begin_session(data)

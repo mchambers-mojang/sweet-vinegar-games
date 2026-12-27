@@ -70,6 +70,10 @@ Each replay is stored as:
 - Shows the same cover, game and variant as the library. Local bookmarks come from the index, not the recorded file. Imported codes can be played and shared without changing the library.
 - All games use the single `replay_viewer.tscn` scene
 
+**Play from here** uses the paused board, not its timestamp: multiple actions can share a tick. `DeductionReplayAdapter` opts in for Crosslights, Bridges, Slitherlink and Skyscrapers. `can_practice()` checks for an unfinished model; `practice_state()` serializes its current position and history, with a fresh hint count. Only offer practice for a visible game with a valid puzzle code. The code still describes the starting puzzle, not a shareable mid-game position.
+
+The viewer pushes the practice game onto `SceneTransition` so returning restores the same local or imported replay, move and playback speed. The game uses the normal practice restrictions before decoding the snapshot. Retry restores the snapshot in memory without generating a new puzzle or touching the player's active recording.
+
 ### GameReplayAdapter (seam)
 
 `scripts/replays/game_replay_adapter.gd` is a `RefCounted` base class. Each game provides one concrete adapter:
@@ -152,6 +156,7 @@ func get_visual_event_types() -> Array[String]
 ### Crosslights
 
 - The initial state stores `tier`, the ordered `puzzle.ports` and `puzzle.ends`, and the edit history with its cursor. Each edge index identifies a side (left, top, right, bottom) then a lane (top to bottom or left to right). Playback reconstructs the board from these clues rather than regenerating it.
+- Detours (`tier` 3) also stores `puzzle.side` and `puzzle.walls` (row-major indices). Walls block beams and cannot be edited. The 7×7 and 8×8 networks record `puzzle.limit` and use `rule_set` 1 for `3D` practice codes. Legacy 5×5 and 6×6 `3C` boards use six and seven mirrors respectively. The original three tiers still use their fixed dimensions and have no wall field.
 - `puzzle_edit` stores a row-major `index` and resulting `value` (0 empty, 1 slash, 2 backslash). Reverse cycling uses the same event. `board_reset`, `undo_applied` and `redo_applied` replay through the same history. A hint is a preview, not an edit.
 
 ### Harbor
@@ -161,12 +166,13 @@ func get_visual_event_types() -> Array[String]
 
 ### Parcel Post
 
+- `generator_version` distinguishes the new Challenge routes (`2C2`) from the original `2C` generator. A missing version means 1. Playback uses the stored map, not a fresh generation.
 - The initial map stores `tier`, row-major `stops` (uppercase boxes, lowercase houses, dots elsewhere), undirected `roads` and a verified `route` starting at the van. The player’s `actions` are destination indices or `-1` for restart. `cursor` separates applied actions from redo history. Resume and backward seeks reconstruct the bag, deliveries and spent streets from those actions, not the example route.
 - Each accepted street records `parcel_drive` with its destination `index`, including individual steps in a drag. Backtracking records `undo_applied`; `redo_applied` and `board_reset` restore or restart the route. Pickups and deliveries happen automatically. Hints and blocked moves do not change the replay board.
 
 ### Crown Grid
 
-- Both variants use `crown_grid`. The recorded `rule_set` distinguishes Double Crown from Classic, including boards of the same size. Recordings without `rule_set` use Classic.
+- Both variants use `crown_grid`. The recorded `rule_set` distinguishes Double Crown from Classic, including boards of the same size. Recordings without `rule_set` use Classic. The `generator_version` field identifies the region generator for puzzle codes, not the rule set. A missing version means 1.
 
 ### Domino Weave
 

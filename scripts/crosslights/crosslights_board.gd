@@ -1,7 +1,7 @@
 class_name CrosslightsBoard
 extends DeductionBoard
 
-const BEAMS: Array[Color] = [Color("55eee7"), Color("ffb65f"), Color("eea0ff"), Color("afceff")]
+const BEAMS: Array[Color] = [Color("55eee7"), Color("ffb65f"), Color("eea0ff"), Color("afceff"), Color("b7fa7e")]
 const INK := Color("061225")
 const GUTTER := 0.73
 
@@ -43,12 +43,18 @@ func _describe() -> void:
 	var cell := keyboard_link
 	var shapes := ["empty", "slash mirror", "backslash mirror"]
 	accessibility_name = "Row %d, column %d: %s." % [
-			cell / logic.side + 1, cell % logic.side + 1, shapes[logic.values[cell]]]
+			cell / logic.side + 1, cell % logic.side + 1,
+			"wall" if cell in logic.walls else shapes[logic.values[cell]]]
 	var routes := PackedStringArray()
-	for i in logic.limit:
+	for i in logic.beam_count:
 		var exit := logic.trace(logic.ports[i], logic.values)
+		var result := "Linked."
+		if exit == CrosslightsLogic.BLOCKED:
+			result = "Blocked by a wall."
+		elif exit != logic.ends[i]:
+			result = "Exits " + _edge_name(exit) + "."
 		routes.append("%s from %s to ring at %s. %s" % [logic.LETTERS[i], _edge_name(logic.ports[i]),
-				_edge_name(logic.ends[i]), "Linked." if exit == logic.ends[i] else "Exits " + _edge_name(exit) + "."])
+				_edge_name(logic.ends[i]), result])
 	accessibility_description = "%s %d mirrors left. Arrows move. Space cycles, Shift reverses." % [
 			" ".join(routes), logic.mirrors_left()]
 
@@ -126,6 +132,11 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _cycle(reverse: bool) -> void:
+	if keyboard_link in logic.walls:
+		_describe()
+		highlight = -1
+		set_notice("Striped walls stop light. Place a mirror on an open tile.", "text_error")
+		return
 	var value := posmod(logic.values[keyboard_link] + (-1 if reverse else 1), 3)
 	if not logic.can_set(keyboard_link, value):
 		highlight = -1
@@ -144,22 +155,31 @@ func _draw() -> void:
 	var error := AppTheme.custom_color("text_error", Color("ff808c"))
 	for i in logic.values.size():
 		var center := cell_rect(i).get_center()
+		if i in logic.walls:
+			_draw_wall(center, unit, primary)
+			continue
 		draw_circle(center, unit * 0.055, Color(primary, 0.26), true, -1.0, true)
 		draw_circle(center, unit * 0.036, INK, true, -1.0, true)
 	var exits: Array[int] = []
-	for i in logic.limit:
+	for i in logic.beam_count:
 		var bends: Array[Vector2i] = []
 		var exit := logic.trace(logic.ports[i], logic.values, bends)
 		exits.append(exit)
 		var points := PackedVector2Array([edge_center(logic.ports[i])])
 		for bend in bends:
 			points.append(tiles.position + (Vector2(bend) + Vector2.ONE * 0.5) * unit)
-		points.append(edge_center(exit))
+		if exit == CrosslightsLogic.BLOCKED:
+			points[-1] += points[-1].direction_to(points[-2]) * unit * 0.45
+		else:
+			points.append(edge_center(exit))
 		_draw_beam(points, unit, i, exit in logic.ports)
+		if exit == CrosslightsLogic.BLOCKED:
+			draw_circle(points[-1], unit * 0.092, BEAMS[i], true, -1.0, true)
+			draw_circle(points[-1], unit * 0.05, Color.WHITE, true, -1.0, true)
 	for i in logic.values.size():
 		if logic.values[i] != CrosslightsLogic.EMPTY:
 			_draw_mirror(cell_rect(i).get_center(), unit, logic.values[i], primary)
-	for i in logic.limit:
+	for i in logic.beam_count:
 		_draw_source(i, unit)
 		_draw_receiver(i, unit, exits.find(logic.ends[i]), error)
 	if highlight >= 0:
@@ -168,6 +188,21 @@ func _draw() -> void:
 		_draw_tile_ring(rect, unit, secondary, outline)
 	if _keyboard and has_focus():
 		_draw_tile_ring(cell_rect(keyboard_link).grow(-unit * 0.14), unit, Color.WHITE, INK)
+
+
+func _draw_wall(center: Vector2, unit: float, trim: Color) -> void:
+	var plate := Rect2(center - Vector2.ONE * unit * 0.41, Vector2.ONE * unit * 0.82)
+	draw_rect(plate, Color("182337"))
+	for i in range(-3, 4):
+		var offset := i * 0.23
+		var a := Vector2(-0.39 + maxf(offset, 0), 0.39 + minf(offset, 0))
+		var b := Vector2(0.39 + minf(offset, 0), -0.39 + maxf(offset, 0))
+		draw_line(center + a * unit, center + b * unit, Color("536782"), unit * 0.086, true)
+	draw_rect(plate, INK, false, unit * 0.075)
+	draw_rect(plate, Color(trim, 0.6), false, unit * 0.024)
+	draw_circle(center, unit * 0.145, INK, true, -1.0, true)
+	var dash := Vector2.RIGHT * unit * 0.075
+	draw_line(center - dash, center + dash, Color("d6e1f4"), unit * 0.045, true)
 
 
 func _draw_beam(points: PackedVector2Array, unit: float, i: int, opposed: bool) -> void:
@@ -189,7 +224,7 @@ func _draw_beam(points: PackedVector2Array, unit: float, i: int, opposed: bool) 
 	else:
 		for j in points.size() - 1:
 			draw_dashed_line(points[j], points[j + 1], Color(INK, 0.85), unit * 0.035,
-					unit * [0.0, 0.22, 0.09, 0.43][i], true, true)
+					unit * [0.0, 0.22, 0.09, 0.43, 0.15][i], true, true)
 
 
 func _draw_mirror(center: Vector2, unit: float, shape: int, trim: Color) -> void:
@@ -252,7 +287,9 @@ func _draw_receiver(i: int, unit: float, hit: int, error: Color) -> void:
 
 
 func _letter(center: Vector2, unit: float, i: int, color: Color) -> void:
-	var pixels := maxi(1, roundi(unit * 0.35))
+	var pixels := maxi(1, roundi(unit * (0.44 if logic.side >= 7 else 0.35)))
+	if logic.side >= 7 and color == INK:
+		color = Color.BLACK
 	var baseline := (_font.get_ascent(pixels) - _font.get_descent(pixels)) * 0.5
 	draw_string(_font, center + Vector2(-unit * 0.5, baseline), logic.LETTERS[i],
 			HORIZONTAL_ALIGNMENT_CENTER, unit, pixels, color)

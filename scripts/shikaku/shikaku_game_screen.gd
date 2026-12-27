@@ -115,29 +115,14 @@ func start_new_game(
 	_pending_seed = -1
 	_update_button_states()
 
-	if forced_seed < 0:
-		if w == h:
-			var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), w, mode))
-			if not cached.is_empty() and cached.get("result") is Dictionary:
-				var data := cached["result"] as Dictionary
-				if int(data.get("width", 0)) == w and int(data.get("height", 0)) == h and data.has("anchors"):
-					_pending_shikaku_data = data
-					_pending_seed = int(cached["seed"])
-					begin_session({}, _pending_seed)
-					return
-		if PuzzlePrefetchCache.is_generating():
-			PuzzlePrefetchCache.cancel()
-
 	_async_gen.show_overlay(self, "Generating puzzle")
-	var gen_seed := forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
-	var gen_w := grid_width
-	var gen_h := grid_height
-	var gen_mode := mode
-	_async_gen.start(
-		func(is_cancelled: Callable) -> Dictionary:
-			return ShikakuGenerator.generate(gen_w, gen_h, gen_seed, gen_mode, is_cancelled),
-		func(result: Variant) -> void:
-			_on_generation_complete(result if result is Dictionary else {}, gen_seed)
+	var key := PuzzlePrefetchCache.make_key(_get_game_id(), w, mode) if w == h else ""
+	_async_gen.start_puzzle(key, forced_seed,
+		func(is_cancelled: Callable, gen_seed: int) -> Dictionary:
+			return ShikakuGenerator.generate(w, h, gen_seed, p_mode, is_cancelled),
+		_on_generation_complete,
+		func(data: Variant) -> bool:
+			return data is Dictionary and data.get("width") == w and data.get("height") == h and data.has("anchors")
 	)
 	# begin_session() is called by _on_generation_complete() after the thread finishes.
 

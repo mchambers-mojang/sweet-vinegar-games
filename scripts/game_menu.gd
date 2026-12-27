@@ -84,6 +84,8 @@ func _on_menu_ready() -> void:
 		GameRulesRegistry.register_rules(config.game_id, config.game_rules)
 	if _choices:
 		var saved_idx := _load_last_option_index()
+		if not config.retired_tier_modes.is_empty():
+			saved_idx = config.option_values.find(saved_idx)
 		var count := _choices.labels.size()
 		var idx := saved_idx if saved_idx >= 0 and saved_idx < count else config.option_default_index
 		if idx >= 0 and idx < count:
@@ -264,6 +266,8 @@ func _ready() -> void:
 
 	_on_menu_ready()
 	_warm_prefetch()
+	# Settings temporarily removes this menu, cancelling unfinished work.
+	tree_entered.connect(_warm_prefetch)
 	if has_node("%MenuScroll"):
 		_sync_puzzle_code_button()
 		tree_entered.connect(_sync_puzzle_code_button)
@@ -554,7 +558,8 @@ func _cancel_owned_prefetch() -> void:
 func _on_option_changed(index: int) -> void:
 	if not config:
 		return
-	_save_last_option_index(index)
+	# Keep writing the original tier ID when earlier tiles have been retired.
+	_save_last_option_index(index if config.retired_tier_modes.is_empty() else _resolve_option_value(index))
 	_warm_prefetch()
 
 

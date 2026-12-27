@@ -68,30 +68,19 @@ func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
 	var n := grid_size if grid_size in CalcudokuLogic.SIZES else 4
 	logic = null
 	_refresh_controls()
-	if forced_seed < 0:
-		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), n))
-		if not cached.is_empty() and cached.get("result") is Dictionary:
-			var data := cached["result"] as Dictionary
-			if not data.is_empty():
-				_generation_seed = int(cached["seed"])
-				_on_generated(data)
-				return
-		if PuzzlePrefetchCache.is_generating():
-			PuzzlePrefetchCache.cancel()
-	_generation_seed = forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
-	var puzzle_seed := _generation_seed
 	var fallback := _practice_code != null and _practice_code.fallback
 	_generator.animate_label(self, status)
-	_generator.start(
-		func(cancelled: Callable) -> Dictionary:
+	_generator.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), n), forced_seed,
+		func(cancelled: Callable, puzzle_seed: int) -> Dictionary:
 			if fallback:
 				return CalcudokuGenerator.fallback_puzzle(n, puzzle_seed)
 			return CalcudokuGenerator.generate(n, puzzle_seed, cancelled),
-		_on_generated
+		_on_generated,
+		func(data: Variant) -> bool: return data is Dictionary and data.get("size") == n
 	)
 
 
-func _on_generated(puzzle: Dictionary) -> void:
+func _on_generated(puzzle: Dictionary, puzzle_seed: int) -> void:
 	_fallback_seed = int(puzzle.get("fallback_seed", -1))
 	if puzzle.is_empty() or (_practice_code and not _practice_code.fallback and _fallback_seed >= 0):
 		%Layout.set_status("Could not build this puzzle. Return to the menu to try again.", "text_error")
@@ -101,6 +90,7 @@ func _on_generated(puzzle: Dictionary) -> void:
 		%Layout.set_status("Could not build this puzzle. Return to the menu to try again.", "text_error")
 		return
 	logic = model
+	_generation_seed = puzzle_seed
 	begin_session({}, _generation_seed)
 
 

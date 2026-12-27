@@ -228,7 +228,7 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		meta = setup["meta"]
 		rois = setup["rois"]
 	elif str(opts["scenario"]) == "nonograms":
-		var setup := _setup_nonograms_scenario(container, opts)
+		var setup := await _setup_nonograms_scenario(container, opts)
 		meta = setup["meta"]
 		rois = setup["rois"]
 	elif str(opts["scenario"]) == "minesweeper":
@@ -668,8 +668,11 @@ func _setup_crosslights_scenario(container: Control, preset: String) -> Dictiona
 	screen._suppress_auto_resume = true
 	container.add_child(screen)
 	var tier := 0 if preset == "starter" else (1 if preset == "conflict" else 2)
-	var model := CrosslightsGenerator.generate(tier, 0)
-	for i in (3 if tier == 2 else 1):
+	var detours := {"detours": 0, "detours_6": 3, "detours_7": 9, "detours_8": 4}
+	if detours.has(preset):
+		tier = CrosslightsLogic.DETOURS
+	var model := CrosslightsGenerator.generate(tier, detours.get(preset, 0))
+	for i in (model.limit - 1 if tier >= 2 else 1):
 		var move := model.hint()
 		model.move(move.x, move.y)
 	screen.logic = model
@@ -778,9 +781,10 @@ func _setup_nonograms_scenario(container: Control, opts: Dictionary) -> Dictiona
 
 	var preset := str(opts["preset"]).to_lower()
 	var is_reveal := preset in ["reveal", "reveal_dialog", "reveal_quick", "reveal_challenge"]
-	var choice := preset.trim_prefix("reveal_")
+	var is_stroke := preset in ["stroke", "stroke_full"]
+	var choice := "challenge" if is_stroke else preset.trim_prefix("reveal_")
 	var n := 10 if choice in ["challenge", "10", "10x10"] else (5 if choice in ["quick", "5", "5x5"] else 7)
-	var puzzle := NonogramsGenerator.generate(n, 0) if is_reveal else NonogramsGenerator.fallback_puzzle(n)
+	var puzzle := NonogramsGenerator.generate(n, 0) if is_reveal or is_stroke else NonogramsGenerator.fallback_puzzle(n)
 	var logic := NonogramsLogic.from_puzzle(puzzle)
 	var sol: PackedByteArray = puzzle["solution"]
 
@@ -825,6 +829,24 @@ func _setup_nonograms_scenario(container: Control, opts: Dictionary) -> Dictiona
 		screen.board.show_hint(hint_cell)
 		screen._refresh_controls()
 
+	if is_stroke:
+		# Practice prevents the interrupted stroke from creating a save on teardown.
+		screen._practice_code = PuzzleCode.parse("NONOGRAMS-10P-0")
+		await RenderingServer.frame_post_draw
+		var board: NonogramsBoard = screen.board
+		var style: String = GameRulesRegistry.get_rule("nonograms", "drag_style")
+		GameRulesRegistry.set_rule("nonograms", "drag_style", "straight")
+		var start := Vector2i(2, 7) if preset == "stroke" else Vector2i(5, 0)
+		var end := Vector2i(7, 7) if preset == "stroke" else Vector2i(5, 9)
+		var touch := InputEventScreenTouch.new()
+		touch.pressed = true
+		touch.position = board.get_cell_rect(start.x, start.y).get_center()
+		board._gui_input(touch)
+		var drag := InputEventScreenDrag.new()
+		drag.position = board.get_cell_rect(end.x, end.y).get_center()
+		board._gui_input(drag)
+		GameRulesRegistry.set_rule("nonograms", "drag_style", style)
+
 	return {
 		"meta": {
 			"scenario": "nonograms",
@@ -862,6 +884,10 @@ func _collect_nonograms_rois(board: NonogramsBoard, grid: Rect2, xform: Transfor
 
 	var radius := maxf(8.0, cs * 0.44)
 	var local_cs := board.get_cell_size()
+	if board.stroke_length() > 0:
+		var badge := xform * board.stroke_badge_rect()
+		rois.append({"label": "stroke_length", "number": board.stroke_length(),
+				"cx": badge.get_center().x, "cy": badge.get_center().y, "radius": badge.size.y * 0.5})
 
 	for r in n:
 		var rect := board.get_row_clue_rect(r)

@@ -236,6 +236,85 @@ func test_empty_or_null_results_are_not_cached_and_cancel_clears_slot() -> void:
 	assert_eq(PuzzlePrefetchCache.take("ready:clear:0"), {})
 
 
+func test_play_keeps_unfinished_menu_work_and_its_seed_after_menu_exits() -> void:
+	var menu := (load(Scenes.AKARI_MENU) as PackedScene).instantiate() as GameMenu
+	add_child_autofree(menu)
+	var n := menu._get_current_option_value()
+	var key := PuzzlePrefetchCache.make_key("akari", n)
+	var puzzle := AkariGenerator.generate(n, 717)
+	var release := Semaphore.new()
+	PuzzlePrefetchCache.clear()
+	PuzzlePrefetchCache.prefetch(key, 717, func(cancelled: Callable) -> AkariPuzzle:
+		while not cancelled.call():
+			if release.try_wait():
+				return puzzle
+			OS.delay_msec(1)
+		return null
+	)
+	var screen := _mount_screen(Scenes.AKARI_GAME)
+	screen.launch(menu._build_launch_params(n))
+	menu.queue_free()
+	await wait_process_frames(2)
+	assert_true(screen._generator.is_running())
+	assert_false(screen._is_initialized())
+	assert_false(PuzzlePrefetchCache.is_generating(key))
+	release.post()
+	await wait_until(screen._is_initialized, 3.0)
+	assert_true(screen._is_initialized())
+	if screen._is_initialized():
+		assert_same(screen.logic.puzzle, puzzle)
+		assert_eq(screen.random_seed, 717)
+		assert_eq(GameStatsManager.get_counter("akari", "games_started"), 1)
+
+
+func test_superseding_a_claimed_worker_cannot_overwrite_the_new_puzzle() -> void:
+	var screen := _mount_screen(Scenes.AKARI_GAME)
+	PuzzlePrefetchCache.prefetch("akari:5:0", 700, func(cancelled: Callable) -> AkariPuzzle:
+		while not cancelled.call():
+			OS.delay_msec(1)
+		return null
+	)
+	screen.start_new_game(5)
+	screen.start_new_game(7, 0)
+	await wait_until(screen._is_initialized, 3.0)
+	assert_true(screen._is_initialized())
+	if screen._is_initialized():
+		assert_eq(screen.logic.puzzle.size, 7)
+		assert_eq(screen.random_seed, 0)
+		assert_eq(GameStatsManager.get_counter("akari", "games_started"), 1)
+
+
+func test_failed_handoff_retries_without_consuming_the_next_menu_job() -> void:
+	var release := Semaphore.new()
+	PuzzlePrefetchCache.prefetch("akari:5:0", 222, func(cancelled: Callable) -> AkariPuzzle:
+		while not cancelled.call() and not release.try_wait():
+			OS.delay_msec(1)
+		return null
+	)
+	var screen := _mount_screen(Scenes.AKARI_GAME)
+	screen.start_new_game(5)
+	PuzzlePrefetchCache.prefetch("other:7:0", 333, func(_cancelled: Callable) -> Dictionary:
+		return {"board": 7}
+	)
+	release.post()
+	await wait_until(screen._is_initialized, 3.0)
+	assert_true(screen._is_initialized())
+	if screen._is_initialized():
+		assert_eq(screen.logic.puzzle.size, 5)
+		assert_eq(GameStatsManager.get_counter("akari", "games_started"), 1)
+	assert_eq(PuzzlePrefetchCache.take("other:7:0"), {"seed": 333, "result": {"board": 7}})
+
+
+func test_return_to_menu_rewarms_the_selection_after_settings() -> void:
+	var menu := (load(Scenes.AKARI_MENU) as PackedScene).instantiate() as GameMenu
+	add_child_autofree(menu)
+	menu.get_node("%SizeButton").get_child(4).pressed.emit()
+	remove_child(menu)
+	PuzzlePrefetchCache.clear()
+	add_child(menu)
+	assert_eq(PuzzlePrefetchCache.active_key(), "akari:13:0")
+
+
 # ---------------------------------------------------------------------------
 # Aquarium async generation, cancellation, prefetch, and post-win warming
 # ---------------------------------------------------------------------------
@@ -406,6 +485,7 @@ func test_akari_crown_eclipse_and_number_path_consume_prefetch_and_bypass_forced
 	assert_false(crown._async_gen.is_running())
 	assert_eq(crown.random_seed, double_seed)
 	assert_eq(crown.logic.regions, double_puzzle["regions"])
+	assert_eq(crown.puzzle_code().text(), "CROWNGRID-0D2-88812")
 	assert_false(PuzzlePrefetchCache.has_ready(double_key))
 
 	# --- Eclipse Grid ---
@@ -636,10 +716,10 @@ func test_deduction_games_prefetch_forced_seed_bypass_and_win_warm() -> void:
 				"winning %s must warm PuzzlePrefetchCache for the same tier" % game_id)
 
 
-func test_perimeters_launch_resume_and_win_keep_the_mode_in_history_scores_and_replays() -> void:
+func test_perimeters_launch_resume_and_win_keep_the_mode_in_history_scores_and_replays(n = use_parameters([5, 15])) -> void:
 	var screen := _mount_screen(Scenes.SHIKAKU_GAME)
 	var config := GameRegistry.get_entry("shikaku").menu_config
-	var params := config.build_launch_params(5)
+	var params := config.build_launch_params(n)
 	params.rule_set = ShikakuLogic.RULE_SET_PERIMETERS
 	screen.launch(params)
 	await wait_until(screen._is_initialized, 5.0)
@@ -651,8 +731,8 @@ func test_perimeters_launch_resume_and_win_keep_the_mode_in_history_scores_and_r
 	var save := ShikakuSaveAdapter.new()
 	var data := save.restore_if_resumable()
 	assert_false(data.is_empty())
-	assert_string_contains(preload("res://scripts/menu/game_card.gd").save_details(data, config), "Perimeters 5×5")
-	assert_eq(PuzzleCode.from_state("shikaku", data).text(), "SHIKAKU-5P-%d" % screen.random_seed)
+	assert_string_contains(preload("res://scripts/menu/game_card.gd").save_details(data, config), "Perimeters %d×%d" % [n, n])
+	assert_eq(PuzzleCode.from_state("shikaku", data).text(), "SHIKAKU-%dP-%d" % [n, screen.random_seed])
 	screen.queue_free()
 	await wait_process_frames(1)
 	screen = _mount_screen(Scenes.SHIKAKU_GAME)
@@ -661,21 +741,24 @@ func test_perimeters_launch_resume_and_win_keep_the_mode_in_history_scores_and_r
 	assert_eq(screen.logic.placed_rects.size(), 1)
 	assert_eq(screen.logic.hints_used, 1)
 	assert_eq(screen.mode, 2)
-	assert_eq(GameStatsManager.get_counter("shikaku", "started_perimeter_s5"), 1)
+	assert_eq(screen._get_help_topic(), "shikaku_perimeters")
+	assert_eq(GameStatsManager.get_counter("shikaku", "started_perimeter_s%d" % n), 1)
 	screen.elapsed_time = 32.5
 	watch_signals(GameEvents)
 	for rect in screen.logic.get_unplaced_solution_rects():
 		screen._on_rectangle_placed(rect)
 	assert_true(screen.logic.is_completed)
 	assert_false(save.has_save())
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["shikaku", "perimeter_5", 32.5])
-	assert_eq(GameStatsManager.get_counter("shikaku", "completed_perimeter_s5"), 1)
-	assert_eq(GameStatsManager.get_counter("shikaku", "best_perimeter_s5"), 32500)
-	assert_eq(GameStatsManager.get_counter("shikaku", "completed_s5"), 0)
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["shikaku", "perimeter_%d" % n, 32.5])
+	assert_eq(GameStatsManager.get_counter("shikaku", "completed_perimeter_s%d" % n), 1)
+	assert_eq(GameStatsManager.get_counter("shikaku", "best_perimeter_s%d" % n), 32500)
+	assert_eq(GameStatsManager.get_counter("shikaku", "completed_s%d" % n), 0)
 	assert_eq(GameStatsManager.get_history("shikaku").back().mode, 2)
-	assert_eq(PuzzlePrefetchCache.active_key(), "shikaku:5:2")
+	assert_eq(GameStatsManager.get_history("shikaku").back().grid_size, n)
+	var key := "shikaku:%d:2" % n
+	assert_eq(PuzzlePrefetchCache.active_key(), key)
 	var replay: Dictionary = _replay.get_replay_by_id(screen.replay_id)
-	assert_eq(ReplayUI.details(replay), "Perimeters · 5×5")
+	assert_eq(ReplayUI.details(replay), "Perimeters · %d×%d" % [n, n])
 	var player := ShikakuReplayAdapter.new()
 	var initial := player.get_initial_state(replay)
 	var board := player.setup_playback(initial) as ShikakuBoard
@@ -688,7 +771,26 @@ func test_perimeters_launch_resume_and_win_keep_the_mode_in_history_scores_and_r
 	assert_eq(board.placed_rects, screen.logic.placed_rects)
 	player.reset_to_state(initial, board)
 	assert_true(board.placed_rects.is_empty())
-	await wait_process_frames(1)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key), 5.0)
+	var next := _mount_screen(Scenes.SHIKAKU_GAME)
+	next.launch(params)
+	assert_true(next._is_initialized(), "Play Again must be able to consume the warmed puzzle immediately")
+	assert_false(PuzzlePrefetchCache.has_ready(key))
+	assert_eq(next.board.mode, ShikakuLogic.RULE_SET_PERIMETERS)
+	assert_eq(next.board.grid_width, n)
+
+
+func test_leaving_during_large_perimeters_generation_does_not_start_a_session() -> void:
+	var screen := _mount_screen(Scenes.SHIKAKU_GAME)
+	screen.start_new_game(15, 15, ShikakuLogic.RULE_SET_PERIMETERS, 3)
+	var worker: AsyncPuzzleGenerator = screen._async_gen
+	assert_true(worker.is_running())
+	screen.free()
+	assert_true(worker.is_cancelled())
+	assert_false(worker.is_running())
+	await wait_process_frames(2)
+	assert_false(GameSaveManager.has_saved_game("shikaku"))
+	assert_eq(GameStatsManager.get_counter("shikaku", "games_started"), 0)
 
 
 func test_domino_weave_and_shikaku_prefetch_mode_keys_forced_seed_and_win_warm() -> void:

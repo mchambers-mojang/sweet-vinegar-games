@@ -77,27 +77,15 @@ func start_new_game(n: int, preset_seed: int = 0) -> void:
 	%Title.text = "Aquarium  ·  %d×%d" % [_size, _size]
 	_refresh()
 
-	if preset_seed == 0 and not _practice_code:
-		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), _size))
-		if not cached.is_empty() and cached.get("result") is Dictionary:
-			var data := cached["result"] as Dictionary
-			if not data.is_empty():
-				%SettingsButton.disabled = false
-				_pending_puzzle = data
-				begin_session({}, int(cached["seed"]))
-				return
-		if PuzzlePrefetchCache.is_generating():
-			PuzzlePrefetchCache.cancel()
-
 	var sz := _size
-	var gen_seed := preset_seed if preset_seed != 0 or _practice_code else PuzzlePrefetchCache.create_seed()
+	var forced_seed := preset_seed if preset_seed != 0 or _practice_code else -1
 	%SettingsButton.disabled = true
 	_async_gen.animate_label(self, status, "Generating")
-	_async_gen.start(
-		func(is_cancelled: Callable) -> Dictionary:
+	_async_gen.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), sz), forced_seed,
+		func(is_cancelled: Callable, gen_seed: int) -> Dictionary:
 			return AquariumGenerator.generate(sz, gen_seed, is_cancelled),
-		func(result: Variant) -> void:
-			_on_generation_done(result, gen_seed)
+		_on_generation_done,
+		func(data: Variant) -> bool: return data is Dictionary and data.get("size") == sz
 	)
 
 

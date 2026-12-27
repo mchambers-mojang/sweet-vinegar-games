@@ -11,6 +11,7 @@ extends PanelContainer
 @onready var step_forward_button: Button = %StepForwardButton
 @onready var restart_button: Button = %RestartButton
 @onready var bookmark_button: Button = %BookmarkButton
+@onready var practice_button: Button = %PracticeButton
 @onready var scrub_bar: HSlider = %ScrubBar
 @onready var progress_label: Label = %ProgressLabel
 @onready var info_label: Label = %InfoLabel
@@ -30,6 +31,7 @@ var _playback_timer: float = 0.0
 var _playback_speed: float = 1.0
 var _visual: Control = null
 var _initial_state: Dictionary = {}
+var _practice_code: PuzzleCode
 
 const SPEED_OPTIONS := [1, 2, 4]
 var _speed_index: int = 0
@@ -47,6 +49,7 @@ func _ready() -> void:
 	step_forward_button.pressed.connect(func() -> void: scrub_to(_current_frame + 1))
 	restart_button.pressed.connect(scrub_to.bind(0))
 	bookmark_button.pressed.connect(_toggle_bookmark)
+	practice_button.pressed.connect(_play_from_here)
 	%ShareButton.pressed.connect(_share)
 	scrub_bar.value_changed.connect(_on_scrub_bar_value_changed)
 	_stage.resized.connect(_layout)
@@ -116,6 +119,7 @@ func _apply_theme() -> void:
 		MenuStyle.circle(button)
 		MenuStyle.button(button, MenuStyle.ink(), Color.TRANSPARENT, Color.TRANSPARENT, 22)
 	var accent := MenuStyle.accent()
+	MenuStyle.button(practice_button, accent, Color(accent, 0.08), Color(accent, 0.32))
 	MenuStyle.primary(play_button, accent, 27)
 	var face := play_button.get_theme_stylebox("normal") as StyleBoxFlat
 	face.shadow_color = Color(accent, 0.18)
@@ -195,7 +199,33 @@ func _load_replay(replay: Dictionary) -> void:
 
 	_current_frame = 0
 	_playing = false
+	_practice_code = null
+	if not _frames.is_empty() and _adapter.can_practice(_visual):
+		var recorded_seed: Variant = header.get("seed")
+		# JSON reads ordinary seeds as floats; ReplaySystem restores larger seeds as ints.
+		if recorded_seed is float and absf(recorded_seed) <= ReplaySystem.MAX_JSON_INT \
+				and recorded_seed == floorf(recorded_seed):
+			recorded_seed = int(recorded_seed)
+		var snapshot := _adapter.practice_state(_visual)
+		snapshot["random_seed"] = recorded_seed
+		_practice_code = PuzzleCode.from_state(game_mode, snapshot)
+	practice_button.visible = _practice_code != null
 	_update_ui()
+
+
+func _play_from_here() -> void:
+	if _playing or not _practice_code or SceneTransition.is_transitioning:
+		return
+	if not _adapter.can_practice(_visual) or not PuzzleCode.supports(_practice_code.entry):
+		ReplayUI.toast(self, "Practice isn't available at this move.")
+		return
+	var snapshot := _adapter.practice_state(_visual)
+	var config := _practice_code.entry.menu_config
+	if not config.game_rules.is_empty():
+		GameRulesRegistry.register_rules(config.game_id, config.game_rules)
+	SceneTransition.push(config.game_scene_path, func(screen: GameScreen) -> void:
+		screen.launch_practice(_practice_code, Scenes.REPLAY_VIEWER, snapshot)
+	)
 
 
 func _toggle_play() -> void:
@@ -272,6 +302,7 @@ func _update_ui() -> void:
 	restart_button.disabled = _current_frame == 0 and not _playing
 	step_back_button.disabled = _current_frame <= 0
 	step_forward_button.disabled = _current_frame >= total
+	practice_button.disabled = not _practice_code or _playing or not _adapter.can_practice(_visual)
 	scrub_bar.editable = total > 0
 	scrub_bar.max_value = maxi(total, 1)
 	scrub_bar.set_value_no_signal(_current_frame)

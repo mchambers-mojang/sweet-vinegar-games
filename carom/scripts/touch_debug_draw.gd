@@ -5,7 +5,7 @@ extends Control
 ## Shows: active touch points, tap threshold circles, hold zone center line,
 ## safe area boundaries, and computed input values.
 
-const TAP_THRESHOLD: float = 24.0
+const TAP_THRESHOLD: float = CaromHumanInput.TAP_THRESHOLD_PIXELS
 const TOUCH_COLOR := Color(0.2, 1.0, 0.5, 0.7)
 const DRAG_COLOR := Color(1.0, 0.6, 0.2, 0.7)
 const FIRE_COLOR := Color(1.0, 0.2, 0.2, 0.9)

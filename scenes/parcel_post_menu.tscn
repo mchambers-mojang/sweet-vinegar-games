@@ -3,7 +3,6 @@
 [ext_resource type="PackedScene" path="res://scenes/components/base_menu.tscn" id="1"]
 [ext_resource type="Script" path="res://scripts/parcel_post/parcel_post_menu.gd" id="2"]
 [ext_resource type="Texture2D" path="res://assets/menu/gallery/parcel_post.svg" id="3"]
-[ext_resource type="Script" path="res://scripts/menu/menu_choices.gd" id="4"]
 
 [sub_resource type="AtlasTexture" id="Motif"]
 atlas = ExtResource("3")
@@ -17,11 +16,7 @@ motif = SubResource("Motif")
 night = Color(0.07, 0.08, 0.22, 1)
 
 [node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
-text = "Take each box to its matching house. Your bag holds two parcels, and each street can be used only once."
+text = "Deliver four parcels on a 5×5 map. Your bag holds two, and each street can be used only once."
 
-[node name="TierButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
-unique_name_in_owner = true
-layout_mode = 2
-script = ExtResource("4")
-labels = PackedStringArray("3×3", "4×4", "5×5")
-captions = PackedStringArray("Starter", "Tricky", "Challenge")
+[node name="Options" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls"]
+visible = false

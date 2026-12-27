@@ -35,7 +35,7 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_EXIT_TREE:
+	if _lost_input_focus(what) or what == NOTIFICATION_EXIT_TREE:
 		_cancel_stroke()
 
 

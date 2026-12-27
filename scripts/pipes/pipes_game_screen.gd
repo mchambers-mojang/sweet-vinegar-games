@@ -80,31 +80,21 @@ func start_new_game(
 	var n := grid_size
 	var rs := rule_set
 	_rule_set = rs
-	if forced_seed < 0:
-		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), n, rs))
-		if not cached.is_empty() and cached.get("result") is PipesPuzzle:
-			var cached_puzzle := cached["result"] as PipesPuzzle
-			if cached_puzzle.size == n and cached_puzzle.rule_set == rs:
-				_generation_seed = int(cached["seed"])
-				_on_generated(cached_puzzle)
-				return
-		if PuzzlePrefetchCache.is_generating():
-			PuzzlePrefetchCache.cancel()
-	_generation_seed = forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
-	var puzzle_seed := _generation_seed
 	_generator.animate_label(self, status)
-	_generator.start(
-		func(cancelled: Callable) -> PipesPuzzle:
+	_generator.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), n, rs), forced_seed,
+		func(cancelled: Callable, puzzle_seed: int) -> PipesPuzzle:
 			return PipesGenerator.generate(n, puzzle_seed, cancelled, rs),
-		_on_generated
+		_on_generated,
+		func(puzzle: Variant) -> bool: return puzzle is PipesPuzzle and puzzle.size == n and puzzle.rule_set == rs
 	)
 
 
-func _on_generated(puzzle: PipesPuzzle) -> void:
+func _on_generated(puzzle: PipesPuzzle, puzzle_seed: int) -> void:
 	if puzzle == null:
 		%Layout.set_status("Could not build this puzzle. Return to the menu to try again.", "text_error")
 		return
 	_rule_set = puzzle.rule_set
+	_generation_seed = puzzle_seed
 	logic = PipesLogic.new(puzzle)
 	begin_session({}, _generation_seed)
 

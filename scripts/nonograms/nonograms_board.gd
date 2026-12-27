@@ -7,6 +7,7 @@ extends GlassBoard
 
 signal stroke_started(cell_index: int, right_click: bool)
 signal stroke_continued(cell_index: int)
+signal stroke_retracted(cell_index: int)
 signal stroke_ended()
 
 const FILL_NEON := Color("46e6dc")
@@ -34,7 +35,11 @@ var _reveal_tween: Tween
 # Drag-paint state
 var _dragging: bool = false
 var _drag_pointer: int = -1
-var _last_drag_cell: Vector2i = Vector2i(-1, -1)
+var _straight_drag := false
+var _press_pos := Vector2.ZERO
+var _drag_pos := Vector2.ZERO
+var _anchor_cell := Vector2i.ZERO
+var _drag_axis := Vector2i.ZERO
 
 const POINTER_MOUSE_LEFT := -100
 const POINTER_MOUSE_RIGHT := -101
@@ -83,7 +88,7 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_EXIT_TREE:
+	if _lost_input_focus(what) or what == NOTIFICATION_EXIT_TREE:
 		cancel_drag()
 
 
@@ -180,9 +185,11 @@ func cancel_drag() -> void:
 		return
 	_dragging = false
 	_drag_pointer = -1
-	_last_drag_cell = Vector2i(-1, -1)
+	_drag_axis = Vector2i.ZERO
 	_active_cell = Vector2i(-1, -1)
 	DragEffect.unsuppress()
+	# Interruption keeps the visible edits, just like lifting the pointer.
+	stroke_ended.emit()
 	queue_redraw()
 
 
@@ -320,11 +327,11 @@ func get_col_clue_rect(col: int) -> Rect2:
 	return Rect2(grid.position.x + col * cs + 1.5, grid.position.y - gh, cs - 3.0, gh - gap)
 
 
-func _pos_to_cell(pos: Vector2) -> Vector2i:
+func _pos_to_cell(pos: Vector2, clamp_to_grid := false) -> Vector2i:
 	var layout := _compute_layout()
 	var grid: Rect2 = layout["grid"]
 	var cs: float = layout["cs"]
-	if cs <= 0.0 or not grid.has_point(pos):
+	if cs <= 0.0 or (not clamp_to_grid and not grid.has_point(pos)):
 		return Vector2i(-1, -1)
 	var n := logic.size
 	var col := clampi(int((pos.x - grid.position.x) / cs), 0, n - 1)
@@ -388,19 +395,20 @@ func _gui_input(event: InputEvent) -> void:
 
 	if canceled:
 		if _dragging:
-			_finish_drag()
+			cancel_drag()
 			accept_event()
 		return
 
 	if pressed:
-		if _dragging:
-			_finish_drag()
+		cancel_drag()
 		var cell := _pos_to_cell(pos)
 		if cell.x < 0:
 			return
 		_dragging = true
 		_drag_pointer = pointer
-		_last_drag_cell = cell
+		_straight_drag = GameRulesRegistry.get_rule("nonograms", "drag_style") != "freehand"
+		_press_pos = pos
+		_anchor_cell = cell
 		_active_cell = cell
 		DragEffect.suppress()
 		stroke_started.emit(cell.y * logic.size + cell.x, right_click)
@@ -411,42 +419,72 @@ func _gui_input(event: InputEvent) -> void:
 	if not _dragging:
 		return
 
-	var cur_cell := _pos_to_cell(pos)
-	if cur_cell.x >= 0 and cur_cell != _last_drag_cell:
+	_drag_pos = pos
+	var cur_cell := _drag_target(pos)
+	if cur_cell.x >= 0 and cur_cell != _active_cell:
 		_extend_drag_to(cur_cell)
-	elif cur_cell.x >= 0:
-		_active_cell = cur_cell
-
 	if released:
-		_finish_drag()
+		cancel_drag()
+	else:
+		queue_redraw()
 	accept_event()
+
+
+func _drag_target(pos: Vector2) -> Vector2i:
+	var cell := _pos_to_cell(pos, _straight_drag)
+	if not _straight_drag or cell.x < 0:
+		return cell
+	if _drag_axis == Vector2i.ZERO:
+		# Crossing a corner or starting near a cell edge isn't enough to pick an axis.
+		var travel := (pos - _press_pos).abs()
+		var threshold := maxf(6.0, get_cell_size() * 0.35)
+		if cell.x != _anchor_cell.x and travel.x >= threshold and travel.x > travel.y * 1.5:
+			_drag_axis = Vector2i.RIGHT
+		elif cell.y != _anchor_cell.y and travel.y >= threshold and travel.y > travel.x * 1.5:
+			_drag_axis = Vector2i.DOWN
+	return _anchor_cell + (cell - _anchor_cell) * _drag_axis
 
 
 func _extend_drag_to(target: Vector2i) -> void:
 	var n := logic.size
-	for step in Geometry2D.bresenham_line(_last_drag_cell, target):
-		if step == _last_drag_cell:
+	for step in Geometry2D.bresenham_line(_active_cell, target):
+		var previous := _active_cell
+		if step == previous:
 			continue
-		if step.x < 0 or step.x >= n or step.y < 0 or step.y >= n:
-			continue
-		_last_drag_cell = step
 		_active_cell = step
-		stroke_continued.emit(step.y * n + step.x)
+		if _drag_axis != Vector2i.ZERO and (
+				step.distance_squared_to(_anchor_cell) < previous.distance_squared_to(_anchor_cell)):
+			stroke_retracted.emit(previous.y * n + previous.x)
+		else:
+			stroke_continued.emit(step.y * n + step.x)
 		if not _dragging:
 			return
-	queue_redraw()
 
 
-func _finish_drag() -> void:
-	if not _dragging:
-		return
-	_dragging = false
-	_drag_pointer = -1
-	_last_drag_cell = Vector2i(-1, -1)
-	_active_cell = Vector2i(-1, -1)
-	DragEffect.unsuppress()
-	stroke_ended.emit()
-	queue_redraw()
+func stroke_length() -> int:
+	if _drag_axis == Vector2i.ZERO:
+		return 0
+	var span := (_active_cell - _anchor_cell).abs()
+	return 1 + span.x + span.y
+
+
+func stroke_badge_rect() -> Rect2:
+	if stroke_length() == 0:
+		return Rect2()
+	var grid := grid_rect()
+	var cs := grid.size.x / logic.size
+	var height := clampf(roundf(cs * 0.8), 36.0, 40.0)
+	var extent := Vector2(height + 8.0, height)
+	var clearance := maxf(minf(height * 1.3, grid.size.x * 0.25), (cs + extent.x) * 0.5 + 3.0)
+	var offset := Vector2(1.0 if PlatformSettings.mirror_controls else -1.0, -1.0) * clearance
+	# Flip at the edges so the count doesn't cover the clue strips or the active line.
+	var bounds := Rect2(grid.position + extent * 0.5, grid.size - extent)
+	if _drag_pos.x + offset.x < bounds.position.x or _drag_pos.x + offset.x > bounds.end.x:
+		offset.x = -offset.x
+	if _drag_pos.y + offset.y < bounds.position.y:
+		offset.y = -offset.y
+	var center := (_drag_pos + offset).clamp(bounds.position, bounds.end)
+	return Rect2((center - extent * 0.5).round(), extent)
 
 
 # ---------------------------------------------------------------------------
@@ -496,11 +534,28 @@ func _draw() -> void:
 		_draw_subdivisions(cs, play_grid, subdiv_alpha)
 	if _hint_index >= 0 and _hint_index < n * n and _reveal_progress < 0.01:
 		_draw_hint_ring(cs)
+	if stroke_length() > 0:
+		_draw_stroke_badge()
+
+
+func _draw_stroke_badge() -> void:
+	var rect := stroke_badge_rect()
+	var bg := _reveal_canvas_bg()
+	var ink := _readable_ink(_filled_cell_color(), bg)
+	var box := MenuStyle.panel(bg, roundi(rect.size.y * 0.5), ink)
+	box.set_border_width_all(2)
+	draw_style_box(box, rect)
+	var font_size := roundi(rect.size.y * 0.62)
+	var baseline := rect.get_center().y + (_bold.get_ascent(font_size) - _bold.get_descent(font_size)) * 0.5
+	draw_string(_bold, Vector2(rect.position.x, roundf(baseline)), str(stroke_length()),
+			HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, font_size, ink)
 
 
 func _draw_clue_headers(cs: float, grid: Rect2, alpha: float = 1.0) -> void:
 	var n := logic.size
-	var font_size := roundi(clampf(cs * 0.44, 11.0, 21.0))
+	# On short phones the canvas scales down. Keep clues near 12 rendered pixels where they fit.
+	var min_font := minf(cs * 0.5, 12.0 / get_viewport().get_final_transform().get_scale().y)
+	var font_size := roundi(clampf(maxf(cs * 0.44, min_font), 11.0, 21.0))
 
 	for r in n:
 		var rect := get_row_clue_rect(r)
@@ -546,6 +601,8 @@ func _draw_clue_strip(
 	var bg: Color = colors["bg"]
 	var border: Color = colors["border"]
 	var ink: Color = colors["ink"]
+	if conflict and not AppTheme.is_dark:
+		ink = ink.darkened(0.45)
 	bg.a *= alpha
 	border.a *= alpha
 	ink.a *= alpha
@@ -584,6 +641,8 @@ func _draw_clue_strip(
 	var ascent := _bold.get_ascent(font_size)
 	var descent := _bold.get_descent(font_size)
 	var baseline_off := (ascent - descent) * 0.5
+	# Keep the strike distinct from narrow digits as the stroke satisfies each clue.
+	var strike := Color(ink, (0.52 if AppTheme.is_dark else 0.8) * alpha)
 
 	if is_row:
 		var usable_left := rect.position.x + badge_reserve + pad * 0.5
@@ -602,7 +661,7 @@ func _draw_clue_strip(
 			draw_line(
 				Vector2(start_x + 1.0, strike_y),
 				Vector2(usable_right - 1.0, strike_y),
-				Color(ink.r, ink.g, ink.b, 0.52 * alpha),
+				strike,
 				maxf(1.2, cs * 0.045),
 				true
 			)
@@ -626,7 +685,7 @@ func _draw_clue_strip(
 				draw_line(
 					Vector2(cx - half_w, cy),
 					Vector2(cx + half_w, cy),
-					Color(ink.r, ink.g, ink.b, 0.52 * alpha),
+					strike,
 					maxf(1.2, cs * 0.045),
 					true
 				)

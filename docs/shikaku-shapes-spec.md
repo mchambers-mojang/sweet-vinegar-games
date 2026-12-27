@@ -68,11 +68,13 @@ Both Modes prove uniqueness by completing the board with forced deductions alone
 
 ## Perimeters extension
 
-Perimeters uses rule set `2` within `shikaku`, leaving Standard `0` and Shapes `1` unchanged. Its 5×5 and 7×7 size tiles use `[last_mode] shikaku_perimeters` independently of the six Standard/Shapes choices. The help topic and three-move guide are `shikaku_perimeters`.
+Perimeters uses rule set `2` within `shikaku`, leaving Standard `0` and Shapes `1` unchanged. It offers the same 5×5, 7×7, 8×8, 10×10, 12×12 and 15×15 sizes but remembers its selection independently in `[last_mode] shikaku_perimeters`. The help topic and three-move guide are `shikaku_perimeters`.
 
 Each rectangle has one `perimeter` clue equal to twice the sum of its width and height. Enumerate all side pairs in both orientations, smallest area first, without restricting candidates to the generator's partition area cap. The same forced deductions and full-cover validation apply. A drag or two opposite-corner taps place a rectangle. Tapping the first corner cancels. A locally valid placement that blocks the solution is striped only when **Highlight mistakes** is enabled.
 
-For example, `SHIKAKU-7P-42` opens a 7×7 practice board. Ranked boards use `shikaku:perimeter_<size>` in seconds. Starts, completions, best times and abandons use the `perimeter_s<size>` bucket; overall wins and streaks remain shared.
+The original 5×5 and 7×7 seed sequences are unchanged. At 8×8 and above, if deduction stalls, move the unresolved clues to independently chosen random cells in their rectangles. Solve the whole grid again because changing one clue can affect other deductions. Accept only a full forced solve and a validated partition. The 15×15 board uses the same optional precision lens as Standard and Shapes.
+
+For example, `SHIKAKU-15P-42` opens a 15×15 practice board. Ranked boards use `shikaku:perimeter_<size>` in seconds. Starts, completions, best times and abandons use the `perimeter_s<size>` bucket; overall wins and streaks remain shared.
 
 ## Technical Boundaries
 
@@ -119,7 +121,7 @@ Reuse Shikaku save/resume, undo/redo, deterministic seed, immediate hints, repla
 
 ## Performance and Cancellation
 
-Target at most 500 ms median and 3 seconds p95 on target mobile hardware. Candidate enumeration, unique-solution counting, clue minimization, and human analysis must poll cancellation. Any background generation uses a synchronized flag, animated spinner, and prompt teardown join. Never accept an unverified fallback partition.
+Follow the [shared generation checks](logic-games-integration-spec.md#performance-validation). Candidate enumeration, unique-solution counting, clue minimization, and human analysis must poll cancellation. Any background generation uses a synchronized flag, animated spinner, and prompt teardown join. Never accept an unverified fallback partition.
 
 ## Testing
 

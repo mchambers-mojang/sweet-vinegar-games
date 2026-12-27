@@ -229,7 +229,24 @@ func _register_builtin_schemas() -> void:
 		{"key": "show_counts", "label": "Show live line counts", "type": "bool", "default": false},
 	], [Scenes.HARBOR_MENU, Scenes.HARBOR_GAME])
 
+	_register_builtin_schema("nonograms", "Nonograms", [
+		{
+			"key": "drag_style",
+			"label": "Drag painting",
+			"type": "enum",
+			"default": "straight",
+			"options": ["Straight", "Freehand"],
+			"values": ["straight", "freehand"],
+		},
+	], [Scenes.NONOGRAMS_MENU, Scenes.NONOGRAMS_GAME])
+
 	var minesweeper_descriptors: Array[Dictionary] = [
+		{
+			"key": "tap_to_flag",
+			"label": "Tap to flag, hold to reveal",
+			"type": "bool",
+			"default": false,
+		},
 		{
 			"key": "auto_flag_numbers",
 			"label": "Auto-Flag Saturated Numbers",

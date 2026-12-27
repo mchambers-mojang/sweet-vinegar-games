@@ -10,7 +10,7 @@ extends GutTest
 ## The solution uses an even-first zigzag pattern so no two consecutive crowns
 ## are diagonally adjacent, making it a valid Crown Grid solution.
 ## The tier is derived automatically from size so that the tier/size mapping is
-## always valid (Easy=6, Medium=7, Hard=8, Expert=9).
+## always valid (Easy=6, Medium=7, Hard=8, Expert=9, Master=10).
 func _valid_save(size: int = 6) -> Dictionary:
 	var regions: Array = []
 	for i in range(size * size):
@@ -30,6 +30,7 @@ func _valid_save(size: int = 6) -> Dictionary:
 		7: tier = 1
 		8: tier = 2
 		9: tier = 3
+		10: tier = 4
 		_: tier = 0
 	return {
 		"size": size,
@@ -57,6 +58,15 @@ func test_valid_save_accepted() -> void:
 	assert_true(adapter._can_resume_from(_valid_save()))
 
 
+func test_unknown_generation_cannot_be_relabelled_as_an_older_board() -> void:
+	var saved := _valid_save()
+	saved.generator_version = 2
+	assert_true(adapter._can_resume_from(saved))
+	for invalid in ["2", 0, 3]:
+		saved.generator_version = invalid
+		assert_false(adapter._can_resume_from(saved))
+
+
 func test_valid_save_size_9_accepted() -> void:
 	assert_true(adapter._can_resume_from(_valid_save(9)))
 
@@ -81,9 +91,9 @@ func test_invalid_size_5_rejected() -> void:
 	assert_false(adapter._can_resume_from(d))
 
 
-func test_invalid_size_10_rejected() -> void:
+func test_invalid_size_11_rejected() -> void:
 	var d := _valid_save()
-	d["size"] = 10
+	d["size"] = 11
 	assert_false(adapter._can_resume_from(d))
 
 
@@ -103,15 +113,15 @@ func test_invalid_tier_negative_rejected() -> void:
 	assert_false(adapter._can_resume_from(d))
 
 
-func test_invalid_tier_4_rejected() -> void:
+func test_invalid_tier_5_rejected() -> void:
 	var d := _valid_save()
-	d["tier"] = 4
+	d["tier"] = 5
 	assert_false(adapter._can_resume_from(d))
 
 
 func test_valid_tiers_accepted() -> void:
 	# Each tier must be accepted only when paired with its matching board size.
-	var tier_sizes: Dictionary = {0: 6, 1: 7, 2: 8, 3: 9}
+	var tier_sizes: Dictionary = {0: 6, 1: 7, 2: 8, 3: 9, 4: 10}
 	for t in [0, 1, 2, 3]:
 		var d := _valid_save(tier_sizes[t])
 		assert_true(adapter._can_resume_from(d), "Tier %d with size %d should be accepted" % [t, tier_sizes[t]])

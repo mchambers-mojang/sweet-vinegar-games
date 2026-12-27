@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Minesweeper · Pure Logic"
-body = "Start at ✦. Tap to reveal every safe square without hitting a mine.\n\nNumbers count neighboring mines, including diagonals. Use Flag or right-click to mark mines.\n\nOnce you've correctly flagged all the mines around a number, tap it to reveal the remaining neighbors."
+body = "Start at ✦ and reveal every safe square. Numbers count neighboring mines, including diagonals.\n\nChoose Reveal or Flag, then tap. With Tap to flag enabled, tap to flag or unflag and hold to reveal. No-Flag mode keeps tap to reveal.\n\nAfter correctly flagging a number's mines, tap it to reveal its remaining neighbors."
