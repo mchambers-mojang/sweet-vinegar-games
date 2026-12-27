@@ -85,7 +85,7 @@ func test_save_allows_a_locally_valid_dead_end_but_rejects_corruption() -> void:
 		var invalid := data.duplicate(true)
 		invalid.anchors["0,0"].perimeter = value
 		assert_false(adapter._can_resume_from(invalid))
-	for invalid in [{"mode": 0}, {"mode": 1}, {"width": 7}, {"solution": []},
+	for invalid in [{"mode": 0}, {"mode": 1}, {"width": 7}, {"solution": []}, {"random_seed": -1}, {"hints_used": 2},
 			{"placed_rects": data.solution}, {"placed_rects": [data.solution[0], data.placed_rects[0]]}]:
 		assert_false(adapter._can_resume_from(data.merged(invalid, true)))
 
@@ -121,6 +121,14 @@ func test_tap_corners_cancel_measure_drag_and_erase_on_the_real_board() -> void:
 	_tap(board, 3, 0)
 	assert_string_contains(status.text, "overlap")
 	assert_eq(board.placed_rects.size(), 1)
+	var press := InputEventScreenTouch.new()
+	press.position = board.get_cell_center(2, 0)
+	press.pressed = true
+	board._gui_input(press)
+	press.canceled = true
+	press.pressed = false
+	board._gui_input(press)
+	assert_eq(board.placed_rects.size(), 1, "Canceled presses do not erase")
 	_tap(board, 2, 0)
 	assert_true(board.placed_rects.is_empty())
 	var start := board.get_cell_center(4, 3)
@@ -138,3 +146,21 @@ func test_tap_corners_cancel_measure_drag_and_erase_on_the_real_board() -> void:
 	board.setup(5, 5, {Vector2i.ZERO: 5})
 	_tap(board, 0, 0)
 	assert_false(board.has_corner(), "Only Perimeters uses a pending corner")
+
+
+func test_practice_opens_the_requested_seed_and_keeps_the_regular_save() -> void:
+	var screen = load(Scenes.SHIKAKU_GAME).instantiate()
+	add_child_autofree(screen)
+	var previous := GameSaveManager.load_game("shikaku")
+	var code := PuzzleCode.parse("SHIKAKU-7P-0")
+	screen.launch_practice(code, Scenes.GAME_PICKER)
+	await wait_until(screen._is_initialized, 5.0)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized():
+		return
+	assert_eq(screen.logic.anchors, ShikakuGenerator.generate(7, 7, 0, MODE).anchors)
+	screen._on_hint()
+	var restored := ShikakuLogic.new()
+	restored.init_from_save(screen._serialize_state())
+	assert_eq(PuzzleCode.from_state("shikaku", restored.serialize()).text(), code.text())
+	assert_eq(GameSaveManager.load_game("shikaku"), previous)

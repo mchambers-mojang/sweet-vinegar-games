@@ -351,7 +351,7 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		var cell := _pos_to_cell(pos)
 		var tapped_idx := _find_rect_at(cell)
-		if tapped_idx >= 0 and not has_corner():
+		if tapped_idx >= 0 and mode != ShikakuLogic.RULE_SET_PERIMETERS:
 			rectangle_tapped.emit(tapped_idx)
 			accept_event()
 			return
@@ -371,9 +371,7 @@ func _gui_input(event: InputEvent) -> void:
 		_drag_end = _pos_to_cell(pos)
 		_update_drag_preview()
 		if mode == ShikakuLogic.RULE_SET_PERIMETERS:
-			var place := _drag_start != _drag_end
-			_corner = Vector2i(-1, -1) if place or has_corner() else _drag_start
-			_end_drag(place)
+			_finish_perimeter_gesture()
 		else:
 			_end_drag(_drag_preview.size.x > 1 or _drag_preview.size.y > 1 or not is_touch)
 		accept_event()
@@ -381,6 +379,20 @@ func _gui_input(event: InputEvent) -> void:
 
 func has_corner() -> bool:
 	return _corner.x >= 0
+
+
+func _finish_perimeter_gesture() -> void:
+	if has_corner() or _drag_start != _drag_end:
+		_corner = Vector2i(-1, -1)
+		_end_drag(_drag_start != _drag_end)
+		return
+	# Erase only on a completed tap, not a canceled press or an overlapping drag.
+	var index := _find_rect_at(_drag_end)
+	if index < 0:
+		_corner = _drag_end
+	_end_drag()
+	if index >= 0:
+		rectangle_tapped.emit(index)
 
 
 func _end_drag(place := false) -> void:

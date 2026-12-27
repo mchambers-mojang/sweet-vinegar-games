@@ -82,9 +82,15 @@ func _can_resume_from(data: Dictionary) -> bool:
 		push_warning("ShikakuSaveAdapter: corrupted save — unknown mode %s" % str(mode_val))
 		return false
 	var perimeters: bool = mode_val == ShikakuLogic.RULE_SET_PERIMETERS
-	if perimeters and (grid_w != grid_h or grid_w not in ShikakuLogic.PERIMETER_SIZES):
-		push_warning("ShikakuSaveAdapter: unsupported Perimeters size")
-		return false
+	if perimeters:
+		if grid_w != grid_h or grid_w not in ShikakuLogic.PERIMETER_SIZES:
+			push_warning("ShikakuSaveAdapter: unsupported Perimeters size")
+			return false
+		var puzzle_seed: Variant = data.get("random_seed")
+		var hints: Variant = data.get("hints_used", 0)
+		if not puzzle_seed is int or puzzle_seed < 0 or not hints is int or hints < 0 or hints > ShikakuLogic.MAX_HINTS_ALLOWED:
+			push_warning("ShikakuSaveAdapter: invalid Perimeters seed or hint count")
+			return false
 
 	if data.get("is_completed", false):
 		return false
@@ -162,7 +168,7 @@ func _can_resume_from(data: Dictionary) -> bool:
 					push_warning("ShikakuSaveAdapter: invalid perimeter clue")
 					return false
 			elif anchor.has("perimeter") or (area == 0 and shape == ShikakuLogic.SHAPE_ABSENT):
-				push_warning("ShikakuSaveAdapter: corrupted save — anchor has no clue component")
+				push_warning("ShikakuSaveAdapter: corrupted save — invalid clue for mode")
 				return false
 			# Parse and validate anchor position — use is_valid_int() to reject
 			# coercive int("garbage") == 0 silent failures.
