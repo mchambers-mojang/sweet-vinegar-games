@@ -2,7 +2,7 @@
 
 Run from any directory: python tools/audio/generate.py
 Use --check to verify committed PCM, source loudness, headroom and click-free ends.
-The CC0 shatter recordings are bundled locally. See docs/audio-design.md.
+See docs/audio-design.md for the playback mix and cue assignments.
 """
 
 import argparse
@@ -19,16 +19,103 @@ TARGET_RMS_DB = -18.0
 MAX_PEAK_DB = -1.0
 OUTPUT = Path(__file__).resolve().parents[2] / "assets" / "audio"
 DURATIONS = {
-    "select": 0.075, "place": 0.16, "pencil": 0.095, "erase": 0.18,
-    "error": 0.32, "unit_complete": 0.48, "hint": 0.55, "win": 1.65,
+    "select": 0.065, "place": 0.135, "pencil": 0.075, "erase": 0.14,
+    "error": 0.23, "unit_complete": 0.36, "hint": 0.44, "win": 1.05,
     "shot": 0.14, "impact": 0.18, "wall": 0.10, "reload": 0.24,
-    "goal": 0.85, "loss": 0.95, "water": 0.28,
-    "electric": 0.15, "wood": 0.15, "pop": 0.11, "stone": 0.14, "shatter": 0.64,
+    "goal": 0.85, "loss": 0.68, "water": 0.18,
+    "electric": 0.14, "wood": 0.125, "pop": 0.10, "stone": 0.12, "shatter": 0.42,
 }
 VARIED = {
     "select", "place", "pencil", "erase", "shot", "impact", "wall", "water",
     "electric", "wood", "pop", "stone", "shatter",
 }
+
+# Onset (seconds), frequency, decay rate, weight. Keep overlapping milestones
+# on the same pentatonic scale.
+PHRASES = {
+    "hint": ((0, 293.66, 14, 0.8), (0.125, 440, 11, 1)),
+    "unit_complete": ((0, 329.63, 17, 0.85), (0.078, 392, 14, 1)),
+    "loss": ((0, 261.63, 10, 0.8), (0.155, 196, 8, 1), (0.17, 130.81, 7, 0.55)),
+    "win": (
+        (0, 196, 10, 0.85), (0.09, 261.63, 9, 0.85), (0.20, 329.63, 8, 0.8),
+        (0.35, 130.81, 6, 0.75), (0.36, 392, 6, 0.6), (0.38, 523.25, 6, 0.68),
+    ),
+}
+
+
+def mode(t, hz, decay, attack=0.002):
+    if t < 0:
+        return 0.0
+    return (1 - math.exp(-t / attack)) * math.exp(-t * decay) * math.sin(math.tau * hz * t)
+
+
+def detent(t, hz, gap, grain):
+    # Spring tooth against the reel, then the softer knock as it seats.
+    return (
+        mode(t, hz, 85) + 0.44 * mode(t, hz * 2.43, 118)
+        + 0.68 * mode(t - gap, hz * 0.72, 76)
+        + 0.68 * grain * math.exp(-t * 64)
+    )
+
+
+def coin(t, hz):
+    return mode(t, hz, 32) + 0.28 * mode(t, hz * 2.32, 52) + 0.09 * mode(t, hz * 3.71, 75)
+
+
+def pluck(t, hz, decay):
+    return (
+        mode(t, hz, decay, 0.006)
+        + 0.24 * mode(t, hz * 2, decay * 1.7, 0.004)
+        + 0.08 * mode(t, hz * 3, decay * 2.4)
+    )
+
+
+def puzzle_sample(name, t, variant, grain):
+    color = (0.985, 1.015)[variant]
+    gap = (0.012, 0.017)[variant]
+    if name == "select":
+        return detent(t, 540 * color, gap, grain)
+    if name == "place":
+        return detent(t, 305 * color, gap, grain) + 0.65 * coin(t - gap, 523.25 * color)
+    if name == "pencil":
+        return 0.48 * detent(t, 670 * color, gap, grain) + grain * math.exp(-t * 37)
+    if name == "erase":
+        brush = grain * math.sin(math.pi * t / DURATIONS[name]) ** 2
+        return brush + 0.52 * mode(t, (390 - 580 * t) * color, 22, 0.009)
+    if name == "stone":
+        return detent(t, 390 * color, gap, grain) + 0.85 * mode(t, 196 * color, 37)
+    if name == "wood":
+        return mode(t, 261.63 * color, 34) + 0.42 * detent(t, 715 * color, gap, grain)
+    if name == "pop":
+        return mode(t, (485 - 1900 * t) * color, 45) + 0.45 * detent(t, 320 * color, gap, grain)
+    if name == "water":
+        drop = mode(t, (305 + 720 * t) * color, 22, 0.005)
+        return drop + 0.35 * mode(t - 3 * gap, 587.33 * color, 36) + 0.18 * grain * math.exp(-t * 24)
+    if name == "electric":
+        relay = detent(t, 435 * color, gap, grain)
+        return 0.65 * relay + mode(t - gap, 329.63 * color, 31) + 0.26 * coin(t, 659.25 * color)
+    if name == "error":
+        knock = 0.55 * detent(t, 245, 0.022, grain)
+        return knock + pluck(t, 196, 24) + 0.72 * pluck(t - 0.071, 164.81, 22)
+    if name == "shatter":
+        # A handful of glassy tokens, not a full-band crash. Stagger the bounces.
+        value = detent(t, 295 * color, gap, grain)
+        for i, hz in enumerate((659.25, 392, 783.99, 523.25, 329.63, 587.33)):
+            start = 0.008 * i * i + gap * (i % 2)
+            value += (1 - 0.09 * i) * coin(t - start, hz * color)
+        return value
+    if name in PHRASES:
+        value = sum(
+            weight * pluck(t - start, hz, decay)
+            for start, hz, decay, weight in PHRASES[name]
+        )
+        if name == "unit_complete":
+            value += 0.36 * coin(t - 0.085, 783.99)
+        elif name == "win":
+            for start, hz in ((0, 392), (0.09, 523.25), (0.20, 659.25)):
+                value += 0.32 * coin(t - start, hz)
+        return value
+    raise ValueError(name)
 
 
 def bell(t, frequency, decay):
@@ -44,58 +131,23 @@ def bell(t, frequency, decay):
     )
 
 
-def recording(name, variant, count):
-    path = Path(__file__).parent / "recordings" / f"{name}_{variant + 1}.wav"
-    with wave.open(str(path), "rb") as wav:
-        if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, RATE):
-            raise ValueError(f"{path}: expected mono 16-bit PCM at {RATE} Hz")
-        samples = array.array("h", wav.readframes(count))
-    if len(samples) != count:
-        raise ValueError(f"{path}: expected at least {count} samples")
-    if sys.byteorder != "little":
-        samples.byteswap()
-    return samples
-
-
 def render(name, variant):
     rng = random.Random(4200 + variant)
     count = round(DURATIONS[name] * RATE)
-    if name == "shatter":
-        ice = recording("ice", variant, count)
-        window = recording("window", variant, count)
     samples = []
     low_noise = 0.0
+    felt = rumble = 0.0
     color = (0.97, 1.035)[variant]
     for i in range(count):
         t = i / RATE
         noise = rng.uniform(-1, 1)
         low_noise += 0.16 * (noise - low_noise)
-        brush = noise - low_noise
-        if name == "select":
-            value = bell(t, 920 * color, 75) + 0.22 * low_noise * math.exp(-t * 110)
-        elif name == "place":
-            value = bell(t, 540 * color, 32) + 0.28 * bell(t, 270 * color, 65)
-            value += 0.18 * low_noise * math.exp(-t * 95)
-        elif name == "pencil":
-            value = brush * math.exp(-t * 48) * (0.7 + 0.3 * math.sin(t * 570))
-            value += 0.14 * bell(t, 1350 * color, 80)
-        elif name == "erase":
-            value = low_noise * math.sin(math.pi * i / count) ** 2 * math.exp(-t * 12)
-            value += 0.10 * bell(t, 380 * color, 30)
-        elif name == "error":
-            value = bell(t, 220, 14) + 0.32 * bell(t - 0.055, 207.65, 16)
-        elif name in ("unit_complete", "hint", "win", "goal", "loss"):
-            notes, spacing, decay = {
-                "unit_complete": ([783.99, 1046.50], 0.075, 12),
-                "hint": ([659.25, 987.77, 1318.51], 0.065, 11),
-                "win": ([523.25, 659.25, 783.99, 1046.50, 1318.51], 0.105, 4.5),
-                "goal": ([392, 587.33, 783.99, 1174.66], 0.065, 7),
-                "loss": ([523.25, 440, 349.23], 0.13, 6),
-            }[name]
-            value = sum(bell(t - n * spacing, f, decay) * 0.7 for n, f in enumerate(notes))
-            if name in ("win", "goal"):
-                value += 0.12 * low_noise * math.exp(-t * 14)
-                value += 0.25 * bell(t, 130.81, 9)
+        drive = 3.0
+        if name == "goal":
+            notes = (392, 587.33, 783.99, 1174.66)
+            value = sum(bell(t - n * 0.065, f, 7) * 0.7 for n, f in enumerate(notes))
+            value += 0.12 * low_noise * math.exp(-t * 14)
+            value += 0.25 * bell(t, 130.81, 9)
         elif name == "shot":
             value = math.sin(math.tau * (460 * t - 1200 * t * t) * color) * math.exp(-t * 46)
             value += low_noise * math.exp(-t * 65) * 0.65
@@ -107,46 +159,15 @@ def render(name, variant):
         elif name == "reload":
             value = bell(t, 460, 45) + 0.65 * bell(t - 0.065, 690, 45)
             value += low_noise * math.exp(-t * 55) * 0.35
-        elif name == "water":
-            value = math.sin(math.tau * (380 * t + 1250 * t * t) * color) * math.exp(-t * 19)
-            value += 0.4 * bell(t - 0.055, 880 * color, 30)
-            value += low_noise * math.exp(-t * 24) * 0.3
-        elif name == "electric":
-            value = 0.65 * bell(t, 760 * color, 42)
-            value += 0.35 * math.sin(
-                math.tau * (1180 * t + 320 * t * t) * color + 0.6 * math.sin(math.tau * 185 * t)
-            ) * math.exp(-t * 36)
-            value += 0.24 * brush * math.exp(-t * 75) + 0.16 * low_noise * math.exp(-t * 110)
-        elif name == "wood":
-            attack = 1.0 - math.exp(-t * 1800)
-            f = 340 * color
-            value = attack * (
-                math.sin(math.tau * f * t) * math.exp(-t * 34)
-                + 0.42 * math.sin(math.tau * f * 2.76 * t) * math.exp(-t * 58)
-                + 0.14 * math.sin(math.tau * f * 5.12 * t) * math.exp(-t * 95)
-            )
-            value += 0.30 * low_noise * math.exp(-t * 90)
-        elif name == "pop":
-            attack = 1.0 - math.exp(-t * 1600)
-            value = attack * math.sin(math.tau * (290 * t + 1650 * t * t) * color) * math.exp(-t * 48)
-            value += 0.30 * bell(t, 780 * color, 62)
-            value += 0.16 * brush * math.exp(-t * 130)
-        elif name == "stone":
-            attack = 1.0 - math.exp(-t * 2200)
-            value = 0.72 * bell(t, 410 * color, 42)
-            value += attack * (
-                0.36 * math.sin(math.tau * 1680 * color * t) * math.exp(-t * 82)
-                + 0.22 * math.sin(math.tau * 2740 * color * t) * math.exp(-t * 105)
-            )
-            value += 0.26 * low_noise * math.exp(-t * 95) + 0.18 * brush * math.exp(-t * 125)
-        elif name == "shatter":
-            # The ice cracks first; taper the longer cascade of falling glass.
-            value = (0.65 * ice[i] + window[i] * (1.0 - i / count) ** 1.4) / 32768
         else:
-            raise ValueError(name)
+            # Filter the contact noise twice, then subtract the low rumble.
+            felt += 0.16 * (low_noise - felt)
+            rumble += 0.04 * (felt - rumble)
+            value = puzzle_sample(name, t, variant, 5 * (felt - rumble))
+            drive = 0.75
         # Smooth both boundaries, including noisy transients and delayed chime tails.
         fade = min(1.0, t / 0.003) * min(1.0, (count - 1 - i) / (RATE * 0.025))
-        samples.append(math.tanh(value * 3.0) * fade)
+        samples.append(math.tanh(value * drive) * fade)
 
     rms = math.sqrt(sum(s * s for s in samples) / count)
     gain = 10 ** (TARGET_RMS_DB / 20) / rms
