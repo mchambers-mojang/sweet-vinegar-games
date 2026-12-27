@@ -116,6 +116,8 @@ export const BOARD_CONFIG: Record<string, BoardConfigEntry> = {
   'tents:5':              { sort: 'asc',  min: 2,   max: 3600   },
   'tents:7':              { sort: 'asc',  min: 4,   max: 3600   },
   'tents:9':              { sort: 'asc',  min: 8,   max: 3600   },
+  'harbor:5':             { sort: 'asc',  min: 2,   max: 3600   },
+  'harbor:7':             { sort: 'asc',  min: 4,   max: 3600   },
   'aquarium:5':           { sort: 'asc',  min: 2,   max: 3600   },
   'aquarium:7':           { sort: 'asc',  min: 4,   max: 3600   },
   'aquarium:9':           { sort: 'asc',  min: 8,   max: 3600   },

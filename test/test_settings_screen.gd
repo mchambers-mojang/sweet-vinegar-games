@@ -245,6 +245,17 @@ func test_perimeters_dead_end_stays_unmarked_until_enabled_and_rethemes_on_retur
 	assert_eq(game.board.placed_rects, [wrong])
 
 
+func test_harbor_live_counts_are_opt_in_and_shared_between_menu_and_board() -> void:
+	var menu := _open_settings(Scenes.HARBOR_MENU)
+	var toggle := _find_row_control(menu, "Show live line counts") as CheckButton
+	assert_not_null(toggle)
+	assert_false(toggle.button_pressed)
+	toggle.button_pressed = true
+	assert_true(_read_persisted_value("harbor", "show_counts", false))
+	var game := _open_settings(Scenes.HARBOR_GAME)
+	assert_true((_find_row_control(game, "Show live line counts") as CheckButton).button_pressed)
+
+
 func test_tents_and_minesweeper_scenes_render_opt_in_smart_assist_controls_off_by_default() -> void:
 	for scene_path in [Scenes.TENTS_MENU, Scenes.TENTS_GAME]:
 		var screen := _open_settings(scene_path)

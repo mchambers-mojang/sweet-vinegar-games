@@ -71,6 +71,9 @@ Draw a single loop without branches. Each number counts the edges of its square 
 ### Tents & Trees
 Pitch one orthogonal tent beside every tree so no two tents touch (even diagonally) and every row and column matches its tent count. Tap to pitch or remove a tent. Drag or select **Grass** to mark squares you've ruled out. Grass is optional, and **Auto-Mark Grass** is off by default. Choose Quick (5×5), Classic (7×7), or Challenge (9×9).
 
+### Harbor
+Find the fleet using row and column counts of ship squares. Ships are straight and cannot touch, even diagonally. A locked bow counts as a ship square and points to the next one. Starter (5×5) has lengths 3, 2, 1, 1; Challenge (7×7) has 4, 3, 2, 2 and four singles. Choose **Ship** or **Water** and tap, then repeat to erase. Water is optional: right-click a square or tap a checked number to fill a line. **Hint** circles a mark to clear or a ship square to add. Try `HARBOR-5C-42` in practice.
+
 ### Blockudoku
 Block-placement puzzle combining Sudoku grid logic with Tetris-style pieces. Line and region clears with combo scoring.
 
@@ -88,7 +91,7 @@ A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into 
 - **Achievements** — Cross-game achievement system with per-game milestones
 - **Audio, Haptics & Effects** — Soft reel clicks, muted coins and mellow plucks give each puzzle [distinct feedback](docs/audio-design.md). Turn on **Settings → General → Sound effects** (off by default) and adjust **Sound volume** from 0% to 100%. Device haptics work independently. Use **Settings → Effects → Reduce motion** for one-tap disabling of screen shake, shockwaves, particles, touch ripples, and scene transition fades (restoring your prior individual effect choices when turned back off), or toggle each effect independently—including **Touch ripples** without changing particle effects.
 - **Save/Resume** — Mid-game persistence across all puzzle games, with a Hub Multi-Game Resume drawer (`+N more paused`) and live board previews
-- **Interactive Quick Guides** — 3-move real-board interactive tutorials on first play (and replayable anytime from **How to Play**) across all 19 puzzle games
+- **Interactive Quick Guides** — 3-move real-board interactive tutorials on first play (and replayable anytime from **How to Play**) across all 20 puzzle games
 - **Instant Puzzle Prefetch** — Background `PuzzlePrefetchCache` warming from menus and post-win screens across async puzzle games for near-zero start latency
 - **Analytics** — Local-first event recording with pluggable sinks
 - **Crash Reporting** — On-device crash logs with clipboard export

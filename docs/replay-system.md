@@ -79,6 +79,7 @@ The active (in-progress) replay is snapshotted to `user://active_replay.json` fo
 | Crown Grid   | `scripts/crown_grid/crown_grid_replay_adapter.gd`     |
 | Domino Weave | `scripts/domino_weave/domino_weave_replay_adapter.gd` |
 | Eclipse Grid | `scripts/eclipse_grid/eclipse_grid_replay_adapter.gd` |
+| Harbor       | `scripts/harbor/harbor_replay_adapter.gd`             |
 | Islands      | `scripts/islands/islands_replay_adapter.gd`           |
 | Minesweeper  | `scripts/minesweeper/minesweeper_replay_adapter.gd`   |
 | Nonograms    | `scripts/nonograms/nonograms_replay_adapter.gd`       |
@@ -139,6 +140,11 @@ func get_visual_event_types() -> Array[String]
 
 - Playback starts from the circuit dimensions and initial values (negative battery capacities, positive numbers and zero for gaps). A command list and cursor restore any progress, including undo and redo history, if recording starts partway through a game.
 - `charge_moved` and `hint_applied` specify the source and destination. `board_reset`, `undo_applied` and `redo_applied` rebuild both tiles and battery levels. Previewing a hint alone does not move a number.
+
+### Harbor
+
+- The initial chart stores size, row then column targets, locked water and bow pairs (cell index, signed step). Playback verifies the unique solution from those clues and restores the command list and undo cursor, including progress before Resume.
+- `harbor_mark` toggles a row-major cell `index` using `tool` (1 ship, 2 water). `harbor_fill` marks the remaining blanks of a satisfied `line` (rows first, then columns) as water. Each is one action for `undo_applied` and `redo_applied`. Hint previews and tool selection do not change the board.
 
 ### Crown Grid
 

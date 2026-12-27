@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="MenuConfig" format=3]
+
+[ext_resource type="Script" path="res://scripts/menu/menu_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+game_id = "harbor"
+display_name = "Harbor"
+help_topic = "harbor"
+menu_scene_path = "res://scenes/harbor_menu.tscn"
+game_scene_path = "res://scenes/harbor_game.tscn"
+stats_scene_path = "res://scenes/harbor_stats.tscn"
+option_button_unique_name = "SizeButton"
+option_values = PackedInt32Array(5, 7)
+abandon_stat_save_key = "size"
+abandon_stat_prefix = "abandoned_s"
+abandon_stat_default = 5
+game_rules = {
+"show_counts": false
+}
+leaderboard_modes = PackedStringArray("5", "7")
+leaderboard_is_time_based = true

@@ -12,6 +12,7 @@ const SUPPORTED_GAMES: Array[String] = [
 	"minesweeper",
 	"pipes",
 	"tents",
+	"harbor",
 	"calcudoku",
 	"nonograms",
 	"aquarium",

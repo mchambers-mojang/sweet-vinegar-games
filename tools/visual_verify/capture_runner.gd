@@ -21,6 +21,7 @@ const MINESWEEPER_SCENE := preload("res://scenes/minesweeper_game.tscn")
 const PIPES_SCENE := preload("res://scenes/pipes_game.tscn")
 const ISLANDS_SCENE := preload("res://scenes/islands_game.tscn")
 const TENTS_SCENE := preload("res://scenes/tents_game.tscn")
+const HARBOR_SCENE := preload("res://scenes/harbor_game.tscn")
 const CALCUDOKU_SCENE := preload("res://scenes/calcudoku_game.tscn")
 const COLLECTION_STATS_SCENE := preload("res://scenes/collection_stats.tscn")
 const SETTINGS_PATH := "user://settings.cfg"
@@ -244,6 +245,8 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		var setup := _setup_tents_scenario(container, opts)
 		meta = setup["meta"]
 		rois = setup["rois"]
+	elif str(opts["scenario"]) == "harbor":
+		meta = _setup_harbor_scenario(container, str(opts["preset"]))
 	elif str(opts["scenario"]) == "calcudoku":
 		var setup := _setup_calcudoku_scenario(container, opts)
 		meta = setup["meta"]
@@ -340,6 +343,14 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 			"h": grid.size.y,
 			"cell_size": grid.size.x / board_node.logic.puzzle.size,
 		}
+	elif str(opts["scenario"]) == "harbor" and meta.has("_board_ref"):
+		var board_node: HarborBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		var xform := get_viewport().get_final_transform() * board_node.get_global_transform_with_canvas()
+		rois = _collect_harbor_rois(board_node, xform)
+		var grid := xform * board_node.grid_rect()
+		meta["board_rect"] = {"x": grid.position.x, "y": grid.position.y, "w": grid.size.x,
+				"h": grid.size.y, "cell_size": grid.size.x / (board_node.logic.puzzle.size + 1)}
 	elif str(opts["scenario"]) == "calcudoku" and meta.has("_board_ref"):
 		var board_node: CalcudokuBoard = meta["_board_ref"]
 		meta.erase("_board_ref")
@@ -394,7 +405,7 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 	var thresholds := {"min_contrast": float(opts["min_contrast"])}
 	if str(opts["scenario"]) in ["nonograms", "minesweeper", "pipes", "calcudoku"]:
 		thresholds["min_badge_cell_contrast"] = 1.0
-	elif str(opts["scenario"]) in ["islands", "tents", "collection_stats"]:
+	elif str(opts["scenario"]) in ["islands", "tents", "harbor", "collection_stats"]:
 		thresholds["min_badge_cell_contrast"] = 0.0
 	var roi_reports: Array = []
 	var min_contrast := 999.0
@@ -659,6 +670,11 @@ func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dic
 				tutorial.active_board.tile_tapped.emit(int(step["cell"]), false)
 			"tents":
 				tutorial.active_board.tent_toggled.emit(int(step["cell"]))
+			"harbor":
+				if step.has("line"):
+					tutorial.active_board.line_tapped.emit(int(step.line))
+				else:
+					tutorial.active_board.cell_tapped.emit(int(step.cell), false)
 			"calcudoku":
 				tutorial.active_board.digit_entered.emit(int(step["cell"]), int(step["digit"]))
 			"nonograms":
@@ -1104,6 +1120,42 @@ func _collect_tents_rois(board: TentsBoard) -> Array:
 			"cy": snappedf(center.y, 0.01),
 			"radius": snappedf(side * 0.34, 0.01),
 		})
+	return rois
+
+
+func _setup_harbor_scenario(container: Control, preset: String) -> Dictionary:
+	var screen := HARBOR_SCENE.instantiate()
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+	var n := 5 if preset == "starter" else 7
+	var model := HarborLogic.new(HarborGenerator.example(n))
+	if n == 5:
+		model.mark(2, HarborLogic.SHIP)
+		model.mark(3, HarborLogic.SHIP)
+		model.fill_line(1)
+	else:
+		for i in [0, 7, 14, 21, 17, 13, 6]:
+			model.mark(i, HarborLogic.SHIP)
+		model.fill_line(2)
+		model.mark(8, HarborLogic.WATER)
+		if preset == "conflict":
+			model.mark(15, HarborLogic.SHIP)
+	screen.logic = model
+	screen._setup_game({})
+	if preset != "conflict":
+		screen.board.hint = model.hint_cell()
+		screen._refresh()
+	screen.timer_label.text = "01:12"
+	return {"scenario": "harbor", "preset": preset, "size": n, "_board_ref": screen.board}
+
+
+func _collect_harbor_rois(board: HarborBoard, xform: Transform2D) -> Array:
+	var rois := []
+	for line in board.logic.counts.size():
+		var rect := xform * board.line_rect(line)
+		var center := rect.get_center()
+		rois.append({"label": "line_%d" % line, "number": board.logic.puzzle.targets[line],
+				"cx": center.x, "cy": center.y, "radius": rect.size.x * 0.36})
 	return rois
 
 

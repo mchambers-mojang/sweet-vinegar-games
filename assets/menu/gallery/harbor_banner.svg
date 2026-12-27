@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="392" viewBox="0 0 768 392">
+  <defs>
+    <linearGradient id="ocean" x2="0" y2="1">
+      <stop stop-color="#12214e"/><stop offset=".45" stop-color="#167a91"/><stop offset="1" stop-color="#061933"/>
+    </linearGradient>
+    <linearGradient id="fade">
+      <stop stop-color="#061328"/><stop offset=".38" stop-color="#07142f" stop-opacity=".88"/><stop offset=".8" stop-color="#07142f" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="deck" x2="0" y2="1">
+      <stop stop-color="#fff1b1"/><stop offset="1" stop-color="#ffa949"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ocean)" d="M0 0H768V392H0Z"/>
+  <g transform="rotate(-15 575 196)">
+    <path d="M142 46H880M142 146H880M142 246H880M142 346H880M320-100V500M420-100V500M520-100V500M620-100V500M720-100V500" fill="none" stroke="#9effff" stroke-opacity=".2" stroke-width="3"/>
+    <path d="M419 207Q463 151 524 151H690Q722 151 722 179V235Q722 263 690 263H524Q463 263 419 207Z" fill="#082d4a"/>
+    <path d="M419 194Q463 143 524 143H690Q722 143 722 171V217Q722 245 690 245H524Q463 245 419 194Z" fill="url(#deck)" stroke="#fff6bf" stroke-width="5"/>
+    <path d="M520 144V245M620 144V245" stroke="#98552c" stroke-width="7"/>
+    <path d="M457 194H497M480 176L498 194 480 212" fill="none" stroke="#422936" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+    <g fill="#4b3031">
+      <rect x="542" y="165" width="56" height="58" rx="10"/><rect x="642" y="165" width="56" height="58" rx="10"/>
+    </g>
+    <path d="M560 180V208M580 180V208M660 180V208M680 180V208" stroke="#ffcc74" stroke-width="8" stroke-linecap="round"/>
+    <g stroke="#87e8ff" stroke-width="8" stroke-linecap="round" fill="none">
+      <path d="M430 83q10-12 20 0t20 0 20 0 20 0M430 103q10-12 20 0t20 0 20 0 20 0"/>
+      <path d="M630 284q10-12 20 0t20 0 20 0 20 0M630 304q10-12 20 0t20 0 20 0 20 0"/>
+    </g>
+    <path fill="#b6ffff" d="M658 47l7 20 20 6-20 6-7 20-6-20-20-6 20-6zM482 294l5 14 14 5-14 5-5 14-5-14-14-5 14-5z"/>
+  </g>
+  <path fill="url(#fade)" d="M0 0H768V392H0Z"/>
+</svg>

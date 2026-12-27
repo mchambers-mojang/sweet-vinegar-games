@@ -64,6 +64,7 @@ events cannot overload the output.
 | Pipes | Electric conduit rotation, lock/unlock, locked-tile select, closed-loop and short-circuit errors, undo/redo, hints, completion |
 | Islands | Liquid Sea paint, Land dot pencil, erase, conflict errors, undo/redo, hints, completion |
 | Tents & Trees | Wood tent placement, grass pencil, erase, conflict errors, undo/redo, hints, completion |
+| Harbor | Wood ship placement, water marks and line fills, erase, undo/redo, conflict errors, hint previews, completion |
 | Calcudoku | Selection, stone digit placement, notes pencil, erase/undo, cage completion, conflict & invalid-note errors, hints, completion |
 | Nonograms | Soft pop fills/redo, X-mark pencil, erase/undo, line conflict errors, hints, completion |
 | Carom, offline and online | Shots, projectile and puck collisions, reload start/ready, goals, win/loss and opponent-forfeit win |

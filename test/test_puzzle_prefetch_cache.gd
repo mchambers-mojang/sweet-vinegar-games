@@ -797,6 +797,7 @@ func test_newly_wired_menus_warm_matching_keys_and_cancel_inflight_on_mismatch()
 	# Verify all other newly wired menus opt in with exact matching keys.
 	var expected_menus := {
 		Scenes.ISLANDS_MENU: PuzzlePrefetchCache.make_key("islands", 5),
+		Scenes.HARBOR_MENU: PuzzlePrefetchCache.make_key("harbor", 5),
 		Scenes.CALCUDOKU_MENU: PuzzlePrefetchCache.make_key("calcudoku", 4),
 		Scenes.BRIDGES_MENU: PuzzlePrefetchCache.make_key("bridges", 0),
 		Scenes.SLITHERLINK_MENU: PuzzlePrefetchCache.make_key("slitherlink", 0),

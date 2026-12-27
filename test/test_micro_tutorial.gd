@@ -198,6 +198,32 @@ func test_slitherlink_tutorial_steps_nudges_completion_and_replay() -> void:
 	assert_false(tutorial.get_node("%CompleteCard").visible)
 
 
+func test_harbor_guide_extends_the_bow_then_fills_the_zero_row() -> void:
+	var tutorial := _mount_tutorial("harbor")
+	await wait_process_frames(3)
+	var board := tutorial.active_board as HarborBoard
+	var model := tutorial.active_logic as HarborLogic
+	_right_click(board, board.cell_rect(2).get_center())
+	assert_eq(tutorial.step_index, 0)
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	assert_false(model.history.can_undo())
+	_touch_tap(board, board.cell_rect(2).get_center())
+	await wait_process_frames(1)
+	_click(board, board.cell_rect(3).get_center())
+	await wait_process_frames(1)
+	assert_eq(model.counts[0], 3)
+	_click(board, board.line_rect(0).get_center())
+	assert_eq(tutorial.step_index, 2)
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	assert_eq(model.cells[0], HarborLogic.EMPTY)
+	_touch_tap(board, board.line_rect(1).get_center())
+	await wait_process_frames(1)
+	assert_true(tutorial.is_completed)
+	assert_eq(model.history.undo_size(), 3)
+	for i in range(5, 10):
+		assert_eq(model.cells[i], HarborLogic.WATER)
+
+
 func test_charge_grid_tutorial_drag_tap_touch_and_mistake_nudge() -> void:
 	var tutorial := _mount_tutorial("charge_grid")
 	await wait_process_frames(3)
@@ -356,8 +382,7 @@ func test_how_to_play_shows_interactive_guide_only_for_supported_games_and_launc
 	var host := Control.new()
 	add_child_autofree(host)
 
-	# All 19 puzzle games have Quick Guides
-	assert_eq(MicroTutorial.SUPPORTED_GAMES.size(), 19, "All 19 puzzle games should have Quick Guides")
+	assert_eq(MicroTutorial.SUPPORTED_GAMES.size(), 20, "All 20 puzzle games should have Quick Guides")
 
 	# Unsupported game (Carom): no interactive guide action button
 	HowToPlay.show_for(host, "carom", "carom")
@@ -409,6 +434,7 @@ func test_first_play_menu_flow_for_slitherlink_and_domino_weave() -> void:
 		{"scene": Scenes.MINESWEEPER_MENU, "id": "minesweeper"},
 		{"scene": Scenes.PIPES_MENU, "id": "pipes"},
 		{"scene": Scenes.TENTS_MENU, "id": "tents"},
+		{"scene": Scenes.HARBOR_MENU, "id": "harbor"},
 		{"scene": Scenes.CALCUDOKU_MENU, "id": "calcudoku"},
 		{"scene": Scenes.NONOGRAMS_MENU, "id": "nonograms"},
 		{"scene": Scenes.SUDOKU_MENU, "id": "sudoku"},
@@ -960,7 +986,7 @@ func test_responsive_layout_portrait_and_wide_plus_theme_contrast() -> void:
 					"Why text contrast >= 4.5:1 in %s" % str(mode_cfg))
 
 
-func test_wrong_moves_keep_board_and_controls_in_viewport_for_all_19_games() -> void:
+func test_wrong_moves_keep_board_and_controls_in_viewport_for_all_games() -> void:
 	# Regression test: previously showing the hidden NudgeCard caused autowrap_mode=3
 	# NudgeLabel to report width-0 (~1,400px tall) height, pushing the entire board
 	# off the bottom of the viewport and forcing the player to Skip.
@@ -1015,6 +1041,7 @@ func _trigger_wrong_move_for_regression(tut: MicroTutorial, gid: String) -> void
 		"minesweeper": tut.active_board.cell_tapped.emit(0, false)
 		"pipes": tut.active_board.tile_tapped.emit(0, false)
 		"tents": tut.active_board.cell_tapped.emit(2)
+		"harbor": tut.active_board.cell_tapped.emit(0, false)
 		"calcudoku": tut.active_board.digit_entered.emit(0, 3)
 		"nonograms": tut.active_board.stroke_started.emit(0, false)
 		"aquarium": tut.active_board.cell_tapped.emit(0)
