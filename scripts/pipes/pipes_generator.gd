@@ -1,10 +1,8 @@
 class_name PipesGenerator
 extends RefCounted
 
-## Seeded spanning-tree generator for Pipes (Netwalk).
-## Builds a connected loop-free spanning tree covering every grid cell while
-## forbidding 4-way crosses (max vertex degree <= 3), then scrambles tiles so
-## the puzzle never begins solved.
+## Classic and Torus grow one degree-3 tree. Split Circuit grows two disjoint
+## trees, allowing four-way junctions and checking for a unique orientation.
 
 const MAX_TREE_ATTEMPTS := 120
 
@@ -15,11 +13,14 @@ static func generate(
 	cancel_check := Callable(),
 	rule_set: int = PipesPuzzle.RULE_CLASSIC
 ) -> PipesPuzzle:
-	var n := size if size in PipesPuzzle.SIZES else 4
-	var rs := PipesPuzzle.RULE_TORUS if rule_set == PipesPuzzle.RULE_TORUS else PipesPuzzle.RULE_CLASSIC
-	var wrap := rs == PipesPuzzle.RULE_TORUS
+	if size not in PipesPuzzle.SIZES or rule_set not in PipesPuzzle.RULES:
+		return null
+	var n := size
+	var wrap := rule_set == PipesPuzzle.RULE_TORUS
+	var split := rule_set == PipesPuzzle.RULE_SPLIT
 	var total := n * n
 	var source_index := (n / 2) * n + (n / 2)
+	var source_b := -1
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 
@@ -27,10 +28,19 @@ static func generate(
 	for _attempt in MAX_TREE_ATTEMPTS:
 		if cancel_check.is_valid() and cancel_check.call():
 			return null
-		var candidate := _grow_degree3_tree(n, source_index, rng, wrap)
-		if candidate.size() == total and _is_interesting_tree(n, source_index, candidate, wrap):
-			solution = candidate
-			break
+		if split:
+			source_index = rng.randi_range(0, n / 4) * n + rng.randi_range(1, n - 2)
+			source_b = total - 1 - source_index
+		var candidate := _grow_tree(n, source_index, rng, wrap, source_b)
+		if candidate.size() != total:
+			continue
+		if split:
+			if not _deducible(n, candidate):
+				continue
+		elif not _is_interesting_tree(n, source_index, candidate, wrap):
+			continue
+		solution = candidate
+		break
 
 	if cancel_check.is_valid() and cancel_check.call():
 		return null
@@ -38,16 +48,23 @@ static func generate(
 	# Guaranteed deterministic fallback if all random trees missed the variety threshold.
 	if solution.size() != total:
 		solution = _build_fallback_tree(n, source_index, wrap)
+		if split:
+			# Cut the middle link of the comb's vertical spine.
+			source_b = (n / 2) * n + n / 2
+			source_index = source_b - n
+			solution[source_index] &= ~PipesPuzzle.SOUTH
+			solution[source_b] &= ~PipesPuzzle.NORTH
 
-	var initial := _scramble(n, source_index, solution, rng, wrap)
-	return PipesPuzzle.new(n, source_index, solution, initial, rs)
+	var initial := _scramble(n, source_index, solution, rng, wrap, source_b)
+	return PipesPuzzle.new(n, source_index, solution, initial, rule_set, source_b)
 
 
-static func _grow_degree3_tree(
+static func _grow_tree(
 	n: int,
 	source_index: int,
 	rng: RandomNumberGenerator,
-	wrap: bool = false
+	wrap: bool,
+	source_b: int
 ) -> PackedByteArray:
 	var total := n * n
 	var masks := PackedByteArray()
@@ -75,12 +92,17 @@ static func _grow_degree3_tree(
 	visited[start_idx] = 1
 	var active: Array[int] = [start_idx]
 	var visited_count := 1
+	var split := source_b >= 0
+	if split:
+		visited[source_b] = 2
+		active.append(source_b)
+		visited_count += 1
 
 	while not active.is_empty():
-		# Mix newest (60%) and random (40%) frontier picks for winding branches + T-junctions.
-		var pick_idx := active.size() - 1 if rng.randf() < 0.6 else rng.randi_range(0, active.size() - 1)
+		# Give both roots equal access to the frontier in Split Circuit.
+		var pick_idx := active.size() - 1 if not split and rng.randf() < 0.6 else rng.randi_range(0, active.size() - 1)
 		var u := active[pick_idx]
-		if deg[u] >= 3:
+		if not split and deg[u] >= 3:
 			active.remove_at(pick_idx)
 			continue
 
@@ -104,13 +126,46 @@ static func _grow_degree3_tree(
 		masks[v] |= PipesPuzzle.opposite(dir)
 		deg[u] += 1
 		deg[v] += 1
-		visited[v] = 1
+		visited[v] = visited[u]
 		visited_count += 1
 		active.append(v)
 
 	if visited_count != total:
 		return PackedByteArray()
+	if split and (deg[source_index] < 2 or deg[source_b] < 2 \
+			or mini(visited.count(1), visited.count(2)) < total / 4):
+		return PackedByteArray()
 	return masks
+
+
+## A tile is forced if every alternative rotation disagrees with a wall or
+## an already forced neighbor. Never accept a guess when propagation stalls.
+static func _deducible(n: int, solution: PackedByteArray) -> bool:
+	var fixed := PackedByteArray()
+	fixed.resize(solution.size())
+	var remaining := solution.size()
+	while remaining > 0:
+		var before := remaining
+		for i in solution.size():
+			if fixed[i]:
+				continue
+			var constrained := 0
+			for d in PipesPuzzle.DIRS:
+				var nb := PipesPuzzle.neighbor_index(i, d, n)
+				if nb < 0 or fixed[nb]:
+					constrained |= d
+			var forced := true
+			for step in range(1, 4):
+				var changed := solution[i] ^ PipesPuzzle.rotate_mask(solution[i], step)
+				if changed != 0 and (changed & constrained) == 0:
+					forced = false
+					break
+			if forced:
+				fixed[i] = 1
+				remaining -= 1
+		if remaining == before:
+			return false
+	return true
 
 
 static func _is_interesting_tree(
@@ -222,7 +277,8 @@ static func _scramble(
 	source_index: int,
 	solution: PackedByteArray,
 	rng: RandomNumberGenerator,
-	wrap: bool = false
+	wrap: bool = false,
+	source_b: int = -1
 ) -> PackedByteArray:
 	var total := n * n
 	var initial := PackedByteArray()
@@ -238,7 +294,13 @@ static func _scramble(
 			initial[i] = rot
 			if rot != sol:
 				changed += 1
-		if changed >= min_changed and not PipesPuzzle.is_spanning_tree(n, source_index, initial, wrap):
+		if changed < min_changed:
+			continue
+		if source_b >= 0:
+			# A different orientation is unsolved by construction. Avoid opening on a short.
+			if not PipesPuzzle.trace_power(n, initial, source_index, false, source_b).has(PipesPuzzle.SHORT):
+				return initial
+		elif not PipesPuzzle.is_spanning_tree(n, source_index, initial, wrap):
 			return initial
 
 	# Guarantee scrambled and unsolved.

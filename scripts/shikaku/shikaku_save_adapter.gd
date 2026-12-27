@@ -15,7 +15,7 @@ func get_grid_width() -> int:
 	return int(restore().get("width", 10))
 
 
-## Return the saved mode (0 = Standard, 1 = Shapes), defaulting to Standard.
+## Return the saved mode, defaulting to Standard.
 func get_mode() -> int:
 	return int(restore().get("mode", ShikakuLogic.RULE_SET_STANDARD))
 
@@ -78,15 +78,28 @@ func _can_resume_from(data: Dictionary) -> bool:
 
 	# Validate mode — must be a known rule-set constant.
 	var mode_val = data.get("mode", ShikakuLogic.RULE_SET_STANDARD)
-	if not (mode_val is int) or (mode_val as int) < ShikakuLogic.RULE_SET_STANDARD or (mode_val as int) > ShikakuLogic.RULE_SET_SHAPES:
+	if not (mode_val is int) or not ShikakuLogic.MODE_NAMES.has(mode_val):
 		push_warning("ShikakuSaveAdapter: corrupted save — unknown mode %s" % str(mode_val))
 		return false
+	var perimeters: bool = mode_val == ShikakuLogic.RULE_SET_PERIMETERS
+	if perimeters:
+		if grid_w != grid_h or grid_w not in ShikakuLogic.PERIMETER_SIZES:
+			push_warning("ShikakuSaveAdapter: unsupported Perimeters size")
+			return false
+		var puzzle_seed: Variant = data.get("random_seed")
+		var hints: Variant = data.get("hints_used", 0)
+		if not puzzle_seed is int or puzzle_seed < 0 or not hints is int or hints < 0 or hints > ShikakuLogic.MAX_HINTS_ALLOWED:
+			push_warning("ShikakuSaveAdapter: invalid Perimeters seed or hint count")
+			return false
 
 	if data.get("is_completed", false):
 		return false
 	# Must have at least one anchor (new format) or numbers (legacy).
 	var has_anchors: bool = (data.get("anchors", null) is Dictionary) and not (data["anchors"] as Dictionary).is_empty()
 	var has_numbers: bool = (data.get("numbers", null) is Dictionary) and not (data["numbers"] as Dictionary).is_empty()
+	if perimeters and not has_anchors:
+		push_warning("ShikakuSaveAdapter: missing perimeter clues")
+		return false
 	if not has_anchors and not has_numbers:
 		push_warning("ShikakuSaveAdapter: corrupted save — no anchor clues found")
 		return false
@@ -148,8 +161,14 @@ func _can_resume_from(data: Dictionary) -> bool:
 				push_warning("ShikakuSaveAdapter: corrupted save — unknown shape enum %d" % shape)
 				return false
 			# Clue-component invariant: must carry at least one constraint.
-			if area == 0 and shape == ShikakuLogic.SHAPE_ABSENT:
-				push_warning("ShikakuSaveAdapter: corrupted save — anchor has no clue component")
+			if perimeters:
+				var edges: Variant = anchor.get("perimeter")
+				if not edges is int or edges < 6 or edges > 2 * (grid_w + grid_h) or edges % 2 != 0 \
+						or area != 0 or shape != ShikakuLogic.SHAPE_ABSENT:
+					push_warning("ShikakuSaveAdapter: invalid perimeter clue")
+					return false
+			elif anchor.has("perimeter") or (area == 0 and shape == ShikakuLogic.SHAPE_ABSENT):
+				push_warning("ShikakuSaveAdapter: corrupted save — invalid clue for mode")
 				return false
 			# Parse and validate anchor position — use is_valid_int() to reject
 			# coercive int("garbage") == 0 silent failures.
@@ -203,6 +222,13 @@ func _can_resume_from(data: Dictionary) -> bool:
 			if not _validate_history_entry(entry, grid_w, grid_h, stack_key):
 				return false
 
+	if perimeters:
+		var model := ShikakuLogic.new()
+		model.init_from_save(data)
+		if model.is_completed or not ShikakuSolver.validate_anchors(grid_w, grid_h, model.anchors, model.solution) \
+				or not ShikakuSolver.validate_anchors(grid_w, grid_h, model.anchors, model.placed_rects, false):
+			push_warning("ShikakuSaveAdapter: invalid or finished Perimeters board")
+			return false
 	return true
 
 

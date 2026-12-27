@@ -35,7 +35,7 @@ Connect all the numbered islands in one network. Each number counts the bridges 
 Fill 1–N once per row and column while matching every bold cage's arithmetic target (`+`, `−`, `×`, `÷`, or single-cell `=`). Supports Starter (4×4), Classic (5×5), Challenge (6×6), and Expert (7×7) with pencil marks, explainable hints, and desktop keyboard entry.
 
 ### Charge Grid
-Fill two batteries exactly on a 4×3, 4×4 or 5×4 circuit. Drag a number onto a connected neighbor or tap the two squares in order. Numbers add up at the destination, even when they differ. The square you leave goes dark, so moving a 2 onto a 5 can leave a different route than moving the 5 onto the 2. A battery can take several deliveries but never more than its target. **Hint** previews a safe move; **Play hint** makes it. If you cut off the last route, undo the move or reset the board.
+Fill two batteries exactly on a 4×3, 4×4 or 5×4 circuit. Each battery shows its target beside A or B and the charge left to deliver underneath. Drag a number onto a connected neighbor or tap the two squares in order. Numbers add up at the destination, even when they differ. The square you leave goes dark, so moving a 2 onto a 5 can leave a different route than moving the 5 onto the 2. A battery can take several deliveries but never more than its target. **Hint** previews a safe move; **Play hint** makes it. If you cut off the last route, undo the move or reset the board.
 
 ### Crown Grid
 Choose **Classic** for one crown per row, column and outlined region, or **Double Crown** for two of each on an 8×8, 9×9 or 10×10 board. Crowns cannot touch, even diagonally. Tap to cycle through a mark, a crown and an empty square. Swipe from an empty square to mark a path or from a mark to erase. In Double Crown, right-click to toggle a crown directly. Both variants share one save slot but have separate best times and leaderboards.
@@ -55,19 +55,26 @@ Pure-deduction, guess-free Minesweeper with a guaranteed safe opening (`✦`), R
 Solve 144 hand-drawn pixel pictures across Quick (5×5), Classic (7×7), and Challenge (10×10). Each size cycles through all 48 pictures before repeating a completed one. Match the row and column clues to reveal the picture's colors and name. The framed result stays on screen until you tap **Continue**. Share pictures with `P` codes (for example, `NONOGRAMS-7P-0`); older `C` codes still open their original patterns.
 
 ### Pipes
-Rotate conduits 90° clockwise to energize every tile from the central power source with zero leaks and zero closed loops. Lock solved pipes with right-click or Lock mode across Quick (4×4), Classic (6×6), or Challenge (8×8), in either **Classic** or **Wrap-Around (Torus)** mode with separate stats and leaderboards.
+Tap to rotate a pipe 90° clockwise. Use Lock or right-click to pin a tile. In **Classic** and **Wrap-Around (Torus)**, power every tile from one source with no leaks or loops. In **Split Circuit**, trace each lit pipe back to A or B (orange in the built-in themes). Match every pipe end and keep the two sources apart. All three modes have separate times and leaderboards for 4×4, 6×6 and 8×8. Try `PIPES-6S-42` in practice.
 
 ### Shikaku
-Divide the grid into rectangles that each satisfy one clue. In both Classic and Shapes, **Highlight mistakes** is off by default. Turn it on in Shikaku Settings to mark rectangles that differ from the solution with stripes.
+Divide the grid into rectangles that each satisfy one clue. Standard counts cells; Shapes adds shape clues. In **Perimeters** (5×5 or 7×7), count edges around the outside instead. A 1×5 strip, a 2×4 rectangle and a 3×3 square all fit a 12. Drag or tap opposite corners; tap the first corner again to cancel. Tap a rectangle to erase it. Try `SHIKAKU-7P-42` in practice.
+
+**Highlight mistakes** is off by default in all three modes. Turn it on in Shikaku Settings to mark rectangles that differ from the solution with stripes.
 
 ### Skyscrapers
-Build a skyline with each height exactly once per row and column. Each arrow counts visible towers from that side; taller towers hide shorter ones. Select a square and tap or type a height. Starter (4×4) has two locked towers; Challenge (5×5) and Hard (6×6) start empty.
+Build a skyline with each height exactly once per row and column. Each arrow counts visible towers from that side; taller towers hide shorter ones. Select a square and tap or type a height. Hold a clue, or hold **Shift** and the arrow toward it, to see visible (+) and blocked (-) towers. Uncertain towers stay unmarked. Starter (4×4) has two locked towers; Challenge (5×5) and Hard (6×6) start empty.
 
 ### Slitherlink
-Draw a single loop without branches. Each number counts the edges of its square used by the loop. Tap between dots to cycle through line, X, and blank, or right-click to toggle an optional X. Choose Starter (4×4), Challenge (5×5), Hard (7×7) or Expert (9×9).
+Draw a single loop without branches. Each number counts the edges of its square used by the loop. Drag from dot to dot and backtrack to correct the stroke before releasing. Undo treats the stroke as one move. Tap between dots to cycle through line, X, and blank, or right-click to toggle an optional X. Choose Starter (4×4), Challenge (5×5), Hard (7×7) or Expert (9×9).
 
 ### Tents & Trees
 Pitch one orthogonal tent beside every tree so no two tents touch (even diagonally) and every row and column matches its tent count. Tap to pitch or remove a tent. Drag or select **Grass** to mark squares you've ruled out. Grass is optional, and **Auto-Mark Grass** is off by default. Choose Quick (5×5), Classic (7×7), or Challenge (9×9).
+
+### Harbor
+Find the fleet using row and column counts of ship squares. Ships are straight and cannot touch, even diagonally. A locked bow counts as a ship square and points to the next one. Waves in a round porthole are fixed water. Starter (5×5) has lengths 3, 2, 1, 1; Challenge (7×7) has 4, 3, 2, 2 and four singles. Choose **Ship** or **Water** and tap, then repeat to erase. Water is optional: right-click a square or tap a checked number to fill a line. **Hint** circles a mark to clear or a ship square to add. Try `HARBOR-5C-42` in practice.
+
+With the chart focused, use the arrow keys to move between squares and counts. **Space** or **Enter** uses the selected tool or fills a checked line. **W** toggles water without changing tools.
 
 ### Blockudoku
 Block-placement puzzle combining Sudoku grid logic with Tetris-style pieces. Line and region clears with combo scoring.
@@ -77,14 +84,16 @@ A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into 
 
 ## Platform Features
 
+- **Remembered puzzle setups** — Each puzzle menu remembers your last size or difficulty and rule choices, including Shikaku Shapes and combined Sudoku rules. Playing a puzzle code leaves those choices alone.
 - **Puzzle codes** — Tap **#** next to Surprise Me on the Hub or next to Settings in a puzzle menu. Paste a full code (try `PIPES-6W-42`) to open the same starting puzzle, size and mode. Tap the code in Pause, on the results screen or under **# → Current game** to copy it. Practice is temporary and unranked: it never replaces Continue, records a replay or changes stats, streaks or achievements. Leaving discards your moves. Codes are for grid puzzles, not Blockudoku or Carom.
 - **Themes** — System, Light, Dark, Neon, and custom palettes. In Settings → Appearance → Customize palette, preview clues, moves, hints and errors, check contrast, or start with Blue & gold. Choose **Apply & save** to use the palette.
+- **Precision lens** — Off by default in **Settings → General**. Magnify the cell under your finger or mouse while dragging on 15×15 Shikaku (Classic or Shapes) or pressing on 12×12 Minesweeper. Minesweeper still acts on the initial press; slide to inspect nearby cells without making another move. Release to dismiss.
 - **Replays** — Input-based recording with scrubbing and playback for all games
-- **Collection Stats** — Cross-game overview tab on the Hub aggregating total puzzles solved, completion rate, recorded solve time, hintless win rate, favorite games with per-game drill-down, and recent solve history
+- **Collection Stats** — The Hub tracks solves, completion rate, solve time, hintless wins and favorite games, with details for each game. Recent solves show which Pipes or Shikaku variant you played, even after you change modes.
 - **Achievements** — Cross-game achievement system with per-game milestones
-- **Audio, Haptics & Effects** — Game-specific procedural soundscapes (water, electric, wood, pop, stone, tile cues) with **Settings → General → Sound volume** (0%–100% on the `SFX` audio bus, preserving the muted-by-default Sound effects toggle) and device haptics. Use **Settings → Effects → Reduce motion** for one-tap disabling of screen shake, shockwaves, particles, touch ripples, and scene transition fades (restoring your prior individual effect choices when turned back off), or toggle each effect independently—including **Touch ripples** without changing particle effects.
+- **Audio, Haptics & Effects** — Soft reel clicks, muted coins and mellow plucks give each puzzle [distinct feedback](docs/audio-design.md). Turn on **Settings → General → Sound effects** (off by default) and adjust **Sound volume** from 0% to 100%. Device haptics work independently. Use **Settings → Effects → Reduce motion** for one-tap disabling of screen shake, shockwaves, particles, touch ripples, and scene transition fades (restoring your prior individual effect choices when turned back off), or toggle each effect independently—including **Touch ripples** without changing particle effects.
 - **Save/Resume** — Mid-game persistence across all puzzle games, with a Hub Multi-Game Resume drawer (`+N more paused`) and live board previews
-- **Interactive Quick Guides** — 3-move real-board interactive tutorials on first play (and replayable anytime from **How to Play**) across all 19 puzzle games
+- **Interactive Quick Guides** — 3-move real-board interactive tutorials on first play (and replayable anytime from **How to Play**) across all 20 puzzle games
 - **Instant Puzzle Prefetch** — Background `PuzzlePrefetchCache` warming from menus and post-win screens across async puzzle games for near-zero start latency
 - **Analytics** — Local-first event recording with pluggable sinks
 - **Crash Reporting** — On-device crash logs with clipboard export

@@ -81,6 +81,7 @@ The active (in-progress) replay is snapshotted to `user://active_replay.json` fo
 | Crown Grid   | `scripts/crown_grid/crown_grid_replay_adapter.gd`     |
 | Domino Weave | `scripts/domino_weave/domino_weave_replay_adapter.gd` |
 | Eclipse Grid | `scripts/eclipse_grid/eclipse_grid_replay_adapter.gd` |
+| Harbor       | `scripts/harbor/harbor_replay_adapter.gd`             |
 | Islands      | `scripts/islands/islands_replay_adapter.gd`           |
 | Minesweeper  | `scripts/minesweeper/minesweeper_replay_adapter.gd`   |
 | Nonograms    | `scripts/nonograms/nonograms_replay_adapter.gd`       |
@@ -91,6 +92,8 @@ The active (in-progress) replay is snapshotted to `user://active_replay.json` fo
 | Slitherlink  | `scripts/slitherlink/slitherlink_replay_adapter.gd`   |
 | Sudoku       | `scripts/sudoku/sudoku_replay_adapter.gd`             |
 | Tents & Trees | `scripts/tents/tents_replay_adapter.gd`              |
+
+Pipes retains `game_mode = "pipes"` and the existing rotation, lock, hint and history events. Split Circuit stores `rule_set = 2`, `source_index` (A) and `source_b_index` (B) in the initial state. Playback and seeking recompute power and shorts from the masks. Missing `rule_set` still means Classic; Torus remains 1. Neither single-source mode requires a second index.
 
 The adapter interface:
 
@@ -133,11 +136,17 @@ func get_visual_event_types() -> Array[String]
 
 - `DeductionReplayAdapter` reconstructs a unique board from its tier, clues and any locked towers. A list of prior edits plus a cursor preserves undo and redo when a recording starts on resume.
 - `puzzle_edit` and `hint_applied` record an index and the resulting value: bridge count, edge state (including optional X marks), or tower height. Routes and edges are indexed in row-major order, right before down; towers use row-major cell order. `board_reset`, `undo_applied` and `redo_applied` use the same history as live play.
+- Slitherlink records `loop_stroke` once on release, with `dots` in traversal order (row-major dot indices, after backtracking). Its saved action `["s", dots]` restores one undo step, including any X marks the stroke replaced. Skyscrapers sightline holds are visual only and are never recorded.
 
 ### Charge Grid
 
 - Playback starts from the circuit dimensions and initial values (negative battery capacities, positive numbers and zero for gaps). A command list and cursor restore any progress, including undo and redo history, if recording starts partway through a game.
 - `charge_moved` and `hint_applied` specify the source and destination. `board_reset`, `undo_applied` and `redo_applied` rebuild both tiles and battery levels. Previewing a hint alone does not move a number.
+
+### Harbor
+
+- The initial chart stores size, row then column targets, locked water and bow pairs (cell index, signed step). Playback verifies the unique solution from those clues and restores the command list and undo cursor, including progress before Resume.
+- `harbor_mark` toggles a row-major cell `index` using `tool` (1 ship, 2 water). `harbor_fill` marks the remaining blanks of a satisfied `line` (rows first, then columns) as water. Each is one action for `undo_applied` and `redo_applied`. Hint previews and tool selection do not change the board.
 
 ### Crown Grid
 
@@ -162,11 +171,11 @@ func get_visual_event_types() -> Array[String]
 
 ### Shikaku
 
-- Seeded puzzle generation
-- Records: rectangle placements and removals
+- The initial state stores dimensions, mode (0 Standard, 1 Shapes, 2 Perimeters), anchors and any already placed rectangles. Perimeters anchors store `perimeter` instead of `area` and `shape`.
+- Dragging and tapping opposite corners record the same placement. A pending corner or canceled gesture is not a move.
 - Visual event types: `rectangle_placed`, `rectangle_removed`
 
 ## Carom status
 
 Carom-specific replay hooks are not added because no Carom gameplay scripts are present yet.
-To add Carom replay support, implement a `CaromReplayAdapter extends GameReplayAdapter` and assign it to `replay_adapter_script` in `assets/menu/carom_entry.tres`.
+To add Carom replay support, implement a `CaromReplayAdapter extends GameReplayAdapter` and set `replay_adapter_path` in `assets/menu/carom_entry.tres` to its `res://` script path.

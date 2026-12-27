@@ -10,7 +10,7 @@ const Swatch := preload("res://scripts/menu/settings_swatch.gd")
 const GameOrderDialog := preload("res://scripts/menu/game_order_dialog.gd")
 const ICONS := preload("res://assets/icons/settings_rows.svg")
 const SLIDER_THUMB := preload("res://assets/icons/replays/thumb.svg")
-enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE, SEND, DELETE, RULE, RIPPLE, ORDER, REDUCE_MOTION }
+enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE, SEND, DELETE, RULE, RIPPLE, ORDER, REDUCE_MOTION, LENS }
 
 static var return_scene: String = Scenes.SUDOKU_MENU
 
@@ -99,6 +99,13 @@ func _build_general(stack: VBoxContainer) -> void:
 			PlatformSettings.show_timer = value
 			PlatformSettings.save_settings()
 	)
+	var lens := _add_toggle(card, "Precision lens", Icon.LENS, PlatformSettings.precision_lens_enabled,
+		func(value: bool) -> void:
+			PlatformSettings.precision_lens_enabled = value
+			PlatformSettings.save_settings()
+	)
+	lens.accessibility_description = "Magnify cells while pressing or dragging on Shikaku 15 by 15 and Minesweeper 12 by 12."
+	lens.tooltip_text = lens.accessibility_description
 	_add_toggle(card, "Sound effects", Icon.SOUND, PlatformSettings.sound_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.sound_enabled = value

@@ -43,6 +43,8 @@ var _recent_reveals := PackedInt32Array()
 var _recent_flags := PackedInt32Array()
 var _prev_cells := PackedByteArray()
 var _revealed_mask := PackedInt32Array()
+var _lens := PrecisionLens.new()
+var _lens_button := MOUSE_BUTTON_NONE
 
 
 func _init() -> void:
@@ -62,6 +64,7 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	_dismiss_lens()
 	_kill_tweens()
 	if is_instance_valid(PlatformSettings) and PlatformSettings.settings_changed.is_connected(_sync_settings):
 		PlatformSettings.settings_changed.disconnect(_sync_settings)
@@ -110,6 +113,8 @@ func _apply_glass_theme() -> void:
 
 
 func _sync_settings() -> void:
+	if not PlatformSettings.precision_lens_enabled:
+		_dismiss_lens()
 	if PlatformSettings.reduce_motion or mouse_filter == MOUSE_FILTER_IGNORE:
 		_kill_tweens()
 		_pulse = 0.0
@@ -154,6 +159,7 @@ func _kill_tweens() -> void:
 
 
 func setup(model: MinesweeperLogic) -> void:
+	_dismiss_lens()
 	_kill_tweens()
 	logic = model
 	_hint_target = -1
@@ -188,6 +194,8 @@ func clear_hint_highlight() -> void:
 
 
 func refresh(index := -1, animate := true) -> void:
+	if logic == null or logic.is_game_over():
+		_dismiss_lens()
 	_kill_tweens()
 	_highlight = index
 	_pulse = 0.0
@@ -244,29 +252,62 @@ func cell_rect(index: int) -> Rect2:
 	return Rect2(grid.position + Vector2(index % n, index / n) * side, Vector2.ONE * side)
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_OUT \
+			or what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_RESIZED \
+			or (what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
+		_dismiss_lens()
+
+
+func _dismiss_lens() -> void:
+	if _lens.is_active():
+		_lens.dismiss()
+		_lens_button = MOUSE_BUTTON_NONE
+		DragEffect.unsuppress()
+
+
 func _gui_input(event: InputEvent) -> void:
 	if logic == null or logic.is_game_over() or mouse_filter == MOUSE_FILTER_IGNORE \
 			or event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
-	var flag_action := false
-	if event is InputEventScreenTouch:
-		if not event.pressed or event.index != 0:
+	var button := MOUSE_BUTTON_NONE
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		if event.index != 0:
 			return
 	elif event is InputEventMouseButton:
-		if not event.pressed or not (event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]):
+		if not (event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]):
 			return
-		flag_action = event.button_index == MOUSE_BUTTON_RIGHT
+		button = event.button_index
+	elif event is InputEventMouseMotion:
+		if _lens_button == MOUSE_BUTTON_NONE:
+			return
+		button = _lens_button
 	else:
 		return
+	var motion := event is InputEventScreenDrag or event is InputEventMouseMotion
+	if motion:
+		if not _lens.is_active() or button != _lens_button:
+			return
+	elif not event.pressed or event.canceled:
+		if button == _lens_button:
+			_dismiss_lens()
+		return
 	var grid := grid_rect()
-	if not grid.has_point(event.position):
+	if not motion and not grid.has_point(event.position):
 		return
 	var n := logic.puzzle.size
 	var local: Vector2 = (event.position - grid.position) * n / grid.size.x
 	var x := clampi(int(local.x), 0, n - 1)
 	var y := clampi(int(local.y), 0, n - 1)
 	var index := y * n + x
-	cell_tapped.emit(index, flag_action)
+	# Keep reveal, chord and flag on press. Sliding only inspects the visible board.
+	if not motion:
+		cell_tapped.emit(index, button == MOUSE_BUTTON_RIGHT)
+	if n == 12 and PlatformSettings.precision_lens_enabled and not logic.is_game_over():
+		_lens_button = button
+		_lens.show_cell(self, cell_rect(index))
+		if not motion and _lens.is_active():
+			DragEffect.suppress()
 	accept_event()
 
 

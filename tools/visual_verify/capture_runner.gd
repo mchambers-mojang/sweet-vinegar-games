@@ -15,12 +15,12 @@ extends Control
 
 const VisualMetrics := preload("res://tools/visual_verify/visual_metrics.gd")
 const NUMBER_PATH_SCENE := preload("res://scenes/number_path_game.tscn")
-const MICRO_TUTORIAL_SCENE := preload("res://scenes/components/micro_tutorial.tscn")
 const NONOGRAMS_SCENE := preload("res://scenes/nonograms_game.tscn")
 const MINESWEEPER_SCENE := preload("res://scenes/minesweeper_game.tscn")
 const PIPES_SCENE := preload("res://scenes/pipes_game.tscn")
 const ISLANDS_SCENE := preload("res://scenes/islands_game.tscn")
 const TENTS_SCENE := preload("res://scenes/tents_game.tscn")
+const HARBOR_SCENE := preload("res://scenes/harbor_game.tscn")
 const CALCUDOKU_SCENE := preload("res://scenes/calcudoku_game.tscn")
 const COLLECTION_STATS_SCENE := preload("res://scenes/collection_stats.tscn")
 const SETTINGS_PATH := "user://settings.cfg"
@@ -244,6 +244,8 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		var setup := _setup_tents_scenario(container, opts)
 		meta = setup["meta"]
 		rois = setup["rois"]
+	elif str(opts["scenario"]) == "harbor":
+		meta = _setup_harbor_scenario(container, str(opts["preset"]))
 	elif str(opts["scenario"]) == "calcudoku":
 		var setup := _setup_calcudoku_scenario(container, opts)
 		meta = setup["meta"]
@@ -348,6 +350,14 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 			"h": grid.size.y,
 			"cell_size": grid.size.x / board_node.logic.puzzle.size,
 		}
+	elif str(opts["scenario"]) == "harbor" and meta.has("_board_ref"):
+		var board_node: HarborBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		var xform := get_viewport().get_final_transform() * board_node.get_global_transform_with_canvas()
+		rois = _collect_harbor_rois(board_node, xform)
+		var grid := xform * board_node.grid_rect()
+		meta["board_rect"] = {"x": grid.position.x, "y": grid.position.y, "w": grid.size.x,
+				"h": grid.size.y, "cell_size": grid.size.x / (board_node.logic.puzzle.size + 1)}
 	elif str(opts["scenario"]) == "calcudoku" and meta.has("_board_ref"):
 		var board_node: CalcudokuBoard = meta["_board_ref"]
 		meta.erase("_board_ref")
@@ -402,7 +412,7 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 	var thresholds := {"min_contrast": float(opts["min_contrast"])}
 	if str(opts["scenario"]) in ["nonograms", "minesweeper", "pipes", "calcudoku"]:
 		thresholds["min_badge_cell_contrast"] = 1.0
-	elif str(opts["scenario"]) in ["islands", "tents", "collection_stats"]:
+	elif str(opts["scenario"]) in ["islands", "tents", "harbor", "collection_stats"]:
 		thresholds["min_badge_cell_contrast"] = 0.0
 	var roi_reports: Array = []
 	var min_contrast := 999.0
@@ -643,11 +653,9 @@ func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dic
 	elif preset.ends_with("_step2"):
 		advance_steps = 1
 
-	var tutorial := MICRO_TUTORIAL_SCENE.instantiate() as MicroTutorial
-	tutorial.mark_seen_on_close = false
+	var topic := preset.trim_suffix("_step2").trim_suffix("_complete")
+	var tutorial := MicroTutorial.present(container, game_id, Callable(), false, null, topic)
 	tutorial.reduce_motion = true
-	container.add_child(tutorial)
-	tutorial.setup(game_id)
 
 	var steps_to_run := tutorial.steps.size() if show_complete else advance_steps
 	for i in steps_to_run:
@@ -667,6 +675,11 @@ func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dic
 				tutorial.active_board.tile_tapped.emit(int(step["cell"]), false)
 			"tents":
 				tutorial.active_board.tent_toggled.emit(int(step["cell"]))
+			"harbor":
+				if step.has("line"):
+					tutorial.active_board.line_tapped.emit(int(step.line))
+				else:
+					tutorial.active_board.cell_tapped.emit(int(step.cell), false)
 			"calcudoku":
 				tutorial.active_board.digit_entered.emit(int(step["cell"]), int(step["digit"]))
 			"nonograms":
@@ -910,10 +923,15 @@ func _setup_pipes_scenario(container: Control, opts: Dictionary) -> Dictionary:
 	var preset := str(opts["preset"]).to_lower()
 	var is_torus := preset == "torus"
 	var rule_set := PipesPuzzle.RULE_TORUS if is_torus else PipesPuzzle.RULE_CLASSIC
-	var puzzle := PipesGenerator.generate(6, 202, Callable(), rule_set)
+	if preset in ["split", "split_4", "split_8"]:
+		rule_set = PipesPuzzle.RULE_SPLIT
+	var n := 4 if preset == "split_4" else (8 if preset == "split_8" else 6)
+	var puzzle := PipesGenerator.generate(n, 202, Callable(), rule_set)
 	var model := PipesLogic.new(puzzle)
 	var last_res: Dictionary = {}
 	var steps := 14 if is_torus else 6
+	if puzzle.is_split():
+		steps = maxi(1, n * n / 2)
 	for _step in steps:
 		if model.is_completed:
 			break
@@ -949,13 +967,17 @@ func _collect_pipes_rois(board: PipesBoard) -> Array:
 	var side := grid.size.x / n
 	var radius := side * 0.44
 	var src := board.logic.puzzle.source_index
-	var src_center := xform * board.cell_rect(src).get_center()
-	rois.append({
-		"label": "source_r%dc%d" % [src / n, src % n],
-		"cx": snappedf(src_center.x, 0.01),
-		"cy": snappedf(src_center.y, 0.01),
-		"radius": snappedf(radius, 0.01),
-	})
+	var src_b := board.logic.puzzle.source_b_index
+	for idx: int in [src, src_b]:
+		if idx < 0:
+			continue
+		var src_center := xform * board.cell_rect(idx).get_center()
+		rois.append({
+			"label": "source_r%dc%d" % [idx / n, idx % n],
+			"cx": snappedf(src_center.x, 0.01),
+			"cy": snappedf(src_center.y, 0.01),
+			"radius": snappedf(side * 0.23 if src_b >= 0 else radius, 0.01),
+		})
 	if board.logic.puzzle.is_torus():
 		for i in board.logic.masks.size():
 			var m := board.logic.masks[i]
@@ -974,7 +996,7 @@ func _collect_pipes_rois(board: PipesBoard) -> Array:
 			if rois.size() >= 6:
 				break
 	for i in board.logic.masks.size():
-		if i == src:
+		if i == src or i == src_b:
 			continue
 		if board.logic.powered[i] != 0:
 			var center := xform * board.cell_rect(i).get_center()
@@ -1102,6 +1124,42 @@ func _collect_tents_rois(board: TentsBoard) -> Array:
 			"cy": snappedf(center.y, 0.01),
 			"radius": snappedf(side * 0.34, 0.01),
 		})
+	return rois
+
+
+func _setup_harbor_scenario(container: Control, preset: String) -> Dictionary:
+	var screen := HARBOR_SCENE.instantiate()
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+	var n := 5 if preset == "starter" else 7
+	var model := HarborLogic.new(HarborGenerator.example(n))
+	if n == 5:
+		model.mark(2, HarborLogic.SHIP)
+		model.mark(3, HarborLogic.SHIP)
+		model.fill_line(1)
+	else:
+		for i in [0, 7, 14, 21, 17, 13, 6]:
+			model.mark(i, HarborLogic.SHIP)
+		model.fill_line(2)
+		model.mark(8, HarborLogic.WATER)
+		if preset == "conflict":
+			model.mark(15, HarborLogic.SHIP)
+	screen.logic = model
+	screen._setup_game({})
+	if preset != "conflict":
+		screen.board.hint = model.hint_cell()
+		screen._refresh()
+	screen.timer_label.text = "01:12"
+	return {"scenario": "harbor", "preset": preset, "size": n, "_board_ref": screen.board}
+
+
+func _collect_harbor_rois(board: HarborBoard, xform: Transform2D) -> Array:
+	var rois := []
+	for line in board.logic.counts.size():
+		var rect := xform * board.line_rect(line)
+		var center := rect.get_center()
+		rois.append({"label": "line_%d" % line, "number": board.logic.puzzle.targets[line],
+				"cx": center.x, "cy": center.y, "radius": rect.size.x * 0.36})
 	return rois
 
 

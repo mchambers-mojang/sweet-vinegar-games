@@ -61,6 +61,57 @@ func test_reverse_drag_previews_dimensions_without_placing_until_release() -> vo
 	assert_eq(spans.back(), Vector2i.ZERO)
 
 
+func test_precision_lens_tracks_large_board_drag_and_cancels_without_placing() -> void:
+	var original := PlatformSettings.precision_lens_enabled
+	var placements: Array[Rect2i] = []
+	board.rectangle_placed.connect(func(rect: Rect2i) -> void: placements.append(rect))
+	board.position = Vector2(32, 210)
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	PlatformSettings.precision_lens_enabled = false
+	board.setup(15, 15, {})
+	touch.position = board.get_cell_center(0, 0)
+	board._gui_input(touch)
+	assert_null(board.get_node_or_null("PrecisionLens"))
+	PlatformSettings.precision_lens_enabled = true
+	board.setup(12, 12, {})
+	board._gui_input(touch)
+	assert_null(board.get_node_or_null("PrecisionLens"))
+
+	board.setup(15, 15, {Vector2i.ZERO: {"shape": ShikakuLogic.SHAPE_WIDE}})
+	board._gui_input(touch)
+	var lens := board.get_node("PrecisionLens") as ColorRect
+	assert_true(lens.visible)
+	assert_eq(lens.mouse_filter, Control.MOUSE_FILTER_IGNORE)
+	assert_true(board.get_viewport_rect().encloses(lens.get_global_rect()))
+	assert_lt(lens.get_global_rect().end.y, board.global_position.y + touch.position.y)
+	var drag := InputEventScreenDrag.new()
+	drag.position = board.get_cell_center(14, 14)
+	board._gui_input(drag)
+	assert_true(board.get_viewport_rect().encloses(lens.get_global_rect()))
+	assert_gt(lens.position.x, board.size.x * 0.5)
+	assert_true(placements.is_empty())
+	touch.pressed = false
+	touch.canceled = true
+	board._gui_input(touch)
+	assert_false(lens.visible)
+	assert_true(placements.is_empty())
+	assert_false(board._dragging)
+
+	board.setup(15, 15, {Vector2i.ZERO: 3})
+	touch.canceled = false
+	touch.pressed = true
+	board._gui_input(touch)
+	assert_true(lens.visible)
+	touch.position = board.get_cell_center(2, 0)
+	touch.pressed = false
+	board._gui_input(touch)
+	assert_false(lens.visible)
+	assert_eq(placements, [Rect2i(0, 0, 3, 1)])
+	PlatformSettings.precision_lens_enabled = original
+	await wait_process_frames(1)
+
+
 # --- Legacy format auto-detection ---
 
 func test_setup_legacy_int_format() -> void:

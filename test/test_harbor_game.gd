@@ -1,0 +1,309 @@
+extends GutTest
+
+const GAME := preload("res://scenes/harbor_game.tscn")
+const MENU := preload("res://scenes/harbor_menu.tscn")
+const Doubles := preload("res://test/test_game_screen.gd")
+const ROOT := "user://test_harbor/"
+
+var _replay: Node
+var _save_path: String
+var _settings_path: String
+var _stats_path: String
+var _submission: bool
+var _original_counts: bool
+
+
+func before_each() -> void:
+	_save_path = GameSaveManager.save_path
+	_settings_path = PlatformSettings.save_path
+	_stats_path = GameStatsManager.save_path
+	_submission = PlayerIdentity.leaderboard_data_enabled
+	_original_counts = GameRulesRegistry.get_rule("harbor", "show_counts", false)
+	PlayerIdentity.leaderboard_data_enabled = false
+	GameSaveManager.save_path = ROOT + "saves.cfg"
+	GameStatsManager.save_path = ROOT + "stats.cfg"
+	PlatformSettings.save_path = ROOT + "settings.cfg"
+	_replay = preload("res://scripts/autoload/replay_system.gd").new()
+	_replay.active_replay_path = ROOT + "active.json"
+	_replay.replays_dir = ROOT
+	_replay.index_path = ROOT + "index.json"
+	_replay.legacy_replays_path = ROOT + "legacy.json"
+	add_child_autofree(_replay)
+	GameStatsManager.clear_all()
+
+
+func after_each() -> void:
+	PuzzlePrefetchCache.clear()
+	GameRulesRegistry.set_rule("harbor", "show_counts", _original_counts)
+	PlayerIdentity.leaderboard_data_enabled = _submission
+	GameSaveManager.save_path = _save_path
+	PlatformSettings.save_path = _settings_path
+	GameStatsManager.save_path = _stats_path
+	GameStatsManager._load_all()
+	var dir := DirAccess.open(ROOT)
+	if dir:
+		for filename in dir.get_files():
+			DirAccess.remove_absolute(ROOT + filename)
+		DirAccess.remove_absolute(ROOT)
+
+
+func _screen():
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	viewport.notify_mouse_entered()
+	var screen := GAME.instantiate()
+	screen._recorder = _replay
+	screen._storage = _replay
+	screen._achievements = Doubles.MockAchievements.new()
+	screen._sound = Doubles.MockSound.new()
+	screen._haptic = Doubles.MockHaptic.new()
+	viewport.add_child(screen)
+	return screen
+
+
+func _click(ctrl: Control, position: Vector2, right := false) -> void:
+	var point := ctrl.get_global_transform() * position
+	var viewport := ctrl.get_viewport()
+	if right:
+		viewport.push_input(GutInputFactory.mouse_right_button_down(point), true)
+		viewport.push_input(GutInputFactory.mouse_right_button_up(point), true)
+	else:
+		viewport.push_input(GutInputFactory.mouse_left_button_down(point), true)
+		viewport.push_input(GutInputFactory.mouse_left_button_up(point), true)
+
+
+func _solve(screen: GameScreen) -> void:
+	var model: HarborLogic = screen.get_node("%HarborBoard").logic
+	for i in model.cells.size():
+		if model.puzzle.solution & (1 << i) and model.cells[i] != HarborLogic.SHIP:
+			screen.get_node("%HarborBoard").cell_tapped.emit(i, false)
+
+
+func test_menu_remembers_challenge_but_practice_leaves_preferences_progress_and_rank_untouched() -> void:
+	var menu := MENU.instantiate() as GameMenu
+	add_child_autofree(menu)
+	assert_eq(menu._get_current_option_value(), 5)
+	menu.get_node("%SizeButton").get_child(1).pressed.emit()
+	var reopened := MENU.instantiate() as GameMenu
+	add_child_autofree(reopened)
+	assert_eq(reopened._get_current_option_value(), 7)
+	var entries := reopened._get_leaderboard_entries()
+	assert_eq(entries.modes[entries.selected_index], "7")
+	var regular = _screen()
+	regular.launch(reopened._build_launch_params(reopened._get_current_option_value()))
+	await wait_until(regular._is_initialized, 5.0)
+	assert_eq(regular.logic.puzzle.size, 7)
+	var adapter := HarborSaveAdapter.new()
+	var original := adapter.restore_if_resumable()
+	assert_eq(regular.puzzle_code().text(), "HARBOR-7C-%d" % original.random_seed)
+	regular.queue_free()
+	await wait_process_frames(2)
+	var code := PuzzleCode.parse("HARBOR-5C-42")
+	var screen = _screen()
+	screen.launch_practice(code, Scenes.GAME_PICKER)
+	await wait_until(screen._is_initialized, 5.0)
+	assert_eq(screen.logic.puzzle.serialize(), HarborGenerator.generate(5, 42).serialize())
+	assert_eq(PuzzleCode.from_state("harbor", screen._serialize_state()).text(), "HARBOR-5C-42")
+	assert_null(PuzzleCode.parse("HARBOR-6C-42"))
+	assert_null(PuzzleCode.parse("HARBOR-7W-42"))
+	watch_signals(GameEvents)
+	_solve(screen)
+	assert_true(screen.logic.is_completed)
+	assert_signal_not_emitted(GameEvents, "leaderboard_score_ready")
+	assert_signal_not_emitted(GameEvents, "move_made")
+	assert_eq(_replay._active_replay.frames.size(), 0)
+	assert_true(_replay.is_recording(original.replay_id))
+	assert_eq(adapter.restore_if_resumable(), original)
+	assert_eq(PlatformSettings.get_section_value("last_mode", "harbor", -1), 1)
+	assert_eq(GameStatsManager.get_counter("harbor", "games_won"), 0)
+	assert_eq(screen._achievements.calls, [])
+
+
+func test_taps_water_shortcut_fill_pause_hints_and_audio() -> void:
+	var screen = _screen()
+	screen.resume_game(HarborLogic.new(HarborGenerator.example(5)).serialize())
+	await wait_process_frames(3)
+	var board: HarborBoard = screen.board
+	var model := board.logic
+	_click(board, board.cell_rect(1).get_center())
+	_click(board, board.line_rect(0).get_center())
+	assert_false(screen.is_timer_started())
+	assert_eq(screen._sound.calls.back(), "play_error")
+	_click(board, board.cell_rect(2).get_center())
+	assert_eq(screen._sound.calls.back(), "play_cue:wood")
+	assert_true(screen.is_timer_started())
+	_click(board, board.cell_rect(3).get_center(), true)
+	assert_eq(model.cells[3], HarborLogic.WATER)
+	assert_eq(screen._sound.calls.back(), "play_cue:water")
+	assert_true(screen.ship_button.button_pressed)
+	screen._on_hint()
+	assert_eq(screen._sound.calls.back(), "play_cue:hint")
+	assert_true(screen.water_button.button_pressed)
+	assert_eq(board.hint, 3)
+	assert_eq(model.cells[3], HarborLogic.WATER)
+	_click(board, board.cell_rect(3).get_center())
+	assert_eq(screen._sound.calls.back(), "play_erase")
+	screen._on_hint()
+	assert_true(screen.ship_button.button_pressed)
+	assert_eq(board.hint, 3)
+	_click(board, board.cell_rect(3).get_center())
+	_click(board, board.line_rect(1).get_center())
+	assert_eq(model.cells.count(HarborLogic.WATER), 7)
+	screen._on_undo()
+	assert_eq(model.cells.count(HarborLogic.WATER), 2)
+	screen._on_pause()
+	screen._on_redo()
+	screen._on_hint()
+	assert_eq(model.hints_used, 2)
+	assert_eq(model.cells.count(HarborLogic.WATER), 2)
+	screen._on_pause()
+	screen._on_redo()
+	assert_eq(model.cells.count(HarborLogic.WATER), 7)
+	_click(board, board.cell_rect(5).get_center())
+	assert_eq(screen._sound.calls.back(), "play_error")
+	assert_true(screen.get_node("%Status").text.contains("corners"))
+	assert_eq(model.conflicts[5], 1)
+
+
+func test_keyboard_focus_describes_bows_and_reaches_line_controls() -> void:
+	var screen = _screen()
+	screen.resume_game(HarborLogic.new(HarborGenerator.example(5)).serialize())
+	var board: HarborBoard = screen.board
+	board.grab_focus()
+	await wait_process_frames(3)
+	assert_string_contains(board.accessibility_name, "Row 1, column 1")
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = KEY_RIGHT
+	board.get_viewport().push_input(key, true)
+	await wait_process_frames(2)
+	assert_string_contains(board.accessibility_name, "bow pointing right, locked")
+	for code in [KEY_RIGHT, KEY_SPACE, KEY_W, KEY_W, KEY_LEFT, KEY_LEFT, KEY_LEFT, KEY_DOWN]:
+		key.keycode = code
+		board.get_viewport().push_input(key, true)
+	await wait_process_frames(2)
+	assert_eq(board.logic.cells[2], HarborLogic.EMPTY)
+	assert_string_contains(board.accessibility_name, "Row 2: 0 of 0")
+	assert_string_contains(board.accessibility_name, "Press Space")
+	key.keycode = KEY_ENTER
+	board.get_viewport().push_input(key, true)
+	assert_eq(board.logic.cells.count(HarborLogic.WATER), 7)
+	assert_false(board.accessibility_name.contains("Press Space"))
+	screen._on_undo()
+	assert_string_contains(board.accessibility_name, "Press Space")
+
+
+func test_preview_resume_undo_and_replay_seek_preserve_whole_line_moves() -> void:
+	var screen = _screen()
+	screen._on_generated(HarborGenerator.example(5))
+	screen.set_process(false)
+	screen.elapsed_time = 24.75
+	screen._on_line(1)
+	screen._on_cell(2, false)
+	screen._on_undo()
+	screen._on_redo()
+	screen.water_button.button_pressed = true
+	screen._on_tool()
+	var adapter := HarborSaveAdapter.new()
+	var saved := adapter.restore_if_resumable()
+	assert_eq(GameSaveManager.get_last_played(), "harbor")
+	assert_eq(saved.size, 5)
+	var menu := MENU.instantiate()
+	add_child_autofree(menu)
+	var preview := menu.get_node("%Preview").get_child(0).get_child(0) as HarborBoard
+	assert_eq(preview.logic.cells, screen.logic.cells)
+	assert_eq(preview.mouse_filter, Control.MOUSE_FILTER_IGNORE)
+	screen.queue_free()
+	await wait_process_frames(2)
+	screen = _screen()
+	screen.set_process(false)
+	screen.resume_game(saved)
+	assert_true(screen.water_button.button_pressed)
+	assert_eq(screen.elapsed_time, 24.75)
+	assert_eq(screen.logic.cells, preview.logic.cells)
+	screen.ship_button.button_pressed = true
+	watch_signals(GameEvents)
+	_solve(screen)
+	screen._on_undo()
+	assert_true(screen.logic.is_completed)
+	assert_eq(screen._sound.calls.back(), "play_win")
+	assert_false(adapter.has_save())
+	assert_eq(GameSaveManager.get_last_played(), "")
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["harbor", "5", 24.75])
+	assert_signal_emit_count(GameEvents, "game_ended", 1)
+	assert_eq(GameStatsManager.get_counter("harbor", "started_s5"), 1)
+	assert_eq(GameStatsManager.get_counter("harbor", "completed_s5"), 1)
+	assert_eq(GameStatsManager.get_counter("harbor", "best_s5"), 24750)
+	assert_eq(GameStatsManager.get_counter("harbor", "unassisted_wins"), 1)
+	var replay: Dictionary = _replay.get_replay_by_id(screen.replay_id)
+	assert_eq(ReplayUI.details(replay), "Starter · 5×5")
+	var player := HarborReplayAdapter.new()
+	var initial := player.get_initial_state(replay)
+	var visual := player.setup_playback(initial) as HarborBoard
+	add_child_autofree(visual)
+	player.reset_to_state(initial, visual)
+	assert_eq(replay.frames.size(), 9)
+	for frame in replay.frames:
+		player.apply_frame(frame, visual, true)
+	assert_eq(visual.logic.cells, screen.logic.cells)
+	assert_true(visual.logic.is_completed)
+	player.reset_to_state(initial, visual)
+	assert_eq(visual.logic.ship_count, 1)
+	player.apply_frame(replay.frames[0], visual)
+	assert_eq(visual.logic.cells.count(HarborLogic.WATER), 7)
+	assert_false(player.should_include_frame({"input_event": {"type": "harbor_fill", "payload": {"line": -1}}}))
+
+
+func test_challenge_code_zero_hinted_win_and_return_from_settings() -> void:
+	var screen = _screen()
+	screen.start_new_game(7, 0)
+	await wait_until(screen._is_initialized, 5.0)
+	screen.set_process(false)
+	var viewport: SubViewport = screen.get_viewport()
+	var board: HarborBoard = screen.board
+	var model := board.logic
+	assert_eq(screen.puzzle_code().text(), "HARBOR-7C-0")
+	var i := model.hint_cell()
+	screen._on_cell(i, true)
+	screen._on_hint()
+	var before := model.cells.duplicate()
+	var palette := AppTheme.palette
+	var mode := palette.get_mode()
+	var old_index := palette.active_custom_palette_index
+	var timer := PlatformSettings.show_timer
+	for bg in [Color.WHITE, Color.BLACK]:
+		viewport.remove_child(screen)
+		PlatformSettings.show_timer = false
+		GameRulesRegistry.set_rule("harbor", "show_counts", true)
+		var hint := Color.PURPLE if bg == Color.WHITE else Color.CYAN
+		var index := palette.add_custom_palette("Port", bg, Color.BLUE, hint, Color.RED)
+		palette.active_custom_palette_index = index
+		AppTheme.set_theme_mode("custom")
+		viewport.add_child(screen)
+		await wait_process_frames(2)
+		assert_eq(board.logic.cells, before)
+		assert_eq(board.hint, i)
+		assert_true(board.show_counts)
+		assert_true(screen.water_button.button_pressed)
+		assert_false(screen.timer_label.visible)
+		assert_eq(screen.get_node("%Status").get_theme_color("font_color"), hint)
+		palette.remove_custom_palette(index)
+	PlatformSettings.show_timer = timer
+	palette.active_custom_palette_index = old_index
+	AppTheme.set_theme_mode(mode)
+	for size: Vector2i in [Vector2i(320, 568), Vector2i(390, 844), Vector2i(1280, 844)]:
+		viewport.size = size
+		await wait_process_frames(3)
+		var bounds := Rect2(Vector2.ZERO, size)
+		assert_true(bounds.encloses(board.get_global_rect()))
+		assert_true(bounds.encloses(screen.get_node("%Deck").get_global_rect()))
+		assert_gt(board.grid_rect().size.x, 190.0)
+	screen._on_cell(i, false)
+	screen.ship_button.button_pressed = true
+	screen.elapsed_time = 60.0
+	watch_signals(GameEvents)
+	_solve(screen)
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["harbor", "7", 60.0])
+	assert_eq(GameStatsManager.get_counter("harbor", "completed_s7"), 1)
+	assert_eq(GameStatsManager.get_counter("harbor", "unassisted_wins"), 0)

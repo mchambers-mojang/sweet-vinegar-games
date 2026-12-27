@@ -225,6 +225,10 @@ func _register_builtin_schemas() -> void:
 	_register_builtin_schema("tents", "Tents & Trees", tents_descriptors,
 			[Scenes.TENTS_MENU, Scenes.TENTS_GAME])
 
+	_register_builtin_schema("harbor", "Harbor", [
+		{"key": "show_counts", "label": "Show live line counts", "type": "bool", "default": false},
+	], [Scenes.HARBOR_MENU, Scenes.HARBOR_GAME])
+
 	var minesweeper_descriptors: Array[Dictionary] = [
 		{
 			"key": "auto_flag_numbers",

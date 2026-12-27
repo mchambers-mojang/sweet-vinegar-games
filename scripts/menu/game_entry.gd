@@ -23,18 +23,33 @@ extends Resource
 	get:
 		return menu_config.stats_scene_path if menu_config else stats_scene_path
 
-## Text-free artwork for the gallery and the wide in-progress card.
+## Only the cover is needed to draw the gallery.
 @export var cover: Texture2D
-@export var banner: Texture2D
+@export_file("*.webp", "*.svg") var banner_path: String
 @export var accent := Color("8dfff7")
 
-## Optional save adapter script (subclass of GameSaveAdapter).
-## Leave null for games without persistent save support (e.g. Carom).
-@export var save_adapter_script: Script = null
+var banner: Texture2D:
+	get:
+		if not banner and not banner_path.is_empty():
+			banner = load(banner_path)
+		return banner
 
-## Optional replay adapter script (subclass of GameReplayAdapter).
-## Leave null for games that do not support generic replay playback.
-@export var replay_adapter_script: Script = null
+## Script resources pull in each game's logic, boards and shaders. Keep only
+## paths in the gallery, then retain each adapter script after its first use.
+@export_file("*.gd") var save_adapter_path: String
+@export_file("*.gd") var replay_adapter_path: String
+
+var save_adapter_script: Script:
+	get:
+		if not save_adapter_script and not save_adapter_path.is_empty():
+			save_adapter_script = load(save_adapter_path)
+		return save_adapter_script
+
+var replay_adapter_script: Script:
+	get:
+		if not replay_adapter_script and not replay_adapter_path.is_empty():
+			replay_adapter_script = load(replay_adapter_path)
+		return replay_adapter_script
 
 ## Unlock rule controlling button visibility.
 ## "" (empty)    — always visible (default)

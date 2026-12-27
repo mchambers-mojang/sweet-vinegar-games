@@ -216,6 +216,46 @@ func test_shikaku_mistakes_stay_hidden_until_enabled_in_settings() -> void:
 	assert_eq(game.board.placed_rects, [misplaced, correct])
 
 
+func test_perimeters_dead_end_stays_unmarked_until_enabled_and_rethemes_on_return() -> void:
+	var settings := _open_settings(Scenes.SHIKAKU_GAME)
+	var game = load(Scenes.SHIKAKU_GAME).instantiate()
+	add_child_autofree(game)
+	var wrong := Rect2i(3, 0, 1, 5)
+	game._setup_game({
+		"width": 5, "height": 5, "mode": ShikakuLogic.RULE_SET_PERIMETERS,
+		"anchors": {"0,0": {"perimeter": 12}, "3,2": {"perimeter": 12}},
+		"solution": [Rect2i(0, 0, 5, 1), Rect2i(2, 1, 3, 3)],
+		"placed_rects": [wrong],
+	})
+	assert_false(game.board.rect_is_wrong.has(true))
+	remove_child(game)
+	var toggle := _find_row_control(settings, "Highlight mistakes") as CheckButton
+	toggle.button_pressed = true
+	var error := Color("a01230")
+	var idx := AppTheme.palette.add_custom_palette("Paper", Color.WHITE, Color("142050"), Color.PURPLE, error)
+	AppTheme.palette.active_custom_palette_index = idx
+	AppTheme.set_theme_mode("custom")
+	add_child(game)
+	var status := game.get_node("%Status") as Label
+	assert_eq(game.board.rect_is_wrong, [true])
+	assert_string_contains(status.text, "striped")
+	assert_eq(status.get_theme_color("font_color"), error)
+	toggle.button_pressed = false
+	assert_false(game.board.rect_is_wrong.has(true))
+	assert_eq(game.board.placed_rects, [wrong])
+
+
+func test_harbor_live_counts_are_opt_in_and_shared_between_menu_and_board() -> void:
+	var menu := _open_settings(Scenes.HARBOR_MENU)
+	var toggle := _find_row_control(menu, "Show live line counts") as CheckButton
+	assert_not_null(toggle)
+	assert_false(toggle.button_pressed)
+	toggle.button_pressed = true
+	assert_true(_read_persisted_value("harbor", "show_counts", false))
+	var game := _open_settings(Scenes.HARBOR_GAME)
+	assert_true((_find_row_control(game, "Show live line counts") as CheckButton).button_pressed)
+
+
 func test_tents_and_minesweeper_scenes_render_opt_in_smart_assist_controls_off_by_default() -> void:
 	for scene_path in [Scenes.TENTS_MENU, Scenes.TENTS_GAME]:
 		var screen := _open_settings(scene_path)
@@ -627,6 +667,35 @@ func test_platform_and_local_only_submission_switches_persist() -> void:
 	assert_eq(_read_persisted_value("display", "show_timer"), not original_timer)
 	assert_eq(_read_persisted_value("profile", "data_enabled"), not _orig_submission)
 	PlatformSettings.show_timer = original_timer
+
+
+func test_precision_lens_is_opt_in_and_shared_across_games() -> void:
+	var original := PlatformSettings.precision_lens_enabled
+	var reader := PlatformSettingsScript.new()
+	autofree(reader)
+	reader.save_path = TEST_SETTINGS_PATH
+	assert_false(reader.precision_lens_enabled)
+	reader.write_section("display", {"show_timer": false})
+	reader.load_settings()
+	assert_false(reader.precision_lens_enabled)
+
+	PlatformSettings.precision_lens_enabled = false
+	var screen := _open_phone(Scenes.SHIKAKU_GAME)
+	var toggle := _find_row_control(screen, "Precision lens") as CheckButton
+	assert_false(toggle.button_pressed)
+	assert_ne(toggle.focus_mode, Control.FOCUS_NONE)
+	assert_string_contains(toggle.accessibility_description, "Shikaku")
+	assert_string_contains(toggle.accessibility_description, "Minesweeper")
+	toggle.button_pressed = true
+	reader.load_settings()
+	assert_true(reader.precision_lens_enabled)
+	var other := _open_settings(Scenes.MINESWEEPER_GAME)
+	var shared := _find_row_control(other, "Precision lens") as CheckButton
+	assert_true(shared.button_pressed)
+	shared.button_pressed = false
+	reader.load_settings()
+	assert_false(reader.precision_lens_enabled)
+	PlatformSettings.precision_lens_enabled = original
 
 
 func test_touch_ripples_switch_clears_the_overlay_and_preserves_particles() -> void:

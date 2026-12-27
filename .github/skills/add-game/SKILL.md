@@ -25,8 +25,9 @@ For a read-only audit, report gaps with file references instead of building anyt
    topic `crown_grid_double`, bucket `double_t2`, board `crown_grid:double_hard`.
 4. **Implement the chosen path and the shared checks.** Compare with the
    closest existing Game. Reuse Platform services; don't copy a second
-   registry. For every new Game, include a 3-move real-board interactive guide
-   in `scripts/ui/micro_tutorial_guides.gd` (`GameMenu` and `HowToPlay` wire
+   registry. For every new Game, register its ID in `MicroTutorialGuides.SUPPORTED_GAMES`
+   and put its 3-move real-board guide in `scripts/ui/guides/<game>.gd`
+   (`GameMenu` and `HowToPlay` wire
    first-play launch and replay automatically), and wire mandatory sound
    feedback through `FeedbackManager` (`_sound` helpers / `play_cue(&"...")`
    for placement/action, hint, error/conflict, and win/loss — reusing or adding

@@ -42,7 +42,7 @@ func _get_game_id() -> String:
 
 
 func _get_help_topic() -> String:
-	return "shikaku_shapes" if mode == ShikakuLogic.RULE_SET_SHAPES else "shikaku"
+	return ShikakuLogic.HELP_TOPICS[mode]
 
 
 func _get_scene_path() -> String:
@@ -72,6 +72,7 @@ func _deserialize_state(data: Dictionary) -> void:
 func _get_crash_state() -> Dictionary:
 	return {
 		"game": "shikaku",
+		"mode": mode,
 		"width": grid_width,
 		"height": grid_height,
 		"elapsed_time": elapsed_time,
@@ -221,7 +222,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 	grid_height = logic.grid_height
 	mode = logic.mode
 	random_seed = logic.random_seed
-	board.setup(grid_width, grid_height, logic.anchors)
+	board.setup(grid_width, grid_height, logic.anchors, mode)
 	for rect in logic.placed_rects:
 		board.add_rect(rect)
 	_refresh_error_display()
@@ -231,15 +232,11 @@ func _setup_game(saved_data: Dictionary) -> void:
 
 func _increment_stats() -> void:
 	_stats.increment_counter("shikaku", "games_started")
-	var size_key := "started_s%d" % grid_width
-	if mode == ShikakuLogic.RULE_SET_SHAPES:
-		_stats.increment_counter("shikaku", "started_shapes_s%d" % grid_width)
-	else:
-		_stats.increment_counter("shikaku", size_key)
+	_stats.increment_counter("shikaku", "started_%ss%d" % [ShikakuLogic.MODE_PREFIXES[mode], grid_width])
 
 
 func _get_analytics_params() -> Dictionary:
-	return {"game": "shikaku", "width": grid_width, "height": grid_height}
+	return {"game": "shikaku", "width": grid_width, "height": grid_height, "mode": mode}
 
 
 func _process(delta: float) -> void:
@@ -270,6 +267,13 @@ func _on_rectangle_placed(rect: Rect2i) -> void:
 	var result: ShikakuLogic.PlaceRectResult = logic.place_rectangle(rect.position.x, rect.position.y, rect.size.x, rect.size.y)
 	if not result.valid:
 		_sound.play_error()
+		if mode == ShikakuLogic.RULE_SET_PERIMETERS:
+			var message := "%d edges. Include exactly one matching clue." % ShikakuLogic.perimeter(rect.size)
+			for placed in logic.placed_rects:
+				if placed.intersects(rect):
+					message = "Rectangles cannot overlap. Tap one to erase it."
+					break
+			%Layout.set_status(message, "text_error")
 		return
 	_emit_move({
 		"elapsed_time": elapsed_time,
@@ -436,6 +440,7 @@ func _on_back() -> void:
 	var completed: Dictionary = _recorder.finish_session("abandoned", logic.placed_rects.size(), elapsed_time, {
 		"width": grid_width,
 		"height": grid_height,
+		"mode": mode,
 	})
 	_storage.save_replay(completed)
 	_crash.register_user_action("shikaku_back_to_menu")
@@ -447,20 +452,14 @@ func _on_back() -> void:
 
 
 func _handle_win() -> void:
-	# Leaderboard: emit with mode-aware key.
-	# Standard: use raw size string (e.g. "5"); Shapes: use "shapes_5".
-	var lb_key: String
-	if mode == ShikakuLogic.RULE_SET_SHAPES:
-		lb_key = "shapes_%d" % grid_width
-	else:
-		lb_key = str(grid_width)
+	var mode_prefix: String = ShikakuLogic.MODE_PREFIXES[mode]
+	var lb_key := mode_prefix + str(grid_width)
 	complete_session("win", logic.placed_rects.size(), {
 		"width": grid_width,
 		"height": grid_height,
 		"mode": mode,
 		"hints_used": logic.hints_used,
 	}, lb_key, elapsed_time)
-	var mode_prefix := "shapes_" if mode == ShikakuLogic.RULE_SET_SHAPES else ""
 	var extra_counters: Array[String] = []
 	if elapsed_time < 60.0:
 		extra_counters.append("wins_under_60s")
@@ -538,7 +537,7 @@ func _update_button_states() -> void:
 	for rect in logic.placed_rects:
 		covered += rect.get_area()
 	var total := grid_width * grid_height
-	var variant := "Shapes" if mode == ShikakuLogic.RULE_SET_SHAPES else "Classic"
+	var variant: String = "Classic" if mode == ShikakuLogic.RULE_SET_STANDARD else ShikakuLogic.MODE_NAMES[mode]
 	%Layout.set_progress("%d / %d covered" % [covered, total], covered, total, variant)
 	_show_dimensions(Vector2i.ZERO)
 
@@ -548,11 +547,17 @@ func _show_dimensions(span: Vector2i) -> void:
 		%Layout.set_status("Tap Resume to continue.")
 	elif span != Vector2i.ZERO:
 		var dimensions := "%d × %d  =  %d" % [span.x, span.y, span.x * span.y]
+		if mode == ShikakuLogic.RULE_SET_PERIMETERS:
+			dimensions = "%d + %d + %d + %d = %d edges" % [span.x, span.y, span.x, span.y, ShikakuLogic.perimeter(span)]
 		if %Status.text != dimensions:
 			_sound.play_pencil()
 		%Layout.set_status(dimensions, "text_secondary")
+	elif board.has_corner():
+		%Layout.set_status("Tap the opposite corner, or the first to cancel.", "text_secondary")
 	elif board.rect_is_wrong.has(true):
 		%Layout.set_status("Tap a striped rectangle to remove it.", "text_error")
+	elif mode == ShikakuLogic.RULE_SET_PERIMETERS:
+		%Layout.set_status("Count outside edges. Drag or tap opposite corners.\nTap a rectangle to erase it.")
 	else:
 		%Layout.set_status("Drag around one clue. Tap a rectangle to remove it.")
 

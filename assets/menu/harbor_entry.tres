@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GameEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/menu/game_entry.gd" id="1"]
+[ext_resource type="Resource" path="res://assets/menu/harbor_menu.tres" id="2"]
+[ext_resource type="Texture2D" path="res://assets/menu/gallery/harbor.svg" id="3"]
+
+[resource]
+script = ExtResource("1")
+id = "harbor"
+title = "Harbor"
+menu_config = ExtResource("2")
+cover = ExtResource("3")
+banner_path = "res://assets/menu/gallery/harbor_banner.svg"
+accent = Color(0.46, 0.89, 1, 1)
+save_adapter_path = "res://scripts/harbor/harbor_save_adapter.gd"
+replay_adapter_path = "res://scripts/harbor/harbor_replay_adapter.gd"

@@ -101,6 +101,11 @@ const TENTS_MENU := "res://scenes/tents_menu.tscn"
 const TENTS_GAME := "res://scenes/tents_game.tscn"
 const TENTS_STATS := "res://scenes/tents_stats.tscn"
 
+# Harbor
+const HARBOR_MENU := "res://scenes/harbor_menu.tscn"
+const HARBOR_GAME := "res://scenes/harbor_game.tscn"
+const HARBOR_STATS := "res://scenes/harbor_stats.tscn"
+
 # Calcudoku
 const CALCUDOKU_MENU := "res://scenes/calcudoku_menu.tscn"
 const CALCUDOKU_GAME := "res://scenes/calcudoku_game.tscn"

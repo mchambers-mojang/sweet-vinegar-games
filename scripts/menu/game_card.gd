@@ -168,16 +168,15 @@ static func save_details(data: Dictionary, config: MenuConfig = null) -> String:
 	var w := int(data.get("size", data.get("width", 0)))
 	if data.has("current_grid"):
 		w = roundi(sqrt(data.current_grid.size()))
-	var details := "%d×%d" % [w, int(data.get("height", w))] if w > 0 else ""
-	if w > 0 and config and not config.save_size_unit.is_empty():
-		details = "%d %s" % [w, config.save_size_unit]
+	var details := ""
+	if w > 0:
+		var h := int(data.get("height", w))
+		details = config.size_label(data, w, h) if config else "%d×%d" % [w, h]
 	if config and config.game_id in ["bridges", "slitherlink", "skyscrapers"] \
 			and DeductionPuzzle.in_range(data.get("tier"), 0, config.leaderboard_modes.size() - 1):
 		details = DeductionPuzzle.mode_name(config.leaderboard_modes, int(data.tier))
 	if config and config.game_id == "crown_grid" and data.get("rule_set", 0) == CrownGridLogic.RULE_DOUBLE:
 		details = "Double " + details
-	if config and config.game_id == "pipes" and int(data.get("rule_set", 0)) == PipesPuzzle.RULE_TORUS:
-		details = "Torus " + details
 	if data.has("score"):
 		details = "Score: %d" % data.score
 	if PlatformSettings.show_timer and data.has("elapsed_time"):

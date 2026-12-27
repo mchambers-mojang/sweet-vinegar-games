@@ -27,7 +27,7 @@ func _get_scene_path() -> String:
 
 func _get_help_topic() -> String:
 	var rs := logic.puzzle.rule_set if logic != null else _rule_set
-	return "pipes_torus" if rs == PipesPuzzle.RULE_TORUS else "pipes"
+	return PipesPuzzle.HELP_TOPICS[rs]
 
 
 func _is_initialized() -> bool:
@@ -72,11 +72,14 @@ func start_new_game(
 	_suppress_auto_resume = true
 	_generator.cancel()
 	_last_hint_message = ""
-	var n := grid_size if grid_size in PipesPuzzle.SIZES else 4
-	var rs := PipesPuzzle.RULE_TORUS if rule_set == PipesPuzzle.RULE_TORUS else PipesPuzzle.RULE_CLASSIC
-	_rule_set = rs
 	logic = null
 	_refresh_controls()
+	if grid_size not in PipesPuzzle.SIZES or rule_set not in PipesPuzzle.RULES:
+		%Layout.set_status("Unsupported Pipes size or mode. Return to the menu.", "text_error")
+		return
+	var n := grid_size
+	var rs := rule_set
+	_rule_set = rs
 	if forced_seed < 0:
 		var cached := PuzzlePrefetchCache.take(PuzzlePrefetchCache.make_key(_get_game_id(), n, rs))
 		if not cached.is_empty() and cached.get("result") is PipesPuzzle:
@@ -108,11 +111,15 @@ func _on_generated(puzzle: PipesPuzzle) -> void:
 
 func resume_game(data: Dictionary) -> void:
 	_suppress_auto_resume = true
+	_generator.cancel()
 	_last_hint_message = ""
 	logic = PipesLogic.from_save(data)
 	if logic != null:
 		_rule_set = logic.puzzle.rule_set
 		begin_session(data)
+	else:
+		_refresh_controls()
+		%Layout.set_status("Cannot resume this Pipes board. Return to the menu.", "text_error")
 
 
 func _deserialize_state(data: Dictionary) -> void:
@@ -132,7 +139,10 @@ func _setup_game(saved_data: Dictionary) -> void:
 		random_seed = _generation_seed
 	var n := logic.puzzle.size
 	_rule_set = logic.puzzle.rule_set
-	%Title.text = ("Pipes Torus  ·  %d×%d" if logic.puzzle.is_torus() else "Pipes  ·  %d×%d") % [n, n]
+	var title := "Pipes Torus" if logic.puzzle.is_torus() else "Pipes"
+	if logic.puzzle.is_split():
+		title = "Split Circuit"
+	%Title.text = "%s  ·  %d×%d" % [title, n, n]
 	board.setup(logic)
 	_refresh_controls()
 
@@ -146,8 +156,15 @@ func _get_settings_snapshot() -> Dictionary:
 
 
 func _get_analytics_params() -> Dictionary:
-	var rs := logic.puzzle.rule_set if logic != null else _rule_set
-	return {"game": "pipes", "size": logic.puzzle.size, "rule_set": rs}
+	return {"game": "pipes", "size": logic.puzzle.size, "rule_set": logic.puzzle.rule_set}
+
+
+func _get_start_crash_params() -> Dictionary:
+	return _get_analytics_params()
+
+
+func _get_resume_crash_params(_saved_data: Dictionary) -> Dictionary:
+	return _get_analytics_params()
 
 
 func _get_crash_state() -> Dictionary:
@@ -167,8 +184,7 @@ func _get_crash_state() -> Dictionary:
 
 func _increment_stats() -> void:
 	_stats.increment_counter("pipes", "games_started")
-	var stat_key := ("started_torus_s%d" if logic.puzzle.is_torus() else "started_s%d") % logic.puzzle.size
-	_stats.increment_counter("pipes", stat_key)
+	_stats.increment_counter("pipes", "started_" + PipesPuzzle.stat_suffix(logic.puzzle.rule_set, logic.puzzle.size))
 
 
 func _on_tool_changed() -> void:
@@ -194,6 +210,10 @@ func _on_tile_tapped(index: int, lock_action: bool) -> void:
 			_sound.play_select()
 			_haptic.vibrate_light()
 			%Layout.set_status("Tile is locked. Switch to Lock or right-click to unlock.")
+			return
+		if res.get("blocked") == "fixed":
+			_sound.play_select()
+			%Layout.set_status("Four-way junction. Rotate a neighboring tile instead.")
 			return
 	_after_move(res, event_type)
 
@@ -248,7 +268,7 @@ func _after_move(res: Dictionary, event_type: String) -> void:
 		_sound.play_cue(&"hint")
 		_haptic.vibrate_medium()
 		%Layout.set_status(_last_hint_message, "text_secondary")
-	elif logic.has_cycle:
+	elif logic.has_cycle or logic.has_short:
 		_sound.play_error()
 		_haptic.vibrate_error()
 	else:
@@ -272,23 +292,26 @@ func _refresh_controls() -> void:
 	if logic == null:
 		return
 	var total := logic.puzzle.cell_count()
+	var progress := "Powered  %d / %d" % [logic.powered_count, total]
 	var detail := "Loop!" if logic.has_cycle else "Locked  %d" % logic.locked_count
-	%Layout.set_progress(
-		"Powered  %d / %d" % [logic.powered_count, total],
-		logic.powered_count,
-		total,
-		detail
-	)
+	if logic.puzzle.is_split():
+		progress = "Short circuit!" if logic.has_short else "A  %d   ·   B  %d" % [logic.powered_a_count, logic.powered_b_count]
+		detail = "%d/%d  ·  %d open" % [logic.powered_count, total, logic.leak_count]
+	%Layout.set_progress(progress, logic.powered_count, total, detail)
 	if is_paused:
 		%Layout.set_status("Tap Resume to continue.")
 	elif logic.is_completed:
 		%Layout.set_status("Full power restored!")
 	elif not _last_hint_message.is_empty():
 		%Layout.set_status(_last_hint_message, "text_secondary")
+	elif logic.has_short:
+		%Layout.set_status("Short circuit! Rotate a marked pipe to separate A and B.", "text_error")
 	elif logic.has_cycle:
 		%Layout.set_status("Closed loop detected — rotate a marked conduit to break it.", "text_error")
 	elif lock_button.button_pressed:
 		%Layout.set_status("Tap any tile to lock or unlock its orientation.")
+	elif logic.puzzle.is_split():
+		%Layout.set_status("Tap to rotate. Match every pipe end and keep A and B apart.")
 	elif logic.puzzle.is_torus():
 		%Layout.set_status("Tap a conduit to rotate 90° clockwise. Edges wrap around — no leaks or loops.")
 	else:
@@ -320,12 +343,13 @@ func _exit_tree() -> void:
 func _handle_win() -> void:
 	var n := logic.puzzle.size
 	var rs := logic.puzzle.rule_set
-	var is_torus := logic.puzzle.is_torus()
-	var lb_mode := ("torus_%d" if is_torus else "%d") % n
-	var stat_suffix := ("torus_s%d" if is_torus else "s%d") % n
+	var lb_mode := PipesPuzzle.leaderboard_mode(rs, n)
+	var stat_suffix := PipesPuzzle.stat_suffix(rs, n)
 	var result := {"size": n, "rule_set": rs, "hints_used": logic.hints_used}
 	complete_session("win", logic.powered_count, result, lb_mode, elapsed_time)
 	var extra: Array[String] = []
+	if logic.puzzle.is_split():
+		extra.append("split_wins")
 	if logic.hints_used == 0:
 		extra.append("unassisted_wins")
 	var best := record_timed_win(
@@ -369,10 +393,11 @@ func _show_win_dialog() -> void:
 		return
 	var n := logic.puzzle.size
 	var rs := logic.puzzle.rule_set
-	var is_torus := logic.puzzle.is_torus()
-	var title_text := "Torus Circuit Complete!" if is_torus else "Circuit Complete!"
+	var title_text := "Torus Circuit Complete!" if logic.puzzle.is_torus() else "Circuit Complete!"
+	if logic.puzzle.is_split():
+		title_text = "Split Circuit Complete!"
 	var body := "%s%d×%d powered in %s\nHints used: %d" % [
-		"Torus " if is_torus else "",
+		PipesPuzzle.MODE_NAMES[rs] + " " if rs != PipesPuzzle.RULE_CLASSIC else "",
 		n, n, TimeFormat.format_time(elapsed_time, true), logic.hints_used,
 	]
 	show_completion_dialog(title_text, body, Scenes.PIPES_MENU, func() -> void:

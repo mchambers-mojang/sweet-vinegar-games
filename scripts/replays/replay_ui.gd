@@ -54,9 +54,13 @@ static func details(replay: Dictionary) -> String:
 		"minesweeper":
 			if MinesweeperPuzzle.SIZE_LABELS.has(width):
 				parts.append(MinesweeperPuzzle.SIZE_LABELS[width])
+		"harbor":
+			if HarborPuzzle.SIZE_LABELS.has(width):
+				parts.append(HarborPuzzle.SIZE_LABELS[width])
 		"pipes":
-			if int(state.get("rule_set", final.get("rule_set", 0))) == PipesPuzzle.RULE_TORUS:
-				parts.append("Torus")
+			var rules := int(state.get("rule_set", final.get("rule_set", 0)))
+			if rules in PipesPuzzle.RULES and rules != PipesPuzzle.RULE_CLASSIC:
+				parts.append(PipesPuzzle.MODE_NAMES[rules])
 			if PipesPuzzle.SIZE_LABELS.has(width):
 				parts.append(PipesPuzzle.SIZE_LABELS[width])
 		"islands", "tents":
@@ -70,7 +74,8 @@ static func details(replay: Dictionary) -> String:
 		"eclipse_grid":
 			tier = [4, 6, 8, 10].find(width)
 		"shikaku":
-			parts.append("Shapes" if state.get("mode") == ShikakuLogic.RULE_SET_SHAPES else "Standard")
+			var mode := int(state.get("mode", final.get("mode", ShikakuLogic.RULE_SET_STANDARD)))
+			parts.append(ShikakuLogic.MODE_NAMES.get(mode, "Standard"))
 		"blockudoku":
 			parts.append("Standard")
 	if tier >= 0 and tier < DIFFICULTIES.size():

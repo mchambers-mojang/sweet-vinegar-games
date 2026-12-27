@@ -27,12 +27,14 @@ func _populate_stats() -> void:
 	for s in SIZES:
 		_add_size_section(s, ShikakuLogic.RULE_SET_SHAPES)
 
+	for s in ShikakuLogic.PERIMETER_SIZES:
+		_add_size_section(s, ShikakuLogic.RULE_SET_PERIMETERS)
 
-## Render per-size stats rows for a given mode (Standard or Shapes).
+
 func _add_size_section(s: int, mode: int) -> void:
-	var mode_prefix := "shapes_" if mode == ShikakuLogic.RULE_SET_SHAPES else ""
+	var mode_prefix: String = ShikakuLogic.MODE_PREFIXES[mode]
 	_add_timed_bucket_section(
-		("Shapes " if mode == ShikakuLogic.RULE_SET_SHAPES else "Standard ") + SIZE_NAMES[s],
+		"%s %s" % [ShikakuLogic.MODE_NAMES[mode], SIZE_NAMES[s]],
 		_stats.get_counter("shikaku", "best_%ss%d" % [mode_prefix, s]),
 		_get_time_history_for_size_mode(s, mode),
 		_stats.get_counter("shikaku", "started_%ss%d" % [mode_prefix, s]),

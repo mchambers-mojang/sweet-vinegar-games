@@ -12,7 +12,15 @@ func _init() -> void:
 func _on_game_screen_ready() -> void:
 	super._on_game_screen_ready()
 	(board as SkyscrapersBoard).note_requested.connect(_on_note)
+	(board as SkyscrapersBoard).sightline_changed.connect(_refresh)
 	notes_button.toggled.connect(_on_notes_toggled)
+
+
+func _refresh() -> void:
+	super._refresh()
+	var view := (board as SkyscrapersBoard).sightline_text
+	if _should_tick_timer() and not view.is_empty():
+		%Layout.set_status(view, "text_secondary")
 
 
 func _get_place_cue() -> StringName:

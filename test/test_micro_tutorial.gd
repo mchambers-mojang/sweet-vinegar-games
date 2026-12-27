@@ -1,6 +1,7 @@
 extends GutTest
 
 const TUTORIAL_SCENE := preload("res://scenes/components/micro_tutorial.tscn")
+const SlitherlinkGuide := preload("res://scripts/ui/guides/slitherlink.gd")
 const ROOT := "user://test_micro_tutorial/"
 
 var _settings_path: String
@@ -59,6 +60,25 @@ func _mount_tutorial(game_id: String, vp_size := Vector2i(390, 844)) -> MicroTut
 	viewport.add_child(tutorial)
 	assert_true(tutorial.setup(game_id), "Should initialize tutorial for %s" % game_id)
 	return tutorial
+
+
+func test_pipes_split_guide_powers_two_separate_circuits() -> void:
+	var tutorial := _mount_tutorial("pipes")
+	tutorial._build_tutorial(load("res://scripts/ui/guides/pipes_split.gd"))
+	await wait_process_frames(3)
+	var board := tutorial.active_board as PipesBoard
+	var model := tutorial.active_logic as PipesLogic
+	assert_eq(tutorial.steps.size(), 3)
+	_click(board, board.cell_rect(0).get_center())
+	assert_eq(tutorial.step_index, 0)
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	for step in tutorial.steps:
+		_click(board, board.cell_rect(step.cell).get_center())
+		await wait_process_frames(1)
+	assert_true(model.is_completed)
+	assert_eq(model.powered_a_count, 7)
+	assert_eq(model.powered_b_count, 9)
+	assert_true(tutorial.is_completed)
 
 
 func _click(control: Control, local_pos: Vector2) -> void:
@@ -122,7 +142,7 @@ func _touch_drag(control: Control, from_pos: Vector2, to_pos: Vector2) -> void:
 
 
 func _slitherlink_edge_mid(tutorial: MicroTutorial, edge_idx: int) -> Vector2:
-	return tutorial._slitherlink_edge_midpoint(edge_idx)
+	return (tutorial._guides as SlitherlinkGuide)._slitherlink_edge_midpoint(edge_idx)
 
 
 func test_slitherlink_tutorial_steps_nudges_completion_and_replay() -> void:
@@ -137,7 +157,7 @@ func test_slitherlink_tutorial_steps_nudges_completion_and_replay() -> void:
 	assert_false(logic.solved())
 
 	# Tapping an off-target edge gently nudges without mutating logic state
-	var wrong_edge := MicroTutorial._find_slitherlink_edge(logic, 0, 1)
+	var wrong_edge := logic.edge_between(0, 1)
 	var before_values := logic.values.duplicate()
 	_click(board, _slitherlink_edge_mid(tutorial, wrong_edge))
 	await wait_process_frames(1)
@@ -176,6 +196,32 @@ func test_slitherlink_tutorial_steps_nudges_completion_and_replay() -> void:
 	assert_false((tutorial.active_logic as SlitherlinkLogic).solved())
 	assert_true(tutorial.get_node("%CoachCard").visible)
 	assert_false(tutorial.get_node("%CompleteCard").visible)
+
+
+func test_harbor_guide_extends_the_bow_then_fills_the_zero_row() -> void:
+	var tutorial := _mount_tutorial("harbor")
+	await wait_process_frames(3)
+	var board := tutorial.active_board as HarborBoard
+	var model := tutorial.active_logic as HarborLogic
+	_right_click(board, board.cell_rect(2).get_center())
+	assert_eq(tutorial.step_index, 0)
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	assert_false(model.history.can_undo())
+	_touch_tap(board, board.cell_rect(2).get_center())
+	await wait_process_frames(1)
+	_click(board, board.cell_rect(3).get_center())
+	await wait_process_frames(1)
+	assert_eq(model.counts[0], 3)
+	_click(board, board.line_rect(0).get_center())
+	assert_eq(tutorial.step_index, 2)
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	assert_eq(model.cells[0], HarborLogic.EMPTY)
+	_touch_tap(board, board.line_rect(1).get_center())
+	await wait_process_frames(1)
+	assert_true(tutorial.is_completed)
+	assert_eq(model.history.undo_size(), 3)
+	for i in range(5, 10):
+		assert_eq(model.cells[i], HarborLogic.WATER)
 
 
 func test_charge_grid_tutorial_drag_tap_touch_and_mistake_nudge() -> void:
@@ -284,6 +330,37 @@ func test_domino_weave_tutorial_touch_tap_rotate_and_drag() -> void:
 	assert_true(tutorial.get_node("%CompleteCard").visible)
 
 
+func test_presented_guide_uses_the_game_canvas_above_its_host_and_keeps_nudges_in_place() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	viewport.notify_mouse_entered()
+	var host := PanelContainer.new()
+	viewport.add_child(host)
+	host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var behind := Button.new()
+	host.add_child(behind)
+	watch_signals(behind)
+	var tutorial := MicroTutorial.present(host, "pipes", Callable(), false, null, "pipes_split")
+	await wait_process_frames(3)
+	assert_eq(tutorial.active_board.get_canvas(), host.get_canvas(), "Guide must receive the game's glow pass")
+	assert_eq(tutorial.get_global_rect(), viewport.get_visible_rect())
+	assert_eq(tutorial.get_node("%HeaderTitle").text, "Split Circuit")
+	var board := tutorial.active_board as PipesBoard
+	var before := board.get_global_rect()
+	_click(board, board.cell_rect(0).get_center())
+	await wait_process_frames(3)
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	assert_eq(board.get_global_rect(), before, "Giving a tip must not move the player's target")
+	assert_signal_not_emitted(behind, "pressed")
+	_click(board, board.cell_rect(tutorial.steps[0].cell).get_center())
+	await wait_process_frames(2)
+	assert_eq(tutorial.step_index, 1)
+	assert_true(tutorial.get_node("%CoachWhy").visible)
+	assert_eq(board.get_global_rect(), before, "The next instruction must keep the board in place")
+	tutorial.skip_tutorial()
+
+
 func test_persistence_skip_and_start_playing_cta() -> void:
 	for gid in MicroTutorial.SUPPORTED_GAMES:
 		assert_false(MicroTutorial.has_seen(gid), "%s should default to unseen" % gid)
@@ -304,7 +381,7 @@ func test_persistence_skip_and_start_playing_cta() -> void:
 	assert_true(MicroTutorial.has_seen("slitherlink"), "Skip should persist seen_slitherlink")
 	assert_false(MicroTutorial.has_seen("charge_grid"), "Other games remain unseen")
 	assert_false(is_instance_valid(tutorial), "Overlay should free cleanly on skip")
-	assert_null(host.get_node_or_null(MicroTutorial.LAYER_NAME), "CanvasLayer wrapper should free cleanly")
+	assert_null(host.get_node_or_null(MicroTutorial.LAYER_NAME), "Guide overlay should free cleanly")
 
 	# Escape key also skips cleanly without trapping the player
 	var esc_called := [false]
@@ -336,8 +413,7 @@ func test_how_to_play_shows_interactive_guide_only_for_supported_games_and_launc
 	var host := Control.new()
 	add_child_autofree(host)
 
-	# All 19 puzzle games have Quick Guides
-	assert_eq(MicroTutorial.SUPPORTED_GAMES.size(), 19, "All 19 puzzle games should have Quick Guides")
+	assert_eq(MicroTutorial.SUPPORTED_GAMES.size(), 20, "All 20 puzzle games should have Quick Guides")
 
 	# Unsupported game (Carom): no interactive guide action button
 	HowToPlay.show_for(host, "carom", "carom")
@@ -389,6 +465,7 @@ func test_first_play_menu_flow_for_slitherlink_and_domino_weave() -> void:
 		{"scene": Scenes.MINESWEEPER_MENU, "id": "minesweeper"},
 		{"scene": Scenes.PIPES_MENU, "id": "pipes"},
 		{"scene": Scenes.TENTS_MENU, "id": "tents"},
+		{"scene": Scenes.HARBOR_MENU, "id": "harbor"},
 		{"scene": Scenes.CALCUDOKU_MENU, "id": "calcudoku"},
 		{"scene": Scenes.NONOGRAMS_MENU, "id": "nonograms"},
 		{"scene": Scenes.SUDOKU_MENU, "id": "sudoku"},
@@ -418,6 +495,52 @@ func test_first_play_menu_flow_for_slitherlink_and_domino_weave() -> void:
 		assert_true(MicroTutorial.has_seen(game_id), "Closing tutorial should mark %s seen" % game_id)
 		menu.queue_free()
 		await wait_process_frames(2)
+
+
+func test_perimeters_first_play_and_help_use_the_mode_guide_and_seen_key() -> void:
+	MicroTutorial.mark_seen("shikaku")
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	viewport.notify_mouse_entered()
+	var menu := load(Scenes.SHIKAKU_MENU).instantiate() as GameMenu
+	viewport.add_child(menu)
+	menu.get_node("%ModeButton").get_child(2).pressed.emit()
+	menu._on_new_game_pressed()
+	await wait_process_frames(3)
+	var guides := menu.find_children("*", "MicroTutorial", true, false)
+	assert_eq(guides.size(), 1)
+	if guides.is_empty():
+		return
+	var tutorial := guides[0] as MicroTutorial
+	tutorial.closed.disconnect(tutorial.closed.get_connections()[0]["callable"])
+	assert_eq(tutorial.game_id, "shikaku")
+	var board := tutorial.active_board as ShikakuBoard
+	assert_eq(board.mode, ShikakuLogic.RULE_SET_PERIMETERS)
+	_drag_mouse(board, board.get_cell_center(0, 0), board.get_cell_center(3, 0))
+	assert_string_contains(tutorial.last_nudge, "10 outside edges")
+	assert_eq(tutorial.step_index, 0)
+	_touch_tap(board, board.get_cell_center(0, 0))
+	_touch_tap(board, board.get_cell_center(4, 0))
+	await wait_process_frames(1)
+	_drag_mouse(board, board.get_cell_center(4, 3), board.get_cell_center(2, 1))
+	await wait_process_frames(1)
+	_click(board, board.get_cell_center(2, 4))
+	_click(board, board.get_cell_center(4, 4))
+	assert_true(tutorial.is_completed)
+	assert_true((tutorial.active_logic as ShikakuLogic).is_completed)
+	MicroTutorial.mark_seen("shikaku", false)
+	tutorial.finish_tutorial()
+	await wait_process_frames(2)
+	assert_true(MicroTutorial.has_seen("shikaku_perimeters"))
+	assert_false(MicroTutorial.has_seen("shikaku"))
+	menu._show_help()
+	var dialog := menu.find_children("*", "AcceptDialog", true, false)[0] as AcceptDialog
+	dialog.custom_action.emit(&"interactive_guide")
+	await wait_process_frames(2)
+	tutorial = menu.find_children("*", "MicroTutorial", true, false)[0] as MicroTutorial
+	assert_eq((tutorial.active_logic as ShikakuLogic).mode, ShikakuLogic.RULE_SET_PERIMETERS)
+	tutorial.skip_tutorial()
 
 
 func test_all_expanded_guides_complete_in_three_moves_with_nudges() -> void:
@@ -894,9 +1017,9 @@ func test_responsive_layout_portrait_and_wide_plus_theme_contrast() -> void:
 					"Why text contrast >= 4.5:1 in %s" % str(mode_cfg))
 
 
-func test_wrong_moves_keep_board_and_controls_in_viewport_for_all_19_games() -> void:
+func test_wrong_moves_keep_board_and_controls_in_viewport_for_all_games() -> void:
 	# Regression test: previously showing the hidden NudgeCard caused autowrap_mode=3
-	# NudgeLabel to report width-0 (~1,400px tall) height, pushing the entire board
+	# text to report width-0 (~1,400px tall) height, pushing the entire board
 	# off the bottom of the viewport and forcing the player to Skip.
 	for vp_size: Vector2i in [Vector2i(390, 844), Vector2i(1280, 720)]:
 		var bounds := Rect2(Vector2.ZERO, Vector2(vp_size))
@@ -949,6 +1072,7 @@ func _trigger_wrong_move_for_regression(tut: MicroTutorial, gid: String) -> void
 		"minesweeper": tut.active_board.cell_tapped.emit(0, false)
 		"pipes": tut.active_board.tile_tapped.emit(0, false)
 		"tents": tut.active_board.cell_tapped.emit(2)
+		"harbor": tut.active_board.cell_tapped.emit(0, false)
 		"calcudoku": tut.active_board.digit_entered.emit(0, 3)
 		"nonograms": tut.active_board.stroke_started.emit(0, false)
 		"aquarium": tut.active_board.cell_tapped.emit(0)

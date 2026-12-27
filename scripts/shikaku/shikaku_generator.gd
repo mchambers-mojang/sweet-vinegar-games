@@ -4,6 +4,7 @@ extends RefCounted
 ## Generates Shikaku puzzles by building a valid partition then deriving anchor clues.
 ## Standard mode: area-only anchors.
 ## Shapes mode: mix of area-only, shape-only, and combined anchors with uniqueness guarantee.
+## Perimeters mode: outside edge counts, without constraining the area.
 
 const MIN_AREA := 2
 ## Maximum outer attempts to find a human-solvable Shapes puzzle.
@@ -29,7 +30,7 @@ static func max_area_for_size(grid_w: int, grid_h: int) -> int:
 
 ## Generate a puzzle for the given grid size and rule set.
 ## Returns { "width", "height", "anchors": Dictionary, "solution": Array[Rect2i] }
-## anchors: { Vector2i -> {area: int, shape: int} }
+## anchors: { Vector2i -> {area: int, shape: int} or {perimeter: int} }
 ##   area == 0 means no area constraint; shape == ShikakuLogic.SHAPE_ABSENT means no shape constraint.
 ##
 ## Pass [param cancel_check] to abort early (e.g. when the owning scene exits).
@@ -45,6 +46,13 @@ static func generate(width: int, height: int, seed: int = -1, rule_set: int = Sh
 
 	if rule_set == ShikakuLogic.RULE_SET_SHAPES:
 		return _generate_shapes(width, height, rng, cancel_check, max_area)
+	var perimeters := rule_set == ShikakuLogic.RULE_SET_PERIMETERS
+	if perimeters:
+		if width != height or width not in ShikakuLogic.PERIMETER_SIZES:
+			return {}
+		max_area = 9  # Include 3x3 as well as 1x5 and 2x4 for clue 12.
+	elif rule_set != ShikakuLogic.RULE_SET_STANDARD:
+		return {}
 
 	# As in Shapes, a complete solve using only forced placements proves
 	# uniqueness. Exhaustive counting would repeat that proof by backtracking.
@@ -56,7 +64,7 @@ static func generate(width: int, height: int, seed: int = -1, rule_set: int = Sh
 			if cancel_check.is_valid() and cancel_check.call():
 				return {}
 			continue
-		var anchors := _derive_standard_anchors(solution, rng)
+		var anchors := _derive_numbered_anchors(solution, rng, perimeters)
 		if not ShikakuSolver.is_human_solvable(width, height, anchors, cancel_check):
 			if cancel_check.is_valid() and cancel_check.call():
 				return {}
@@ -106,14 +114,15 @@ static func _generate_shapes(width: int, height: int, rng: RandomNumberGenerator
 	return {}
 
 
-## Derive area-only anchors (Standard mode).
-static func _derive_standard_anchors(solution: Array[Rect2i], rng: RandomNumberGenerator) -> Dictionary:
+static func _derive_numbered_anchors(solution: Array[Rect2i], rng: RandomNumberGenerator, perimeters: bool) -> Dictionary:
 	var anchors: Dictionary = {}
 	for rect in solution:
-		var rect_area := rect.size.x * rect.size.y
 		var col := rect.position.x + rng.randi_range(0, rect.size.x - 1)
 		var row := rect.position.y + rng.randi_range(0, rect.size.y - 1)
-		anchors[Vector2i(col, row)] = {"area": rect_area, "shape": ShikakuLogic.SHAPE_ABSENT}
+		if perimeters:
+			anchors[Vector2i(col, row)] = {"perimeter": ShikakuLogic.perimeter(rect.size)}
+		else:
+			anchors[Vector2i(col, row)] = {"area": rect.get_area(), "shape": ShikakuLogic.SHAPE_ABSENT}
 	return anchors
 
 

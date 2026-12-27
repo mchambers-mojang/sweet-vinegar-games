@@ -12,19 +12,12 @@ func _init() -> void:
 
 func _on_menu_ready() -> void:
 	super._on_menu_ready()
-	var double_tier := int(PlatformSettings.get_section_value("last_mode", "crown_grid_double", 0))
+	var double_tier := _load_last_option_index("crown_grid_double")
 	if DoubleCrownGenerator.TIER_SIZES.has(double_tier):
 		%DoubleTierButton.selected = double_tier
-	if PlatformSettings.get_section_value("last_rule_set", config.game_id, 0) == CrownGridLogic.RULE_DOUBLE:
-		%ModeButton.selected = CrownGridLogic.RULE_DOUBLE
-		_on_mode_changed(CrownGridLogic.RULE_DOUBLE)
-	%ModeButton.item_selected.connect(func(index: int) -> void:
-		_on_mode_changed(index)
-		PlatformSettings.set_section_value("last_rule_set", config.game_id, index)
-		_warm_prefetch()
-	)
+	_bind_rule_choices(%ModeButton, _on_mode_changed)
 	%DoubleTierButton.item_selected.connect(func(index: int) -> void:
-		PlatformSettings.set_section_value("last_mode", "crown_grid_double", index)
+		_save_last_option_index(index, "crown_grid_double")
 		_warm_prefetch()
 	)
 

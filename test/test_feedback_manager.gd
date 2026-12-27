@@ -70,9 +70,8 @@ func test_sound_enabled_plays_cached_high_quality_sample() -> void:
 	assert_eq(wav.mix_rate, FeedbackManagerScript.SAMPLE_RATE)
 	assert_ne(wav.format, AudioStreamWAV.FORMAT_8_BITS)
 	assert_false(wav.stereo)
-	assert_almost_eq(wav.get_length(), 0.16, 0.001)
+	assert_lte(wav.get_length(), 0.16, "Placement should decay quickly during a drag")
 	assert_has(FeedbackManagerScript.SOUNDS[&"place"], player.stream)
-	assert_almost_eq(player.volume_db, -12.0, 0.001)
 	assert_true(player.playing, "Player should be playing immediately after play_place()")
 
 
@@ -88,6 +87,7 @@ func test_every_cue_has_playable_audio_and_respects_its_mix() -> void:
 		assert_not_null(player.stream, "%s should assign an audio stream" % cue)
 		var wav := player.stream as AudioStreamWAV
 		assert_gt(wav.get_length(), 0.05)
+		assert_eq(wav.loop_mode, AudioStreamWAV.LOOP_DISABLED, "%s must be a one-shot" % cue)
 		assert_almost_eq(player.volume_db, float(FeedbackManagerScript.PROFILES[cue][0]), 0.001)
 
 
@@ -109,32 +109,85 @@ func test_imported_palette_decodes_with_matched_loudness_and_headroom() -> void:
 			playback.stop()
 
 
-func test_repeated_input_varies_samples_and_pitch_within_bounds() -> void:
+func test_rapid_puzzle_strokes_vary_without_building_up_loud_tails() -> void:
 	PlatformSettings.sound_enabled = true
 	_fb._rng.seed = 1234
-	var last_stream: AudioStream
-	var last_pitch := 0.0
-	for i in 12:
-		_fb.play_place()
+	var rate := AudioServer.get_mix_rate()
+	for cue: StringName in [
+		&"select", &"place", &"pencil", &"erase", &"stone", &"wood", &"pop", &"water", &"electric",
+	]:
+		var interval := int(FeedbackManagerScript.PROFILES[cue][2])
+		var last_stream: AudioStream
+		var last_pitch := 0.0
+		# Sum one second of actual pitched voices at the fastest accepted cadence, before the limiter.
+		var mix := PackedFloat32Array()
+		mix.resize(roundi(rate))
+		for ms in range(0, 1000, interval):
+			_clock_msec = ms
+			_fb.play_cue(cue)
+			var player: AudioStreamPlayer = _fb._players[0]
+			assert_true(player.playing, "%s should retrigger at its interval" % cue)
+			assert_ne(player.stream, last_stream)
+			assert_ne(player.pitch_scale, last_pitch)
+			assert_between(player.pitch_scale, 0.96, 1.04)
+			last_stream = player.stream
+			last_pitch = player.pitch_scale
+			var playback := player.stream.instantiate_playback()
+			playback.start()
+			var offset := roundi(rate * ms / 1000.0)
+			var length := ceili(rate * player.stream.get_length() / player.pitch_scale)
+			var frames := playback.mix_audio(player.pitch_scale, mini(length, mix.size() - offset))
+			var gain := player.volume_linear
+			for i in frames.size():
+				mix[offset + i] += frames[i].x * gain
+			playback.stop()
+			player.stop()
+		var energy := 0.0
+		var peak := 0.0
+		for sample in mix:
+			energy += sample * sample
+			peak = maxf(peak, absf(sample))
+		assert_between(linear_to_db(sqrt(energy / mix.size())), -46.0, -32.0, "%s burst RMS" % cue)
+		assert_lt(linear_to_db(peak), -20.0, "%s burst peak" % cue)
+
+
+func test_shatter_alternates_full_recordings_at_quiet_gain_after_cooldown() -> void:
+	PlatformSettings.sound_enabled = true
+	_fb.play_cue(&"shatter")
+	_clock_msec = 349
+	_fb.play_cue(&"shatter")
+	assert_false(_fb._players[1].playing, "A second clear inside the cooldown must stay quiet")
+	_clock_msec = 350
+	_fb.play_cue(&"shatter")
+	assert_ne(_fb._players[0].stream, _fb._players[1].stream)
+	for i in 2:
+		var player: AudioStreamPlayer = _fb._players[i]
+		assert_true(player.playing)
+		assert_almost_eq(player.stream.get_length(), 0.64, 0.001)
+		assert_almost_eq(player.volume_db, -18.0, 0.001)
+
+
+func test_corrections_and_outcomes_stay_in_tune_and_do_not_stack_with_themselves() -> void:
+	PlatformSettings.sound_enabled = true
+	for cue: StringName in [&"error", &"hint", &"win", &"loss"]:
+		_fb.play_cue(cue)
 		var player: AudioStreamPlayer = _fb._players[0]
-		assert_ne(player.stream, last_stream)
-		assert_ne(player.pitch_scale, last_pitch)
-		assert_between(player.pitch_scale, 0.95499, 1.04501)
-		last_stream = player.stream
-		last_pitch = player.pitch_scale
+		assert_eq(player.pitch_scale, 1.0)
+		_clock_msec += floori(player.stream.get_length() * 1000) - 1
+		_fb.play_cue(cue)
+		assert_false(_fb._players[1].playing, "%s should finish before retriggering" % cue)
 		player.stop()
-		_clock_msec += 50
 
 
 func test_rapid_cues_are_coalesced_but_distinct_events_can_overlap() -> void:
 	PlatformSettings.sound_enabled = true
 	_fb.play_place()
-	_clock_msec = 29
+	_clock_msec = 50
 	_fb.play_place()
 	assert_null(_fb._players[1].stream, "Same cue inside its interval must not stack")
 	_fb.play_pencil()
 	assert_true(_fb._players[1].playing, "A distinct cue may overlap")
-	_clock_msec = 30
+	_clock_msec = int(FeedbackManagerScript.PROFILES[&"place"][2])
 	_fb.play_place()
 	assert_true(_fb._players[2].playing, "The exact interval boundary is allowed")
 
@@ -143,7 +196,7 @@ func test_quiet_inputs_cannot_steal_milestones_and_equal_priority_steals_oldest(
 	PlatformSettings.sound_enabled = true
 	for i in FeedbackManagerScript.POOL_SIZE:
 		_fb.play_win()
-		_clock_msec += 600
+		_clock_msec += int(FeedbackManagerScript.PROFILES[&"win"][2])
 	_fb.play_select()
 	for player in _fb._players:
 		assert_eq(player.stream, FeedbackManagerScript.SOUNDS[&"win"][0])

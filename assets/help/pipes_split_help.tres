@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Pipes · Split Circuit"
+body = "Power every tile from exactly one source. Trace the lit pipes back to A or B. B uses orange in the built-in themes. Keep the two circuits separate.\n\nTap a pipe to rotate it 90° clockwise, including a source. Four-way junctions connect all four sides and cannot turn. Match every open end to a neighboring pipe. Edges do not wrap.\n\nA short circuit marks the joined tiles with !. Rotate a marked pipe to separate A and B. The counters show how many tiles each source powers and how many ends are still open.\n\nUse Lock or right-click to pin or unpin a tile. With the board focused, use arrows to move, Space to rotate and L to lock. Hint aligns and locks one tile."

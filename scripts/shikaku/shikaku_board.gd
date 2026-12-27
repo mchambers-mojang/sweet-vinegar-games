@@ -2,10 +2,9 @@ class_name ShikakuBoard
 extends GlassBoard
 
 ## Frosted acrylic quilt-tile board for Shikaku over a subtle drafting-glass /
-## fine paper substrate. Draws anchors (area/shape clues), raised beveled
+## fine paper substrate. Draws anchors (area, shape or perimeter), raised beveled
 ## frosted-acrylic tiles with seam polish, and an illuminated live drag preview.
-## Accepts generalized anchor dictionaries { Vector2i -> {area: int, shape: int} }
-## as well as legacy numbers dictionaries { Vector2i -> int } (auto-converted).
+## Accepts anchor dictionaries and legacy numbers { Vector2i -> int } (auto-converted).
 
 signal rectangle_placed(rect: Rect2i)
 signal rectangle_tapped(index: int)
@@ -20,7 +19,7 @@ const PALETTE: Array[Color] = [
 
 var grid_width: int = 10
 var grid_height: int = 10
-## Primary anchor storage: { Vector2i -> {area: int, shape: int} }
+var mode := ShikakuLogic.RULE_SET_STANDARD
 var anchors: Dictionary = {}
 var placed_rects: Array[Rect2i] = []
 var rect_colors: Array[Color] = []
@@ -40,9 +39,12 @@ var numbers: Dictionary:
 
 # Drag state
 var _dragging: bool = false
+var _drag_touch := -1
 var _drag_start: Vector2i = Vector2i(-1, -1)
 var _drag_end: Vector2i = Vector2i(-1, -1)
 var _drag_preview: Rect2i = Rect2i()
+var _corner := Vector2i(-1, -1)
+var _lens := PrecisionLens.new()
 
 var _color_index: int = 0
 ## Static tooltip text describing all anchors, set at setup time for screen readers.
@@ -69,6 +71,8 @@ func _ready() -> void:
 
 
 func _on_settings_changed() -> void:
+	if not PlatformSettings.precision_lens_enabled:
+		_lens.dismiss()
 	if PlatformSettings.reduce_motion:
 		_stop_gleam()
 	_sync_acrylic_uniforms()
@@ -116,13 +120,13 @@ func _sync_acrylic_uniforms() -> void:
 
 
 ## Set up the board with generalized anchors or a legacy numbers dict.
-## a: { Vector2i -> {area, shape} }  OR  { Vector2i -> int }  (auto-detected)
-func setup(w: int, h: int, a: Dictionary) -> void:
+func setup(w: int, h: int, a: Dictionary, rule_set := ShikakuLogic.RULE_SET_STANDARD) -> void:
+	_end_drag()
+	_corner = Vector2i(-1, -1)
+	mode = rule_set
 	grid_width = w
 	grid_height = h
 	_stop_gleam()
-	_dragging = false
-	_drag_preview = Rect2i()
 	_setup_tiles(w, h, Color("104651"))
 	_sync_acrylic_uniforms()
 	anchors = _normalize_anchors(a)
@@ -138,7 +142,7 @@ func setup(w: int, h: int, a: Dictionary) -> void:
 	queue_redraw()
 
 
-## Convert legacy { Vector2i -> int } or mixed dicts to { Vector2i -> {area, shape} }.
+## Convert legacy { Vector2i -> int } to area anchors.
 func _normalize_anchors(a: Dictionary) -> Dictionary:
 	var result: Dictionary = {}
 	for pos in a.keys():
@@ -154,25 +158,16 @@ func _normalize_anchors(a: Dictionary) -> Dictionary:
 func _build_anchor_description() -> String:
 	var parts: PackedStringArray = []
 	for pos in anchors.keys():
-		var anchor: Dictionary = anchors[pos]
-		var area: int = int(anchor.get("area", 0))
-		var shape: int = int(anchor.get("shape", ShikakuLogic.SHAPE_ABSENT))
-		var shape_name: String = str(ShikakuLogic.SHAPE_NAMES.get(shape, ""))
-		var desc: String
-		if area > 0 and shape != ShikakuLogic.SHAPE_ABSENT:
-			desc = "%s, %d cells at (%d,%d)" % [shape_name, area, pos.x, pos.y]
-		elif area > 0:
-			desc = "%d cells at (%d,%d)" % [area, pos.x, pos.y]
-		elif shape != ShikakuLogic.SHAPE_ABSENT:
-			desc = "%s at (%d,%d)" % [shape_name, pos.x, pos.y]
-		else:
-			continue
-		parts.append(desc)
+		var desc := _build_single_anchor_description(anchors[pos], pos)
+		if not desc.is_empty():
+			parts.append(desc)
 	return "; ".join(parts)
 
 
 ## Build a description for a single anchor (used for per-anchor accessible labels).
 func _build_single_anchor_description(anchor: Dictionary, pos: Vector2i) -> String:
+	if anchor.has("perimeter"):
+		return "Perimeter %d at (%d,%d)" % [anchor.perimeter, pos.x, pos.y]
 	var area: int = int(anchor.get("area", 0))
 	var shape: int = int(anchor.get("shape", ShikakuLogic.SHAPE_ABSENT))
 	var shape_name: String = str(ShikakuLogic.SHAPE_NAMES.get(shape, ""))
@@ -240,9 +235,15 @@ func _update_accessible_label_positions() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
+		_end_drag()
 		_update_accessible_label_positions()
 	elif what == NOTIFICATION_EXIT_TREE:
+		_end_drag()
 		_stop_gleam()
+	elif what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_OUT \
+			or what == NOTIFICATION_APPLICATION_PAUSED \
+			or (what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
+		_end_drag()
 
 
 ## Mark which placed rects are wrong (not in the solution).
@@ -299,6 +300,12 @@ func debug_screen_to_grid(screen_pos: Vector2) -> Vector2i:
 func _gui_input(event: InputEvent) -> void:
 	if mouse_filter == MOUSE_FILTER_IGNORE:
 		return
+	var pointer: int = event.index if event is InputEventScreenTouch or event is InputEventScreenDrag else -1
+	if _dragging and pointer != _drag_touch:
+		return
+	if (event is InputEventScreenTouch or event is InputEventMouseButton) and event.canceled:
+		_end_drag()
+		return
 	var touch_event: bool = false
 	var pressed: bool = false
 	var released: bool = false
@@ -340,33 +347,66 @@ func _gui_input(event: InputEvent) -> void:
 		return
 
 	if pressed:
-		if not grid_rect().has_point(pos):
+		if _dragging or not grid_rect().has_point(pos):
 			return
 		var cell := _pos_to_cell(pos)
 		var tapped_idx := _find_rect_at(cell)
-		if tapped_idx >= 0:
+		if tapped_idx >= 0 and mode != ShikakuLogic.RULE_SET_PERIMETERS:
 			rectangle_tapped.emit(tapped_idx)
 			accept_event()
 			return
 		_dragging = true
-		_drag_start = cell
+		_drag_touch = pointer
+		_drag_start = _corner if has_corner() else cell
 		_drag_end = cell
 		DragEffect.suppress()
 		_update_drag_preview()
 		queue_redraw()
 		accept_event()
 	elif released and _dragging:
-		_dragging = false
-		DragEffect.unsuppress()
+		if mode == ShikakuLogic.RULE_SET_PERIMETERS and not grid_rect().has_point(pos):
+			_end_drag()
+			accept_event()
+			return
 		_drag_end = _pos_to_cell(pos)
 		_update_drag_preview()
-		if _drag_preview.size.x > 0 and _drag_preview.size.y > 0:
-			if _drag_preview.size.x > 1 or _drag_preview.size.y > 1 or not is_touch:
-				rectangle_placed.emit(_drag_preview)
-		_drag_preview = Rect2i()
-		preview_changed.emit(Vector2i.ZERO)
-		queue_redraw()
+		if mode == ShikakuLogic.RULE_SET_PERIMETERS:
+			_finish_perimeter_gesture()
+		else:
+			_end_drag(_drag_preview.size.x > 1 or _drag_preview.size.y > 1 or not is_touch)
 		accept_event()
+
+
+func has_corner() -> bool:
+	return _corner.x >= 0
+
+
+func _finish_perimeter_gesture() -> void:
+	if has_corner() or _drag_start != _drag_end:
+		_corner = Vector2i(-1, -1)
+		_end_drag(_drag_start != _drag_end)
+		return
+	# Erase only on a completed tap, not a canceled press or an overlapping drag.
+	var index := _find_rect_at(_drag_end)
+	if index < 0:
+		_corner = _drag_end
+	_end_drag()
+	if index >= 0:
+		rectangle_tapped.emit(index)
+
+
+func _end_drag(place := false) -> void:
+	if not _dragging:
+		return
+	_dragging = false
+	_lens.dismiss()
+	DragEffect.unsuppress()
+	var rect := _drag_preview
+	_drag_preview = Rect2i()
+	preview_changed.emit(Vector2i.ZERO)
+	if place:
+		rectangle_placed.emit(rect)
+	queue_redraw()
 
 
 func _find_rect_at(cell: Vector2i) -> int:
@@ -384,6 +424,9 @@ func _update_anchor_tooltip(screen_pos: Vector2) -> void:
 	var anchor = anchors.get(cell, null)
 	if anchor == null:
 		tooltip_text = _full_anchor_description
+		return
+	if anchor.has("perimeter"):
+		tooltip_text = "Perimeter %d" % anchor.perimeter
 		return
 	var area: int = int((anchor as Dictionary).get("area", 0))
 	var shape: int = int((anchor as Dictionary).get("shape", ShikakuLogic.SHAPE_ABSENT))
@@ -406,10 +449,13 @@ func _update_drag_preview() -> void:
 	var preview := Rect2i(min_c, min_r, max_c - min_c + 1, max_r - min_r + 1)
 	if preview != _drag_preview:
 		_drag_preview = preview
+		if grid_width == 15 and grid_height == 15:
+			_lens.show_cell(self, get_cell_screen_rect(_drag_end.x, _drag_end.y))
 		preview_changed.emit(preview.size)
 
 
 func add_rect(rect: Rect2i) -> void:
+	_corner = Vector2i(-1, -1)
 	placed_rects.append(rect)
 	rect_colors.append(PALETTE[_color_index % PALETTE.size()])
 	rect_is_wrong.append(false)
@@ -438,6 +484,7 @@ func _set_gleam(value: float) -> void:
 
 func remove_rect(index: int) -> void:
 	if index >= 0 and index < placed_rects.size():
+		_corner = Vector2i(-1, -1)
 		_stop_gleam()
 		placed_rects.remove_at(index)
 		rect_colors.remove_at(index)
@@ -567,6 +614,10 @@ func _draw() -> void:
 		_draw_locked_seams(origin, side)
 	if _dragging and _drag_preview.size.x > 0 and _drag_preview.size.y > 0:
 		_draw_drag_preview(origin, side)
+	elif has_corner():
+		var cell := get_cell_screen_rect(_corner.x, _corner.y).grow(-3.0)
+		var ink := _ensure_contrast(AppTheme.get_color("text_secondary"), _substrate_sample_color())
+		draw_rect(cell, ink, false, 3.0)
 	_draw_anchors(origin, side)
 
 
@@ -714,16 +765,7 @@ func _preview_feedback_state() -> Dictionary:
 		if _drag_preview.has_point(pos):
 			anchor_count += 1
 			if anchor_count == 1:
-				var a: Dictionary = anchors[pos]
-				var target_area := int(a.get("area", 0))
-				var target_shape := int(a.get("shape", ShikakuLogic.SHAPE_ABSENT))
-				var area_ok := target_area <= 0 or target_area == area
-				var shape_ok := true
-				match target_shape:
-					ShikakuLogic.SHAPE_SQUARE: shape_ok = _drag_preview.size.x == _drag_preview.size.y
-					ShikakuLogic.SHAPE_TALL: shape_ok = _drag_preview.size.y > _drag_preview.size.x
-					ShikakuLogic.SHAPE_WIDE: shape_ok = _drag_preview.size.x > _drag_preview.size.y
-				matched_anchor = area_ok and shape_ok
+				matched_anchor = ShikakuSolver.matches_anchor(_drag_preview.size, anchors[pos])
 			else:
 				matched_anchor = false
 	return {
@@ -739,7 +781,7 @@ func _draw_drag_preview(origin: Vector2, side: float) -> void:
 	var state := _preview_feedback_state()
 	var overlaps: bool = bool(state["overlaps"])
 	var valid_match: bool = bool(state["valid_match"])
-	var area: int = int(state["area"])
+	var measure: int = int(state["area"])
 
 	var substrate := _substrate_sample_color()
 	var accent: Color
@@ -798,11 +840,13 @@ func _draw_drag_preview(origin: Vector2, side: float) -> void:
 		var dy: Vector2 = item[2]
 		draw_polyline(PackedVector2Array([pt + dx * arm, pt, pt + dy * arm]), accent, bw, true)
 
-	# Live area feedback pill (shows W×H = Area or Area cleanly without overlapping anchors if avoidable).
-	var long_text := "%d×%d = %d" % [_drag_preview.size.x, _drag_preview.size.y, area]
+	var long_text := "%d×%d = %d" % [_drag_preview.size.x, _drag_preview.size.y, measure]
+	if mode == ShikakuLogic.RULE_SET_PERIMETERS:
+		measure = ShikakuLogic.perimeter(_drag_preview.size)
+		long_text = "%d edges" % measure
 	var pill_px := clampi(roundi(side * 0.27), 10, 15)
 	var use_long := frame_rect.size.x >= _bold.get_string_size(long_text, HORIZONTAL_ALIGNMENT_LEFT, -1, pill_px).x + 18.0
-	var badge_text := long_text if use_long else str(area)
+	var badge_text := long_text if use_long else str(measure)
 	var text_w := _bold.get_string_size(badge_text, HORIZONTAL_ALIGNMENT_LEFT, -1, pill_px).x
 	var pill_w := text_w + 12.0
 	var pill_h := _bold.get_ascent(pill_px) + _bold.get_descent(pill_px) + 6.0
@@ -829,7 +873,7 @@ func _draw_anchors(origin: Vector2, side: float) -> void:
 	var substrate := _substrate_sample_color()
 	for pos: Vector2i in anchors:
 		var anchor: Dictionary = anchors[pos]
-		var area := int(anchor.get("area", 0))
+		var number := int(anchor.get("perimeter", anchor.get("area", 0)))
 		var shape := int(anchor.get("shape", ShikakuLogic.SHAPE_ABSENT))
 		var index := _find_rect_at(pos)
 		var covered := index >= 0
@@ -837,18 +881,21 @@ func _draw_anchors(origin: Vector2, side: float) -> void:
 		var surface_bg := _tile_fill_color(rect_colors[index], wrong) if covered else substrate
 		var ink := _anchor_ink(surface_bg, covered, wrong)
 		var center := origin + (Vector2(pos) + Vector2.ONE * 0.5) * side
-		var both := area > 0 and shape != ShikakuLogic.SHAPE_ABSENT
+		var both := number > 0 and shape != ShikakuLogic.SHAPE_ABSENT
 
 		# On striped wrong tiles, add a crisp frosted pill plate behind the clue so stripes never hurt contrast.
 		if wrong:
-			var plate_r := clampf(side * 0.36, 9.0, 22.0)
+			var plate_r := maxf(side * (0.40 if number >= 10 else 0.36), 9.0)
 			var plate_rect := Rect2(center - Vector2.ONE * plate_r, Vector2.ONE * (plate_r * 2.0))
-			var plate_box := MenuStyle.panel(Color(surface_bg, 0.92), clampi(roundi(plate_r * 0.45), 4, 9), Color(ink, 0.32))
+			var plate_color := surface_bg
+			if AppTheme.uses_glow():
+				plate_color = _ensure_readable_tile(surface_bg, 7.0)["fill"]
+			var plate_box := MenuStyle.panel(plate_color, clampi(roundi(plate_r * 0.45), 4, 9), Color(ink, 0.32))
 			plate_box.set_border_width_all(1)
 			draw_style_box(plate_box, plate_rect)
 
-		if area > 0:
-			_draw_label(str(area), center - Vector2.DOWN * side * (0.16 if both else 0.0),
+		if number > 0:
+			_draw_label(str(number), center - Vector2.DOWN * side * (0.16 if both else 0.0),
 					side * (0.39 if both else 0.53), ink)
 		if shape != ShikakuLogic.SHAPE_ABSENT:
 			_draw_shape(shape, center + Vector2.DOWN * side * (0.21 if both else 0.0),

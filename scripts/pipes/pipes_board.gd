@@ -102,17 +102,22 @@ func _sync_shader_state() -> void:
 	_powered_mask.fill(0)
 	_locked_mask.fill(0)
 	_cycle_mask.fill(0)
+	var second_source := Vector2(-1, -1)
 	if logic == null:
 		_surface.set_shader_parameter("source_cell", Vector2(-1.0, -1.0))
 	else:
 		var n := logic.puzzle.size
 		var src := logic.puzzle.source_index
 		_surface.set_shader_parameter("source_cell", Vector2(float(src % n), float(src / n)))
+		if logic.puzzle.is_split():
+			var src_b := logic.puzzle.source_b_index
+			second_source = Vector2(src_b % n, src_b / n)
 		var count := mini(logic.masks.size(), MAX_CELLS)
 		for i in count:
 			_powered_mask[i] = 1 if logic.powered[i] != 0 else 0
 			_locked_mask[i] = 1 if logic.locked[i] != 0 else 0
-			_cycle_mask[i] = 1 if logic.in_cycle[i] != 0 else 0
+			_cycle_mask[i] = 1 if logic.in_cycle[i] != 0 or logic.powered[i] == PipesPuzzle.SHORT else 0
+	_surface.set_shader_parameter("second_source_cell", second_source)
 	_surface.set_shader_parameter("powered_mask", _powered_mask)
 	_surface.set_shader_parameter("locked_mask", _locked_mask)
 	_surface.set_shader_parameter("cycle_mask", _cycle_mask)
@@ -367,6 +372,11 @@ func _palette() -> Dictionary:
 		locked_bg_ref,
 		5.5
 	)
+	var power_b := _ensure_contrast(
+		AppTheme.custom_color("text_secondary", Color("ff841e") if dark else Color("b34600")),
+		locked_bg_ref,
+		4.5
+	)
 	var sleeve_col := Color("162438") if dark else Color("1c2d42")
 	var sleeve_rim := Color("36506e") if dark else Color("435b77")
 	var unlit_sleeve := Color("1c2c40") if dark else Color("77899f")
@@ -383,6 +393,7 @@ func _palette() -> Dictionary:
 		"tile_bg": tile_bg,
 		"lock_col": lock_col,
 		"powered_col": powered_col,
+		"power_b": power_b,
 		"core_col": core_col,
 		"error_col": error_col,
 		"sec_col": sec_col,
@@ -410,6 +421,7 @@ func _draw() -> void:
 	var tile_bg: Color = pal["tile_bg"]
 	var lock_col: Color = pal["lock_col"]
 	var powered_col: Color = pal["powered_col"]
+	var power_b: Color = pal["power_b"]
 	var core_col: Color = pal["core_col"]
 	var error_col: Color = pal["error_col"]
 	var sec_col: Color = pal["sec_col"]
@@ -422,6 +434,7 @@ func _draw() -> void:
 
 	var pad := maxf(1.4, side * 0.044)
 	var is_torus := logic.puzzle.is_torus()
+	var split := logic.puzzle.is_split()
 
 	for i in logic.masks.size():
 		var pos := grid.position + Vector2(i % n, i / n) * side
@@ -430,8 +443,15 @@ func _draw() -> void:
 		var center := rect.get_center()
 		var is_locked := logic.locked[i] != 0
 		var is_powered := logic.powered[i] != 0
-		var is_cycle := logic.in_cycle[i] != 0
-		var is_source := i == logic.puzzle.source_index
+		var conflict := logic.in_cycle[i] != 0 or logic.powered[i] == PipesPuzzle.SHORT
+		var source_b := i == logic.puzzle.source_b_index
+		var is_source := i == logic.puzzle.source_index or source_b
+		var powered_by_b := logic.powered[i] == PipesPuzzle.POWER_B
+		var source_col := sec_col
+		var source_label := ""
+		if split and is_source:
+			source_col = power_b if source_b else powered_col
+			source_label = "B" if source_b else "A"
 
 		var shimmer := 0.0
 		if _shimmer_progress > 0.0 and _shimmer_tiles.has(i):
@@ -440,22 +460,22 @@ func _draw() -> void:
 		var bg := tile_bg
 		if is_locked:
 			bg = tile_bg.lerp(lock_col, 0.10 if dark else 0.07)
-		elif is_cycle:
+		elif conflict:
 			bg = tile_bg.lerp(error_col, 0.14 if dark else 0.10)
 
 		# Sculpted metallic conduit geometry (rotated smoothly around center).
 		var angle := _visual_angles[i] if i < _visual_angles.size() else 0.0
 		var mask := logic.masks[i]
 		_draw_conduit(
-			center, side, mask, angle, is_powered, is_cycle, is_source, glow, dark, shimmer,
+			center, side, mask, angle, is_powered, conflict, is_source, glow, dark, shimmer,
 			bg, sleeve_col, sleeve_rim, unlit_sleeve, unlit_core, shadow_col,
-			powered_col, core_col, error_col, sec_col
+			power_b if powered_by_b else powered_col, core_col, error_col, source_col, source_label
 		)
 
 		# Torus wrap-around portal ticks & chevrons along outer boundary conduits.
 		if is_torus:
 			_draw_torus_portals(
-				i, n, center, side, mask, angle, is_powered, is_cycle, bg,
+				i, n, center, side, mask, angle, is_powered, conflict, bg,
 				powered_col, core_col, unlit_sleeve, error_col, sec_col, lock_col
 			)
 
@@ -463,8 +483,8 @@ func _draw() -> void:
 		if is_locked:
 			_draw_lock_clamps(inner, side, lock_col, sleeve_col)
 
-		# Cycle conflict warning frame + "!" marker (non-color cue).
-		if is_cycle:
+		# A short circuit or closed loop needs a non-color cue too.
+		if conflict:
 			var err_box := MenuStyle.panel(Color.TRANSPARENT, maxi(3, roundi(side * 0.10)), error_col)
 			err_box.set_border_width_all(maxi(2, roundi(side * 0.052)))
 			draw_style_box(err_box, inner.grow(-0.5))
@@ -516,7 +536,8 @@ func _draw_conduit(
 	powered_col: Color,
 	core_col: Color,
 	error_col: Color,
-	source_col: Color
+	source_col: Color,
+	source_label: String
 ) -> void:
 	var arm_len := side * 0.50
 	var endpoints: Array[Vector2] = []
@@ -558,7 +579,6 @@ func _draw_conduit(
 			draw_line(center, ep, sleeve_col, casing_w, true)
 		draw_circle(center, casing_w * 0.52, sleeve_col)
 
-		# Steady soft-lit energized channel seated inside the metallic sleeve.
 		for ep in endpoints:
 			draw_line(center, ep, main_col, chan_w, true)
 		draw_circle(center, chan_w * 0.52, main_col)
@@ -606,7 +626,7 @@ func _draw_conduit(
 			draw_circle(center, side * 0.100, tile_bg)
 			draw_circle(center, side * 0.042, unlit_core)
 
-	# Central power source reactor hub: sculpted metallic octagon casing + steady luminous diamond core.
+	# Keep the same reactor casing; only the center identifies the source in Split Circuit.
 	if is_source:
 		var r := side * 0.305
 		if glow:
@@ -626,6 +646,12 @@ func _draw_conduit(
 		if not dark:
 			draw_polyline(ring, sleeve_col, maxf(3.4, side * 0.105), true)
 		draw_polyline(ring, source_col, maxf(2.2, side * 0.072), true)
+		if not source_label.is_empty():
+			var font_size := maxi(5, roundi(side * 0.33))
+			var baseline := (_bold.get_ascent(font_size) - _bold.get_descent(font_size)) * 0.5
+			draw_string(_bold, center + Vector2(-side * 0.5, baseline), source_label,
+					HORIZONTAL_ALIGNMENT_CENTER, side, font_size, core_col if dark else sleeve_col)
+			return
 		var d_r := side * (0.155 if dark else 0.168)
 		var diamond := PackedVector2Array([
 			center + Vector2(0, -d_r),

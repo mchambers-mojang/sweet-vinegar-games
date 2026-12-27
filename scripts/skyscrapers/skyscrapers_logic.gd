@@ -4,6 +4,7 @@ extends DeductionPuzzle
 const SIZES := [4, 5, 6]
 
 enum Sight { OPEN, MET, CONFLICT }
+enum Visibility { UNKNOWN, VISIBLE, BLOCKED }
 
 var n: int
 # Top, right, bottom, left. Each side is indexed left-to-right or top-to-bottom.
@@ -280,6 +281,36 @@ func is_repeated(index: int) -> bool:
 	return false
 
 
+## In viewing order. Only use this line's entries, never notes, clues or the solution.
+func sightline(index: int) -> Array[Visibility]:
+	var missing := range(1, n + 1)
+	var blanks := 0
+	for cell: int in lines[index]:
+		if values[cell] == 0:
+			blanks += 1
+		else:
+			missing.erase(values[cell])
+	var distinct := blanks == missing.size()
+	var result: Array[Visibility] = []
+	var tallest := 0
+	var gaps := 0
+	for cell: int in lines[index]:
+		var height := values[cell]
+		var state := Visibility.UNKNOWN
+		if height == 0:
+			gaps += 1
+		elif height <= tallest:
+			state = Visibility.BLOCKED
+		elif gaps == 0 or (distinct and missing.back() < height):
+			state = Visibility.VISIBLE
+		elif distinct and missing[gaps - 1] > height:
+			# Not enough shorter heights to fill all the gaps before this tower.
+			state = Visibility.BLOCKED
+		result.append(state)
+		tallest = maxi(tallest, height)
+	return result
+
+
 func sight(index: int) -> Sight:
 	var clue := clues[index]
 	if clue == 0:
@@ -323,7 +354,7 @@ func status_text() -> String:
 	for i in clues.size():
 		if sight(i) == Sight.CONFLICT:
 			return "A circled clue sees the wrong number of towers."
-	return "Select a square, then tap or type 1 to %d." % n
+	return "Tap or type 1 to %d. Hold a clue to see its view." % n
 
 
 func hint_with_reason() -> Dictionary:

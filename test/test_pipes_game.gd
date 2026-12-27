@@ -72,6 +72,21 @@ func test_menu_code_describes_saved_board_and_rejects_bare_numbers() -> void:
 	assert_not_null(dialog.find_children("*", "PipesBoard", true, false).front())
 
 
+func test_replacing_a_saved_board_still_offers_the_unseen_guide() -> void:
+	var data := PipesLogic.new(PipesGenerator.generate(4, 42)).serialize()
+	data.merge({"elapsed_time": 2.0, "random_seed": 42})
+	PipesSaveAdapter.new().save(data)
+	var menu := load(Scenes.PIPES_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	menu.get_node("%NewGameButton").pressed.emit()
+	var prompt := menu.find_children("*", "ConfirmationDialog", false, false).front() as ConfirmationDialog
+	assert_true(GameSaveManager.has_saved_game("pipes"))
+	prompt.confirmed.emit()
+	SceneTransition.cancel_transition()
+	assert_false(GameSaveManager.has_saved_game("pipes"))
+	assert_eq(menu.find_children("*", "MicroTutorial", true, false).size(), 1)
+
+
 func test_code_practice_leaves_existing_save_replay_and_stats_untouched() -> void:
 	var original = _screen()
 	original.start_new_game(4, 1403)
@@ -324,7 +339,7 @@ func test_torus_menu_persists_variant_updates_help_leaderboards_abandons_and_pre
 	assert_eq(params.rule_set, PipesPuzzle.RULE_TORUS)
 
 	var lb: Dictionary = menu._get_leaderboard_entries()
-	assert_eq(Array(lb.modes), ["4", "6", "8", "torus_4", "torus_6", "torus_8"])
+	assert_eq(Array(lb.modes), ["4", "6", "8", "torus_4", "torus_6", "torus_8", "split_4", "split_6", "split_8"])
 	assert_eq(lb.modes[lb.selected_index], "torus_6")
 
 	# Prefetch cache warms keyed by (size, rule_set)
@@ -431,3 +446,143 @@ func test_torus_launch_prefetch_bypass_on_seed_resume_win_stats_and_replay() -> 
 	var joined := "\n".join(headings)
 	assert_string_contains(joined, "Torus Quick (4×4)")
 	assert_string_contains(joined, "Quick (4×4)")
+	assert_string_contains(joined, "Split Circuit Challenge (8×8)")
+
+
+func test_split_menu_remembers_setup_and_quits_the_saved_mode_not_the_selection() -> void:
+	var menu := load(Scenes.PIPES_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	menu.get_node("%ModeButton").get_child(2).pressed.emit()
+	menu.get_node("%SizeButton").get_child(2).pressed.emit()
+	var key := PuzzlePrefetchCache.make_key("pipes", 8, PipesPuzzle.RULE_SPLIT)
+	await wait_until(func() -> bool: return PuzzlePrefetchCache.has_ready(key), 4.0)
+	assert_true(PuzzlePrefetchCache.has_ready(key))
+	menu.queue_free()
+	await wait_process_frames(1)
+	var saved := PipesLogic.new(PipesGenerator.generate(6, 42, Callable(), PipesPuzzle.RULE_SPLIT)).serialize()
+	saved.merge({"elapsed_time": 9.0, "random_seed": 42})
+	PipesSaveAdapter.new().save(saved)
+	var reopened := load(Scenes.PIPES_MENU).instantiate() as GameMenu
+	add_child_autofree(reopened)
+	assert_eq(reopened._get_help_topic(), "pipes_split")
+	assert_string_contains(reopened.get_node("%Details").text, "Split Circuit 6×6")
+	var params := reopened._build_launch_params(reopened._get_current_option_value())
+	assert_eq(params.option_value, 8)
+	assert_eq(params.rule_set, 2)
+	var entries := reopened._get_leaderboard_entries()
+	assert_eq(entries.modes[entries.selected_index], "split_8")
+	assert_eq(entries.labels[entries.selected_index], "Split Circuit 8×8")
+	reopened.get_node("%ModeButton").get_child(0).pressed.emit()
+	reopened._on_abandon_confirmed()
+	assert_eq(GameStatsManager.get_counter("pipes", "abandoned_split_s6"), 1)
+	assert_eq(GameStatsManager.get_counter("pipes", "abandoned_s8"), 0)
+
+
+func test_split_launch_input_resume_win_replay_and_practice() -> void:
+	var screen = _screen()
+	var params := LaunchParams.new()
+	params.rule_set = PipesPuzzle.RULE_SPLIT
+	params.option_value = 6
+	screen.launch(params)
+	await wait_until(screen._is_initialized, 4.0)
+	await wait_process_frames(2)
+	assert_eq(screen._get_help_topic(), "pipes_split")
+	assert_string_contains(screen.get_node("%Title").text, "Split Circuit")
+	var start: Dictionary = screen.logic.board_state()
+	var code: PuzzleCode = screen.puzzle_code()
+	assert_true(code.text().begins_with("PIPES-6S-"))
+	var board: PipesBoard = screen.board
+	var touch := InputEventScreenTouch.new()
+	touch.position = board.cell_rect(0).get_center()
+	touch.pressed = true
+	board._gui_input(touch)
+	assert_eq(screen.logic.masks[0], PipesPuzzle.rotate_mask(start.masks[0]))
+	board._gui_input(GutInputFactory.mouse_right_button_down(touch.position))
+	assert_eq(screen.logic.locked[0], 1)
+	screen.elapsed_time = 41.25
+	screen._on_pause()
+	var saved := PipesSaveAdapter.new().restore_if_resumable()
+	assert_eq(saved.source_b_index, start.source_b_index)
+	screen.queue_free()
+	await wait_process_frames(1)
+	screen = _screen()
+	screen.resume_game(saved)
+	assert_eq(screen.logic.puzzle.source_b_index, start.source_b_index)
+	assert_eq(screen.logic.puzzle.rule_set, 2)
+	assert_eq(screen.logic.locked[0], 1)
+	screen._on_undo()
+	assert_eq(screen.logic.locked[0], 0)
+	screen._on_redo()
+	assert_eq(screen.logic.locked[0], 1)
+	watch_signals(GameEvents)
+	for _step in 36:
+		if screen.logic.is_completed:
+			break
+		screen._on_hint()
+	assert_true(screen.logic.is_completed)
+	assert_false(PipesSaveAdapter.new().has_save())
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["pipes", "split_6", 41.25])
+	assert_eq(GameStatsManager.get_counter("pipes", "started_split_s6"), 1)
+	assert_eq(GameStatsManager.get_counter("pipes", "completed_split_s6"), 1)
+	assert_eq(GameStatsManager.get_counter("pipes", "best_split_s6"), 41250)
+	assert_eq(GameStatsManager.get_counter("pipes", "split_wins"), 1)
+	assert_eq(GameStatsManager.get_counter("pipes", "completed_s6"), 0)
+	assert_eq(GameStatsManager.get_counter("pipes", "completed_torus_s6"), 0)
+	assert_eq(GameStatsManager.get_history("pipes").back().rule_set, 2)
+	var replay: Dictionary = _replay.get_replay_by_id(screen.replay_id)
+	assert_string_contains(ReplayUI.details(replay), "Split Circuit")
+	var player := PipesReplayAdapter.new()
+	var initial := player.get_initial_state(replay)
+	var visual := player.setup_playback(initial) as PipesBoard
+	add_child_autofree(visual)
+	player.reset_to_state(initial, visual)
+	for frame in replay.frames:
+		player.apply_frame(frame, visual, true)
+	assert_eq(visual.logic.powered, screen.logic.powered)
+	assert_true(visual.logic.is_completed)
+	player.reset_to_state(initial, visual)
+	assert_eq(visual.logic.board_state(), start)
+	await wait_seconds(0.6)
+	var dialog := screen.find_children("*", "AcceptDialog", true, false).front() as GameDialog
+	assert_string_contains(dialog.title, "Split Circuit")
+	screen.queue_free()
+	await wait_process_frames(1)
+	var practice = _screen()
+	practice.launch_practice(PuzzleCode.parse(code.text()), Scenes.PIPES_MENU)
+	await wait_until(practice._is_initialized, 4.0)
+	assert_eq(practice.logic.board_state(), start)
+	assert_false(PipesSaveAdapter.new().has_save())
+	assert_eq(GameStatsManager.get_counter("pipes", "started_split_s6"), 1)
+
+
+func test_split_short_survives_settings_and_retints_without_losing_lock_tool() -> void:
+	var sol := PackedByteArray([2, 14, 8, 4, 2, 13, 6, 13, 2, 9, 5, 1, 2, 10, 11, 8])
+	var initial := sol.duplicate()
+	initial[0] = PipesPuzzle.NORTH # Leave another move so the hint does not trigger the win dialog.
+	initial[5] = 7
+	var screen = _screen()
+	screen.logic = PipesLogic.new(PipesPuzzle.new(4, 5, sol, initial, PipesPuzzle.RULE_SPLIT, 14))
+	screen._setup_game({})
+	screen._on_tile_tapped(6, false)
+	screen.lock_button.button_pressed = true
+	assert_string_contains(screen.status.text, "Short circuit")
+	var old_mode := AppTheme.palette.get_mode()
+	var old_index := AppTheme.palette.active_custom_palette_index
+	remove_child(screen)
+	var error_color := Color("b8142c")
+	var index := AppTheme.palette.add_custom_palette("Split", Color("f6f3ec"), Color("0a4b8f"), Color("7d3a00"), error_color)
+	AppTheme.palette.active_custom_palette_index = index
+	AppTheme.set_theme_mode("custom")
+	add_child(screen)
+	assert_eq(screen.status.get_theme_color("font_color"), error_color)
+	assert_true(screen.lock_button.button_pressed)
+	assert_true(screen.logic.has_short)
+	assert_eq(screen.board._surface.get_shader_parameter("second_source_cell"), Vector2(2, 3))
+	screen._on_undo()
+	assert_false(screen.logic.has_short)
+	screen._on_hint()
+	assert_string_contains(screen.status.text, "Hint:")
+	assert_eq(screen.status.get_theme_color("font_color"), Color("7d3a00"))
+	AppTheme.palette.remove_custom_palette(index)
+	AppTheme.palette.active_custom_palette_index = old_index
+	AppTheme.set_theme_mode(old_mode)

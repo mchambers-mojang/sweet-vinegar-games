@@ -51,7 +51,7 @@ func test_snapshot_includes_categories_with_general_first() -> void:
 			categories.append(category)
 	assert_eq(categories, ["General", "Sudoku", "Blockudoku", "Shikaku", "Crown Grid",
 			"Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave", "Charge Grid",
-			"Bridges", "Slitherlink", "Skyscrapers", "Nonograms", "Minesweeper", "Pipes", "Islands", "Tents & Trees", "Calcudoku"])
+			"Bridges", "Slitherlink", "Skyscrapers", "Nonograms", "Minesweeper", "Pipes", "Islands", "Tents & Trees", "Calcudoku", "Harbor"])
 
 
 func test_nonograms_unlock_is_saved_and_shows_a_toast_on_a_fresh_visit() -> void:

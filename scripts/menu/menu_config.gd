@@ -37,6 +37,23 @@ extends Resource
 ## Unit for saves whose size is a count rather than a board dimension.
 @export var save_size_unit: String = ""
 
+## Saves and completion history use the same variant fields, even when the
+## player has since picked a different mode for the same board size.
+func size_label(data: Dictionary, width: int, height: int) -> String:
+	if not save_size_unit.is_empty():
+		return "%d %s" % [width, save_size_unit]
+	var dimensions := "%d×%d" % [width, height]
+	if game_id == "pipes":
+		var rules := int(data.get("rule_set", PipesPuzzle.RULE_CLASSIC))
+		if rules in PipesPuzzle.RULES and rules != PipesPuzzle.RULE_CLASSIC:
+			return PipesPuzzle.MODE_NAMES[rules] + " " + dimensions
+	elif game_id == "shikaku":
+		var mode := int(data.get("mode", ShikakuLogic.RULE_SET_STANDARD))
+		if mode in ShikakuLogic.MODE_NAMES and mode != ShikakuLogic.RULE_SET_STANDARD:
+			return ShikakuLogic.MODE_NAMES[mode] + " " + dimensions
+	return dimensions
+
+
 # --- Button wiring ---
 
 ## Unique-name of the start button in the scene tree.
@@ -102,14 +119,18 @@ func record_abandon(save_data: Dictionary) -> void:
 		return
 	var stat_val: int = int(save_data.get(abandon_stat_save_key, abandon_stat_default))
 	var key := abandon_stat_prefix + str(stat_val)
-	if game_id == "shikaku" and int(save_data.get("mode", ShikakuLogic.RULE_SET_STANDARD)) == ShikakuLogic.RULE_SET_SHAPES:
-		key = "abandoned_shapes_s" + str(stat_val)
+	if game_id == "shikaku":
+		var mode := int(save_data.get("mode", ShikakuLogic.RULE_SET_STANDARD))
+		key = "abandoned_%ss%d" % [ShikakuLogic.MODE_PREFIXES.get(mode, ""), stat_val]
 	elif game_id == "crown_grid":
 		var rules := int(save_data.get("rule_set", CrownGridLogic.RULE_CLASSIC))
 		key = ("abandoned_double_t%d" if rules == CrownGridLogic.RULE_DOUBLE else "abandoned_t%d") % stat_val
 	elif game_id == "pipes":
 		var rules := int(save_data.get("rule_set", PipesPuzzle.RULE_CLASSIC))
-		key = ("abandoned_torus_s%d" if rules == PipesPuzzle.RULE_TORUS else "abandoned_s%d") % stat_val
+		if rules not in PipesPuzzle.RULES:
+			push_warning("Cannot record an unknown Pipes mode: %d" % rules)
+			return
+		key = "abandoned_" + PipesPuzzle.stat_suffix(rules, stat_val)
 	GameStatsManager.increment_counter(game_id, key)
 	GameStatsManager.set_counter(game_id, "current_streak", 0)
 	GameStatsManager.set_counter("general", "current_win_streak", 0)

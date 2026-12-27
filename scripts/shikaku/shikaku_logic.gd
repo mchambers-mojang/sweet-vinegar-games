@@ -4,6 +4,11 @@ extends RefCounted
 ## Mode constants (carried through LaunchParams.rule_set)
 const RULE_SET_STANDARD := 0
 const RULE_SET_SHAPES := 1
+const RULE_SET_PERIMETERS := 2
+const PERIMETER_SIZES := [5, 7]
+const MODE_NAMES := {RULE_SET_STANDARD: "Standard", RULE_SET_SHAPES: "Shapes", RULE_SET_PERIMETERS: "Perimeters"}
+const MODE_PREFIXES := {RULE_SET_STANDARD: "", RULE_SET_SHAPES: "shapes_", RULE_SET_PERIMETERS: "perimeter_"}
+const HELP_TOPICS := {RULE_SET_STANDARD: "shikaku", RULE_SET_SHAPES: "shikaku_shapes", RULE_SET_PERIMETERS: "shikaku_perimeters"}
 
 ## Shape constants — used in anchor dictionaries.
 ## SHAPE_ABSENT and SHAPE_ANY have identical validation semantics (any shape is
@@ -41,9 +46,8 @@ const MAX_HINTS_ALLOWED := 1
 var grid_width: int = 0
 var grid_height: int = 0
 var mode: int = RULE_SET_STANDARD
-## Primary clue storage: { Vector2i -> {area: int, shape: int} }
+## Primary clue storage: { Vector2i -> {area: int, shape: int} or {perimeter: int} }
 ## area == 0: no area constraint; shape == SHAPE_ABSENT: no shape constraint.
-## Every anchor must have area > 0 OR shape != SHAPE_ABSENT.
 var anchors: Dictionary = {}
 var solution: Array[Rect2i] = []
 var placed_rects: Array[Rect2i] = []
@@ -136,7 +140,7 @@ func init_from_save(data: Dictionary) -> void:
 	grid_width = int(data.get("width", 10))
 	grid_height = int(data.get("height", 10))
 	mode = int(data.get("mode", RULE_SET_STANDARD))
-	anchors = _deserialize_anchors(data)
+	anchors = deserialize_anchors(data)
 	solution = _deserialize_rects(data.get("solution", []))
 	placed_rects = _deserialize_rects(data.get("placed_rects", []))
 	hints_used = int(data.get("hints_used", 0))
@@ -144,7 +148,7 @@ func init_from_save(data: Dictionary) -> void:
 	var redo_entries := _deserialize_action_stack(data.get("redo_stack", []))
 	_undo_stack.load_entries(undo_entries, redo_entries)
 	random_seed = int(data.get("random_seed", 0))
-	if random_seed == 0:
+	if not data.has("random_seed"):
 		random_seed = _derive_seed_from_anchors(anchors)
 	_rng.seed = random_seed
 	_recompute_completion()
@@ -155,7 +159,7 @@ func serialize() -> Dictionary:
 		"width": grid_width,
 		"height": grid_height,
 		"mode": mode,
-		"anchors": _serialize_anchors(anchors),
+		"anchors": serialize_anchors(anchors),
 		"solution": _serialize_rects(solution),
 		"placed_rects": _serialize_rects(placed_rects),
 		"hints_used": hints_used,
@@ -339,7 +343,6 @@ func _is_valid_placement(rect: Rect2i) -> bool:
 		for col in range(rect.position.x, rect.position.x + rect.size.x):
 			if get_coverage_at(col, row) > 0:
 				return false
-	var area := rect.size.x * rect.size.y
 	var anchor_count: int = 0
 	for row in range(rect.position.y, rect.position.y + rect.size.y):
 		for col in range(rect.position.x, rect.position.x + rect.size.x):
@@ -348,29 +351,13 @@ func _is_valid_placement(rect: Rect2i) -> bool:
 				anchor_count += 1
 				if anchor_count > 1:
 					return false
-				var anchor: Dictionary = anchors[pos]
-				var anchor_area: int = int(anchor.get("area", 0))
-				var anchor_shape: int = int(anchor.get("shape", SHAPE_ABSENT))
-				if anchor_area > 0 and anchor_area != area:
+				if not ShikakuSolver.matches_anchor(rect.size, anchors[pos]):
 					return false
-				if not _rect_matches_shape(rect, anchor_shape):
-					return false
-	if anchor_count != 1:
-		return false
-	return true
+	return anchor_count == 1
 
 
-func _rect_matches_shape(rect: Rect2i, shape: int) -> bool:
-	match shape:
-		SHAPE_ABSENT, SHAPE_ANY:
-			return true
-		SHAPE_SQUARE:
-			return rect.size.x == rect.size.y
-		SHAPE_TALL:
-			return rect.size.y > rect.size.x
-		SHAPE_WIDE:
-			return rect.size.x > rect.size.y
-	return false
+static func perimeter(span: Vector2i) -> int:
+	return 2 * (span.x + span.y)
 
 
 func _has_rect(target: Rect2i) -> bool:
@@ -399,22 +386,23 @@ func _dict_to_rect(data: Dictionary) -> Rect2i:
 	return Rect2i(int(data.get("x", 0)), int(data.get("y", 0)), int(data.get("w", 1)), int(data.get("h", 1)))
 
 
-## Serialize anchors to { "col,row": {area, shape} }.
-func _serialize_anchors(a: Dictionary) -> Dictionary:
+static func _clue_fields(anchor: Dictionary) -> Dictionary:
+	if anchor.has("perimeter"):
+		return {"perimeter": int(anchor.perimeter)}
+	return {"area": int(anchor.get("area", 0)), "shape": int(anchor.get("shape", SHAPE_ABSENT))}
+
+
+static func serialize_anchors(a: Dictionary) -> Dictionary:
 	var result: Dictionary = {}
 	for pos in a.keys():
 		var cell: Vector2i = pos
-		var anchor: Dictionary = a[pos]
-		result["%d,%d" % [cell.x, cell.y]] = {
-			"area": int(anchor.get("area", 0)),
-			"shape": int(anchor.get("shape", SHAPE_ABSENT)),
-		}
+		result["%d,%d" % [cell.x, cell.y]] = _clue_fields(a[pos])
 	return result
 
 
 ## Deserialize anchors from a save dict, supporting both new (anchors) and
 ## legacy (numbers) formats.
-func _deserialize_anchors(data: Dictionary) -> Dictionary:
+static func deserialize_anchors(data: Dictionary) -> Dictionary:
 	var result: Dictionary = {}
 	# New format: anchors dict.
 	var raw_anchors = data.get("anchors", null)
@@ -430,10 +418,7 @@ func _deserialize_anchors(data: Dictionary) -> Dictionary:
 				pos = Vector2i(int(parts[0]), int(parts[1]))
 			var entry = raw_anchors[key]
 			if entry is Dictionary:
-				result[pos] = {
-					"area": int(entry.get("area", 0)),
-					"shape": int(entry.get("shape", SHAPE_ABSENT)),
-				}
+				result[pos] = _clue_fields(entry)
 			elif entry is int or entry is float:
 				# Anchors dict stored as plain int (shouldn't happen, but be safe)
 				result[pos] = {"area": int(entry), "shape": SHAPE_ABSENT}

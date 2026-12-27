@@ -452,7 +452,9 @@ func test_shikaku_stats_screen_renders_with_mock_stats() -> void:
 	assert_true(headers.has("Overall"))
 	assert_has(headers, "Standard 5×5")
 	assert_has(headers, "Shapes 5×5")
-	assert_eq(headers.size(), 13)
+	assert_has(headers, "Perimeters 5×5")
+	assert_has(headers, "Perimeters 7×7")
+	assert_eq(headers.size(), 15)
 
 
 func test_sudoku_stats_screen_renders_with_mock_stats() -> void:
@@ -522,6 +524,7 @@ func test_all_packed_stats_scenes_set_title_label_from_display_name() -> void:
 		Scenes.SKYSCRAPERS_STATS: "Skyscrapers Statistics",
 		Scenes.ISLANDS_STATS: "Islands Statistics",
 		Scenes.TENTS_STATS: "Tents & Trees Statistics",
+		Scenes.HARBOR_STATS: "Harbor Statistics",
 		Scenes.CALCUDOKU_STATS: "Calcudoku Statistics",
 	}
 	for scene_path in expected.keys():

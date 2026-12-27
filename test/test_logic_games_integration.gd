@@ -11,7 +11,7 @@ const SudokuStatsScreenScript := preload("res://scripts/sudoku/sudoku_stats_scre
 const HUB_SETTINGS := "user://test_hub_settings.cfg"
 
 const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave",
-		"charge_grid", "bridges", "slitherlink", "skyscrapers", "minesweeper", "pipes", "islands", "tents", "calcudoku", "nonograms"]
+		"charge_grid", "bridges", "slitherlink", "skyscrapers", "minesweeper", "pipes", "islands", "tents", "harbor", "calcudoku", "nonograms"]
 
 const EXPECTED_LEADERBOARD_MODES := {
 	"crown_grid": ["easy", "medium", "hard", "expert"],
@@ -28,6 +28,7 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"pipes": ["4", "6", "8"],
 	"islands": ["5", "7", "9"],
 	"tents": ["5", "7", "9"],
+	"harbor": ["5", "7"],
 	"calcudoku": ["4", "5", "6", "7"],
 }
 
@@ -473,6 +474,7 @@ func test_registry_save_adapter_types_for_all_puzzle_games() -> void:
 	assert_true(GameRegistry.create_save_adapter("pipes") is PipesSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("islands") is IslandsSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("tents") is TentsSaveAdapter)
+	assert_true(GameRegistry.create_save_adapter("harbor") is HarborSaveAdapter)
 	assert_true(GameRegistry.create_save_adapter("calcudoku") is CalcudokuSaveAdapter)
 	assert_null(GameRegistry.create_save_adapter("carom"))
 
@@ -497,6 +499,7 @@ func test_all_puzzle_game_screens_resolve_matching_save_adapter() -> void:
 		"pipes": "res://scripts/pipes/pipes_game_screen.gd",
 		"islands": "res://scripts/islands/islands_game_screen.gd",
 		"tents": "res://scripts/tents/tents_game_screen.gd",
+		"harbor": "res://scripts/harbor/harbor_game_screen.gd",
 		"calcudoku": "res://scripts/calcudoku/calcudoku_game_screen.gd",
 	}
 	for expected_id: String in game_screens.keys():
@@ -532,6 +535,7 @@ func test_scene_constants_point_to_existing_scenes() -> void:
 		Scenes.PIPES_MENU, Scenes.PIPES_GAME, Scenes.PIPES_STATS,
 		Scenes.ISLANDS_MENU, Scenes.ISLANDS_GAME, Scenes.ISLANDS_STATS,
 		Scenes.TENTS_MENU, Scenes.TENTS_GAME, Scenes.TENTS_STATS,
+		Scenes.HARBOR_MENU, Scenes.HARBOR_GAME, Scenes.HARBOR_STATS,
 		Scenes.CALCUDOKU_MENU, Scenes.CALCUDOKU_GAME, Scenes.CALCUDOKU_STATS,
 	]
 	for path: String in paths:
@@ -679,6 +683,7 @@ func test_replay_factory_returns_correct_adapter_types() -> void:
 	assert_true(player._create_adapter("pipes") is PipesReplayAdapter)
 	assert_true(player._create_adapter("islands") is IslandsReplayAdapter)
 	assert_true(player._create_adapter("tents") is TentsReplayAdapter)
+	assert_true(player._create_adapter("harbor") is HarborReplayAdapter)
 	assert_true(player._create_adapter("calcudoku") is CalcudokuReplayAdapter)
 	player.free()
 
@@ -698,8 +703,9 @@ func test_replay_factory_rejects_unknown_mode() -> void:
 func test_help_resources_load_for_all_hub_games() -> void:
 	var topics := ["sudoku", "shikaku", "blockudoku", "carom",
 		"crown_grid", "crown_grid_double", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid",
-		"bridges", "slitherlink", "skyscrapers", "nonograms", "minesweeper", "pipes", "pipes_torus", "islands", "tents", "calcudoku",
-		"sudoku_mini", "sudoku_variants", "shikaku_shapes"]
+		"bridges", "slitherlink", "skyscrapers", "nonograms", "minesweeper", "pipes", "pipes_torus", "pipes_split",
+		"islands", "tents", "harbor", "calcudoku",
+		"sudoku_mini", "sudoku_variants", "shikaku_shapes", "shikaku_perimeters"]
 	for topic: String in topics:
 		var path := "res://assets/help/%s_help.tres" % topic
 		assert_true(ResourceLoader.exists(path), "Help resource must exist: %s" % path)
@@ -732,6 +738,7 @@ func test_save_adapters_have_distinct_game_ids() -> void:
 		"pipes": PipesSaveAdapter.new(),
 		"islands": IslandsSaveAdapter.new(),
 		"tents": TentsSaveAdapter.new(),
+		"harbor": HarborSaveAdapter.new(),
 		"calcudoku": CalcudokuSaveAdapter.new(),
 	}
 	var seen: Dictionary = {}
@@ -767,6 +774,7 @@ func test_saves_coexist_in_distinct_sections() -> void:
 		"pipes": PipesSaveAdapter.new(),
 		"islands": IslandsSaveAdapter.new(),
 		"tents": TentsSaveAdapter.new(),
+		"harbor": HarborSaveAdapter.new(),
 		"calcudoku": CalcudokuSaveAdapter.new(),
 	}
 	var sentinel := 1
@@ -809,7 +817,7 @@ func test_achievement_ids_unique_and_match_dict_key() -> void:
 
 func test_new_game_achievement_categories_registered() -> void:
 	for category in ["Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave",
-			"Charge Grid", "Bridges", "Slitherlink", "Skyscrapers", "Nonograms", "Minesweeper", "Pipes", "Islands", "Tents & Trees", "Calcudoku"]:
+			"Charge Grid", "Bridges", "Slitherlink", "Skyscrapers", "Nonograms", "Minesweeper", "Pipes", "Islands", "Tents & Trees", "Harbor", "Calcudoku"]:
 		assert_true(AchievementCatalog.CATEGORY_ORDER.has(category),
 			"CATEGORY_ORDER must include %s" % category)
 
@@ -873,6 +881,7 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"pipes_first_win": "pipes.games_won",
 		"pipes_unassisted": "pipes.unassisted_wins",
 		"pipes_challenge_win": "pipes.completed_s8",
+		"pipes_split_win": "pipes.split_wins",
 		"pipes_streak_5": "pipes.current_streak",
 		"islands_first_win": "islands.games_won",
 		"islands_unassisted": "islands.unassisted_wins",
@@ -882,6 +891,10 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"tents_unassisted": "tents.unassisted_wins",
 		"tents_large_win": "tents.completed_s9",
 		"tents_streak_5": "tents.current_streak",
+		"harbor_first_win": "harbor.games_won",
+		"harbor_unassisted": "harbor.unassisted_wins",
+		"harbor_challenge_win": "harbor.completed_s7",
+		"harbor_streak_5": "harbor.current_streak",
 		"calcudoku_first_win": "calcudoku.games_won",
 		"calcudoku_unassisted": "calcudoku.unassisted_wins",
 		"calcudoku_expert_win": "calcudoku.completed_s7",
@@ -889,6 +902,7 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"sudoku_mini_win": "sudoku.completed_mini",
 		"shikaku_shapes_win": "shikaku.completed_shapes_s5",
 		"shikaku_shapes_15_win": "shikaku.completed_shapes_s15",
+		"shikaku_perimeters_win": "shikaku.completed_perimeter_s5",
 	}
 	for id in expected_keys.keys():
 		assert_true(AchievementCatalog.DEFINITIONS.has(id),
@@ -941,10 +955,11 @@ func test_sudoku_mini_is_a_mode_not_a_hub_game() -> void:
 	menu.free()
 
 
-func test_shikaku_shapes_is_a_mode_not_a_hub_game() -> void:
+func test_shikaku_variants_are_modes_not_hub_games() -> void:
 	for entry: GameEntry in GameRegistry.ENTRIES:
 		assert_ne(entry.id, "shapes", "Shikaku Shapes must not be a separate Hub Game")
 		assert_ne(entry.id, "shikaku_shapes", "Shikaku Shapes must not be a separate Hub Game")
+		assert_false(entry.id in ["perimeters", "shikaku_perimeters"])
 	var menu = load("res://scripts/shikaku/shikaku_menu.gd").new()
 	var config: MenuConfig = load("res://assets/menu/shikaku_menu.tres")
 	var sizes := Array(config.option_values)
@@ -956,13 +971,19 @@ func test_shikaku_shapes_is_a_mode_not_a_hub_game() -> void:
 		assert_eq(params.option_value, size)
 	assert_eq(Array(menu.SHAPES_LEADERBOARD_MODES),
 		["shapes_5", "shapes_7", "shapes_8", "shapes_10", "shapes_12", "shapes_15"])
+	menu._mode_index = menu.MODE_PERIMETERS
+	for size in [5, 7]:
+		var params: LaunchParams = menu._build_launch_params(size)
+		assert_eq(params.rule_set, 2)
+		assert_eq(params.option_value, size)
 	menu.free()
 
 
-func test_pipes_torus_is_a_mode_not_a_hub_game() -> void:
+func test_pipes_variants_are_modes_not_hub_games() -> void:
 	for entry: GameEntry in GameRegistry.ENTRIES:
 		assert_ne(entry.id, "pipes_torus", "Pipes Torus must not be a separate Hub Game")
 		assert_ne(entry.id, "torus", "Pipes Torus must not be a separate Hub Game")
+		assert_false(entry.id in ["pipes_split", "split_circuit"])
 	var menu = load("res://scripts/pipes/pipes_menu.gd").new()
 	var config: MenuConfig = load("res://assets/menu/pipes_menu.tres")
 	var sizes := Array(config.option_values)
@@ -973,7 +994,14 @@ func test_pipes_torus_is_a_mode_not_a_hub_game() -> void:
 		assert_eq(params.rule_set, PipesPuzzle.RULE_TORUS)
 		assert_eq(params.option_value, size)
 	assert_eq(menu._get_help_topic(), "pipes_torus")
-	assert_eq(Array(menu.TORUS_LEADERBOARD_MODES), ["torus_4", "torus_6", "torus_8"])
+	menu._rule_set_index = PipesPuzzle.RULE_SPLIT
+	for size in sizes:
+		var params: LaunchParams = menu._build_launch_params(size)
+		assert_eq(params.rule_set, 2)
+		assert_eq(params.option_value, size)
+	assert_eq(menu._get_help_topic(), "pipes_split")
+	assert_eq(Array(menu._get_leaderboard_entries().modes),
+		["4", "6", "8", "torus_4", "torus_6", "torus_8", "split_4", "split_6", "split_8"])
 	menu.free()
 
 

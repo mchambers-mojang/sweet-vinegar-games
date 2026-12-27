@@ -107,6 +107,56 @@ func can_set(index: int, value: int) -> bool:
 	return value >= CROSS and value <= LINE and super(index, value)
 
 
+func edge_between(a: int, b: int) -> int:
+	return edges.find(Vector2i(mini(a, b), maxi(a, b)))
+
+
+static func valid_stroke_dots(path: Variant, board_size: int) -> bool:
+	var width := board_size + 1
+	if not path is Array or path.size() < 2 or path.size() > 2 * board_size * width + 1:
+		return false
+	for dot in path:
+		if not in_range(dot, 0, width * width - 1):
+			return false
+	return true
+
+
+func _stroke(path: Variant) -> bool:
+	if is_completed or not valid_stroke_dots(path, size):
+		return false
+	var after := values.duplicate()
+	var traversed := {}
+	for i in range(1, path.size()):
+		var edge := edge_between(int(path[i - 1]), int(path[i]))
+		if edge < 0 or traversed.has(edge):
+			return false
+		traversed[edge] = true
+		after[edge] = LINE
+	if after == values:
+		return false
+	history.push({"index": -1, "before": values, "after": after.duplicate(), "dots": path.duplicate()})
+	values = after
+	return true
+
+
+func apply_action(event: String, payload: Dictionary) -> bool:
+	if event == "loop_stroke":
+		return _stroke(payload.get("dots"))
+	return super.apply_action(event, payload)
+
+
+func _encode_history_entry(entry: Dictionary) -> Array:
+	if entry.has("dots"):
+		return ["s", entry.dots.duplicate()]
+	return super._encode_history_entry(entry)
+
+
+func _replay_history_action(action: Array) -> bool:
+	if action.size() == 2 and action[0] is String and action[0] == "s":
+		return _stroke(action[1]) and not is_completed
+	return super._replay_history_action(action)
+
+
 func solved() -> bool:
 	for i in values.size():
 		if (values[i] == LINE) != (solution[i] == LINE):
@@ -340,7 +390,7 @@ func status_text() -> String:
 	var count := progress()
 	if count.x == count.y:
 		return "Clues met. Join all lines into one loop."
-	return "Tap an edge: line, X, clear. X marks are optional."
+	return "Drag dot to dot. Tap an edge: line, X, clear."
 
 
 ## Only install a solution after proving it is the sole nonempty loop.

@@ -37,6 +37,24 @@ func test_locked_towers_and_visibility_follow_edits_and_undo() -> void:
 	assert_eq(game.puzzle_data(), STARTER)
 
 
+func test_sightline_marks_only_guaranteed_towers_in_viewing_order() -> void:
+	const V := SkyscrapersLogic.Visibility.VISIBLE
+	const B := SkyscrapersLogic.Visibility.BLOCKED
+	const U := SkyscrapersLogic.Visibility.UNKNOWN
+	var game := SkyscrapersLogic.new(4)
+	game.values = [2, 1, 4, 3, 0, 3, 1, 0, 0, 4, 2, 0, 0, 0, 2, 0]
+	game.notes[4] = 1
+	assert_eq(game.sightline(12), [V, B, V, B], "From the left")
+	assert_eq(game.sightline(4), [V, V, B, B], "From the right")
+	assert_eq(game.sightline(1), [V, V, V, U], "From the top")
+	assert_eq(game.sightline(9), [U, V, B, B], "From the bottom")
+	assert_eq(game.sightline(13), [U, U, B, U], "A gap could hide the 3, but the 3 always hides the 1")
+	assert_eq(game.sightline(14), [U, V, B, U], "A gap cannot hide the tallest tower")
+	assert_eq(game.sightline(15), [U, U, B, U], "Two gaps cannot both be shorter than 2")
+	game.values[4] = 3
+	assert_eq(game.sightline(13), [V, B, B, U], "A repeated height cannot be seen over its equal")
+
+
 func test_import_checks_uniqueness_even_when_line_elimination_stalls() -> void:
 	var data := STARTER.duplicate(true)
 	data.clues.fill(0)

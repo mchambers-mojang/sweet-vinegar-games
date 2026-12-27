@@ -309,8 +309,15 @@ func _on_new_game_pressed() -> void:
 	var has_game: bool = _save_adapter.has_save() if _save_adapter else GameSaveManager.has_saved_game(_get_game_id())
 	if has_game:
 		_show_abandon_dialog()
-	elif MicroTutorial.is_supported(_get_game_id()) and not MicroTutorial.has_seen(_get_game_id()):
-		MicroTutorial.present(self, _get_game_id(), _start_game)
+		return
+	_start_with_guide()
+
+
+func _start_with_guide() -> void:
+	var id := _get_game_id()
+	var topic := _get_help_topic()
+	if MicroTutorial.is_supported(id) and not MicroTutorial.has_seen(MicroTutorial.guide_id(id, topic)):
+		MicroTutorial.present(self, id, _start_game, true, null, topic)
 	else:
 		_start_game()
 
@@ -329,7 +336,7 @@ func _show_abandon_dialog(start_replacement := true) -> void:
 		else:
 			GameSaveManager.clear_save(_get_game_id())
 		if start_replacement:
-			_start_game()
+			_start_with_guide()
 		else:
 			SceneTransition.navigate(Scenes.GAME_PICKER)
 	)
@@ -534,11 +541,40 @@ func _cancel_owned_prefetch() -> void:
 func _on_option_changed(index: int) -> void:
 	if not config:
 		return
-	PlatformSettings.set_section_value("last_mode", config.game_id, index)
+	_save_last_option_index(index)
 	_warm_prefetch()
 
 
-func _load_last_option_index() -> int:
+func _save_last_option_index(index: int, key: String = "") -> void:
+	PlatformSettings.set_section_value("last_mode", config.game_id if key.is_empty() else key, index)
+
+
+func _load_last_option_index(key: String = "") -> int:
 	if not config:
 		return -1
-	return int(PlatformSettings.get_section_value("last_mode", config.game_id, -1))
+	var option_key := config.game_id if key.is_empty() else key
+	var saved: Variant = PlatformSettings.get_section_value("last_mode", option_key, -1)
+	return saved if saved is int else -1
+
+
+func _load_last_rule_set() -> int:
+	var saved: Variant = PlatformSettings.get_section_value("last_rule_set", config.game_id, 0)
+	return saved if saved is int else 0
+
+
+func _on_rule_set_changed(rule_set: int) -> void:
+	PlatformSettings.set_section_value("last_rule_set", config.game_id, rule_set)
+	_warm_prefetch()
+
+
+## For modes whose rule IDs are tile indices. Restore before the initial prefetch;
+## only player selections should write preferences.
+func _bind_rule_choices(choices: MenuChoices, apply_mode: Callable) -> void:
+	var saved := _load_last_rule_set()
+	if saved >= 0 and saved < choices.labels.size():
+		choices.selected = saved
+	apply_mode.call(choices.selected)
+	choices.item_selected.connect(func(index: int) -> void:
+		apply_mode.call(index)
+		_on_rule_set_changed(index)
+	)

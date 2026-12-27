@@ -160,9 +160,12 @@ func refresh(arrived := -1) -> void:
 	_sync_pcb_state()
 	_arrival = arrived
 	if logic == null:
+		accessibility_description = ""
 		queue_redraw()
 		return
 
+	accessibility_description = "Battery A: target %d, %d left. Battery B: target %d, %d left." % [
+			-logic.initial[0], -logic.values[0], -logic.initial[-1], -logic.values[-1]]
 	var allow_motion := not PlatformSettings.reduce_motion \
 			and mouse_filter != MOUSE_FILTER_IGNORE and is_inside_tree()
 
@@ -516,7 +519,7 @@ func _draw() -> void:
 		var inset := 0.105 - (_pulse * 0.055 if cell == _arrival else 0.0)
 		var rect := cell_rect(cell).grow(-side * inset)
 		if logic.initial[cell] < 0:
-			_draw_battery_terminal(cell, rect, side, pal)
+			_draw_battery_terminal(cell, rect.grow(side * 0.04), side, pal)
 		else:
 			_draw_chip_node(cell, rect, pal)
 
@@ -620,6 +623,15 @@ func _draw_chip_node(cell: int, rect: Rect2, pal: Dictionary) -> void:
 	var baseline_y := center.y + (_bold.get_ascent(font_size) - _bold.get_descent(font_size)) * 0.5
 	draw_string(_bold, Vector2(rect.position.x, baseline_y), str(value),
 			HORIZONTAL_ALIGNMENT_CENTER, side, font_size, ink)
+
+
+func _battery_readout(cell: int) -> PackedStringArray:
+	var letter := "A" if cell == 0 else "B"
+	var goal := -logic.initial[cell]
+	var remaining := -logic.values[cell]
+	if mouse_filter == MOUSE_FILTER_IGNORE:
+		return [letter, "%d/%d" % [goal - remaining, goal]]
+	return ["%s %d" % [letter, goal], "%d left" % remaining if remaining else "Full"]
 
 
 func _draw_battery_terminal(cell: int, rect: Rect2, cell_side: float, pal: Dictionary) -> void:
@@ -742,33 +754,28 @@ func _draw_battery_terminal(cell: int, rect: Rect2, cell_side: float, pal: Dicti
 		outline.set_border_width_all(maxi(1, roundi(cell_side * (0.048 if active else 0.022))))
 		draw_style_box(outline, rect.grow(cell_side * 0.055))
 
-	# High-contrast centered terminal nameplate pill (guarantees WCAG >= 4.5:1 at ANY liquid level).
-	var is_replay := mouse_filter == MOUSE_FILTER_IGNORE
-	var pill_h := tube_rect.size.y * (0.72 if is_replay else 0.45)
-	var pill_w := tube_rect.size.x * (0.82 if is_replay else 0.74)
+	# Keep both lines on a dark plate, independent of the animated liquid level.
+	var pill_h := tube_rect.size.y * 0.76
+	var pill_w := tube_rect.size.x * 0.84
 	var pill_center := tube_rect.get_center()
 	var pill_rect := Rect2(pill_center - Vector2(pill_w, pill_h) * 0.5, Vector2(pill_w, pill_h))
-	var pill_box := MenuStyle.panel(pal["pill_bg"], maxi(4, roundi(side * 0.11)), tone if is_full else Color(tone, 0.72))
+	var pill_box := MenuStyle.panel(Color(pal["pill_bg"], 1.0), maxi(4, roundi(side * 0.11)), tone if is_full else Color(tone, 0.72))
 	pill_box.set_border_width_all(maxi(1, roundi(side * (0.032 if is_full else 0.020))))
 	draw_style_box(pill_box, pill_rect)
 
-	var label_center := pill_center
-	if is_replay:
-		var goal := -logic.initial[cell]
-		var delivered := clampi(goal + value, 0, goal)
-		var sub_sz := maxi(1, roundi(side * 0.20))
-		draw_string(_bold, Vector2(pill_rect.position.x, pill_rect.end.y - side * 0.055),
-				"%d/%d" % [delivered, goal], HORIZONTAL_ALIGNMENT_CENTER, pill_w, sub_sz, pill_ink)
-		label_center.y -= side * 0.11
-
-	var caption := "A" if is_a else "B"
-	var font_size := maxi(1, roundi(side * 0.34))
-	_draw_symbol(label_center - Vector2.RIGHT * side * 0.155, side * 0.86, pill_ink, is_full)
-	var text_pos := Vector2(
-		pill_rect.position.x + side * 0.095,
-		label_center.y + (_bold.get_ascent(font_size) - _bold.get_descent(font_size)) * 0.5
-	)
-	draw_string(_bold, text_pos, caption, HORIZONTAL_ALIGNMENT_CENTER, pill_w, font_size, pill_ink)
+	var lines := _battery_readout(cell)
+	for row in 2:
+		var symbol_w := side * 0.17 if row == 0 else 0.0
+		var width := pill_w - symbol_w - side * 0.08
+		var px := maxi(1, roundi(side * (0.25 if row == 0 else 0.21)))
+		while px > 1 and _bold.get_string_size(lines[row], HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > width:
+			px -= 1
+		var center := pill_center + Vector2(symbol_w * 0.5, pill_h * (-0.21 if row == 0 else 0.21))
+		if row == 0:
+			_draw_symbol(Vector2(pill_rect.position.x + side * 0.13, center.y), side * 0.46, pill_ink, is_full)
+		var baseline := center.y + (_bold.get_ascent(px) - _bold.get_descent(px)) * 0.5
+		draw_string(_bold, Vector2(center.x - width * 0.5, baseline), lines[row],
+				HORIZONTAL_ALIGNMENT_CENTER, width, px, pill_ink)
 
 
 func _draw_symbol(center: Vector2, side: float, ink: Color, full: bool) -> void:

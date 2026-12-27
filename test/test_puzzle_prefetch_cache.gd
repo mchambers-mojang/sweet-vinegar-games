@@ -636,6 +636,61 @@ func test_deduction_games_prefetch_forced_seed_bypass_and_win_warm() -> void:
 				"winning %s must warm PuzzlePrefetchCache for the same tier" % game_id)
 
 
+func test_perimeters_launch_resume_and_win_keep_the_mode_in_history_scores_and_replays() -> void:
+	var screen := _mount_screen(Scenes.SHIKAKU_GAME)
+	var config := GameRegistry.get_entry("shikaku").menu_config
+	var params := config.build_launch_params(5)
+	params.rule_set = ShikakuLogic.RULE_SET_PERIMETERS
+	screen.launch(params)
+	await wait_until(screen._is_initialized, 5.0)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized():
+		return
+	screen._on_hint()
+	screen._on_undo()
+	var save := ShikakuSaveAdapter.new()
+	var data := save.restore_if_resumable()
+	assert_false(data.is_empty())
+	assert_string_contains(preload("res://scripts/menu/game_card.gd").save_details(data, config), "Perimeters 5×5")
+	assert_eq(PuzzleCode.from_state("shikaku", data).text(), "SHIKAKU-5P-%d" % screen.random_seed)
+	screen.queue_free()
+	await wait_process_frames(1)
+	screen = _mount_screen(Scenes.SHIKAKU_GAME)
+	screen.resume_game(data)
+	screen._on_redo()
+	assert_eq(screen.logic.placed_rects.size(), 1)
+	assert_eq(screen.logic.hints_used, 1)
+	assert_eq(screen.mode, 2)
+	assert_eq(GameStatsManager.get_counter("shikaku", "started_perimeter_s5"), 1)
+	screen.elapsed_time = 32.5
+	watch_signals(GameEvents)
+	for rect in screen.logic.get_unplaced_solution_rects():
+		screen._on_rectangle_placed(rect)
+	assert_true(screen.logic.is_completed)
+	assert_false(save.has_save())
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["shikaku", "perimeter_5", 32.5])
+	assert_eq(GameStatsManager.get_counter("shikaku", "completed_perimeter_s5"), 1)
+	assert_eq(GameStatsManager.get_counter("shikaku", "best_perimeter_s5"), 32500)
+	assert_eq(GameStatsManager.get_counter("shikaku", "completed_s5"), 0)
+	assert_eq(GameStatsManager.get_history("shikaku").back().mode, 2)
+	assert_eq(PuzzlePrefetchCache.active_key(), "shikaku:5:2")
+	var replay: Dictionary = _replay.get_replay_by_id(screen.replay_id)
+	assert_eq(ReplayUI.details(replay), "Perimeters · 5×5")
+	var player := ShikakuReplayAdapter.new()
+	var initial := player.get_initial_state(replay)
+	var board := player.setup_playback(initial) as ShikakuBoard
+	add_child_autofree(board)
+	player.reset_to_state(initial, board)
+	assert_eq(board.mode, 2)
+	assert_eq(board.anchors, screen.logic.anchors)
+	for frame in replay.frames:
+		player.apply_frame(frame, board, true)
+	assert_eq(board.placed_rects, screen.logic.placed_rects)
+	player.reset_to_state(initial, board)
+	assert_true(board.placed_rects.is_empty())
+	await wait_process_frames(1)
+
+
 func test_domino_weave_and_shikaku_prefetch_mode_keys_forced_seed_and_win_warm() -> void:
 	# --- Domino Weave ---
 	var dw_script := load("res://scripts/domino_weave/domino_weave_game_screen.gd")
@@ -742,6 +797,7 @@ func test_newly_wired_menus_warm_matching_keys_and_cancel_inflight_on_mismatch()
 	# Verify all other newly wired menus opt in with exact matching keys.
 	var expected_menus := {
 		Scenes.ISLANDS_MENU: PuzzlePrefetchCache.make_key("islands", 5),
+		Scenes.HARBOR_MENU: PuzzlePrefetchCache.make_key("harbor", 5),
 		Scenes.CALCUDOKU_MENU: PuzzlePrefetchCache.make_key("calcudoku", 4),
 		Scenes.BRIDGES_MENU: PuzzlePrefetchCache.make_key("bridges", 0),
 		Scenes.SLITHERLINK_MENU: PuzzlePrefetchCache.make_key("slitherlink", 0),

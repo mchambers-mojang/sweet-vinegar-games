@@ -1108,15 +1108,18 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'akari:5', 'akari:7', 'akari:9',
     'islands:5', 'islands:7', 'islands:9',
     'tents:5', 'tents:7', 'tents:9',
+    'harbor:5', 'harbor:7',
     'aquarium:5', 'aquarium:7', 'aquarium:9', 'aquarium:11',
     'domino_weave:6', 'domino_weave:7', 'domino_weave:8',
     'domino_weave:9', 'domino_weave:10', 'domino_weave:11', 'domino_weave:12',
     'minesweeper:6', 'minesweeper:9', 'minesweeper:12',
     'pipes:4', 'pipes:6', 'pipes:8',
     'pipes:torus_4', 'pipes:torus_6', 'pipes:torus_8',
+    'pipes:split_4', 'pipes:split_6', 'pipes:split_8',
     'sudoku:mini',
     'shikaku:shapes_5', 'shikaku:shapes_7', 'shikaku:shapes_8',
     'shikaku:shapes_10', 'shikaku:shapes_12', 'shikaku:shapes_15',
+    'shikaku:perimeter_5', 'shikaku:perimeter_7',
   ];
 
   test('all new game:mode boards are registered', () => {
@@ -1193,12 +1196,29 @@ describe('Logic Games Integration — score submission', () => {
       { game: 'pipes', mode: 'torus_4', value: 22 },
       { game: 'pipes', mode: 'torus_6', value: 64 },
       { game: 'pipes', mode: 'torus_8', value: 165 },
+      { game: 'pipes', mode: 'split_4', value: 21 },
+      { game: 'pipes', mode: 'split_6', value: 66 },
+      { game: 'pipes', mode: 'split_8', value: 155 },
     ];
     for (const c of cases) {
       const res = await httpRequest({ method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, ...c } });
       expect(res.status).toBe(200);
       expect((res.body as Record<string, unknown>).accepted).toBe(true);
     }
+  });
+
+  test('separates Harbor sizes and ranks lower times first within bounds', async () => {
+    const submit = (mode: string, value: number) => httpRequest({
+      method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game: 'harbor', mode, value },
+    });
+    expect((await submit('5', 2)).body).toMatchObject({ accepted: true });
+    expect((await submit('7', 3600)).body).toMatchObject({ accepted: true });
+    expect((await submit('7', 4)).body).toMatchObject({ accepted: true });
+    expect((await submit('7', 5)).body).toMatchObject({ accepted: false, personal_best: 4 });
+    expect((await submit('5', 1)).status).toBe(400);
+    expect((await submit('7', 3)).status).toBe(400);
+    expect((await submit('7', 3601)).status).toBe(400);
+    expect((await submit('9', 120)).status).toBe(400);
   });
 
   test.each(['islands', 'tents'])('separates %s board sizes and checks their time bounds', async game => {
@@ -1241,6 +1261,7 @@ describe('Logic Games Integration — score submission', () => {
     { game: 'minesweeper', modes: ['6', '9', '12'] },
     { game: 'pipes', modes: ['4', '6', '8'] },
     { game: 'pipes', modes: ['torus_4', 'torus_6', 'torus_8'] },
+    { game: 'pipes', modes: ['split_4', 'split_6', 'split_8'] },
   ])('separates $game sizes and checks their time bounds', async ({ game, modes }) => {
     const submit = (mode: string, value: number) => httpRequest({
       method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game, mode, value },
@@ -1303,6 +1324,20 @@ describe('Logic Games Integration — score submission', () => {
     expect(mini.status).toBe(200);
     const shapes = await httpRequest({ method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game: 'shikaku', mode: 'shapes_10', value: 45 } });
     expect(shapes.status).toBe(200);
+  });
+
+  test('accepts only supported Shikaku Perimeters sizes and time ranges', async () => {
+    const submit = (size: number, value: number) => httpRequest({
+      method: 'POST', port, path: '/scores',
+      body: { device_id: TEST_UUID, game: 'shikaku', mode: `perimeter_${size}`, value },
+    });
+    for (const [size, min] of [[5, 3], [7, 5]]) {
+      expect((await submit(size, min - 1)).status).toBe(400);
+      expect((await submit(size, 3601)).status).toBe(400);
+      expect((await submit(size, 3600)).body).toMatchObject({ accepted: true });
+      expect((await submit(size, min)).body).toMatchObject({ accepted: true });
+    }
+    expect((await submit(8, 60)).status).toBe(400);
   });
 
   test('rejects scores below the min bound for a new board', async () => {

@@ -10,6 +10,26 @@ extends GutTest
 const GameMenuScript := preload("res://scripts/game_menu.gd")
 const MenuConfigScript := preload("res://scripts/menu/menu_config.gd")
 
+var _settings_path: String
+
+
+func before_each() -> void:
+	_settings_path = PlatformSettings.save_path
+	PlatformSettings.save_path = "user://test_game_menu_settings.cfg"
+	DirAccess.remove_absolute(PlatformSettings.save_path)
+
+
+func after_each() -> void:
+	PuzzlePrefetchCache.clear()
+	DirAccess.remove_absolute(PlatformSettings.save_path)
+	PlatformSettings.save_path = _settings_path
+
+
+func _open_menu(scene_path: String) -> GameMenu:
+	var menu := load(scene_path).instantiate() as GameMenu
+	add_child_autofree(menu)
+	return menu
+
 
 # ---------------------------------------------------------------------------
 # MenuConfig — default values
@@ -447,6 +467,95 @@ func test_sudoku_matrix_combines_extras_but_only_one_chess_rule() -> void:
 	assert_eq(menu._build_launch_params(1).rule_set, SudokuVariants.ANTI_KING | SudokuVariants.X)
 
 
+func test_reopen_sudoku_restores_chess_extras_and_difficulty_after_code_practice() -> void:
+	var menu := _open_menu(Scenes.SUDOKU_MENU)
+	menu.get_node("%DifficultyButton").get_child(2).pressed.emit()
+	menu._chess_rules.get_child(2).button_pressed = true
+	menu._extra_rules.get_child(0).button_pressed = true
+	menu._extra_rules.get_child(2).button_pressed = true
+	var mix := SudokuVariants.ANTI_KING | SudokuVariants.X | SudokuVariants.KROPKI
+	assert_eq(PlatformSettings.get_section_value("last_rule_set", "sudoku", -1), mix)
+	menu.queue_free()
+	await wait_process_frames(1)
+
+	var practice := load(Scenes.SUDOKU_GAME).instantiate() as GameScreen
+	add_child_autofree(practice)
+	practice.launch_practice(PuzzleCode.parse("SUDOKU-0V4-15"), Scenes.SUDOKU_MENU)
+	assert_eq(practice.rule_set, SudokuVariants.MINI)
+	assert_eq(practice.difficulty, 0)
+	practice.queue_free()
+	await wait_process_frames(1)
+
+	var reopened := _open_menu(Scenes.SUDOKU_MENU)
+	var launch := reopened._build_launch_params(reopened._get_current_option_value())
+	assert_eq(launch.option_value, 2)
+	assert_eq(launch.rule_set, mix)
+	assert_true(reopened._chess_rules.get_child(2).button_pressed)
+	assert_true(reopened._extra_rules.get_child(0).button_pressed)
+	assert_false(reopened._extra_rules.get_child(1).button_pressed)
+	assert_true(reopened._extra_rules.get_child(2).button_pressed)
+	assert_eq(reopened._get_help_topic(), "sudoku_variants")
+	var entries := reopened._get_leaderboard_entries()
+	assert_eq(entries.modes[entries.selected_index], "antiking_x_kropki_hard")
+	assert_eq(PuzzlePrefetchCache.active_key(), SudokuVariants.prefetch_key(2, mix))
+
+
+func test_reopen_sudoku_mini_preserves_the_hidden_standard_difficulty() -> void:
+	var menu := _open_menu(Scenes.SUDOKU_MENU)
+	menu.get_node("%DifficultyButton").get_child(SudokuSolver.Difficulty.EVIL).pressed.emit()
+	menu._board_rules.get_child(2).button_pressed = true
+	var reopened := _open_menu(Scenes.SUDOKU_MENU)
+	assert_true(reopened._board_rules.get_child(2).button_pressed)
+	assert_false(reopened.get_node("%DifficultyButton").visible)
+	assert_true(reopened._extra_rules.get_child(0).disabled)
+	assert_eq(reopened._build_launch_params(reopened._get_current_option_value()).option_value, 0)
+	assert_eq(PuzzlePrefetchCache.active_key(), SudokuVariants.prefetch_key(0, SudokuVariants.MINI))
+	reopened._board_rules.get_child(0).button_pressed = true
+	assert_eq(reopened._get_current_option_value(), SudokuSolver.Difficulty.EVIL)
+
+
+func test_reopen_sudoku_applies_difficulty_limits_before_prefetch() -> void:
+	PlatformSettings.set_section_value("last_mode", "sudoku", SudokuSolver.Difficulty.EVIL)
+	for rules: int in [SudokuVariants.KILLER, SudokuVariants.ANTI_KNIGHT | SudokuVariants.THERMO]:
+		PlatformSettings.set_section_value("last_rule_set", "sudoku", rules)
+		var menu := _open_menu(Scenes.SUDOKU_MENU)
+		var launch := menu._build_launch_params(menu._get_current_option_value())
+		assert_eq(launch.rule_set, rules)
+		assert_eq(launch.option_value, SudokuSolver.Difficulty.EXPERT)
+		assert_true(menu.get_node("%DifficultyButton").get_child(SudokuSolver.Difficulty.EVIL).disabled)
+		assert_eq(PuzzlePrefetchCache.active_key(), SudokuVariants.prefetch_key(SudokuSolver.Difficulty.EXPERT, rules))
+		assert_eq(PlatformSettings.get_section_value("last_mode", "sudoku", -1), SudokuSolver.Difficulty.EVIL)
+
+
+func test_reopen_sudoku_keeps_the_displayed_level_after_removing_an_extra() -> void:
+	var menu := _open_menu(Scenes.SUDOKU_MENU)
+	menu.get_node("%DifficultyButton").get_child(SudokuSolver.Difficulty.EVIL).pressed.emit()
+	menu._extra_rules.get_child(0).button_pressed = true
+	menu._extra_rules.get_child(0).button_pressed = false
+	assert_eq(menu._get_current_option_value(), SudokuSolver.Difficulty.EXPERT)
+	var reopened := _open_menu(Scenes.SUDOKU_MENU)
+	assert_eq(reopened._get_help_topic(), "sudoku")
+	assert_eq(reopened._get_current_option_value(), SudokuSolver.Difficulty.EXPERT)
+
+
+func test_reopen_ignores_invalid_fields_without_resetting_other_choices() -> void:
+	PlatformSettings.write_section("last_mode", {"shikaku": "obsolete", "sudoku": 2, "pipes": 1})
+	PlatformSettings.write_section("last_rule_set", {
+		"shikaku": ShikakuLogic.RULE_SET_SHAPES,
+		"sudoku": SudokuVariants.KILLER | SudokuVariants.X,
+		"pipes": 99,
+	})
+	var shikaku := _open_menu(Scenes.SHIKAKU_MENU)
+	assert_eq(shikaku._get_current_option_value(), 10)
+	assert_eq(shikaku._get_help_topic(), "shikaku_shapes")
+	var sudoku := _open_menu(Scenes.SUDOKU_MENU)
+	assert_eq(sudoku._get_current_option_value(), 2)
+	assert_eq(sudoku._get_help_topic(), "sudoku")
+	var pipes := _open_menu(Scenes.PIPES_MENU)
+	assert_eq(pipes._get_current_option_value(), 6)
+	assert_eq(pipes._get_help_topic(), "pipes")
+
+
 func test_mini_keeps_sudoku_menu_still_and_restores_standard_difficulty() -> void:
 	var menu = load(Scenes.SUDOKU_MENU).instantiate()
 	add_child_autofree(menu)
@@ -637,6 +746,7 @@ func test_all_puzzle_menus_resolve_matching_save_adapter() -> void:
 		"res://scripts/pipes/pipes_menu.gd",
 		"res://scripts/islands/islands_menu.gd",
 		"res://scripts/tents/tents_menu.gd",
+		"res://scripts/harbor/harbor_menu.gd",
 	]
 	for script_path: String in menu_scripts:
 		var menu: GameMenu = load(script_path).new()
@@ -719,8 +829,6 @@ func test_crown_grid_continue_distinguishes_same_size_saves_by_recorded_variant(
 
 
 func test_double_crown_tile_switches_launch_help_and_leaderboard_together() -> void:
-	var original := PlatformSettings.save_path
-	PlatformSettings.save_path = "user://test_double_menu_tiles.cfg"
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(390, 844)
 	add_child_autofree(viewport)
@@ -745,29 +853,49 @@ func test_double_crown_tile_switches_launch_help_and_leaderboard_together() -> v
 	viewport.add_child(reopened)
 	assert_true(reopened.get_node("%ModeButton").get_child(1).button_pressed)
 	assert_true(reopened.get_node("%DoubleTierButton").get_child(2).button_pressed)
-	DirAccess.remove_absolute(PlatformSettings.save_path)
-	PlatformSettings.save_path = original
 
 
 func test_shikaku_menu_leaderboard_entries_include_shapes_modes() -> void:
 	var menu := ShikakuMenuScript.new()
 	menu._mode_index = menu.MODE_STANDARD
 	var std_entries := menu._get_leaderboard_entries()
-	assert_eq(std_entries["modes"].size(), 12)
+	assert_eq(std_entries["modes"].size(), 14)
 	assert_eq(std_entries["modes"][0], "5")
 	assert_eq(std_entries["modes"][6], "shapes_5")
 	assert_eq(int(std_entries["selected_index"]), 0)
 
 	menu._mode_index = menu.MODE_SHAPES
 	var shapes_entries := menu._get_leaderboard_entries()
-	assert_eq(shapes_entries["modes"].size(), 12)
+	assert_eq(shapes_entries["modes"].size(), 14)
 	assert_eq(int(shapes_entries["selected_index"]), 6)
 	menu.free()
 
 
-func test_tile_clicks_set_shikaku_launch_and_leaderboard_and_restore_saved_size() -> void:
-	var original := PlatformSettings.save_path
-	PlatformSettings.save_path = "user://test_menu_tiles.cfg"
+func test_shikaku_perimeters_remembers_its_own_supported_size_and_prefetch() -> void:
+	PlatformSettings.set_section_value("last_mode", "shikaku", 5)
+	PlatformSettings.set_section_value("last_mode", "shikaku_perimeters", 4)
+	var menu := _open_menu(Scenes.SHIKAKU_MENU)
+	var modes := menu.get_node("%ModeButton") as MenuChoices
+	modes.get_child(2).pressed.emit()
+	var sizes := menu.get_node("%PerimeterSizeButton") as MenuChoices
+	assert_true(sizes.visible)
+	assert_false(menu.get_node("%SizeButton").visible)
+	assert_eq(menu._get_current_option_value(), 5)
+	sizes.get_child(1).pressed.emit()
+	var reopened := _open_menu(Scenes.SHIKAKU_MENU)
+	var params := reopened._build_launch_params(reopened._get_current_option_value())
+	assert_eq(params.rule_set, 2)
+	assert_eq(params.option_value, 7)
+	assert_eq(reopened._get_help_topic(), "shikaku_perimeters")
+	assert_eq(PuzzlePrefetchCache.active_key(), "shikaku:7:2")
+	var entries := reopened._get_leaderboard_entries()
+	assert_eq(entries.modes[entries.selected_index], "perimeter_7")
+	assert_eq(entries.labels[entries.selected_index], "Perimeters 7×7")
+	reopened.get_node("%ModeButton").get_child(0).pressed.emit()
+	assert_eq(reopened._get_current_option_value(), 15)
+
+
+func test_reopen_shikaku_restores_shapes_and_size_from_tile_clicks() -> void:
 	PlatformSettings.set_section_value("last_mode", "shikaku", 0)
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(390, 844)
@@ -776,6 +904,8 @@ func test_tile_clicks_set_shikaku_launch_and_leaderboard_and_restore_saved_size(
 	var menu := scene.instantiate() as GameMenu
 	viewport.add_child(menu)
 	await wait_process_frames(4)
+	assert_eq(menu._get_help_topic(), "shikaku")
+	assert_eq(menu._get_current_option_value(), 5)
 	var sizes := menu.get_node("%SizeButton") as MenuChoices
 	for tile: Button in [menu.get_node("%ModeButton").get_child(1), sizes.get_child(4)]:
 		var center := tile.get_global_rect().get_center()
@@ -787,12 +917,18 @@ func test_tile_clicks_set_shikaku_launch_and_leaderboard_and_restore_saved_size(
 	assert_eq(launch.option_value, 12)
 	var entries := menu._get_leaderboard_entries()
 	assert_eq(entries.modes[entries.selected_index], "shapes_12")
+	PuzzlePrefetchCache.clear()
 	var reopened := scene.instantiate() as GameMenu
 	viewport.add_child(reopened)
 	assert_eq(reopened._get_current_option_value(), 12)
 	assert_true(reopened.get_node("%SizeButton").get_child(4).button_pressed)
-	DirAccess.remove_absolute(PlatformSettings.save_path)
-	PlatformSettings.save_path = original
+	assert_true(reopened.get_node("%ModeButton").get_child(1).button_pressed)
+	assert_eq(reopened.get_node("%Description").text, menu.get_node("%Description").text)
+	assert_eq(reopened._get_help_topic(), "shikaku_shapes")
+	assert_eq(reopened._build_launch_params(reopened._get_current_option_value()).rule_set, ShikakuLogic.RULE_SET_SHAPES)
+	entries = reopened._get_leaderboard_entries()
+	assert_eq(entries.modes[entries.selected_index], "shapes_12")
+	assert_eq(PuzzlePrefetchCache.active_key(), PuzzlePrefetchCache.make_key("shikaku", 12, ShikakuLogic.RULE_SET_SHAPES))
 
 
 func test_sudoku_menu_leaderboard_entries_include_variants_and_mini() -> void:

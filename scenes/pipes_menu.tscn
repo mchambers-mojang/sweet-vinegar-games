@@ -23,8 +23,8 @@ text = "Rotate conduits to power every tile with no leaks or loops."
 unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("4")
-labels = PackedStringArray("Classic", "Wrap-Around")
-captions = PackedStringArray("Bounded edges", "Torus")
+labels = PackedStringArray("Classic", "Torus", "Split Circuit")
+captions = PackedStringArray("Bounded edges", "Wrap-Around", "Two sources")
 
 [node name="Section" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options/Divider" index=1]
 text = "GRID SIZE"
