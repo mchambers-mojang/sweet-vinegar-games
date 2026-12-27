@@ -113,7 +113,7 @@ func launch(_params: LaunchParams) -> void:
 
 
 func launch_practice(code: PuzzleCode, origin: String) -> void:
-	if code.entry.id != _get_game_id() or not PuzzleCode.supports(code.entry):
+	if not code.can_play() or code.entry.id != _get_game_id():
 		push_error("Puzzle code does not match this game")
 		return
 	_suppress_auto_resume = true

@@ -128,6 +128,64 @@ func test_code_opens_practice_from_hub_and_returns_to_hub() -> void:
 	assert_true(GameSaveManager.get_recent_played().is_empty())
 
 
+func test_hidden_game_code_button_refreshes_when_the_same_menu_returns() -> void:
+	var menu := load(Scenes.PIPES_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	var button := menu.get_node("%PuzzleCodeButton") as Button
+	assert_true(button.visible)
+	remove_child(menu)
+	PlatformSettings.set_section_value("hub", "hidden_games", ["pipes"])
+	add_child(menu)
+	assert_false(button.visible)
+	remove_child(menu)
+	PlatformSettings.set_section_value("hub", "hidden_games", [])
+	add_child(menu)
+	assert_true(button.visible)
+
+
+func test_hidden_game_keeps_open_practice_restart_and_play_again_but_rejects_new_codes() -> void:
+	PlatformSettings.reduce_motion = true
+	SceneTransition._nav_stack.clear()
+	var code := PuzzleCode.parse("PIPES-4C-1403")
+	var game := load(Scenes.PIPES_GAME).instantiate() as GameScreen
+	_nav_cleanup_nodes.append(game)
+	get_tree().root.add_child(game)
+	get_tree().current_scene = game
+	game.launch_practice(code, Scenes.GAME_PICKER)
+	await wait_until(game._is_initialized, 4.0)
+	SceneTransition.push(Scenes.SETTINGS)
+	await SceneTransition.transition_completed
+	PlatformSettings.set_section_value("hub", "hidden_games", ["pipes"])
+	SceneTransition.pop()
+	await SceneTransition.transition_completed
+	assert_null(PuzzleCode.parse(code.text()))
+
+	for action in ["Restart puzzle", "Play this puzzle again"]:
+		var dialog: AcceptDialog
+		if action == "Restart puzzle":
+			game.get_node("%PauseButton").pressed.emit()
+			var paused := game.get_node("%Paused")
+			for button: Button in paused.find_children("*", "Button", true, false):
+				if button.text == action:
+					button.pressed.emit()
+					break
+			dialog = paused.find_children("*", "ConfirmationDialog", false, false).front()
+		else:
+			dialog = game.show_completion_dialog("Solved", "Complete", Scenes.PIPES_MENU, Callable())
+		dialog.confirmed.emit()
+		assert_true(SceneTransition.is_transitioning, action + " should reopen the active practice puzzle")
+		if not SceneTransition.is_transitioning:
+			return
+		await SceneTransition.transition_completed
+		game = get_tree().current_scene as GameScreen
+		_nav_cleanup_nodes.append(game)
+		await wait_until(game._is_initialized, 4.0)
+		assert_true(game._is_initialized())
+		assert_same(game.puzzle_code(), code)
+	assert_false(GameSaveManager.has_saved_game("pipes"))
+	assert_null(PuzzleCode.parse(code.text()))
+
+
 func test_all_hidden_offers_game_order_and_restores_only_selected_games() -> void:
 	var order := GameRegistry.default_hub_order()
 	order.reverse()

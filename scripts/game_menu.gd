@@ -260,7 +260,8 @@ func _ready() -> void:
 	_on_menu_ready()
 	_warm_prefetch()
 	if has_node("%MenuScroll"):
-		%PuzzleCodeButton.visible = PuzzleCode.supports(GameRegistry.get_entry(_get_game_id()))
+		_sync_puzzle_code_button()
+		tree_entered.connect(_sync_puzzle_code_button)
 		%PuzzleCodeButton.pressed.connect(_open_puzzle_code)
 		%LeaderboardButton.visible = not _get_leaderboard_entries().modes.is_empty()
 		%LeaderboardButton.pressed.connect(_open_leaderboard)
@@ -273,6 +274,10 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_cancel_owned_prefetch()
+
+
+func _sync_puzzle_code_button() -> void:
+	%PuzzleCodeButton.visible = PuzzleCode.supports(GameRegistry.get_entry(_get_game_id()))
 
 
 func _open_puzzle_code() -> void:

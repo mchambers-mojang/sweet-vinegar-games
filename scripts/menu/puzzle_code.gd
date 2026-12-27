@@ -10,7 +10,16 @@ var fallback: bool
 
 
 static func supports(game: GameEntry) -> bool:
-	return game != null and GameRegistry.is_visible_in_hub(game) and game.menu_config != null \
+	return _supports_practice(game) and GameRegistry.is_visible_in_hub(game)
+
+
+## Hiding a game stops new code entry, not restarts of an open practice puzzle.
+func can_play() -> bool:
+	return _supports_practice(entry) and GameRegistry.is_unlocked(entry)
+
+
+static func _supports_practice(game: GameEntry) -> bool:
+	return game != null and game.menu_config != null \
 			and game.menu_config.has_save_support and not game.menu_config.option_button_unique_name.is_empty()
 
 
@@ -181,8 +190,8 @@ func description() -> String:
 func play(return_scene: String) -> void:
 	if SceneTransition.is_transitioning:
 		return
-	if not supports(entry):
-		push_warning("This puzzle is no longer available on the Hub.")
+	if not can_play():
+		push_warning("This puzzle no longer supports practice.")
 		return
 	var config := entry.menu_config
 	if not config.game_rules.is_empty():
