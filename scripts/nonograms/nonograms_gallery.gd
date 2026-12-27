@@ -4,11 +4,11 @@ signal level_selected(n: int, picture_id: int)
 signal resume_requested
 
 var progress_text: String
-var _sizes := MenuChoices.new()
 var _wins: Dictionary
 var _saved_size := -1
 var _saved_id := -1
 
+@onready var _sizes := MenuChoices.new()
 @onready var _levels: GridContainer = %Levels
 @onready var _scroll: ScrollContainer = %LevelScroll
 
