@@ -309,7 +309,12 @@ func _on_new_game_pressed() -> void:
 	var has_game: bool = _save_adapter.has_save() if _save_adapter else GameSaveManager.has_saved_game(_get_game_id())
 	if has_game:
 		_show_abandon_dialog()
-	elif MicroTutorial.is_supported(_get_game_id()) and not MicroTutorial.has_seen(_get_game_id()):
+		return
+	_start_with_guide()
+
+
+func _start_with_guide() -> void:
+	if MicroTutorial.is_supported(_get_game_id()) and not MicroTutorial.has_seen(_get_game_id()):
 		MicroTutorial.present(self, _get_game_id(), _start_game)
 	else:
 		_start_game()
@@ -329,7 +334,7 @@ func _show_abandon_dialog(start_replacement := true) -> void:
 		else:
 			GameSaveManager.clear_save(_get_game_id())
 		if start_replacement:
-			_start_game()
+			_start_with_guide()
 		else:
 			SceneTransition.navigate(Scenes.GAME_PICKER)
 	)

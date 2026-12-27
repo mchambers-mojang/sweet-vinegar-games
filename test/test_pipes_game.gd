@@ -72,6 +72,21 @@ func test_menu_code_describes_saved_board_and_rejects_bare_numbers() -> void:
 	assert_not_null(dialog.find_children("*", "PipesBoard", true, false).front())
 
 
+func test_replacing_a_saved_board_still_offers_the_unseen_guide() -> void:
+	var data := PipesLogic.new(PipesGenerator.generate(4, 42)).serialize()
+	data.merge({"elapsed_time": 2.0, "random_seed": 42})
+	PipesSaveAdapter.new().save(data)
+	var menu := load(Scenes.PIPES_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	menu.get_node("%NewGameButton").pressed.emit()
+	var prompt := menu.find_children("*", "ConfirmationDialog", false, false).front() as ConfirmationDialog
+	assert_true(GameSaveManager.has_saved_game("pipes"))
+	prompt.confirmed.emit()
+	SceneTransition.cancel_transition()
+	assert_false(GameSaveManager.has_saved_game("pipes"))
+	assert_eq(menu.find_children("*", "MicroTutorial", true, false).size(), 1)
+
+
 func test_code_practice_leaves_existing_save_replay_and_stats_untouched() -> void:
 	var original = _screen()
 	original.start_new_game(4, 1403)
