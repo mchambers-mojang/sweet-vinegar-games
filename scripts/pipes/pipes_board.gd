@@ -372,6 +372,11 @@ func _palette() -> Dictionary:
 		locked_bg_ref,
 		5.5
 	)
+	var power_b := _ensure_contrast(
+		AppTheme.custom_color("text_secondary", Color("ff841e") if dark else Color("b34600")),
+		locked_bg_ref,
+		4.5
+	)
 	var sleeve_col := Color("162438") if dark else Color("1c2d42")
 	var sleeve_rim := Color("36506e") if dark else Color("435b77")
 	var unlit_sleeve := Color("1c2c40") if dark else Color("77899f")
@@ -388,6 +393,7 @@ func _palette() -> Dictionary:
 		"tile_bg": tile_bg,
 		"lock_col": lock_col,
 		"powered_col": powered_col,
+		"power_b": power_b,
 		"core_col": core_col,
 		"error_col": error_col,
 		"sec_col": sec_col,
@@ -415,6 +421,7 @@ func _draw() -> void:
 	var tile_bg: Color = pal["tile_bg"]
 	var lock_col: Color = pal["lock_col"]
 	var powered_col: Color = pal["powered_col"]
+	var power_b: Color = pal["power_b"]
 	var core_col: Color = pal["core_col"]
 	var error_col: Color = pal["error_col"]
 	var sec_col: Color = pal["sec_col"]
@@ -428,8 +435,6 @@ func _draw() -> void:
 	var pad := maxf(1.4, side * 0.044)
 	var is_torus := logic.puzzle.is_torus()
 	var split := logic.puzzle.is_split()
-	if split and dark:
-		unlit_core = _ensure_contrast(unlit_core, tile_bg, 3.5)
 
 	for i in logic.masks.size():
 		var pos := grid.position + Vector2(i % n, i / n) * side
@@ -441,7 +446,12 @@ func _draw() -> void:
 		var conflict := logic.in_cycle[i] != 0 or logic.powered[i] == PipesPuzzle.SHORT
 		var source_b := i == logic.puzzle.source_b_index
 		var is_source := i == logic.puzzle.source_index or source_b
-		var dashed := logic.powered[i] == PipesPuzzle.POWER_B
+		var powered_by_b := logic.powered[i] == PipesPuzzle.POWER_B
+		var source_col := sec_col
+		var source_label := ""
+		if split and is_source:
+			source_col = power_b if source_b else powered_col
+			source_label = "B" if source_b else "A"
 
 		var shimmer := 0.0
 		if _shimmer_progress > 0.0 and _shimmer_tiles.has(i):
@@ -459,16 +469,8 @@ func _draw() -> void:
 		_draw_conduit(
 			center, side, mask, angle, is_powered, conflict, is_source, glow, dark, shimmer,
 			bg, sleeve_col, sleeve_rim, unlit_sleeve, unlit_core, shadow_col,
-			sec_col if dashed else powered_col, core_col, error_col, sec_col, dashed
+			power_b if powered_by_b else powered_col, core_col, error_col, source_col, source_label
 		)
-		if split:
-			if is_source:
-				_draw_split_source(center, side, source_b, sec_col if source_b else powered_col, tile_bg)
-			for d in PipesPuzzle.DIRS:
-				if logic.leaks[i] & d:
-					var end := center + _dir_vector(d).rotated(angle) * side * 0.41
-					draw_circle(end, side * 0.084, sleeve_col, true, -1.0, true)
-					draw_circle(end, side * 0.058, core_col, false, maxf(1.3, side * 0.031), true)
 
 		# Torus wrap-around portal ticks & chevrons along outer boundary conduits.
 		if is_torus:
@@ -535,7 +537,7 @@ func _draw_conduit(
 	core_col: Color,
 	error_col: Color,
 	source_col: Color,
-	dashed: bool
+	source_label: String
 ) -> void:
 	var arm_len := side * 0.50
 	var endpoints: Array[Vector2] = []
@@ -577,19 +579,12 @@ func _draw_conduit(
 			draw_line(center, ep, sleeve_col, casing_w, true)
 		draw_circle(center, casing_w * 0.52, sleeve_col)
 
-		# Leave real gaps across B's whole channel, not just the hairline core.
 		for ep in endpoints:
-			if dashed:
-				draw_dashed_line(center, ep, main_col, chan_w, side * 0.10)
-			else:
-				draw_line(center, ep, main_col, chan_w, true)
+			draw_line(center, ep, main_col, chan_w, true)
 		draw_circle(center, chan_w * 0.52, main_col)
 
 		# Crisp steady inner core filament (dashed when in a cycle for non-color differentiation).
-		if dashed:
-			for ep in endpoints:
-				draw_dashed_line(center, ep, core_col, core_w, side * 0.10)
-		elif is_cycle:
+		if is_cycle:
 			for ep in endpoints:
 				draw_dashed_line(center, ep, core_col, core_w, side * 0.11)
 		else:
@@ -598,7 +593,7 @@ func _draw_conduit(
 			draw_circle(center, core_w * 0.58, core_col)
 
 		# One-shot gentle connection shimmer ONLY on newly energized tiles after a rotation.
-		if shimmer > 0.001 and not is_cycle and not dashed:
+		if shimmer > 0.001 and not is_cycle:
 			var sh_col := Color(core_col, shimmer * 0.44)
 			var sh_w := chan_w * (0.95 + shimmer * 0.25)
 			for ep in endpoints:
@@ -631,8 +626,8 @@ func _draw_conduit(
 			draw_circle(center, side * 0.100, tile_bg)
 			draw_circle(center, side * 0.042, unlit_core)
 
-	# Central power source reactor hub: sculpted metallic octagon casing + steady luminous diamond core.
-	if is_source and not logic.puzzle.is_split():
+	# Keep the same reactor casing; only the center identifies the source in Split Circuit.
+	if is_source:
 		var r := side * 0.305
 		if glow:
 			draw_circle(center, r * 1.24, Color(source_col, 0.18))
@@ -651,6 +646,12 @@ func _draw_conduit(
 		if not dark:
 			draw_polyline(ring, sleeve_col, maxf(3.4, side * 0.105), true)
 		draw_polyline(ring, source_col, maxf(2.2, side * 0.072), true)
+		if not source_label.is_empty():
+			var font_size := maxi(5, roundi(side * 0.33))
+			var baseline := (_bold.get_ascent(font_size) - _bold.get_descent(font_size)) * 0.5
+			draw_string(_bold, center + Vector2(-side * 0.5, baseline), source_label,
+					HORIZONTAL_ALIGNMENT_CENTER, side, font_size, core_col if dark else sleeve_col)
+			return
 		var d_r := side * (0.155 if dark else 0.168)
 		var diamond := PackedVector2Array([
 			center + Vector2(0, -d_r),
@@ -667,24 +668,6 @@ func _draw_conduit(
 			center + Vector2(-inner_r, 0),
 		])
 		draw_colored_polygon(inner_diamond, core_col if dark else Color.WHITE)
-
-
-func _draw_split_source(center: Vector2, side: float, source_b: bool, fill: Color, backing: Color) -> void:
-	var label := "B" if source_b else "A"
-	var ink := Color.BLACK if _is_dark_surface() else Color.WHITE
-	if source_b:
-		var diamond := PackedVector2Array()
-		for dir: Vector2 in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]:
-			diamond.append(center + dir * side * 0.35)
-		draw_colored_polygon(diamond, fill)
-		diamond.append(diamond[0])
-		draw_polyline(diamond, backing, maxf(1.4, side * 0.034), true)
-	else:
-		draw_circle(center, side * 0.284, backing, true, -1.0, true)
-		draw_circle(center, side * 0.25, fill, true, -1.0, true)
-	var font_size := maxi(5, roundi(side * 0.325))
-	var baseline := (_bold.get_ascent(font_size) - _bold.get_descent(font_size)) * 0.5
-	draw_string(_bold, center + Vector2(-side * 0.5, baseline), label, HORIZONTAL_ALIGNMENT_CENTER, side, font_size, ink)
 
 
 func _draw_torus_portals(

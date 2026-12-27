@@ -176,7 +176,7 @@ func _on_cell(i: int, water: bool) -> void:
 		_after_move("harbor_mark", {"index": i, "tool": tool}, logic.cells[i])
 	else:
 		_reject("The bow counts as one square. Follow its arrow." if logic.puzzle.bows.has(i)
-				else "These waves are fixed water. No ship goes here.")
+				else "A porthole marks fixed water. No ship goes here.")
 
 
 func _on_line(line: int) -> void:

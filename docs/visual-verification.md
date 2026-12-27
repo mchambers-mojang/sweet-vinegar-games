@@ -77,6 +77,8 @@ C:\Godot\Godot_v4.6.3-stable_win64_console.exe --headless --path . `
 
 ## Extending to Other Games
 
+Use `--scenario=micro_tutorial --preset=<guide>` to capture the real Quick Guide overlay, including its gameplay lighting. Use a game ID, `pipes_split` or `shikaku_perimeters`. Append `_step2` or `_complete` to the preset to inspect the next move or the finished board. Guide captures are for visual inspection; use the board scenarios below for measured contrast.
+
 Use `--scenario=pipes --preset=split` for a partially solved 6×6 Split Circuit board with a hint. `split_4` and `split_8` exercise the other sizes. Each checks both source letters and powered conduits. Include `--themes=system,light,dark,neon,custom,custom_light --mono --assert` for the full palette sweep.
 
 Use `--scenario=harbor` with `--preset=starter` for a filled zero row and hint, `--preset=showcase` for a populated Challenge chart with a hint, or `--preset=conflict` for touching ships and overfilled lines. Every row and column number is measured. Use `--themes=system,light,dark,neon,custom,custom_light --mono --assert` for the palette checks.

@@ -311,7 +311,7 @@ func _refresh_controls() -> void:
 	elif lock_button.button_pressed:
 		%Layout.set_status("Tap any tile to lock or unlock its orientation.")
 	elif logic.puzzle.is_split():
-		%Layout.set_status("Tap to rotate. Keep A (solid) and B (dashed) apart. Match every open ring.")
+		%Layout.set_status("Tap to rotate. Match every pipe end and keep A and B apart.")
 	elif logic.puzzle.is_torus():
 		%Layout.set_status("Tap a conduit to rotate 90° clockwise. Edges wrap around — no leaks or loops.")
 	else:

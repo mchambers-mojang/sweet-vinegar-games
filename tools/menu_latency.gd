@@ -78,8 +78,8 @@ func _measure(target: String, check: bool) -> void:
 		_click(start)
 		await process_frame
 		guide = Time.get_ticks_usec() - new_game
-		var layer := current_scene.get_node_or_null("_MicroTutorialLayer")
-		if not layer or not layer.get_child_count() or not layer.get_child(0).active_board:
+		var tutorial := current_scene.get_node_or_null("_MicroTutorialLayer")
+		if not tutorial or not tutorial.active_board:
 			_fail("Expected a first-play guide; use a profile without saves or seen tutorials")
 			return
 	if target == "settings":

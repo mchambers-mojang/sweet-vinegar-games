@@ -34,12 +34,9 @@ var _accent: Color = Color("83e9ee")
 var _scenery: Texture2D = null
 var _step_pills: Array[Panel] = []
 var _pulse_phase: float = 0.0
-var _nudge_pulse: float = 0.0
 var _water_accum: float = 0.0
-var _bold := MenuStyle.bold()
 var _closing := false
 var _layout_queued := false
-var _last_layout_size := Vector2.ZERO
 var _board_dock_ratio: float = 0.0
 var _board_dock_min_h: float = 48.0
 var _board_dock_max_h: float = 88.0
@@ -95,35 +92,28 @@ static func present(
 ) -> MicroTutorial:
 	if host == null or not is_instance_valid(host) or not is_supported(p_game_id):
 		return null
-	var existing_layer := host.get_node_or_null(LAYER_NAME)
-	if existing_layer != null:
-		for child in existing_layer.get_children():
-			if child is MicroTutorial and not child.is_queued_for_deletion():
-				return child as MicroTutorial
+	var existing := host.get_node_or_null(LAYER_NAME) as MicroTutorial
+	if existing and not existing.is_queued_for_deletion():
+		return existing
 	var packed := load(SCENE_PATH) as PackedScene
 	if packed == null:
 		push_error("MicroTutorial: failed to load scene %s" % SCENE_PATH)
 		return null
-	var layer := CanvasLayer.new()
-	layer.name = LAYER_NAME
-	layer.layer = 20
 	var tutorial := packed.instantiate() as MicroTutorial
+	# Keep the guide above its host but on the gameplay canvas. A higher
+	# CanvasLayer bypasses the WorldEnvironment that the board is tinted for.
+	tutorial.name = LAYER_NAME
+	tutorial.top_level = true
+	tutorial.z_index = 20
 	tutorial.settings_store = p_store
 	tutorial.mark_seen_on_close = p_mark_seen_on_close
-	layer.add_child(tutorial)
-	host.add_child(layer)
+	host.add_child(tutorial)
 	if not tutorial.setup(p_game_id, topic):
-		layer.queue_free()
+		tutorial.queue_free()
 		return null
 	tutorial.closed.connect(func(_was_completed: bool) -> void:
-		if is_instance_valid(layer):
-			layer.queue_free()
 		if on_finish.is_valid():
 			on_finish.call()
-	, CONNECT_ONE_SHOT)
-	tutorial.tree_exiting.connect(func() -> void:
-		if is_instance_valid(layer) and not layer.is_queued_for_deletion():
-			layer.queue_free()
 	, CONNECT_ONE_SHOT)
 	return tutorial
 
@@ -158,8 +148,6 @@ func _process(delta: float) -> void:
 	if animations_enabled() and not is_completed and active_board != null:
 		_pulse_phase = fmod(_pulse_phase + delta * 3.6, TAU)
 		redraw_cue = true
-	if _nudge_pulse > 0.0:
-		_nudge_pulse = maxf(0.0, _nudge_pulse - delta * 2.5)
 	if redraw_cue:
 		%CueOverlay.queue_redraw()
 	if OS.low_processor_usage_mode and not reduce_motion and not PlatformSettings.reduce_motion \
@@ -196,14 +184,12 @@ func setup(p_game_id: String, topic := "") -> bool:
 	_closing = false
 	var entry := GameRegistry.get_entry(game_id)
 	var title_name := entry.title if entry else game_id.capitalize()
-	%HeaderTitle.text = "%s · Quick Guide" % title_name
 	_scenery = entry.banner if entry and entry.banner else null
-	if entry and entry.cover:
-		%GameIcon.texture = entry.cover
-		%GameIconFrame.visible = true
-	else:
-		%GameIconFrame.visible = false
+	%GameIcon.texture = entry.cover if entry else null
+	%GameIcon.visible = %GameIcon.texture != null
 	_build_tutorial(guide)
+	%GuideCaption.text = "QUICK GUIDE" if _guides.mode_title.is_empty() else title_name.to_upper() + "  ·  QUICK GUIDE"
+	%HeaderTitle.text = title_name if _guides.mode_title.is_empty() else _guides.mode_title
 	_apply_theme()
 	_schedule_layout()
 	return true
@@ -242,7 +228,7 @@ func finish_tutorial() -> void:
 
 
 func animations_enabled() -> bool:
-	if reduce_motion:
+	if reduce_motion or PlatformSettings.reduce_motion:
 		return false
 	var store := _resolve_store(settings_store)
 	if store != null and "particle_effects_enabled" in store:
@@ -368,9 +354,8 @@ func _build_tutorial(guide: Script) -> void:
 	steps.clear()
 	step_index = 0
 	is_completed = false
-	last_nudge = ""
+	_clear_nudge()
 	_pulse_phase = 0.0
-	%NudgeCard.visible = false
 	%CompleteCard.visible = false
 	%CoachCard.visible = true
 	%SkipButton.visible = true
@@ -432,8 +417,9 @@ func show_nudge(message: String) -> void:
 	if message.is_empty():
 		return
 	last_nudge = message
-	_nudge_pulse = 1.0
-	%NudgeLabel.text = "Tip: " + message
+	%NudgeCard.size.x = %CoachWhy.size.x
+	%NudgeCard.text = "Tip: " + message
+	%CoachWhy.hide()
 	%NudgeCard.visible = true
 	FeedbackManager.play_select()
 	FeedbackManager.vibrate_light()
@@ -442,6 +428,7 @@ func show_nudge(message: String) -> void:
 
 func _clear_nudge() -> void:
 	last_nudge = ""
+	%CoachWhy.show()
 	%NudgeCard.visible = false
 
 
@@ -451,9 +438,7 @@ func _show_completion() -> void:
 	%CompleteCard.visible = true
 	%SkipButton.visible = false
 	%RotateButton.visible = false
-	%FooterHint.text = "Replay anytime from How to Play (?)."
-	_update_step_pills()
-	%StepCounter.text = "%d / %d ✓" % [steps.size(), steps.size()]
+	%FooterHint.text = "You can replay this guide from How to Play."
 	%StartPlayingButton.grab_focus()
 
 
@@ -464,7 +449,6 @@ func _update_step_ui() -> void:
 	%CoachStepTag.text = "MOVE %d OF %d" % [step_index + 1, steps.size()]
 	%CoachInstruction.text = str(step["instruction"])
 	%CoachWhy.text = str(step["why"])
-	%StepCounter.text = "%d / %d" % [step_index + 1, steps.size()]
 	_update_step_pills()
 
 
@@ -495,13 +479,9 @@ func _update_step_pills() -> void:
 		var pill := _step_pills[i]
 		var done := is_completed or i < step_index
 		var current := not is_completed and i == step_index
-		pill.custom_minimum_size = Vector2(34 if current else 22, 8 if current else 7)
+		pill.custom_minimum_size = Vector2(30 if current else 18, 6)
 		var fill := accent if done or current else Color(ink, 0.22)
-		var border := Color(ink, 0.85) if current else Color.TRANSPARENT
-		var box := MenuStyle.panel(fill, 4, border)
-		if current:
-			box.set_border_width_all(1)
-		pill.add_theme_stylebox_override("panel", box)
+		pill.add_theme_stylebox_override("panel", MenuStyle.panel(fill, 3))
 
 
 # ---------------------------------------------------------------------------
@@ -550,11 +530,14 @@ func draw_curved_arrow(start: Vector2, ctrl: Vector2, end: Vector2, color: Color
 
 
 func draw_rounded_cue_box(rect: Rect2, radius: int, color: Color, backing: Color, width: float) -> void:
-	var back_box := MenuStyle.panel(Color.TRANSPARENT, radius + 1, backing)
-	back_box.set_border_width_all(maxi(2, roundi(width + 2.2)))
-	%CueOverlay.draw_style_box(back_box, rect)
-	var fg_box := MenuStyle.panel(Color.TRANSPARENT, radius, color)
-	fg_box.set_border_width_all(maxi(2, roundi(width)))
+	if backing.a > 0.0:
+		var back_box := MenuStyle.panel(Color.TRANSPARENT, radius + 1, backing)
+		back_box.set_border_width_all(maxi(3, roundi(width + 1.0)))
+		%CueOverlay.draw_style_box(back_box, rect.grow(1.0))
+	var fg_box := MenuStyle.panel(Color(color, 0.04 * color.a), radius, color)
+	fg_box.set_border_width_all(maxi(2, roundi(width - 0.75)))
+	fg_box.shadow_color = Color(color, 0.12 * color.a)
+	fg_box.shadow_size = roundi(width * 2.0)
 	%CueOverlay.draw_style_box(fg_box, rect)
 
 
@@ -647,7 +630,6 @@ func _layout_children() -> void:
 	var area: Vector2 = %LayoutRoot.size
 	if area.x < 40.0 or area.y < 40.0:
 		return
-	_last_layout_size = area
 	var ratio := _board_aspect_ratio()
 	var wide := area.x > area.y and area.x >= 760.0
 
@@ -666,7 +648,7 @@ func _layout_children() -> void:
 		%BoardFrame.position = Vector2(left_x, (area.y - board_h) * 0.5)
 		%BoardFrame.size = Vector2(board_w, board_h)
 
-		var gap := 10.0
+		var gap := 18.0
 		var top_h := _measure_height(%TopBar, side_w)
 		var status_h := _measure_height(%StatusStrip, side_w)
 		var coach_h := _measure_height(%CoachPanel, side_w)
@@ -689,21 +671,14 @@ func _layout_children() -> void:
 	else:
 		var col_w := minf(area.x, 460.0)
 		var col_x := (area.x - col_w) * 0.5
-		var gap := 8.0
 		var top_h := _measure_height(%TopBar, col_w)
 		var coach_h := _measure_height(%CoachPanel, col_w)
 		var status_h := _measure_height(%StatusStrip, col_w)
 		var footer_h := _measure_height(%FooterBar, col_w)
 
-		# Guarantee generous board room and strict viewport containment even when NudgeCard appears.
-		var min_board_h := minf(col_w * ratio, maxf(220.0, area.y * 0.44))
-		var max_coach_h := maxf(92.0, area.y - top_h - status_h - footer_h - min_board_h - gap * 4.0)
-		if coach_h > max_coach_h:
-			gap = 6.0
-			max_coach_h = maxf(92.0, area.y - top_h - status_h - footer_h - min_board_h - gap * 4.0)
-			coach_h = minf(coach_h, max_coach_h)
-
-		var avail_board_h := maxf(180.0, area.y - top_h - coach_h - status_h - footer_h - gap * 4.0)
+		var room := area.y - top_h - coach_h - status_h - footer_h
+		var gap := clampf((room - col_w * ratio) / 4.0, 8.0, 16.0)
+		var avail_board_h := maxf(180.0, room - gap * 4.0)
 		var board_w := minf(col_w, avail_board_h / ratio)
 		var board_h := board_w * ratio
 		var total_h := top_h + coach_h + status_h + board_h + footer_h + gap * 4.0
@@ -711,12 +686,12 @@ func _layout_children() -> void:
 
 		_place(%TopBar, col_x, y, col_w, top_h)
 		y += top_h + gap
-		_place(%CoachPanel, col_x, y, col_w, coach_h)
-		y += coach_h + gap
 		_place(%StatusStrip, col_x, y, col_w, status_h)
 		y += status_h + gap
 		_place(%BoardFrame, (area.x - board_w) * 0.5, y, board_w, board_h)
 		y += board_h + gap
+		_place(%CoachPanel, col_x, y, col_w, coach_h)
+		y += coach_h + gap
 		_place(%FooterBar, col_x, y, col_w, footer_h)
 
 	_layout_board_mount()
@@ -742,10 +717,23 @@ func _measure_control_height(ctrl: Control, width: float) -> float:
 			var font_size := lbl.get_theme_font_size("font_size")
 			var line_spacing := float(lbl.get_theme_constant("line_spacing"))
 			if font != null and not lbl.text.is_empty():
-				var sz := font.get_multiline_string_size(lbl.text, lbl.horizontal_alignment, safe_w, font_size)
+				# Reserve the longest move and tip so the target stays under the player's finger.
+				var texts: Array[String] = [lbl.text]
+				if lbl == %CoachInstruction:
+					for step in steps:
+						texts.append(step.instruction)
+				elif lbl == %CoachWhy or lbl == %NudgeCard:
+					for step in steps:
+						texts.append(step.why)
+						texts.append("Tip: " + str(step.nudge))
+				# Labels wrap to whole pixels even when a landscape column has fractional width.
+				var wrap_width := floorf(safe_w) - 1.0
+				var height := 0.0
+				for text in texts:
+					height = maxf(height, font.get_multiline_string_size(text, lbl.horizontal_alignment, wrap_width, font_size).y)
 				var line_h := font.get_height(font_size)
-				var est_lines := maxi(1, roundi(sz.y / maxf(1.0, line_h)))
-				return maxf(lbl.custom_minimum_size.y, sz.y + float(est_lines - 1) * maxf(0.0, line_spacing) + 2.0)
+				var est_lines := maxi(1, roundi(height / maxf(1.0, line_h)))
+				return maxf(lbl.custom_minimum_size.y, height + float(est_lines - 1) * maxf(0.0, line_spacing) + 2.0)
 			return maxf(lbl.custom_minimum_size.y, float(font_size) + 4.0)
 		return lbl.get_combined_minimum_size().y
 	if ctrl is PanelContainer:
@@ -907,13 +895,17 @@ func _apply_theme() -> void:
 	var rim := ink.clamp()
 	var shade := Color(AppTheme.get_color("background"), 0.86)
 
-	# Top bar — matches PuzzleLayout header over game scenery
-	var icon_box := MenuStyle.panel(Color(bg, 0.45), 11, Color(accent, 0.45))
-	%GameIconFrame.add_theme_stylebox_override("panel", icon_box)
-	%HeaderTitle.add_theme_color_override("font_color", ink)
-	%HeaderTitle.add_theme_color_override("font_outline_color", Color(bg, 0.78) if not AppTheme.is_dark else Color("0d0a25bb"))
-	%HeaderTitle.add_theme_constant_override("outline_size", 4)
-	%StepCounter.add_theme_color_override("font_color", accent)
+	# Small lettering loses contrast when the portrait canvas scales down.
+	var caption := accent if AppTheme.is_dark else accent.lerp(ink, 0.38)
+	var tip := _cue_highlight_color()
+	if custom and AppTheme.uses_glow():
+		caption = caption.lightened(0.32)
+		tip = tip.lightened(0.32)
+	%HeaderTitle.add_theme_color_override("font_color", accent if neon else ink)
+	%GuideCaption.add_theme_color_override("font_color", ink if neon else _ensure_contrast(caption, bg, 6.0))
+	for label: Label in [%HeaderTitle, %GuideCaption]:
+		label.add_theme_color_override("font_outline_color", Color(bg, 0.8))
+		label.add_theme_constant_override("outline_size", 4)
 
 	var skip_fill := Color("140d29a8") if not custom and AppTheme.is_dark else (shade if custom else Color(ink, 0.08))
 	var skip_border := Color(rim, 0.52) if neon else (Color(rim, 0.32) if custom else Color(ink, 0.24))
@@ -922,49 +914,32 @@ func _apply_theme() -> void:
 	MenuStyle.button(%SkipButton, skip_text, skip_fill, skip_border, 22)
 
 	# Coach card — unified native glass card matching PuzzleLayout & GameDialog
-	var card_fill := Color("110e27d9") if neon else (shade if custom else (Color("141a2ad9") if AppTheme.is_dark else Color.WHITE))
+	var card_fill := bg.lerp(accent, 0.072 if AppTheme.is_dark else 0.04)
 	var card_surface := bg.blend(card_fill)
-	var card_border := Color(accent, 0.45) if neon or custom else Color(ink, 0.16)
+	var card_border := Color(accent, 0.35 if AppTheme.is_dark else 0.25)
 	var coach_box := MenuStyle.panel(card_fill, 18, card_border)
-	coach_box.set_content_margin_all(12)
-	coach_box.content_margin_left = 14
-	coach_box.content_margin_right = 14
+	coach_box.set_content_margin_all(16)
+	coach_box.shadow_size = 8
+	coach_box.shadow_offset = Vector2(0, 3)
+	coach_box.shadow_color = Color("04092224")
 	%CoachCard.add_theme_stylebox_override("panel", coach_box)
-	%CoachStepTag.add_theme_color_override("font_color", _ensure_contrast(accent, card_surface, 4.5))
+	%CoachStepTag.add_theme_color_override("font_color", _ensure_contrast(caption, card_surface, 6.0))
 	%CoachInstruction.add_theme_color_override("font_color", _ensure_contrast(ink, card_surface, 4.5))
-	%CoachWhy.add_theme_color_override("font_color", _ensure_contrast(muted, card_surface, 4.5))
-
-	# Nudge card — compact native feedback banner
-	var warn := AppTheme.custom_color("text_error", Color("ff848d")).clamp()
-	var nudge_fill := Color(warn, 0.16) if AppTheme.is_dark else Color(warn, 0.11)
-	var nudge_surface := bg.blend(nudge_fill)
-	var nudge_box := MenuStyle.panel(nudge_fill, 14, Color(warn, 0.58))
-	nudge_box.content_margin_left = 14
-	nudge_box.content_margin_right = 14
-	nudge_box.content_margin_top = 8
-	nudge_box.content_margin_bottom = 8
-	%NudgeCard.add_theme_stylebox_override("panel", nudge_box)
-	%NudgeLabel.add_theme_color_override("font_color", _ensure_contrast(ink, nudge_surface, 4.5))
+	%CoachWhy.add_theme_color_override("font_color", _ensure_contrast(ink if custom else muted, card_surface, 4.5))
+	%NudgeCard.add_theme_color_override("font_color", _ensure_contrast(tip, card_surface, 4.5))
 
 	# Completion card — matches GameDialog modal styling
-	var done_fill := card_fill
-	var done_surface := bg.blend(done_fill)
-	var done_box := MenuStyle.panel(done_fill, 20, Color(accent, 0.6))
-	done_box.set_content_margin_all(14)
-	%CompleteCard.add_theme_stylebox_override("panel", done_box)
-	%CompleteTitle.add_theme_color_override("font_color", _ensure_contrast(ink, done_surface, 4.5))
-	%CompleteBody.add_theme_color_override("font_color", _ensure_contrast(muted, done_surface, 4.5))
+	%CompleteCard.add_theme_stylebox_override("panel", coach_box)
+	%CompleteTitle.add_theme_color_override("font_color", _ensure_contrast(accent, card_surface, 4.5))
+	%CompleteBody.add_theme_color_override("font_color", _ensure_contrast(ink, card_surface, 4.5))
 
 	var primary_fill := _accent.clamp()
 	if custom:
 		primary_fill = AppTheme.get_color("text_primary").clamp()
-	var primary_ink := _ensure_contrast(MenuStyle.on_accent(primary_fill), primary_fill, 4.5)
-	MenuStyle.button(%StartPlayingButton, primary_ink, primary_fill, Color.TRANSPARENT, 14)
-	%StartPlayingButton.self_modulate = Color(0.84, 0.84, 0.84) if neon else Color.WHITE
-	%StartPlayingButton.add_theme_font_override("font", _bold)
+	MenuStyle.primary(%StartPlayingButton, primary_fill)
 
 	var replay_fill := Color(ink, 0.08)
-	var replay_surface := done_surface.blend(replay_fill)
+	var replay_surface := card_surface.blend(replay_fill)
 	var replay_ink := _ensure_contrast(ink, replay_surface, 4.5)
 	MenuStyle.button(%ReplayButton, replay_ink, replay_fill, Color(ink, 0.28), 14)
 

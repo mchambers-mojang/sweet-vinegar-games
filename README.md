@@ -55,7 +55,7 @@ Pure-deduction, guess-free Minesweeper with a guaranteed safe opening (`✦`), R
 Fill squares to match every row and column run-length clue across Quick (5×5), Classic (7×7), or Challenge (10×10) boards, finishing with a clean framed picture reveal on solve. Unlocks via the same Hub secret-tap gesture as Carom.
 
 ### Pipes
-Tap to rotate a pipe 90° clockwise. Use Lock or right-click to pin a tile. In **Classic** and **Wrap-Around (Torus)**, power every tile from one source with no leaks or loops. In **Split Circuit**, build two separate networks: A (circle, solid lines) and B (diamond, dashed lines). Match every open ring and keep the sources apart. All three modes have separate times and leaderboards for 4×4, 6×6 and 8×8. Try `PIPES-6S-42` in practice.
+Tap to rotate a pipe 90° clockwise. Use Lock or right-click to pin a tile. In **Classic** and **Wrap-Around (Torus)**, power every tile from one source with no leaks or loops. In **Split Circuit**, trace each lit pipe back to A or B (orange in the built-in themes). Match every pipe end and keep the two sources apart. All three modes have separate times and leaderboards for 4×4, 6×6 and 8×8. Try `PIPES-6S-42` in practice.
 
 ### Shikaku
 Divide the grid into rectangles that each satisfy one clue. Standard counts cells; Shapes adds shape clues. In **Perimeters** (5×5 or 7×7), count edges around the outside instead. A 1×5 strip, a 2×4 rectangle and a 3×3 square all fit a 12. Drag or tap opposite corners; tap the first corner again to cancel. Tap a rectangle to erase it. Try `SHIKAKU-7P-42` in practice.
@@ -72,7 +72,7 @@ Draw a single loop without branches. Each number counts the edges of its square 
 Pitch one orthogonal tent beside every tree so no two tents touch (even diagonally) and every row and column matches its tent count. Tap to pitch or remove a tent. Drag or select **Grass** to mark squares you've ruled out. Grass is optional, and **Auto-Mark Grass** is off by default. Choose Quick (5×5), Classic (7×7), or Challenge (9×9).
 
 ### Harbor
-Find the fleet using row and column counts of ship squares. Ships are straight and cannot touch, even diagonally. A locked bow counts as a ship square and points to the next one. Starter (5×5) has lengths 3, 2, 1, 1; Challenge (7×7) has 4, 3, 2, 2 and four singles. Choose **Ship** or **Water** and tap, then repeat to erase. Water is optional: right-click a square or tap a checked number to fill a line. **Hint** circles a mark to clear or a ship square to add. Try `HARBOR-5C-42` in practice.
+Find the fleet using row and column counts of ship squares. Ships are straight and cannot touch, even diagonally. A locked bow counts as a ship square and points to the next one. Waves in a round porthole are fixed water. Starter (5×5) has lengths 3, 2, 1, 1; Challenge (7×7) has 4, 3, 2, 2 and four singles. Choose **Ship** or **Water** and tap, then repeat to erase. Water is optional: right-click a square or tap a checked number to fill a line. **Hint** circles a mark to clear or a ship square to add. Try `HARBOR-5C-42` in practice.
 
 With the chart focused, use the arrow keys to move between squares and counts. **Space** or **Enter** uses the selected tool or fills a checked line. **W** toggles water without changing tools.
 

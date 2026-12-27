@@ -15,7 +15,6 @@ extends Control
 
 const VisualMetrics := preload("res://tools/visual_verify/visual_metrics.gd")
 const NUMBER_PATH_SCENE := preload("res://scenes/number_path_game.tscn")
-const MICRO_TUTORIAL_SCENE := preload("res://scenes/components/micro_tutorial.tscn")
 const NONOGRAMS_SCENE := preload("res://scenes/nonograms_game.tscn")
 const MINESWEEPER_SCENE := preload("res://scenes/minesweeper_game.tscn")
 const PIPES_SCENE := preload("res://scenes/pipes_game.tscn")
@@ -646,11 +645,9 @@ func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dic
 	elif preset.ends_with("_step2"):
 		advance_steps = 1
 
-	var tutorial := MICRO_TUTORIAL_SCENE.instantiate() as MicroTutorial
-	tutorial.mark_seen_on_close = false
+	var topic := preset.trim_suffix("_step2").trim_suffix("_complete")
+	var tutorial := MicroTutorial.present(container, game_id, Callable(), false, null, topic)
 	tutorial.reduce_motion = true
-	container.add_child(tutorial)
-	tutorial.setup(game_id)
 
 	var steps_to_run := tutorial.steps.size() if show_complete else advance_steps
 	for i in steps_to_run:

@@ -2,6 +2,7 @@ extends "res://scripts/ui/guides/shikaku.gd"
 
 
 func build() -> void:
+	mode_title = ShikakuLogic.MODE_NAMES[ShikakuLogic.RULE_SET_PERIMETERS]
 	var anchors := {
 		Vector2i(0, 0): {"perimeter": 12},
 		Vector2i(1, 1): {"perimeter": 8},

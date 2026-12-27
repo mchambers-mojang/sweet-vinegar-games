@@ -18,7 +18,7 @@ func build() -> void:
 		{
 			"cell": 3,
 			"instruction": "Extend the ship one more square to the right.",
-			"why": "The top row needs three ship squares. The locked waves are water.",
+			"why": "The top row needs three ship squares. Waves in a porthole are fixed water.",
 			"nudge": "Tap the gap between the ship and the waves.",
 		},
 		{

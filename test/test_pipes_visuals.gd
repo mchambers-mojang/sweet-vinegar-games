@@ -111,7 +111,7 @@ func test_all_five_palettes_sync_uniforms_and_meet_wcag_contrast() -> void:
 
 		var pal := board._palette()
 		var bg := _effective_color(pal["tile_bg"])
-		for role: String in ["powered_col", "lock_col", "error_col", "sec_col", "focus_col"]:
+		for role: String in ["powered_col", "power_b", "lock_col", "error_col", "sec_col", "focus_col"]:
 			var fg := _effective_color(pal[role])
 			var ratio := ThemePalette.contrast_ratio(fg, bg)
 			assert_gte(ratio, 4.5, "%s %s contrast %.2f < 4.5" % [theme_name, role, ratio])

@@ -4,8 +4,9 @@ extends GlassBoard
 signal cell_tapped(index: int, water: bool)
 signal line_tapped(line: int)
 
-const HULL := Color("ffda92")
-const SEA := Color("75e3ff")
+const WATER_SHADER := preload("res://scripts/harbor/harbor_water.gdshader")
+const HULL := Color("ffc46b")
+const SEA := Color("98eeff")
 const INK := Color("0a1c31")
 
 var logic: HarborLogic
@@ -14,6 +15,20 @@ var show_counts := false
 var _cursor := Vector2i.ONE
 var _keyboard := false
 var _font := MenuStyle.bold()
+
+
+func _init() -> void:
+	super(WATER_SHADER)
+
+
+func _layout_glass() -> void:
+	if not logic:
+		return
+	# The counts are still hit targets, but only the playable squares sit on water.
+	var grid := grid_rect()
+	var gutter := grid.size / (logic.puzzle.size + 1)
+	_tray.position = grid.position + gutter
+	_tray.size = grid.size - gutter
 
 
 func _ready() -> void:
@@ -32,8 +47,7 @@ func setup(model: HarborLogic) -> void:
 	_keyboard = false
 	focus_mode = FOCUS_ALL if model and mouse_filter != MOUSE_FILTER_IGNORE else FOCUS_NONE
 	if model:
-		var side := model.puzzle.size + 1
-		_setup_tiles(side, side, Color("123759"))
+		_setup_tiles(model.puzzle.size, model.puzzle.size, Color("072345"))
 	else:
 		_tray.hide()
 	refresh()
@@ -116,10 +130,7 @@ func _draw() -> void:
 	var error := AppTheme.custom_color("text_error", Color("ff9a9a"))
 	var tile := _tile(Vector2i.ZERO)
 	var side := tile.size.x
-	var center := tile.get_center()
-	draw_arc(center, side * 0.26, 0, TAU, 32, Color(primary, 0.7), side * 0.035, true)
-	draw_colored_polygon([center + Vector2(-0.19, 0.19) * side, center - Vector2.ONE * side * 0.07,
-			center + Vector2(0.19, -0.19) * side, center + Vector2.ONE * side * 0.07], secondary)
+	_draw_compass(tile.get_center(), side, primary, secondary)
 	for line in logic.counts.size():
 		_draw_number(line, primary, error)
 	for i in logic.cells.size():
@@ -128,14 +139,13 @@ func _draw() -> void:
 		if mark == HarborLogic.SHIP:
 			_draw_hull(i, rect.get_center(), side, secondary)
 		elif mark == HarborLogic.WATER or logic.is_completed:
-			_draw_water(rect.get_center(), side, AppTheme.custom_color("text_secondary", SEA))
-		if logic.fixed(i):
-			var lock := rect.position + Vector2(0.83, 0.16) * side
-			draw_arc(lock, side * 0.047, PI, TAU, 10, primary, side * 0.03, true)
-			draw_rect(Rect2(lock - Vector2(0.082, 0.0) * side, Vector2(0.164, 0.12) * side), primary)
+			_draw_water(rect.get_center(), side, logic.fixed(i))
 		if logic.conflicts[i]:
-			draw_rect(rect.grow(-side * 0.06), error, false, side * 0.055)
-			_draw_bang(rect.position + Vector2(0.15, 0.16) * side, side, error)
+			var corner := rect.position + Vector2(0.15, 0.16) * side
+			draw_rect(rect.grow(-side * 0.06), _plate_color(), false, side * 0.09)
+			draw_rect(rect.grow(-side * 0.06), error, false, side * 0.05)
+			draw_circle(corner, side * 0.14, _plate_color(), true, -1.0, true)
+			_draw_bang(corner, side, error)
 		if hint == i:
 			var cue := AppTheme.custom_color("text_secondary", Color("a4ffcf"))
 			for scale_factor in [0.41, 0.47]:
@@ -177,6 +187,23 @@ func _draw_focus_rect(rect: Rect2, color: Color, side: float) -> void:
 		draw_dashed_line(corners[i], corners[(i + 1) % 4], color, side * 0.035, side * 0.12)
 
 
+func _plate_color() -> Color:
+	return AppTheme.get_color("background") if AppTheme.palette.is_custom() else INK
+
+
+func _draw_compass(center: Vector2, side: float, primary: Color, secondary: Color) -> void:
+	var plate := _plate_color()
+	draw_circle(center, side * 0.37, plate, true, -1.0, true)
+	draw_arc(center, side * 0.34, 0, TAU, 48, secondary, side * 0.035, true)
+	for dir in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+		draw_line(center + dir * side * 0.25, center + dir * side * 0.31, primary, side * 0.035, true)
+	var needle := Vector2(0.21, -0.21) * side
+	var pivot := Vector2.ONE * side * 0.075
+	draw_colored_polygon([center - pivot, center + needle, center + pivot], secondary)
+	draw_colored_polygon([center - pivot, center - needle, center + pivot], primary)
+	draw_circle(center, side * 0.045, plate, true, -1.0, true)
+
+
 func _draw_number(line: int, primary: Color, error: Color) -> void:
 	var rect := line_rect(line)
 	var side := rect.size.x
@@ -184,21 +211,30 @@ func _draw_number(line: int, primary: Color, error: Color) -> void:
 	var target := logic.puzzle.targets[line]
 	var count := logic.counts[line]
 	var wrong := logic.wrong_lines[line] != 0
-	var plate := AppTheme.get_color("background") if AppTheme.palette.is_custom() else INK
-	draw_rect(rect.grow(-side * 0.075), plate)
+	var met := count == target and not wrong
+	var accent := error if wrong else AppTheme.custom_color("text_secondary", Color("76ffd6"))
+	var plate := _plate_color()
+	if wrong or met:
+		plate = plate.lerp(accent, 0.15 if AppTheme.palette.is_custom() else 0.25)
+	var rim := Color(accent, 0.85) if wrong or met else Color(primary, 0.32)
+	var box := MenuStyle.panel(plate, roundi(side * 0.19), rim)
+	box.shadow_color = Color(INK, 0.35)
+	box.shadow_offset = Vector2(0, side * 0.04)
+	box.shadow_size = 2
+	draw_style_box(box, rect.grow(-side * 0.105))
 	var label := "%d/%d" % [count, target] if show_counts else str(target)
-	var font_size := maxi(1, roundi(side * (0.34 if show_counts else 0.53)))
+	var font_size := maxi(1, roundi(side * (0.32 if show_counts else 0.48)))
 	var baseline := (_font.get_ascent(font_size) - _font.get_descent(font_size)) * 0.5
 	draw_string(_font, Vector2(rect.position.x, center.y + baseline), label,
 			HORIZONTAL_ALIGNMENT_CENTER, side, font_size, primary)
 	var corner := center + Vector2(0.29, -0.29) * side
+	if wrong or met:
+		draw_circle(corner, side * 0.14, _plate_color(), true, -1.0, true)
 	if wrong:
-		draw_rect(rect.grow(-side * 0.065), error, false, side * 0.046)
 		_draw_bang(corner, side, error)
-	elif count == target:
+	elif met:
 		draw_polyline([corner + Vector2(-0.095, 0.0) * side, corner + Vector2(-0.03, 0.065) * side,
-				corner + Vector2(0.1, -0.09) * side], AppTheme.custom_color("text_secondary", Color("76ffd6")),
-				side * 0.05, true)
+				corner + Vector2(0.1, -0.09) * side], accent, side * 0.05, true)
 
 
 func _draw_bang(point: Vector2, side: float, color: Color) -> void:
@@ -207,12 +243,28 @@ func _draw_bang(point: Vector2, side: float, color: Color) -> void:
 	draw_circle(point + Vector2.DOWN * side * 0.088, side * 0.032, color)
 
 
-func _draw_water(center: Vector2, side: float, color: Color) -> void:
+func _draw_water(center: Vector2, side: float, fixed: bool) -> void:
+	var color := AppTheme.custom_color("text_secondary", SEA)
+	var plate := _plate_color()
+	if fixed:
+		# A brass porthole distinguishes printed clues from the player's waves.
+		var rim := AppTheme.custom_color("text_primary", HULL)
+		draw_circle(center + Vector2.DOWN * side * 0.04, side * 0.425, Color(INK, 0.68), true, -1.0, true)
+		draw_circle(center, side * 0.405, rim, true, -1.0, true)
+		draw_arc(center, side * 0.375, PI, TAU * 0.94, 24, rim.lightened(0.68), side * 0.039, true)
+		draw_circle(center, side * 0.337, plate, true, -1.0, true)
+		draw_circle(center, side * 0.287, plate.lerp(color, 0.20), true, -1.0, true)
+		side *= 0.78
+	else:
+		var patch := MenuStyle.panel(Color(plate, 0.48), roundi(side * 0.16))
+		draw_style_box(patch, Rect2(center - Vector2.ONE * side * 0.42, Vector2.ONE * side * 0.84))
 	for y in [-0.09, 0.09]:
 		var points := PackedVector2Array()
 		for k in 33:
-			points.append(center + Vector2((k - 16) * 0.019, y - 0.048 * sin(k * PI / 8)) * side)
-		draw_polyline(points, color, side * 0.052, true)
+			points.append(center + Vector2((k - 16) * 0.018, y - 0.044 * sin(k * PI / 8)) * side)
+		draw_polyline(points, color, side * 0.064, true)
+		for end in [points[0], points[-1]]:
+			draw_circle(end, side * 0.032, color, true, -1.0, true)
 
 
 func _joined(i: int, step: int) -> bool:
@@ -234,30 +286,40 @@ func _draw_hull(i: int, center: Vector2, side: float, color: Color) -> void:
 			step = -step
 	var head := bow or not _joined(i, -step)
 	var tail := not _joined(i, step)
-	var angle := 0.0 if absi(step) == 1 else PI / 2
-	draw_set_transform(center, angle + (PI if step < 0 else 0.0))
-	var hull := PackedVector2Array([Vector2(-0.5, -0.25), Vector2(-0.5, 0.25)])
+	var angle := (0.0 if absi(step) == 1 else PI / 2) + (PI if step < 0 else 0.0)
+	var hull := PackedVector2Array([Vector2(-0.5, -0.29), Vector2(-0.5, 0.29)])
 	if head:
-		hull = PackedVector2Array([Vector2(-0.16, -0.25), Vector2(-0.34, -0.17),
-				Vector2(-0.46, 0), Vector2(-0.34, 0.17), Vector2(-0.16, 0.25)])
+		hull = PackedVector2Array([Vector2(-0.06, -0.29), Vector2(-0.23, -0.25),
+				Vector2(-0.36, -0.15), Vector2(-0.45, 0), Vector2(-0.36, 0.15),
+				Vector2(-0.23, 0.25), Vector2(-0.06, 0.29)])
 	if tail:
-		hull.append_array([Vector2(0.32, 0.25), Vector2(0.43, 0.15), Vector2(0.43, -0.15), Vector2(0.32, -0.25)])
+		hull.append_array([Vector2(0.28, 0.29), Vector2(0.39, 0.24), Vector2(0.43, 0.12),
+				Vector2(0.43, -0.12), Vector2(0.39, -0.24), Vector2(0.28, -0.29)])
 	else:
-		hull.append_array([Vector2(0.5, 0.25), Vector2(0.5, -0.25)])
+		hull.append_array([Vector2(0.5, 0.29), Vector2(0.5, -0.29)])
 	if bow:
-		color = AppTheme.custom_color("text_primary", Color("ffbd62"))
+		color = AppTheme.custom_color("text_primary", Color("ffae42"))
+	var deck := PackedColorArray()
 	for k in hull.size():
+		var light := clampf(0.5 - hull[k].rotated(angle).dot(Vector2(0.6, 1.0)), 0.0, 1.0)
+		deck.append(color.darkened(0.24).lerp(color.lightened(0.42), light))
 		hull[k] *= side
-	draw_colored_polygon(hull, color)
-	var detail := MenuStyle.on_accent(color)
+	draw_set_transform(center + Vector2.DOWN * side * 0.065, angle)
+	draw_colored_polygon(hull, Color(INK, 0.80))
+	draw_set_transform(center, angle)
+	draw_polygon(hull, deck)
+	hull.append(hull[0])
+	draw_polyline(hull, color.darkened(0.68), side * 0.062, true)
+	draw_polyline(hull, color.lightened(0.62), side * 0.022, true)
+	var detail := MenuStyle.on_accent(color) if AppTheme.palette.is_custom() else Color("422838")
 	if bow:
-		draw_line(Vector2(-0.18, 0) * side, Vector2(0.19, 0) * side, detail, side * 0.075, true)
-		draw_polyline([Vector2(0.045, -0.14) * side, Vector2(0.19, 0) * side,
-				Vector2(0.045, 0.14) * side], detail, side * 0.075, true)
+		draw_line(Vector2(-0.18, 0) * side, Vector2(0.22, 0) * side, detail, side * 0.085, true)
+		draw_polyline([Vector2(0.065, -0.15) * side, Vector2(0.22, 0) * side,
+				Vector2(0.065, 0.15) * side], detail, side * 0.085, true)
 	else:
-		draw_rect(Rect2(Vector2(-0.155, -0.125) * side, Vector2(0.31, 0.25) * side), detail)
-		for x in [-0.06, 0.06]:
-			draw_line(Vector2(x, -0.07) * side, Vector2(x, 0.07) * side, color, side * 0.052, true)
-		if not head:
-			draw_line(Vector2(-0.48, -0.2) * side, Vector2(-0.48, 0.2) * side, detail, side * 0.032)
+		var cabin := MenuStyle.panel(detail, roundi(side * 0.06), color.lightened(0.66))
+		var extent := Vector2(0.43, 0.33) * side
+		draw_style_box(cabin, Rect2(-extent * 0.5, extent))
+		for x in [-0.075, 0.075]:
+			draw_line(Vector2(x, -0.08) * side, Vector2(x, 0.08) * side, color, side * 0.075, true)
 	draw_set_transform(Vector2.ZERO)

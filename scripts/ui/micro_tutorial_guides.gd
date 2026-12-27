@@ -28,6 +28,7 @@ const SUPPORTED_GAMES: Array[String] = [
 ]
 
 var _host: MicroTutorial
+var mode_title := ""
 
 
 func _init(host: MicroTutorial) -> void:

@@ -330,6 +330,37 @@ func test_domino_weave_tutorial_touch_tap_rotate_and_drag() -> void:
 	assert_true(tutorial.get_node("%CompleteCard").visible)
 
 
+func test_presented_guide_uses_the_game_canvas_above_its_host_and_keeps_nudges_in_place() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	viewport.notify_mouse_entered()
+	var host := PanelContainer.new()
+	viewport.add_child(host)
+	host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var behind := Button.new()
+	host.add_child(behind)
+	watch_signals(behind)
+	var tutorial := MicroTutorial.present(host, "pipes", Callable(), false, null, "pipes_split")
+	await wait_process_frames(3)
+	assert_eq(tutorial.active_board.get_canvas(), host.get_canvas(), "Guide must receive the game's glow pass")
+	assert_eq(tutorial.get_global_rect(), viewport.get_visible_rect())
+	assert_eq(tutorial.get_node("%HeaderTitle").text, "Split Circuit")
+	var board := tutorial.active_board as PipesBoard
+	var before := board.get_global_rect()
+	_click(board, board.cell_rect(0).get_center())
+	await wait_process_frames(3)
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	assert_eq(board.get_global_rect(), before, "Giving a tip must not move the player's target")
+	assert_signal_not_emitted(behind, "pressed")
+	_click(board, board.cell_rect(tutorial.steps[0].cell).get_center())
+	await wait_process_frames(2)
+	assert_eq(tutorial.step_index, 1)
+	assert_true(tutorial.get_node("%CoachWhy").visible)
+	assert_eq(board.get_global_rect(), before, "The next instruction must keep the board in place")
+	tutorial.skip_tutorial()
+
+
 func test_persistence_skip_and_start_playing_cta() -> void:
 	for gid in MicroTutorial.SUPPORTED_GAMES:
 		assert_false(MicroTutorial.has_seen(gid), "%s should default to unseen" % gid)
@@ -350,7 +381,7 @@ func test_persistence_skip_and_start_playing_cta() -> void:
 	assert_true(MicroTutorial.has_seen("slitherlink"), "Skip should persist seen_slitherlink")
 	assert_false(MicroTutorial.has_seen("charge_grid"), "Other games remain unseen")
 	assert_false(is_instance_valid(tutorial), "Overlay should free cleanly on skip")
-	assert_null(host.get_node_or_null(MicroTutorial.LAYER_NAME), "CanvasLayer wrapper should free cleanly")
+	assert_null(host.get_node_or_null(MicroTutorial.LAYER_NAME), "Guide overlay should free cleanly")
 
 	# Escape key also skips cleanly without trapping the player
 	var esc_called := [false]
@@ -988,7 +1019,7 @@ func test_responsive_layout_portrait_and_wide_plus_theme_contrast() -> void:
 
 func test_wrong_moves_keep_board_and_controls_in_viewport_for_all_games() -> void:
 	# Regression test: previously showing the hidden NudgeCard caused autowrap_mode=3
-	# NudgeLabel to report width-0 (~1,400px tall) height, pushing the entire board
+	# text to report width-0 (~1,400px tall) height, pushing the entire board
 	# off the bottom of the viewport and forcing the player to Skip.
 	for vp_size: Vector2i in [Vector2i(390, 844), Vector2i(1280, 720)]:
 		var bounds := Rect2(Vector2.ZERO, Vector2(vp_size))
