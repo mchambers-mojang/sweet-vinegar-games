@@ -16,6 +16,7 @@ const HINT_FALLBACK := Color("ffe082")
 const ERROR_DARK := Color("ff5573")
 const ERROR_LIGHT := Color("b81434")
 const REVEAL_DURATION := 0.45
+const PICTURE_CANVAS := Color("0d1526")
 
 var logic: NonogramsLogic
 var _bold := MenuStyle.bold()
@@ -41,45 +42,36 @@ const POINTER_MOUSE_RIGHT := -101
 
 
 class ArtworkPreview extends Control:
-	var grid_size: int = 0
-	var filled_cells: PackedByteArray = PackedByteArray()
+	var model: NonogramsLogic
 
-	func _init(p_size: int, p_cells: PackedByteArray, preview_side: float = 136.0) -> void:
-		grid_size = p_size
-		filled_cells = p_cells.duplicate()
+	func _init(p_logic: NonogramsLogic, preview_side: float) -> void:
+		model = p_logic
 		custom_minimum_size = Vector2(preview_side, preview_side)
 		size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		mouse_filter = Control.MOUSE_FILTER_PASS
-		accessibility_name = "Revealed %d by %d pixel picture" % [grid_size, grid_size]
+		accessibility_name = model.reveal_message() if model else ""
 
 	func _ready() -> void:
 		AppTheme.bind_theme_changed(self, queue_redraw)
 
-	func _draw() -> void:
-		if grid_size <= 0 or filled_cells.size() < grid_size * grid_size:
-			return
+	func art_rect() -> Rect2:
 		var side := minf(size.x, size.y)
-		if side < 16.0:
-			return
 		var mat_pad := maxf(8.0, floorf(side * 0.095))
-		var outer := Rect2(((size - Vector2(side, side)) * 0.5).floor(), Vector2(side, side))
 		var canvas_max := maxf(4.0, side - mat_pad * 2.0)
-		var cs := floorf(canvas_max / float(grid_size))
-		var art_side := cs * float(grid_size)
-		var art_rect := Rect2(((size - Vector2(art_side, art_side)) * 0.5).floor(), Vector2(art_side, art_side))
-		NonogramsBoard._draw_framed_artwork(self, outer, art_rect, grid_size, filled_cells, 1.0)
+		var cs := floorf(canvas_max / float(model.size))
+		var art_side := cs * float(model.size)
+		return Rect2(((size - Vector2(art_side, art_side)) * 0.5).floor(), Vector2(art_side, art_side))
+
+	func _draw() -> void:
+		var side := minf(size.x, size.y)
+		if not model or not model.is_completed or side < 16.0:
+			return
+		var outer := Rect2(((size - Vector2(side, side)) * 0.5).floor(), Vector2(side, side))
+		NonogramsBoard._draw_framed_artwork(self, outer, art_rect(), model)
 
 
 static func create_artwork_preview(p_logic: NonogramsLogic, preview_side: float = 136.0) -> Control:
-	var n := p_logic.size if p_logic != null else 0
-	var filled := PackedByteArray()
-	if p_logic != null and n > 0:
-		filled.resize(n * n)
-		for i in n * n:
-			var is_filled := p_logic.cells[i] == NonogramsLogic.FILLED \
-					or (p_logic.is_completed and i < p_logic.solution.size() and p_logic.solution[i] == 1)
-			filled[i] = 1 if is_filled else 0
-	return ArtworkPreview.new(n, filled, preview_side)
+	return ArtworkPreview.new(p_logic, preview_side)
 
 
 func _init() -> void:
@@ -122,6 +114,9 @@ func is_picture_revealed() -> bool:
 
 
 func start_picture_reveal(animate := true) -> void:
+	if logic == null or not logic.is_completed:
+		return
+	accessibility_name = logic.reveal_message()
 	cancel_drag()
 	clear_hint()
 	_kill_pulse()
@@ -137,6 +132,7 @@ func start_picture_reveal(animate := true) -> void:
 
 
 func reset_picture_reveal() -> void:
+	accessibility_name = ""
 	_kill_reveal_tween()
 	_set_reveal_progress(0.0)
 
@@ -271,16 +267,20 @@ func grid_rect() -> Rect2:
 	return _compute_layout()["grid"]
 
 
+func _caption_height() -> float:
+	return clampf(roundf(minf(size.x, size.y) * 0.12), 28.0, 56.0)
+
+
 func _compute_reveal_grid() -> Rect2:
 	var n := logic.size if (logic != null and logic.size > 0) else 5
-	var min_dim := minf(size.x, size.y)
+	var min_dim := minf(size.x, size.y - _caption_height())
 	var frame_margin := maxf(22.0, min_dim * 0.09)
 	var avail_side := maxf(0.0, min_dim - frame_margin * 2.0)
 	var cs := floorf(avail_side / float(n))
 	if cs < 1.0:
 		return grid_rect()
 	var side := cs * float(n)
-	var pos := ((size - Vector2(side, side)) * 0.5).floor()
+	var pos := ((size - Vector2(side, side + _caption_height())) * 0.5).floor()
 	return Rect2(pos, Vector2(side, side))
 
 
@@ -289,7 +289,7 @@ func get_reveal_frame_rect() -> Rect2:
 	var n := logic.size if (logic != null and logic.size > 0) else 5
 	var cs := rev_grid.size.x / float(maxi(1, n))
 	var mat_pad := maxf(10.0, floorf(cs * 0.42))
-	return rev_grid.grow(mat_pad)
+	return rev_grid.grow(mat_pad).grow_side(SIDE_BOTTOM, _caption_height())
 
 
 func get_cell_size() -> float:
@@ -457,6 +457,12 @@ func _finish_drag() -> void:
 func _draw() -> void:
 	if logic == null or logic.size <= 0:
 		return
+	if is_picture_revealed():
+		var frame := get_reveal_frame_rect()
+		var art := _compute_reveal_grid()
+		_draw_framed_artwork(self, frame, art, logic)
+		_draw_caption(frame, art)
+		return
 	var layout := _compute_layout()
 	var cs: float = layout["cs"]
 	if cs < 4.0:
@@ -481,7 +487,8 @@ func _draw() -> void:
 	var frame_alpha := clampf((_reveal_progress - 0.10) / 0.90, 0.0, 1.0)
 	if frame_alpha > 0.01:
 		var mat_pad := maxf(10.0, floorf(active_cs * 0.42))
-		_draw_reveal_frame_chrome(self, active_grid.grow(mat_pad), active_grid, frame_alpha)
+		var outer := active_grid.grow(mat_pad).grow_side(SIDE_BOTTOM, _caption_height() * frame_alpha)
+		_draw_reveal_frame_chrome(self, outer, active_grid, frame_alpha, logic.picture != null)
 
 	_draw_cells(active_cs, active_grid)
 
@@ -676,7 +683,6 @@ func _draw_cells(cs: float, grid: Rect2) -> void:
 	var radius := roundi(lerpf(play_radius, 0.0, _reveal_progress))
 	var x_alpha := clampf(1.0 - _reveal_progress * 2.4, 0.0, 1.0)
 	var detail_alpha := clampf(1.0 - _reveal_progress * 1.4, 0.0, 1.0)
-	var seamless := _reveal_progress >= 0.99
 
 	# Subtle crosshair tint on active drag row/column.
 	if _dragging and _active_cell.x >= 0 and _reveal_progress < 0.01:
@@ -691,31 +697,24 @@ func _draw_cells(cs: float, grid: Rect2) -> void:
 		var state := logic.cells[i]
 
 		if state == NonogramsLogic.FILLED:
-			if seamless:
-				var x0 := floorf(grid.position.x + c * cs)
-				var y0 := floorf(grid.position.y + r * cs)
-				var x1 := floorf(grid.position.x + (c + 1) * cs)
-				var y1 := floorf(grid.position.y + (r + 1) * cs)
-				draw_rect(Rect2(x0, y0, maxf(1.0, x1 - x0), maxf(1.0, y1 - y0)), fill_color, true)
-			else:
-				var tile_rect := rect.grow(-inset)
-				var border_col := Color(fill_border, detail_alpha)
-				var box := MenuStyle.panel(fill_color, radius, border_col)
-				box.set_border_width_all(1 if detail_alpha > 0.05 else 0)
-				draw_style_box(box, tile_rect)
-				if detail_alpha > 0.05:
-					# Crisp top bevel highlight for glass depth without triggering HDR bloom.
-					var sheen_h := maxf(1.5, tile_rect.size.y * 0.14)
-					var sheen_color := Color.WHITE if not AppTheme.uses_glow() else Color(0.95, 0.98, 1.0)
-					draw_rect(
-						Rect2(tile_rect.position + Vector2(radius * 0.45, 1.5),
-							Vector2(maxf(0.0, tile_rect.size.x - radius * 0.9), sheen_h)),
-						Color(sheen_color, 0.20 * detail_alpha)
-					)
-				if _reveal_progress < 0.01 and (logic.row_conflict[r] != 0 or logic.col_conflict[c] != 0):
-					var warn_box := MenuStyle.panel(Color.TRANSPARENT, radius, err_color)
-					warn_box.set_border_width_all(maxi(2, roundi(cs * 0.065)))
-					draw_style_box(warn_box, tile_rect)
+			var tile_rect := rect.grow(-inset)
+			var border_col := Color(fill_border, detail_alpha)
+			var box := MenuStyle.panel(fill_color, radius, border_col)
+			box.set_border_width_all(1 if detail_alpha > 0.05 else 0)
+			draw_style_box(box, tile_rect)
+			if detail_alpha > 0.05:
+				# Crisp top bevel highlight for glass depth without triggering HDR bloom.
+				var sheen_h := maxf(1.5, tile_rect.size.y * 0.14)
+				var sheen_color := Color.WHITE if not AppTheme.uses_glow() else Color(0.95, 0.98, 1.0)
+				draw_rect(
+					Rect2(tile_rect.position + Vector2(radius * 0.45, 1.5),
+						Vector2(maxf(0.0, tile_rect.size.x - radius * 0.9), sheen_h)),
+					Color(sheen_color, 0.20 * detail_alpha)
+				)
+			if _reveal_progress < 0.01 and (logic.row_conflict[r] != 0 or logic.col_conflict[c] != 0):
+				var warn_box := MenuStyle.panel(Color.TRANSPARENT, radius, err_color)
+				warn_box.set_border_width_all(maxi(2, roundi(cs * 0.065)))
+				draw_style_box(warn_box, tile_rect)
 		elif state == NonogramsLogic.MARKED_X and x_alpha > 0.01:
 			var base_a := 0.22 if (logic.is_completed and _reveal_progress <= 0.001) else 1.0
 			_draw_x_mark(rect.get_center(), cs, Color(mark_color, mark_color.a * base_a * x_alpha))
@@ -782,7 +781,8 @@ static func _draw_reveal_frame_chrome(
 	canvas: CanvasItem,
 	outer: Rect2,
 	art_rect: Rect2,
-	alpha: float
+	alpha: float,
+	has_picture: bool
 ) -> void:
 	var canvas_bg := _reveal_canvas_bg()
 	var mat_bg := canvas_bg.lightened(0.09) if ThemePalette.is_dark_color(canvas_bg) else canvas_bg.darkened(0.06)
@@ -804,8 +804,9 @@ static func _draw_reveal_frame_chrome(
 		outer_box.shadow_offset = Vector2(0, 3)
 	canvas.draw_style_box(outer_box, outer)
 
-	# Clean solid pixel canvas inside the gallery mat (zero gridlines).
-	canvas.draw_rect(art_rect.grow(2.0), Color(canvas_bg, alpha), true)
+	# Keep the authored colors on dark paper, even inside a light gallery mat.
+	var paper := PICTURE_CANVAS if has_picture else canvas_bg
+	canvas.draw_rect(art_rect.grow(2.0), Color(paper, alpha), true)
 	canvas.draw_rect(art_rect.grow(2.0), Color(border_col, 0.42 * alpha), false, 1.5)
 
 
@@ -813,18 +814,17 @@ static func _draw_framed_artwork(
 	canvas: CanvasItem,
 	outer: Rect2,
 	art_rect: Rect2,
-	n: int,
-	filled: PackedByteArray,
-	alpha: float
+	model: NonogramsLogic
 ) -> void:
-	_draw_reveal_frame_chrome(canvas, outer, art_rect, alpha)
-	var canvas_bg := _reveal_canvas_bg()
-	var fill_col := _reveal_fill_color(canvas_bg)
-	fill_col.a *= alpha
+	_draw_reveal_frame_chrome(canvas, outer, art_rect, 1.0, model.picture != null)
+	var fill_col := _reveal_fill_color(_reveal_canvas_bg())
+	var n := model.size
 	var cs := art_rect.size.x / float(maxi(1, n))
-	for i in mini(n * n, filled.size()):
-		if filled[i] == 0:
+	for i in n * n:
+		if model.cells[i] != NonogramsLogic.FILLED:
 			continue
+		if model.picture:
+			fill_col = NonogramsPicture.COLORS[model.picture.pixels[i]]
 		var r := i / n
 		var c := i % n
 		var x0 := floorf(art_rect.position.x + c * cs)
@@ -832,6 +832,19 @@ static func _draw_framed_artwork(
 		var x1 := floorf(art_rect.position.x + (c + 1) * cs)
 		var y1 := floorf(art_rect.position.y + (r + 1) * cs)
 		canvas.draw_rect(Rect2(x0, y0, maxf(1.0, x1 - x0), maxf(1.0, y1 - y0)), fill_col, true)
+
+
+func _draw_caption(frame: Rect2, art: Rect2) -> void:
+	var message := logic.reveal_message()
+	var width := frame.size.x - 16.0
+	var font_size := roundi(_caption_height() * 0.5)
+	var measured := _bold.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	if measured > width:
+		font_size = maxi(1, floori(font_size * width / measured))
+	var baseline := (art.end.y + frame.end.y + _bold.get_ascent(font_size) - _bold.get_descent(font_size)) * 0.5
+	var origin := Vector2(frame.position.x + 8.0, roundf(baseline))
+	draw_string(_bold, origin, message, HORIZONTAL_ALIGNMENT_CENTER, width, font_size,
+			_readable_ink(MenuStyle.ink(), _reveal_canvas_bg()))
 
 
 func _draw_hint_ring(cs: float) -> void:

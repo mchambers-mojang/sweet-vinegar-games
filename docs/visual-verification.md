@@ -75,6 +75,8 @@ C:\Godot\Godot_v4.6.3-stable_win64_console.exe --headless --path . `
 | `--min-contrast=<n>` | `4.5` | Minimum WCAG 2.1 contrast ratio required per ROI |
 | `--assert` | `false` | Exit with code `1` if any ROI fails legibility assertions |
 
+For `--scenario=nonograms`, `--preset=showcase` samples clues on a populated board. Use `reveal_quick`, `reveal`, or `reveal_challenge` for the 5×5, 7×7, or 10×10 picture, and `reveal_dialog` for the results preview. Reveal checks sample the boundary between filled squares and blank canvas, not the caption. Include `custom_light` alongside `custom` to check both custom backgrounds.
+
 ## Extending to Other Games
 
 - Add a new `_setup_<game>_scenario()` + `_collect_<game>_rois()` branch in `tools/visual_verify/capture_runner.gd` that instantiates the game screen, populates deterministic board state, and returns circular/labeled ROIs (`{label, cx, cy, radius}`).

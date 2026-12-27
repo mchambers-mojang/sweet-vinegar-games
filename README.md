@@ -51,8 +51,8 @@ Carve one connected, pool-free ocean around every numbered island so each island
 ### Minesweeper
 Pure-deduction, guess-free Minesweeper with a guaranteed safe opening (`✦`), Reveal/Flag tools, chording, right-click flagging, explainable logical hints, and opt-in **Auto-Flag Numbers** and **No-Flag Mode** rules (off by default). Choose Quick (6×6), Classic (9×9), or Challenge (12×12).
 
-### Nonograms (Beta)
-Fill squares to match every row and column run-length clue across Quick (5×5), Classic (7×7), or Challenge (10×10) boards, finishing with a clean framed picture reveal on solve. Unlocks via the same Hub secret-tap gesture as Carom.
+### Nonograms
+Solve 144 hand-drawn pixel pictures across Quick (5×5), Classic (7×7), and Challenge (10×10). Each size cycles through all 48 pictures before repeating a completed one. Match the row and column clues to reveal the picture's colors and name. The framed result stays on screen until you tap **Continue**. Share pictures with `P` codes (for example, `NONOGRAMS-7P-0`); older `C` codes still open their original patterns.
 
 ### Pipes
 Rotate conduits 90° clockwise to energize every tile from the central power source with zero leaks and zero closed loops. Lock solved pipes with right-click or Lock mode across Quick (4×4), Classic (6×6), or Challenge (8×8), in either **Classic** or **Wrap-Around (Torus)** mode with separate stats and leaderboards.
@@ -77,7 +77,7 @@ A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into 
 
 ## Platform Features
 
-- **Puzzle codes** — Tap **#** next to Surprise Me on the Hub or next to Settings in a puzzle menu. Paste a full code (try `PIPES-6W-42`) to open the same starting puzzle, size and mode. Tap the code in Pause, on the results screen or under **# → Current game** to copy it. Practice is temporary and unranked: it never replaces Continue, records a replay or changes stats, streaks or achievements. Leaving discards your moves. Codes are for grid puzzles, not Blockudoku or Carom; beta games must first be visible on the Hub.
+- **Puzzle codes** — Tap **#** next to Surprise Me on the Hub or next to Settings in a puzzle menu. Paste a full code (try `PIPES-6W-42`) to open the same starting puzzle, size and mode. Tap the code in Pause, on the results screen or under **# → Current game** to copy it. Practice is temporary and unranked: it never replaces Continue, records a replay or changes stats, streaks or achievements. Leaving discards your moves. Codes are for grid puzzles, not Blockudoku or Carom.
 - **Themes** — System, Light, Dark, Neon, and custom palettes. In Settings → Appearance → Customize palette, preview clues, moves, hints and errors, check contrast, or start with Blue & gold. Choose **Apply & save** to use the palette.
 - **Replays** — Input-based recording with scrubbing and playback for all games
 - **Collection Stats** — Cross-game overview tab on the Hub aggregating total puzzles solved, completion rate, recorded solve time, hintless win rate, favorite games with per-game drill-down, and recent solve history

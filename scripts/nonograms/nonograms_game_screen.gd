@@ -18,6 +18,7 @@ var _stroke_allowed: Array[int] = []
 @onready var undo_button: Button = %UndoButton
 @onready var redo_button: Button = %RedoButton
 @onready var hint_button: Button = %HintButton
+@onready var continue_button: Button = %ContinueButton
 @onready var status: Label = %Status
 
 
@@ -43,6 +44,7 @@ func _should_tick_timer() -> bool:
 
 func _apply_game_theme() -> void:
 	%Layout.apply_theme()
+	MenuStyle.primary(continue_button, MenuStyle.accent())
 
 
 func _on_game_screen_ready() -> void:
@@ -56,6 +58,7 @@ func _on_game_screen_ready() -> void:
 	undo_button.pressed.connect(_on_undo)
 	redo_button.pressed.connect(_on_redo)
 	hint_button.pressed.connect(_on_hint)
+	continue_button.pressed.connect(_show_win_dialog)
 	_refresh_controls()
 
 
@@ -81,11 +84,14 @@ func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
 				return
 		if PuzzlePrefetchCache.is_generating():
 			PuzzlePrefetchCache.cancel()
-	_generation_seed = forced_seed if forced_seed >= 0 else PuzzlePrefetchCache.create_seed()
+	_generation_seed = forced_seed if forced_seed >= 0 else _next_seed(n)
 	var puzzle_seed := _generation_seed
+	var legacy := _practice_code != null and _practice_code.rules == 0
 	_generator.animate_label(self, status)
 	_generator.start(
 		func(cancelled: Callable) -> Dictionary:
+			if legacy:
+				return NonogramsGenerator.generate_legacy(n, puzzle_seed, cancelled)
 			return NonogramsGenerator.generate(n, puzzle_seed, cancelled),
 		_on_generated
 	)
@@ -95,12 +101,7 @@ func _on_generated(puzzle: Dictionary) -> void:
 	if puzzle.is_empty():
 		%Layout.set_status("Could not build this puzzle. Return to the menu to try again.", "text_error")
 		return
-	logic = NonogramsLogic.new(
-		int(puzzle["size"]),
-		puzzle["row_clues"],
-		puzzle["col_clues"],
-		puzzle["solution"]
-	)
+	logic = NonogramsLogic.from_puzzle(puzzle)
 	begin_session({}, _generation_seed)
 
 
@@ -336,6 +337,16 @@ func _on_hint() -> void:
 
 func _refresh_controls() -> void:
 	var active := _should_tick_timer()
+	var finished := _is_completed()
+	%Tools.visible = not finished
+	%Actions.visible = not finished
+	status.visible = not finished
+	continue_button.visible = finished
+	continue_button.accessibility_description = logic.reveal_message() if finished else ""
+	%BackButton.accessibility_name = "Back to menu" if finished or _practice_code else "Save and return to menu"
+	%BackButton.tooltip_text = %BackButton.accessibility_name
+	%SettingsButton.visible = not finished
+	pause_button.visible = not finished
 	%SettingsButton.disabled = not _is_initialized() or logic.is_completed
 	pause_button.disabled = not _is_initialized() or logic.is_completed
 	hint_button.disabled = not active
@@ -356,7 +367,7 @@ func _refresh_controls() -> void:
 	if is_paused:
 		%Layout.set_status("Tap Resume to continue.")
 	elif logic.is_completed:
-		%Layout.set_status("Picture complete!")
+		%Layout.set_status(logic.reveal_message())
 	elif logic.has_conflict:
 		%Layout.set_status("Check the highlighted clue — a line has a conflict.", "text_error")
 	elif mark_button.button_pressed:
@@ -396,15 +407,18 @@ func _exit_tree() -> void:
 func _handle_win() -> void:
 	var n := logic.size
 	var result := {"size": n, "hints_used": logic.hints_used}
-	# Beta-gated and unranked: omit leaderboard_mode so no score is submitted.
-	complete_session("win", logic.filled_count, result, "", 0.0)
+	complete_session("win", logic.filled_count, result)
 	var extra: Array[String] = []
 	if logic.hints_used == 0:
 		extra.append("unassisted_wins")
+	var history := {"type": "completion", "size": n, "time": elapsed_time, "hints_used": logic.hints_used}
+	if logic.picture:
+		history["picture_id"] = logic.picture.id
+		extra.append(NonogramsPicture.win_counter(n, logic.picture.id))
 	var best := record_timed_win(
 		"best_s%d" % n,
 		"completed_s%d" % n,
-		{"type": "completion", "size": n, "time": elapsed_time, "hints_used": logic.hints_used},
+		history,
 		extra
 	)
 	_log_game_over({
@@ -417,12 +431,19 @@ func _handle_win() -> void:
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, NonogramsBoard.FILL_NEON, grid.size.x * 0.65)
 	board.start_picture_reveal(true)
-	_warm_next_puzzle(n)
-	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
+	continue_button.grab_focus()
+	if not _practice_code:
+		_warm_next_puzzle(n)
+
+
+func _next_seed(n: int) -> int:
+	return NonogramsGenerator.next_seed(n, _stats.get_counters(_get_game_id()), _stats.get_history(_get_game_id()))
 
 
 func _warm_next_puzzle(n: int) -> void:
-	var next_seed := PuzzlePrefetchCache.create_seed()
+	var next_seed := _next_seed(n)
+	# Resuming can leave a menu prefetch from before this win.
+	PuzzlePrefetchCache.cancel()
 	PuzzlePrefetchCache.prefetch(
 		PuzzlePrefetchCache.make_key(_get_game_id(), n),
 		next_seed,
@@ -432,7 +453,7 @@ func _warm_next_puzzle(n: int) -> void:
 
 
 func _show_win_dialog() -> void:
-	if not is_inside_tree():
+	if not is_inside_tree() or not _is_completed() or continue_button.disabled:
 		return
 	var n := logic.size
 	var body := "%s solved in %s\nHints used: %d" % [
@@ -440,12 +461,17 @@ func _show_win_dialog() -> void:
 		TimeFormat.format_time(elapsed_time, true),
 		logic.hints_used,
 	]
-	var dialog := show_completion_dialog("Picture complete!", body, Scenes.NONOGRAMS_MENU, func() -> void:
+	var dialog := show_completion_dialog(logic.reveal_message(), body, Scenes.NONOGRAMS_MENU, func() -> void:
 		SceneTransition.navigate(Scenes.NONOGRAMS_GAME, func(scene: Node) -> void:
 			scene.start_new_game(n)
 		)
 	) as GameDialog
 	if dialog != null and logic != null:
+		continue_button.disabled = true
+		dialog.canceled.connect(func() -> void:
+			continue_button.disabled = false
+			continue_button.grab_focus.call_deferred()
+		)
 		var artwork := NonogramsBoard.create_artwork_preview(logic, 136.0)
 		artwork.name = "RevealedArtwork"
 		dialog.add_custom_content(artwork, true)
