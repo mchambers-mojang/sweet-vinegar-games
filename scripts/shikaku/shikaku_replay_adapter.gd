@@ -2,8 +2,7 @@ class_name ShikakuReplayAdapter extends GameReplayAdapter
 
 ## Replay adapter for Shikaku.
 ## Handles rectangle placements and removals on the puzzle grid.
-## Supports both Standard and Shapes modes; migrates legacy replays that only
-## recorded 'numbers' to area-only anchors.
+## Migrates legacy replays that only recorded 'numbers' to area-only anchors.
 
 func get_initial_state(replay: Dictionary) -> Dictionary:
 	var initial_state := super.get_initial_state(replay)
@@ -42,19 +41,11 @@ func get_initial_state(replay: Dictionary) -> Dictionary:
 	if not _anchors_match_recording(replay, width, height, generated_anchors):
 		return initial_state
 
-	var serialized_anchors: Dictionary = {}
-	for pos in generated_anchors:
-		var cell := pos as Vector2i
-		var anchor: Dictionary = generated_anchors[pos]
-		serialized_anchors["%d,%d" % [cell.x, cell.y]] = {
-			"area": int(anchor.get("area", 0)),
-			"shape": int(anchor.get("shape", ShikakuLogic.SHAPE_ABSENT)),
-		}
 	return {
 		"width": width,
 		"height": height,
 		"mode": rule_set,
-		"anchors": serialized_anchors,
+		"anchors": ShikakuLogic.serialize_anchors(generated_anchors),
 	}
 
 
@@ -69,40 +60,8 @@ func reset_to_state(initial_state: Dictionary, visual: Control) -> void:
 	var w := int(initial_state.get("width", 5))
 	var h := int(initial_state.get("height", 5))
 
-	# Build anchors dict from serialized form.
-	var anchors: Dictionary = {}
-
-	var raw_anchors = initial_state.get("anchors", null)
-	if raw_anchors is Dictionary and not (raw_anchors as Dictionary).is_empty():
-		for key in raw_anchors.keys():
-			var pos: Vector2i
-			if key is Vector2i:
-				pos = key
-			else:
-				var parts := str(key).split(",")
-				if parts.size() == 2:
-					pos = Vector2i(int(parts[0]), int(parts[1]))
-				else:
-					continue
-			var entry = raw_anchors[key]
-			if entry is Dictionary:
-				anchors[pos] = entry
-			elif entry is int or entry is float:
-				anchors[pos] = {"area": int(entry), "shape": ShikakuLogic.SHAPE_ABSENT}
-	else:
-		# Legacy: numbers dict.
-		var raw_numbers_data = initial_state.get("numbers")
-		if raw_numbers_data is Dictionary:
-			var numbers_data: Dictionary = raw_numbers_data as Dictionary
-			for key in numbers_data.keys():
-				var parts := str(key).split(",")
-				if parts.size() == 2:
-					anchors[Vector2i(int(parts[0]), int(parts[1]))] = {
-						"area": int(numbers_data[key]),
-						"shape": ShikakuLogic.SHAPE_ABSENT,
-					}
-
-	board.setup(w, h, anchors)
+	var anchors := ShikakuLogic.deserialize_anchors(initial_state)
+	board.setup(w, h, anchors, int(initial_state.get("mode", ShikakuLogic.RULE_SET_STANDARD)))
 
 	# Restore placed rectangles from initial state so that resumed-session
 	# replays start with the correct board state and removal indices match.
@@ -182,31 +141,8 @@ func _anchors_match_recording(
 			if index < rects.size():
 				rects.remove_at(index)
 
-	var covered: Dictionary = {}
-	for rect in rects:
-		if rect.position.x < 0 or rect.position.y < 0 or rect.end.x > width or rect.end.y > height:
-			return false
-		var clue_count := 0
-		var rect_area := rect.size.x * rect.size.y
-		for y in range(rect.position.y, rect.end.y):
-			for x in range(rect.position.x, rect.end.x):
-				var cell := Vector2i(x, y)
-				if covered.has(cell):
-					return false
-				covered[cell] = true
-				if anchors.has(cell):
-					clue_count += 1
-					var anchor: Dictionary = anchors[cell]
-					var anchor_area: int = int(anchor.get("area", 0))
-					if anchor_area > 0 and anchor_area != rect_area:
-						return false
-		if clue_count != 1:
-			return false
-
 	var footer: Dictionary = replay.get("footer", {})
-	if str(footer.get("outcome", "")) == "win":
-		return covered.size() == width * height
-	return true
+	return ShikakuSolver.validate_anchors(width, height, anchors, rects, footer.get("outcome") == "win")
 
 
 ## Backward-compat wrapper used by legacy code paths.

@@ -27,7 +27,7 @@ static func show_for(parent: Node, game_mode: String, game_id: String) -> void:
 			if action == &"interactive_guide":
 				dialog.hide()
 				dialog.queue_free()
-				MicroTutorial.present(parent, game_id)
+				MicroTutorial.present(parent, game_id, Callable(), true, null, game_mode)
 		)
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.present()

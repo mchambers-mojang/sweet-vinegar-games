@@ -102,8 +102,9 @@ func record_abandon(save_data: Dictionary) -> void:
 		return
 	var stat_val: int = int(save_data.get(abandon_stat_save_key, abandon_stat_default))
 	var key := abandon_stat_prefix + str(stat_val)
-	if game_id == "shikaku" and int(save_data.get("mode", ShikakuLogic.RULE_SET_STANDARD)) == ShikakuLogic.RULE_SET_SHAPES:
-		key = "abandoned_shapes_s" + str(stat_val)
+	if game_id == "shikaku":
+		var mode := int(save_data.get("mode", ShikakuLogic.RULE_SET_STANDARD))
+		key = "abandoned_%ss%d" % [ShikakuLogic.MODE_PREFIXES.get(mode, ""), stat_val]
 	elif game_id == "crown_grid":
 		var rules := int(save_data.get("rule_set", CrownGridLogic.RULE_CLASSIC))
 		key = ("abandoned_double_t%d" if rules == CrownGridLogic.RULE_DOUBLE else "abandoned_t%d") % stat_val

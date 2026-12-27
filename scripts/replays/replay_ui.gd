@@ -71,7 +71,8 @@ static func details(replay: Dictionary) -> String:
 		"eclipse_grid":
 			tier = [4, 6, 8, 10].find(width)
 		"shikaku":
-			parts.append("Shapes" if state.get("mode") == ShikakuLogic.RULE_SET_SHAPES else "Standard")
+			var mode := int(state.get("mode", final.get("mode", ShikakuLogic.RULE_SET_STANDARD)))
+			parts.append(ShikakuLogic.MODE_NAMES.get(mode, "Standard"))
 		"blockudoku":
 			parts.append("Standard")
 	if tier >= 0 and tier < DIFFICULTIES.size():

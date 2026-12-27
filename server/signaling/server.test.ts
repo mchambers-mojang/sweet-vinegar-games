@@ -1118,6 +1118,7 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'sudoku:mini',
     'shikaku:shapes_5', 'shikaku:shapes_7', 'shikaku:shapes_8',
     'shikaku:shapes_10', 'shikaku:shapes_12', 'shikaku:shapes_15',
+    'shikaku:perimeter_5', 'shikaku:perimeter_7',
   ];
 
   test('all new game:mode boards are registered', () => {
@@ -1308,6 +1309,20 @@ describe('Logic Games Integration — score submission', () => {
     expect(mini.status).toBe(200);
     const shapes = await httpRequest({ method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game: 'shikaku', mode: 'shapes_10', value: 45 } });
     expect(shapes.status).toBe(200);
+  });
+
+  test('accepts only supported Shikaku Perimeters sizes and time ranges', async () => {
+    const submit = (size: number, value: number) => httpRequest({
+      method: 'POST', port, path: '/scores',
+      body: { device_id: TEST_UUID, game: 'shikaku', mode: `perimeter_${size}`, value },
+    });
+    for (const [size, min] of [[5, 3], [7, 5]]) {
+      expect((await submit(size, min - 1)).status).toBe(400);
+      expect((await submit(size, 3601)).status).toBe(400);
+      expect((await submit(size, 3600)).body).toMatchObject({ accepted: true });
+      expect((await submit(size, min)).body).toMatchObject({ accepted: true });
+    }
+    expect((await submit(8, 60)).status).toBe(400);
   });
 
   test('rejects scores below the min bound for a new board', async () => {

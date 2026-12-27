@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Shikaku Perimeters"
+body = "Cover every square exactly once. Each rectangle needs one clue.\n\nCount unit edges around the outside, not squares inside. Add the four sides: 5 + 1 + 5 + 1 = 12. A 1×5 strip, a 2×4 rectangle and a 3×3 square all have perimeter 12. You can turn them either way.\n\nDrag or tap opposite corners. Tap the first corner again to cancel. Tap a rectangle to erase it.\n\nA rectangle can fit its clue but block another. To mark those rectangles with stripes, turn on Highlight mistakes in Shikaku Settings."

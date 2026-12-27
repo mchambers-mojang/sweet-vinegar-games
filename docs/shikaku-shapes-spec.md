@@ -66,6 +66,14 @@ The solver must support candidate-rectangle enumeration, fixed-candidate placeme
 
 Both Modes prove uniqueness by completing the board with forced deductions alone. Every placement must hold in every solution, so a complete cover leaves no alternative. Standard also validates the generated partition against the clues. Exhaustive counting is an independent test check, not a generation step.
 
+## Perimeters extension
+
+Perimeters uses rule set `2` within `shikaku`, leaving Standard `0` and Shapes `1` unchanged. Its 5×5 and 7×7 size tiles use `[last_mode] shikaku_perimeters` independently of the six Standard/Shapes choices. The help topic and three-move guide are `shikaku_perimeters`.
+
+Each rectangle has one `perimeter` clue equal to twice the sum of its width and height. Enumerate all side pairs in both orientations, smallest area first, without restricting candidates to the generator's partition area cap. The same forced deductions and full-cover validation apply. A drag or two opposite-corner taps place a rectangle. Tapping the first corner cancels. A locally valid placement that blocks the solution is striped only when **Highlight mistakes** is enabled.
+
+For example, `SHIKAKU-7P-42` opens a 7×7 practice board. Ranked boards use `shikaku:perimeter_<size>` in seconds. Starts, completions, best times and abandons use the `perimeter_s<size>` bucket; overall wins and streaks remain shared.
+
 ## Technical Boundaries
 
 This feature may edit:

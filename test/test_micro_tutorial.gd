@@ -440,6 +440,52 @@ func test_first_play_menu_flow_for_slitherlink_and_domino_weave() -> void:
 		await wait_process_frames(2)
 
 
+func test_perimeters_first_play_and_help_use_the_mode_guide_and_seen_key() -> void:
+	MicroTutorial.mark_seen("shikaku")
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	viewport.notify_mouse_entered()
+	var menu := load(Scenes.SHIKAKU_MENU).instantiate() as GameMenu
+	viewport.add_child(menu)
+	menu.get_node("%ModeButton").get_child(2).pressed.emit()
+	menu._on_new_game_pressed()
+	await wait_process_frames(3)
+	var guides := menu.find_children("*", "MicroTutorial", true, false)
+	assert_eq(guides.size(), 1)
+	if guides.is_empty():
+		return
+	var tutorial := guides[0] as MicroTutorial
+	tutorial.closed.disconnect(tutorial.closed.get_connections()[0]["callable"])
+	assert_eq(tutorial.game_id, "shikaku")
+	var board := tutorial.active_board as ShikakuBoard
+	assert_eq(board.mode, ShikakuLogic.RULE_SET_PERIMETERS)
+	_drag_mouse(board, board.get_cell_center(0, 0), board.get_cell_center(3, 0))
+	assert_string_contains(tutorial.last_nudge, "10 outside edges")
+	assert_eq(tutorial.step_index, 0)
+	_touch_tap(board, board.get_cell_center(0, 0))
+	_touch_tap(board, board.get_cell_center(4, 0))
+	await wait_process_frames(1)
+	_drag_mouse(board, board.get_cell_center(4, 3), board.get_cell_center(2, 1))
+	await wait_process_frames(1)
+	_click(board, board.get_cell_center(2, 4))
+	_click(board, board.get_cell_center(4, 4))
+	assert_true(tutorial.is_completed)
+	assert_true((tutorial.active_logic as ShikakuLogic).is_completed)
+	MicroTutorial.mark_seen("shikaku", false)
+	tutorial.finish_tutorial()
+	await wait_process_frames(2)
+	assert_true(MicroTutorial.has_seen("shikaku_perimeters"))
+	assert_false(MicroTutorial.has_seen("shikaku"))
+	menu._show_help()
+	var dialog := menu.find_children("*", "AcceptDialog", true, false)[0] as AcceptDialog
+	dialog.custom_action.emit(&"interactive_guide")
+	await wait_process_frames(2)
+	tutorial = menu.find_children("*", "MicroTutorial", true, false)[0] as MicroTutorial
+	assert_eq((tutorial.active_logic as ShikakuLogic).mode, ShikakuLogic.RULE_SET_PERIMETERS)
+	tutorial.skip_tutorial()
+
+
 func test_all_expanded_guides_complete_in_three_moves_with_nudges() -> void:
 	# 1. Islands (real mouse clicks on IslandsBoard)
 	var isl := _mount_tutorial("islands")

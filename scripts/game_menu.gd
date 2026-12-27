@@ -314,8 +314,10 @@ func _on_new_game_pressed() -> void:
 
 
 func _start_with_guide() -> void:
-	if MicroTutorial.is_supported(_get_game_id()) and not MicroTutorial.has_seen(_get_game_id()):
-		MicroTutorial.present(self, _get_game_id(), _start_game)
+	var id := _get_game_id()
+	var topic := _get_help_topic()
+	if MicroTutorial.is_supported(id) and not MicroTutorial.has_seen(MicroTutorial.guide_id(id, topic)):
+		MicroTutorial.present(self, id, _start_game, true, null, topic)
 	else:
 		_start_game()
 

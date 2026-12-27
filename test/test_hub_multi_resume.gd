@@ -430,6 +430,8 @@ func test_menu_config_record_abandon_handles_mode_aware_games() -> void:
 	var shikaku_cfg := GameRegistry.get_entry("shikaku").menu_config
 	shikaku_cfg.record_abandon({"width": 10, "mode": ShikakuLogic.RULE_SET_SHAPES})
 	assert_eq(GameStatsManager.get_counter("shikaku", "abandoned_shapes_s10"), 1)
+	shikaku_cfg.record_abandon({"width": 7, "mode": ShikakuLogic.RULE_SET_PERIMETERS})
+	assert_eq(GameStatsManager.get_counter("shikaku", "abandoned_perimeter_s7"), 1)
 
 	var crown_cfg := GameRegistry.get_entry("crown_grid").menu_config
 	crown_cfg.record_abandon({"tier": 1, "rule_set": CrownGridLogic.RULE_DOUBLE})

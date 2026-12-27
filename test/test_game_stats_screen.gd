@@ -452,7 +452,9 @@ func test_shikaku_stats_screen_renders_with_mock_stats() -> void:
 	assert_true(headers.has("Overall"))
 	assert_has(headers, "Standard 5×5")
 	assert_has(headers, "Shapes 5×5")
-	assert_eq(headers.size(), 13)
+	assert_has(headers, "Perimeters 5×5")
+	assert_has(headers, "Perimeters 7×7")
+	assert_eq(headers.size(), 15)
 
 
 func test_sudoku_stats_screen_renders_with_mock_stats() -> void:

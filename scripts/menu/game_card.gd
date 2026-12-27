@@ -180,6 +180,10 @@ static func save_details(data: Dictionary, config: MenuConfig = null) -> String:
 		var rules := int(data.get("rule_set", PipesPuzzle.RULE_CLASSIC))
 		if rules in PipesPuzzle.RULES and rules != PipesPuzzle.RULE_CLASSIC:
 			details = PipesPuzzle.MODE_NAMES[rules] + " " + details
+	if config and config.game_id == "shikaku":
+		var mode := int(data.get("mode", ShikakuLogic.RULE_SET_STANDARD))
+		if mode in ShikakuLogic.MODE_NAMES and mode != ShikakuLogic.RULE_SET_STANDARD:
+			details = ShikakuLogic.MODE_NAMES[mode] + " " + details
 	if data.has("score"):
 		details = "Score: %d" % data.score
 	if PlatformSettings.show_timer and data.has("elapsed_time"):

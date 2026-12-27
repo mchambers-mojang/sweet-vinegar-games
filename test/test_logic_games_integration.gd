@@ -699,7 +699,7 @@ func test_help_resources_load_for_all_hub_games() -> void:
 	var topics := ["sudoku", "shikaku", "blockudoku", "carom",
 		"crown_grid", "crown_grid_double", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid",
 		"bridges", "slitherlink", "skyscrapers", "nonograms", "minesweeper", "pipes", "pipes_torus", "pipes_split", "islands", "tents", "calcudoku",
-		"sudoku_mini", "sudoku_variants", "shikaku_shapes"]
+		"sudoku_mini", "sudoku_variants", "shikaku_shapes", "shikaku_perimeters"]
 	for topic: String in topics:
 		var path := "res://assets/help/%s_help.tres" % topic
 		assert_true(ResourceLoader.exists(path), "Help resource must exist: %s" % path)
@@ -890,6 +890,7 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"sudoku_mini_win": "sudoku.completed_mini",
 		"shikaku_shapes_win": "shikaku.completed_shapes_s5",
 		"shikaku_shapes_15_win": "shikaku.completed_shapes_s15",
+		"shikaku_perimeters_win": "shikaku.completed_perimeter_s5",
 	}
 	for id in expected_keys.keys():
 		assert_true(AchievementCatalog.DEFINITIONS.has(id),
@@ -942,10 +943,11 @@ func test_sudoku_mini_is_a_mode_not_a_hub_game() -> void:
 	menu.free()
 
 
-func test_shikaku_shapes_is_a_mode_not_a_hub_game() -> void:
+func test_shikaku_variants_are_modes_not_hub_games() -> void:
 	for entry: GameEntry in GameRegistry.ENTRIES:
 		assert_ne(entry.id, "shapes", "Shikaku Shapes must not be a separate Hub Game")
 		assert_ne(entry.id, "shikaku_shapes", "Shikaku Shapes must not be a separate Hub Game")
+		assert_false(entry.id in ["perimeters", "shikaku_perimeters"])
 	var menu = load("res://scripts/shikaku/shikaku_menu.gd").new()
 	var config: MenuConfig = load("res://assets/menu/shikaku_menu.tres")
 	var sizes := Array(config.option_values)
@@ -957,6 +959,11 @@ func test_shikaku_shapes_is_a_mode_not_a_hub_game() -> void:
 		assert_eq(params.option_value, size)
 	assert_eq(Array(menu.SHAPES_LEADERBOARD_MODES),
 		["shapes_5", "shapes_7", "shapes_8", "shapes_10", "shapes_12", "shapes_15"])
+	menu._mode_index = menu.MODE_PERIMETERS
+	for size in [5, 7]:
+		var params: LaunchParams = menu._build_launch_params(size)
+		assert_eq(params.rule_set, 2)
+		assert_eq(params.option_value, size)
 	menu.free()
 
 

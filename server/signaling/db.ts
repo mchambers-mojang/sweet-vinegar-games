@@ -72,6 +72,8 @@ export const BOARD_CONFIG: Record<string, BoardConfigEntry> = {
   'shikaku:shapes_10':    { sort: 'asc',  min: 10,  max: 3600   },
   'shikaku:shapes_12':    { sort: 'asc',  min: 15,  max: 3600   },
   'shikaku:shapes_15':    { sort: 'asc',  min: 20,  max: 3600   },
+  'shikaku:perimeter_5':  { sort: 'asc',  min: 3,   max: 3600   },
+  'shikaku:perimeter_7':  { sort: 'asc',  min: 5,   max: 3600   },
   'crown_grid:easy':      { sort: 'asc',  min: 3,   max: 3600   },
   'crown_grid:medium':    { sort: 'asc',  min: 5,   max: 3600   },
   'crown_grid:hard':      { sort: 'asc',  min: 8,   max: 3600   },

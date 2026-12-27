@@ -31,6 +31,7 @@ const GAMES: Array[String] = [
 	"crown_grid_double",
 	"shikaku",
 	"shikaku_shapes",
+	"shikaku_perimeters",
 	"blockudoku",
 	"carom",
 ]
@@ -155,6 +156,9 @@ func test_shikaku_help_topic_tracks_selected_mode() -> void:
 	var game = load("res://scripts/shikaku/shikaku_game_screen.gd").new()
 	game.mode = ShikakuLogic.RULE_SET_SHAPES
 	assert_eq(game._get_help_topic(), "shikaku_shapes")
+	game.mode = ShikakuLogic.RULE_SET_PERIMETERS
+	assert_eq(game._get_help_topic(), "shikaku_perimeters")
+	assert_string_contains(_load(game._get_help_topic()).body, "perimeter 12")
 	game.free()
 
 

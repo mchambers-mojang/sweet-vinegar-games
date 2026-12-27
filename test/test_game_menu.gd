@@ -858,16 +858,40 @@ func test_shikaku_menu_leaderboard_entries_include_shapes_modes() -> void:
 	var menu := ShikakuMenuScript.new()
 	menu._mode_index = menu.MODE_STANDARD
 	var std_entries := menu._get_leaderboard_entries()
-	assert_eq(std_entries["modes"].size(), 12)
+	assert_eq(std_entries["modes"].size(), 14)
 	assert_eq(std_entries["modes"][0], "5")
 	assert_eq(std_entries["modes"][6], "shapes_5")
 	assert_eq(int(std_entries["selected_index"]), 0)
 
 	menu._mode_index = menu.MODE_SHAPES
 	var shapes_entries := menu._get_leaderboard_entries()
-	assert_eq(shapes_entries["modes"].size(), 12)
+	assert_eq(shapes_entries["modes"].size(), 14)
 	assert_eq(int(shapes_entries["selected_index"]), 6)
 	menu.free()
+
+
+func test_shikaku_perimeters_remembers_its_own_supported_size_and_prefetch() -> void:
+	PlatformSettings.set_section_value("last_mode", "shikaku", 5)
+	PlatformSettings.set_section_value("last_mode", "shikaku_perimeters", 4)
+	var menu := _open_menu(Scenes.SHIKAKU_MENU)
+	var modes := menu.get_node("%ModeButton") as MenuChoices
+	modes.get_child(2).pressed.emit()
+	var sizes := menu.get_node("%PerimeterSizeButton") as MenuChoices
+	assert_true(sizes.visible)
+	assert_false(menu.get_node("%SizeButton").visible)
+	assert_eq(menu._get_current_option_value(), 5)
+	sizes.get_child(1).pressed.emit()
+	var reopened := _open_menu(Scenes.SHIKAKU_MENU)
+	var params := reopened._build_launch_params(reopened._get_current_option_value())
+	assert_eq(params.rule_set, 2)
+	assert_eq(params.option_value, 7)
+	assert_eq(reopened._get_help_topic(), "shikaku_perimeters")
+	assert_eq(PuzzlePrefetchCache.active_key(), "shikaku:7:2")
+	var entries := reopened._get_leaderboard_entries()
+	assert_eq(entries.modes[entries.selected_index], "perimeter_7")
+	assert_eq(entries.labels[entries.selected_index], "Perimeters 7×7")
+	reopened.get_node("%ModeButton").get_child(0).pressed.emit()
+	assert_eq(reopened._get_current_option_value(), 15)
 
 
 func test_reopen_shikaku_restores_shapes_and_size_from_tile_clicks() -> void:

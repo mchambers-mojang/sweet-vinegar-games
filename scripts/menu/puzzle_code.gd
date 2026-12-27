@@ -61,6 +61,8 @@ static func parse(text: String) -> PuzzleCode:
 			mode = PipesPuzzle.RULE_SPLIT
 		elif suffix in ["W", "D", "S"]:
 			mode = 1
+		elif game.id == "shikaku" and suffix == "P":
+			mode = ShikakuLogic.RULE_SET_PERIMETERS
 		elif suffix.begins_with("V") and suffix.length() <= 3 and suffix.substr(1).is_valid_int():
 			mode = suffix.substr(1).to_int()
 		var result := _make(game, choice, mode, value, suffix == "F")
@@ -98,7 +100,10 @@ static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallb
 					if mode not in PipesPuzzle.RULES:
 						return null
 				"shikaku":
-					if mode != ShikakuLogic.RULE_SET_SHAPES:
+					if mode == ShikakuLogic.RULE_SET_PERIMETERS:
+						if choice not in ShikakuLogic.PERIMETER_SIZES:
+							return null
+					elif mode != ShikakuLogic.RULE_SET_SHAPES:
 						return null
 				"crown_grid":
 					if mode != CrownGridLogic.RULE_DOUBLE or not DoubleCrownGenerator.TIER_SIZES.has(choice):
@@ -123,6 +128,8 @@ func _option_token() -> String:
 		return "%dV%d" % [option, rules]
 	if entry.id == "pipes" and rules == PipesPuzzle.RULE_SPLIT:
 		return "%dS" % option
+	if entry.id == "shikaku" and rules == ShikakuLogic.RULE_SET_PERIMETERS:
+		return "%dP" % option
 	return str(option) + {"pipes": "W", "crown_grid": "D", "shikaku": "S"}[entry.id]
 
 
@@ -139,7 +146,7 @@ func description() -> String:
 				return "Split Circuit · " + size
 			return ("Wrap-Around" if rules == PipesPuzzle.RULE_TORUS else "Classic") + " · " + size
 		"shikaku":
-			return ("Shapes" if rules == ShikakuLogic.RULE_SET_SHAPES else "Standard") + " · " + size
+			return ShikakuLogic.MODE_NAMES[rules] + " · " + size
 		"sudoku":
 			if rules == SudokuVariants.MINI:
 				return "Mini · 6×6"

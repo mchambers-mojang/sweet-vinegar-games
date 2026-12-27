@@ -2,14 +2,19 @@ class_name ShikakuSolver
 extends RefCounted
 
 ## Validates player solutions and solves puzzles for hints.
-## Supports both area-only anchors (Standard mode) and generalized
-## anchor clues with optional area and/or shape constraints (Shapes mode).
+## Perimeter anchors have a fixed side sum but variable area, so the solver
+## budgets their cells like shape-only anchors, not fixed-area clues.
+
+
+static func matches_anchor(span: Vector2i, anchor: Dictionary) -> bool:
+	if anchor.has("perimeter"):
+		return ShikakuLogic.perimeter(span) == int(anchor.perimeter)
+	var area := int(anchor.get("area", 0))
+	return (area == 0 or span.x * span.y == area) and _shape_matches(span.x, span.y, int(anchor.get("shape", ShikakuLogic.SHAPE_ABSENT)))
 
 
 ## Check if a set of rectangles is a valid solution for the given puzzle.
-## anchors: { Vector2i -> {area: int, shape: int} }
-## area == 0 means no area constraint; shape == SHAPE_ABSENT means no shape constraint.
-static func validate_anchors(width: int, height: int, anchors: Dictionary, rectangles: Array[Rect2i]) -> bool:
+static func validate_anchors(width: int, height: int, anchors: Dictionary, rectangles: Array[Rect2i], require_full_cover := true) -> bool:
 	var coverage := PackedByteArray()
 	coverage.resize(width * height)
 	coverage.fill(0)
@@ -20,7 +25,6 @@ static func validate_anchors(width: int, height: int, anchors: Dictionary, recta
 		if rect.position.x + rect.size.x > width or rect.position.y + rect.size.y > height:
 			return false
 
-		var rect_area := rect.size.x * rect.size.y
 		var found_anchor := false
 		for r in range(rect.position.y, rect.position.y + rect.size.y):
 			for c in range(rect.position.x, rect.position.x + rect.size.x):
@@ -33,21 +37,12 @@ static func validate_anchors(width: int, height: int, anchors: Dictionary, recta
 					if found_anchor:
 						return false
 					found_anchor = true
-					var anchor: Dictionary = anchors[pos]
-					var anchor_area: int = int(anchor.get("area", 0))
-					var anchor_shape: int = int(anchor.get("shape", ShikakuLogic.SHAPE_ABSENT))
-					if anchor_area > 0 and anchor_area != rect_area:
-						return false
-					if not _shape_matches(rect.size.x, rect.size.y, anchor_shape):
+					if not matches_anchor(rect.size, anchors[pos]):
 						return false
 		if not found_anchor:
 			return false
 
-	for i in coverage.size():
-		if coverage[i] == 0:
-			return false
-
-	return true
+	return not require_full_cover or not coverage.has(0)
 
 
 ## Legacy backward-compatible validate using a numbers dict { Vector2i -> int }.
@@ -59,7 +54,6 @@ static func validate(width: int, height: int, numbers: Dictionary, rectangles: A
 
 
 ## Solve the puzzle and return one valid solution, or empty array if unsolvable.
-## anchors: { Vector2i -> {area: int, shape: int} }
 ## Pass [param cancel_check] to abort early; returns [] if cancelled.
 static func solve_with_anchors(width: int, height: int, anchors: Dictionary, cancel_check: Callable = Callable()) -> Array[Rect2i]:
 	var covered := PackedByteArray()
@@ -83,7 +77,6 @@ static func solve(width: int, height: int, numbers: Dictionary) -> Array[Rect2i]
 
 ## Count the number of valid solutions (up to max_count).
 ## Returns early once max_count solutions are found.
-## anchors: { Vector2i -> {area: int, shape: int} }
 ## Pass [param cancel_check] to abort early; returns -1 if cancelled.
 static func count_solutions(width: int, height: int, anchors: Dictionary, max_count: int = 2, cancel_check: Callable = Callable()) -> int:
 	var covered := PackedByteArray()
@@ -580,7 +573,13 @@ static func _enumerate_rects_for_anchor(
 	var anchor_shape: int = int(anchor.get("shape", ShikakuLogic.SHAPE_ABSENT))
 	var rects: Array[Rect2i] = []
 
-	if anchor_area > 0:
+	if anchor.has("perimeter"):
+		if do_cancel and cancel_check.call():
+			return []
+		for rect in _enumerate_rects_for_anchor_empty(pos, anchor, width, height):
+			if _rect_is_clear(rect, width, covered):
+				rects.append(rect)
+	elif anchor_area > 0:
 		# Area-constrained: enumerate all (w,h) factor pairs of that area.
 		for w in range(1, anchor_area + 1):
 			if do_cancel and cancel_check.call():
@@ -639,7 +638,19 @@ static func _enumerate_rects_for_anchor_empty(
 	var anchor_shape: int = int(anchor.get("shape", ShikakuLogic.SHAPE_ABSENT))
 	var rects: Array[Rect2i] = []
 
-	if anchor_area > 0:
+	if anchor.has("perimeter"):
+		var edges := int(anchor.perimeter)
+		if edges % 2 != 0:
+			return []
+		# Shortest side first keeps areas ascending for the solver's early break.
+		var side_sum := edges / 2
+		for short in range(1, mini(side_sum / 2, mini(width, height)) + 1):
+			var long_side := side_sum - short
+			if long_side <= width:
+				_collect_rects_containing_empty(pos, long_side, short, width, height, rects)
+			if long_side != short and long_side <= height:
+				_collect_rects_containing_empty(pos, short, long_side, width, height, rects)
+	elif anchor_area > 0:
 		for w in range(1, anchor_area + 1):
 			if anchor_area % w != 0:
 				continue

@@ -58,7 +58,9 @@ Fill squares to match every row and column run-length clue across Quick (5×5), 
 Tap to rotate a pipe 90° clockwise. Use Lock or right-click to pin a tile. In **Classic** and **Wrap-Around (Torus)**, power every tile from one source with no leaks or loops. In **Split Circuit**, build two separate networks: A (circle, solid lines) and B (diamond, dashed lines). Match every open ring and keep the sources apart. All three modes have separate times and leaderboards for 4×4, 6×6 and 8×8. Try `PIPES-6S-42` in practice.
 
 ### Shikaku
-Divide the grid into rectangles that each satisfy one clue. In both Classic and Shapes, **Highlight mistakes** is off by default. Turn it on in Shikaku Settings to mark rectangles that differ from the solution with stripes.
+Divide the grid into rectangles that each satisfy one clue. Standard counts cells; Shapes adds shape clues. In **Perimeters** (5×5 or 7×7), count edges around the outside instead. A 1×5 strip, a 2×4 rectangle and a 3×3 square all fit a 12. Drag or tap opposite corners; tap the first corner again to cancel. Tap a rectangle to erase it.
+
+**Highlight mistakes** is off by default in all three modes. Turn it on in Shikaku Settings to mark rectangles that differ from the solution with stripes.
 
 ### Skyscrapers
 Build a skyline with each height exactly once per row and column. Each arrow counts visible towers from that side; taller towers hide shorter ones. Select a square and tap or type a height. Hold a clue, or hold **Shift** and the arrow toward it, to see visible (+) and blocked (-) towers. Uncertain towers stay unmarked. Starter (4×4) has two locked towers; Challenge (5×5) and Hard (6×6) start empty.

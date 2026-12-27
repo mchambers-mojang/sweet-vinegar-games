@@ -16,6 +16,7 @@ const LAYER_NAME := "_MicroTutorialLayer"
 const WATER_TICK_INTERVAL := 1.0 / 30.0
 
 var game_id: String = ""
+var _guide_id := ""
 var step_index: int = 0
 var is_completed: bool = false
 var mark_seen_on_close: bool = true
@@ -47,6 +48,14 @@ var _board_dock_gap: float = 8.0
 
 static func is_supported(p_game_id: String) -> bool:
 	return MicroTutorialGuides.is_supported(p_game_id)
+
+
+## A mode with its own lazy guide also has its own first-play preference.
+static func guide_id(p_game_id: String, topic: String) -> String:
+	if topic.begins_with(p_game_id + "_") and topic.is_valid_identifier() \
+			and ResourceLoader.exists("res://scripts/ui/guides/%s.gd" % topic):
+		return topic
+	return p_game_id
 
 
 static func _seen_key(p_game_id: String) -> String:
@@ -81,7 +90,8 @@ static func present(
 	p_game_id: String,
 	on_finish: Callable = Callable(),
 	p_mark_seen_on_close := true,
-	p_store: Object = null
+	p_store: Object = null,
+	topic := ""
 ) -> MicroTutorial:
 	if host == null or not is_instance_valid(host) or not is_supported(p_game_id):
 		return null
@@ -102,7 +112,7 @@ static func present(
 	tutorial.mark_seen_on_close = p_mark_seen_on_close
 	layer.add_child(tutorial)
 	host.add_child(layer)
-	if not tutorial.setup(p_game_id):
+	if not tutorial.setup(p_game_id, topic):
 		layer.queue_free()
 		return null
 	tutorial.closed.connect(func(_was_completed: bool) -> void:
@@ -173,13 +183,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 
 
-func setup(p_game_id: String) -> bool:
+func setup(p_game_id: String, topic := "") -> bool:
 	if not is_supported(p_game_id):
 		push_warning("MicroTutorial: unsupported game_id '%s'" % p_game_id)
 		return false
-	var guide := load("res://scripts/ui/guides/%s.gd" % p_game_id) as Script
+	_guide_id = guide_id(p_game_id, topic)
+	var guide := load("res://scripts/ui/guides/%s.gd" % _guide_id) as Script
 	if not guide or not guide.can_instantiate():
-		push_error("MicroTutorial: failed to load guide for '%s'" % p_game_id)
+		push_error("MicroTutorial: failed to load guide for '%s'" % _guide_id)
 		return false
 	game_id = p_game_id
 	_closing = false
@@ -212,7 +223,7 @@ func skip_tutorial() -> void:
 		return
 	_closing = true
 	if mark_seen_on_close and not game_id.is_empty():
-		mark_seen(game_id, true, settings_store)
+		mark_seen(_guide_id, true, settings_store)
 	FeedbackManager.play_select()
 	skipped.emit()
 	closed.emit(false)
@@ -224,7 +235,7 @@ func finish_tutorial() -> void:
 		return
 	_closing = true
 	if mark_seen_on_close and not game_id.is_empty():
-		mark_seen(game_id, true, settings_store)
+		mark_seen(_guide_id, true, settings_store)
 	FeedbackManager.play_select()
 	closed.emit(is_completed)
 	queue_free()

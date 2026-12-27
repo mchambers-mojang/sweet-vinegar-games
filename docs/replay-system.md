@@ -163,8 +163,8 @@ func get_visual_event_types() -> Array[String]
 
 ### Shikaku
 
-- Seeded puzzle generation
-- Records: rectangle placements and removals
+- The initial state stores dimensions, mode (0 Standard, 1 Shapes, 2 Perimeters), anchors and any already placed rectangles. Perimeters anchors store `perimeter` instead of `area` and `shape`.
+- Dragging and tapping opposite corners record the same placement. A pending corner or canceled gesture is not a move.
 - Visual event types: `rectangle_placed`, `rectangle_removed`
 
 ## Carom status
