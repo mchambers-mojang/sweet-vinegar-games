@@ -241,6 +241,25 @@ func test_multi_game_aggregation_computes_accurate_totals_rates_and_rankings() -
 	assert_gt(timeline.get_child_count(), 0)
 
 
+func test_recent_solves_distinguish_variants_from_legacy_games_of_the_same_size() -> void:
+	var mock := MockStatsStore.new()
+	for id in ["pipes", "shikaku"]:
+		mock.set_counter(id, "games_won", 2)
+	mock.record("pipes", {"type": "completion", "time": 30.0, "size": 6})
+	mock.record("pipes", {"type": "completion", "time": 35.0, "size": 6, "rule_set": PipesPuzzle.RULE_SPLIT, "hints_used": 1})
+	mock.record("shikaku", {"type": "completion", "time": 40.0, "grid_size": 7})
+	mock.record("shikaku", {"type": "completion", "time": 45.0, "grid_size": 7, "mode": ShikakuLogic.RULE_SET_PERIMETERS})
+	var screen := _mount_screen(mock)
+	await wait_process_frames(2)
+	var details: Array[String] = []
+	for solve in screen.get_summary().recent_solves:
+		details.append(solve.detail)
+	assert_has(details, "6×6")
+	assert_has(details, "Split Circuit 6×6 · 1 hint")
+	assert_has(details, "7×7")
+	assert_has(details, "Perimeters 7×7")
+
+
 func test_legacy_completed_buckets_started_only_games_and_hour_formatting() -> void:
 	var mock := MockStatsStore.new()
 	mock.set_counter("shikaku", "games_started", 4)

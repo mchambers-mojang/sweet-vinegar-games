@@ -155,7 +155,7 @@ func _focus_description() -> String:
 		var label := "Column %d" % (col + 1) if row < 0 else "Row %d" % (row + 1)
 		var target := logic.puzzle.targets[line]
 		return "%s: %d of %d ship squares." % [label, logic.counts[line], target] + (
-				" Press Space to fill water." if logic.counts[line] == target else "")
+				" Press Space to fill water." if logic.can_fill_line(line) else "")
 	var i := row * n + col
 	var mark: String = ["empty", "ship", "water"][logic.cells[i]]
 	if logic.puzzle.bows.has(i):

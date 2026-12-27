@@ -341,10 +341,7 @@ static func _format_history_detail(entry: GameEntry, item: Dictionary) -> String
 	elif item.has("size") or item.has("grid_size"):
 		var n := int(item.get("size", item.get("grid_size", 0)))
 		if n > 0:
-			if config != null and not config.save_size_unit.is_empty():
-				parts.append("%d %s" % [n, config.save_size_unit])
-			else:
-				parts.append("%d×%d" % [n, n])
+			parts.append(config.size_label(item, n, n) if config else "%d×%d" % [n, n])
 
 	if item.has("turns"):
 		var turns := int(item["turns"])

@@ -185,9 +185,13 @@ func test_keyboard_focus_describes_bows_and_reaches_line_controls() -> void:
 	await wait_process_frames(2)
 	assert_eq(board.logic.cells[2], HarborLogic.EMPTY)
 	assert_string_contains(board.accessibility_name, "Row 2: 0 of 0")
+	assert_string_contains(board.accessibility_name, "Press Space")
 	key.keycode = KEY_ENTER
 	board.get_viewport().push_input(key, true)
 	assert_eq(board.logic.cells.count(HarborLogic.WATER), 7)
+	assert_false(board.accessibility_name.contains("Press Space"))
+	screen._on_undo()
+	assert_string_contains(board.accessibility_name, "Press Space")
 
 
 func test_preview_resume_undo_and_replay_seek_preserve_whole_line_moves() -> void:
@@ -233,6 +237,7 @@ func test_preview_resume_undo_and_replay_seek_preserve_whole_line_moves() -> voi
 	assert_eq(GameStatsManager.get_counter("harbor", "best_s5"), 24750)
 	assert_eq(GameStatsManager.get_counter("harbor", "unassisted_wins"), 1)
 	var replay: Dictionary = _replay.get_replay_by_id(screen.replay_id)
+	assert_eq(ReplayUI.details(replay), "Starter · 5×5")
 	var player := HarborReplayAdapter.new()
 	var initial := player.get_initial_state(replay)
 	var visual := player.setup_playback(initial) as HarborBoard

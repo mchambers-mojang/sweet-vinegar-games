@@ -43,16 +43,23 @@ func mark(i: int, tool: int) -> bool:
 	return true
 
 
-func fill_line(line: int) -> bool:
+func can_fill_line(line: int) -> bool:
 	if is_completed or line < 0 or line >= counts.size() or counts[line] != puzzle.targets[line]:
+		return false
+	for offset in puzzle.size:
+		if cells[puzzle.line_cell(line, offset)] == EMPTY:
+			return true
+	return false
+
+
+func fill_line(line: int) -> bool:
+	if not can_fill_line(line):
 		return false
 	var before := cells.duplicate()
 	for offset in puzzle.size:
 		var i := puzzle.line_cell(line, offset)
 		if cells[i] == EMPTY:
 			cells[i] = WATER
-	if cells == before:
-		return false
 	history.push({"before": before, "action": [line]})
 	_refresh()
 	return true

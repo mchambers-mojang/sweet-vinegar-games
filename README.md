@@ -58,7 +58,7 @@ Fill squares to match every row and column run-length clue across Quick (5×5), 
 Tap to rotate a pipe 90° clockwise. Use Lock or right-click to pin a tile. In **Classic** and **Wrap-Around (Torus)**, power every tile from one source with no leaks or loops. In **Split Circuit**, build two separate networks: A (circle, solid lines) and B (diamond, dashed lines). Match every open ring and keep the sources apart. All three modes have separate times and leaderboards for 4×4, 6×6 and 8×8. Try `PIPES-6S-42` in practice.
 
 ### Shikaku
-Divide the grid into rectangles that each satisfy one clue. Standard counts cells; Shapes adds shape clues. In **Perimeters** (5×5 or 7×7), count edges around the outside instead. A 1×5 strip, a 2×4 rectangle and a 3×3 square all fit a 12. Drag or tap opposite corners; tap the first corner again to cancel. Tap a rectangle to erase it.
+Divide the grid into rectangles that each satisfy one clue. Standard counts cells; Shapes adds shape clues. In **Perimeters** (5×5 or 7×7), count edges around the outside instead. A 1×5 strip, a 2×4 rectangle and a 3×3 square all fit a 12. Drag or tap opposite corners; tap the first corner again to cancel. Tap a rectangle to erase it. Try `SHIKAKU-7P-42` in practice.
 
 **Highlight mistakes** is off by default in all three modes. Turn it on in Shikaku Settings to mark rectangles that differ from the solution with stripes.
 
@@ -74,6 +74,8 @@ Pitch one orthogonal tent beside every tree so no two tents touch (even diagonal
 ### Harbor
 Find the fleet using row and column counts of ship squares. Ships are straight and cannot touch, even diagonally. A locked bow counts as a ship square and points to the next one. Starter (5×5) has lengths 3, 2, 1, 1; Challenge (7×7) has 4, 3, 2, 2 and four singles. Choose **Ship** or **Water** and tap, then repeat to erase. Water is optional: right-click a square or tap a checked number to fill a line. **Hint** circles a mark to clear or a ship square to add. Try `HARBOR-5C-42` in practice.
 
+With the chart focused, use the arrow keys to move between squares and counts. **Space** or **Enter** uses the selected tool or fills a checked line. **W** toggles water without changing tools.
+
 ### Blockudoku
 Block-placement puzzle combining Sudoku grid logic with Tetris-style pieces. Line and region clears with combo scoring.
 
@@ -87,7 +89,7 @@ A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into 
 - **Themes** — System, Light, Dark, Neon, and custom palettes. In Settings → Appearance → Customize palette, preview clues, moves, hints and errors, check contrast, or start with Blue & gold. Choose **Apply & save** to use the palette.
 - **Precision lens** — Off by default in **Settings → General**. Magnify the cell under your finger or mouse while dragging on 15×15 Shikaku (Classic or Shapes) or pressing on 12×12 Minesweeper. Minesweeper still acts on the initial press; slide to inspect nearby cells without making another move. Release to dismiss.
 - **Replays** — Input-based recording with scrubbing and playback for all games
-- **Collection Stats** — Cross-game overview tab on the Hub aggregating total puzzles solved, completion rate, recorded solve time, hintless win rate, favorite games with per-game drill-down, and recent solve history
+- **Collection Stats** — The Hub tracks solves, completion rate, solve time, hintless wins and favorite games, with details for each game. Recent solves show which Pipes or Shikaku variant you played, even after you change modes.
 - **Achievements** — Cross-game achievement system with per-game milestones
 - **Audio, Haptics & Effects** — Soft reel clicks, muted coins and mellow plucks give each puzzle [distinct feedback](docs/audio-design.md). Turn on **Settings → General → Sound effects** (off by default) and adjust **Sound volume** from 0% to 100%. Device haptics work independently. Use **Settings → Effects → Reduce motion** for one-tap disabling of screen shake, shockwaves, particles, touch ripples, and scene transition fades (restoring your prior individual effect choices when turned back off), or toggle each effect independently—including **Touch ripples** without changing particle effects.
 - **Save/Resume** — Mid-game persistence across all puzzle games, with a Hub Multi-Game Resume drawer (`+N more paused`) and live board previews

@@ -37,6 +37,23 @@ extends Resource
 ## Unit for saves whose size is a count rather than a board dimension.
 @export var save_size_unit: String = ""
 
+## Saves and completion history use the same variant fields, even when the
+## player has since picked a different mode for the same board size.
+func size_label(data: Dictionary, width: int, height: int) -> String:
+	if not save_size_unit.is_empty():
+		return "%d %s" % [width, save_size_unit]
+	var dimensions := "%d×%d" % [width, height]
+	if game_id == "pipes":
+		var rules := int(data.get("rule_set", PipesPuzzle.RULE_CLASSIC))
+		if rules in PipesPuzzle.RULES and rules != PipesPuzzle.RULE_CLASSIC:
+			return PipesPuzzle.MODE_NAMES[rules] + " " + dimensions
+	elif game_id == "shikaku":
+		var mode := int(data.get("mode", ShikakuLogic.RULE_SET_STANDARD))
+		if mode in ShikakuLogic.MODE_NAMES and mode != ShikakuLogic.RULE_SET_STANDARD:
+			return ShikakuLogic.MODE_NAMES[mode] + " " + dimensions
+	return dimensions
+
+
 # --- Button wiring ---
 
 ## Unique-name of the start button in the scene tree.

@@ -2,6 +2,7 @@ class_name HarborPuzzle
 extends RefCounted
 
 const SIZES: Array[int] = [5, 7]
+const SIZE_LABELS := {5: "Starter", 7: "Challenge"}
 const STARTER: Array[int] = [3, 2, 1, 1]
 const CHALLENGE: Array[int] = [4, 3, 2, 2, 1, 1, 1, 1]
 

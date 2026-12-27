@@ -54,6 +54,9 @@ static func details(replay: Dictionary) -> String:
 		"minesweeper":
 			if MinesweeperPuzzle.SIZE_LABELS.has(width):
 				parts.append(MinesweeperPuzzle.SIZE_LABELS[width])
+		"harbor":
+			if HarborPuzzle.SIZE_LABELS.has(width):
+				parts.append(HarborPuzzle.SIZE_LABELS[width])
 		"pipes":
 			var rules := int(state.get("rule_set", final.get("rule_set", 0)))
 			if rules in PipesPuzzle.RULES and rules != PipesPuzzle.RULE_CLASSIC:

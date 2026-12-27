@@ -20,7 +20,7 @@ func _populate_stats() -> void:
 			return entry.get("size") == n
 		)
 		_add_timed_bucket_section(
-			"Starter (5×5)" if n == 5 else "Challenge (7×7)",
+			"%s (%d×%d)" % [HarborPuzzle.SIZE_LABELS[n], n, n],
 			_stats.get_counter("harbor", "best_s%d" % n),
 			times,
 			_stats.get_counter("harbor", "started_s%d" % n),
