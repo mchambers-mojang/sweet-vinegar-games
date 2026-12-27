@@ -24,7 +24,7 @@ accessibility_name = "Ship squares found"
 [node name="HarborBoard" type="Control" parent="MarginContainer/Layout/BoardArea"]
 unique_name_in_owner = true
 layout_mode = 2
-accessibility_name = "Harbor chart. Arrow keys move, Space marks, W toggles water. Activate a completed number to fill its line."
+accessibility_description = "Arrow keys move, Space marks, W toggles water. Activate a completed number to fill its line."
 script = ExtResource("3")
 
 [node name="FirstTool" parent="MarginContainer/Layout/Deck/Tools" index=0]

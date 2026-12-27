@@ -270,7 +270,7 @@ func _refresh() -> void:
 	if not logic:
 		return
 	board.show_counts = bool(GameRulesRegistry.get_rule("harbor", "show_counts", false))
-	board.queue_redraw()
+	board.refresh()
 	var chart := logic.puzzle
 	%Layout.set_progress("Ship squares  %d / %d" % [logic.ship_count, chart.total],
 			logic.ship_count, chart.total, "Fleet  " + " ".join(chart.fleet))

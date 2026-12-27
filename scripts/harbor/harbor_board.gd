@@ -18,8 +18,11 @@ var _font := MenuStyle.bold()
 
 func _ready() -> void:
 	super()
-	focus_entered.connect(queue_redraw)
-	focus_exited.connect(queue_redraw)
+	focus_entered.connect(func() -> void:
+		_keyboard = true
+		refresh()
+	)
+	focus_exited.connect(refresh)
 
 
 func setup(model: HarborLogic) -> void:
@@ -33,6 +36,11 @@ func setup(model: HarborLogic) -> void:
 		_setup_tiles(side, side, Color("123759"))
 	else:
 		_tray.hide()
+	refresh()
+
+
+func refresh() -> void:
+	accessibility_name = _focus_description() if logic and has_focus() and _keyboard else "Harbor chart"
 	queue_redraw()
 
 
@@ -70,7 +78,7 @@ func _gui_input(event: InputEvent) -> void:
 					_activate(_cursor, event.keycode == KEY_W)
 			_: return
 		_keyboard = true
-		queue_redraw()
+		refresh()
 		accept_event()
 		return
 	var pos: Vector2
@@ -88,7 +96,7 @@ func _gui_input(event: InputEvent) -> void:
 		_keyboard = false
 		_cursor = Vector2i((pos - grid.position) * (n + 1) / grid.size.x)
 		_activate(_cursor, water)
-		queue_redraw()
+		refresh()
 		accept_event()
 
 
@@ -134,6 +142,32 @@ func _draw() -> void:
 				draw_arc(rect.get_center(), side * scale_factor, 0, TAU, 48, cue, side * 0.033, true)
 	if has_focus() and _keyboard:
 		_draw_focus_rect(_tile(_cursor).grow(-side * 0.045), primary, side)
+
+
+func _focus_description() -> String:
+	var n := logic.puzzle.size
+	var row := _cursor.y - 1
+	var col := _cursor.x - 1
+	if row < 0 and col < 0:
+		return "Compass. Move right for columns or down for rows."
+	if row < 0 or col < 0:
+		var line := n + col if row < 0 else row
+		var label := "Column %d" % (col + 1) if row < 0 else "Row %d" % (row + 1)
+		var target := logic.puzzle.targets[line]
+		return "%s: %d of %d ship squares." % [label, logic.counts[line], target] + (
+				" Press Space to fill water." if logic.counts[line] == target else "")
+	var i := row * n + col
+	var mark: String = ["empty", "ship", "water"][logic.cells[i]]
+	if logic.puzzle.bows.has(i):
+		var directions := {1: "right", -1: "left", n: "down", -n: "up"}
+		mark = "bow pointing " + directions[logic.puzzle.bows[i]]
+	if logic.fixed(i):
+		mark += ", locked"
+	if logic.conflicts[i]:
+		mark += ", conflict"
+	if hint == i:
+		mark += ", hint"
+	return "Row %d, column %d: %s." % [row + 1, col + 1, mark]
 
 
 func _draw_focus_rect(rect: Rect2, color: Color, side: float) -> void:

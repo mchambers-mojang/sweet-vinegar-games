@@ -166,6 +166,30 @@ func test_taps_water_shortcut_fill_pause_hints_and_audio() -> void:
 	assert_eq(model.conflicts[5], 1)
 
 
+func test_keyboard_focus_describes_bows_and_reaches_line_controls() -> void:
+	var screen = _screen()
+	screen.resume_game(HarborLogic.new(HarborGenerator.example(5)).serialize())
+	var board: HarborBoard = screen.board
+	board.grab_focus()
+	await wait_process_frames(3)
+	assert_string_contains(board.accessibility_name, "Row 1, column 1")
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = KEY_RIGHT
+	board.get_viewport().push_input(key, true)
+	await wait_process_frames(2)
+	assert_string_contains(board.accessibility_name, "bow pointing right, locked")
+	for code in [KEY_RIGHT, KEY_SPACE, KEY_W, KEY_W, KEY_LEFT, KEY_LEFT, KEY_LEFT, KEY_DOWN]:
+		key.keycode = code
+		board.get_viewport().push_input(key, true)
+	await wait_process_frames(2)
+	assert_eq(board.logic.cells[2], HarborLogic.EMPTY)
+	assert_string_contains(board.accessibility_name, "Row 2: 0 of 0")
+	key.keycode = KEY_ENTER
+	board.get_viewport().push_input(key, true)
+	assert_eq(board.logic.cells.count(HarborLogic.WATER), 7)
+
+
 func test_preview_resume_undo_and_replay_seek_preserve_whole_line_moves() -> void:
 	var screen = _screen()
 	screen._on_generated(HarborGenerator.example(5))
