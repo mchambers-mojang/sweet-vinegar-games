@@ -101,7 +101,7 @@ A physics-driven 3D arena game. Two turrets fire projectiles to push pucks into 
 - **Achievements** — Cross-game achievement system with per-game milestones
 - **Audio, Haptics & Effects** — Soft reel clicks, muted coins and mellow plucks give each puzzle [distinct feedback](docs/audio-design.md). Turn on **Settings → General → Sound effects** (off by default) and adjust **Sound volume** from 0% to 100%. Enable **Quiet sound mode** to skip routine taps and placements but still hear hints, errors, completed rows, Blockudoku shatters and wins. Device haptics work independently. Use **Settings → Effects → Reduce motion** for one-tap disabling of screen shake, shockwaves, particles, touch ripples, and scene transition fades (restoring your prior individual effect choices when turned back off), or toggle each effect independently—including **Touch ripples** without changing particle effects.
 - **Save/Resume** — Mid-game persistence across all puzzle games, with a Hub Multi-Game Resume drawer (`+N more paused`) and live board previews
-- **Interactive Quick Guides** — 3-move real-board interactive tutorials on first play (and replayable anytime from **How to Play**) across all 20 puzzle games
+- **Interactive Quick Guides** — All 22 puzzle games teach their first three moves on the real board. Replay a guide anytime from **How to Play**.
 - **Instant Puzzle Prefetch** — Background `PuzzlePrefetchCache` warming from menus and post-win screens across async puzzle games for near-zero start latency
 - **Analytics** — Local-first event recording with pluggable sinks
 - **Crash Reporting** — On-device crash logs with clipboard export

@@ -258,6 +258,31 @@ func test_hub_with_one_paused_game_shows_hero_and_gallery_badge_only() -> void:
 	assert_false((hub._game_buttons["bridges"] as GameCard).in_progress)
 
 
+func test_new_puzzles_join_a_custom_hub_without_displacing_resume_or_restoring_hidden_games() -> void:
+	var old_order := GameRegistry.default_hub_order()
+	old_order.erase("crosslights")
+	old_order.erase("parcel_post")
+	old_order.reverse()
+	GameRegistry.save_hub_order(old_order, ["bridges"])
+	GameSaveManager.save_game("aquarium", _make_aquarium(), true)
+	GameSaveManager.save_game("bridges", _make_bridges(), true)
+
+	var hub := _spawn_hub()
+	await wait_process_frames(3)
+	var added: Array[String] = []
+	for i in 2:
+		var card := hub.game_buttons_container.get_child(i) as GameCard
+		assert_true(card.is_visible_in_tree())
+		added.append(card.entry.id)
+	added.sort()
+	assert_eq(added, ["crosslights", "parcel_post"])
+	assert_eq(GameRegistry.hub_order().slice(2), old_order)
+	assert_false(hub._game_buttons.bridges.visible)
+	assert_eq(hub.resume_button.entry.id, "aquarium")
+	assert_null(hub.resume_drawer)
+	assert_eq(GameSaveManager.get_recent_played(), ["bridges", "aquarium"])
+
+
 func test_return_from_settings_filters_and_restores_resume_without_touching_game_data() -> void:
 	var replay_id := ReplaySystem.start_session("shikaku", 77, {"width": 10, "height": 10})
 	GameSaveManager.save_game("shikaku", _make_shikaku(64.0, 0, replay_id), true)

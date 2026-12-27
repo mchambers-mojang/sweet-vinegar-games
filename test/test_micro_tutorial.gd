@@ -470,7 +470,11 @@ func test_how_to_play_shows_interactive_guide_only_for_supported_games_and_launc
 	var host := Control.new()
 	add_child_autofree(host)
 
-	assert_eq(MicroTutorial.SUPPORTED_GAMES.size(), 21, "All 21 puzzle games should have Quick Guides")
+	var public_games := GameRegistry.default_hub_order()
+	var guides := MicroTutorial.SUPPORTED_GAMES.duplicate()
+	public_games.sort()
+	guides.sort()
+	assert_eq(guides, public_games, "Every public puzzle should have a Quick Guide")
 
 	# Unsupported game (Carom): no interactive guide action button
 	HowToPlay.show_for(host, "carom", "carom")
