@@ -1,6 +1,7 @@
 extends GutTest
 
 const TUTORIAL_SCENE := preload("res://scenes/components/micro_tutorial.tscn")
+const SlitherlinkGuide := preload("res://scripts/ui/guides/slitherlink.gd")
 const ROOT := "user://test_micro_tutorial/"
 
 var _settings_path: String
@@ -122,7 +123,7 @@ func _touch_drag(control: Control, from_pos: Vector2, to_pos: Vector2) -> void:
 
 
 func _slitherlink_edge_mid(tutorial: MicroTutorial, edge_idx: int) -> Vector2:
-	return tutorial._slitherlink_edge_midpoint(edge_idx)
+	return (tutorial._guides as SlitherlinkGuide)._slitherlink_edge_midpoint(edge_idx)
 
 
 func test_slitherlink_tutorial_steps_nudges_completion_and_replay() -> void:
@@ -137,7 +138,7 @@ func test_slitherlink_tutorial_steps_nudges_completion_and_replay() -> void:
 	assert_false(logic.solved())
 
 	# Tapping an off-target edge gently nudges without mutating logic state
-	var wrong_edge := MicroTutorial._find_slitherlink_edge(logic, 0, 1)
+	var wrong_edge := logic.edge_between(0, 1)
 	var before_values := logic.values.duplicate()
 	_click(board, _slitherlink_edge_mid(tutorial, wrong_edge))
 	await wait_process_frames(1)

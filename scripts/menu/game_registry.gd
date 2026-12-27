@@ -117,7 +117,7 @@ static func create_replay_adapter(game_id: String) -> GameReplayAdapter:
 ## Return true if game_id is registered and declares a replay adapter script.
 static func supports_replay(game_id: String) -> bool:
 	var entry := get_entry(game_id)
-	return entry != null and entry.replay_adapter_script != null
+	return entry != null and not entry.replay_adapter_path.is_empty()
 
 
 ## Return the IDs of all registered games that declare a replay adapter,
@@ -125,7 +125,7 @@ static func supports_replay(game_id: String) -> bool:
 static func get_replay_supported_game_ids() -> Array[String]:
 	var ids: Array[String] = []
 	for entry: GameEntry in ENTRIES:
-		if entry != null and entry.replay_adapter_script != null:
+		if entry != null and not entry.replay_adapter_path.is_empty():
 			ids.append(entry.id)
 	return ids
 

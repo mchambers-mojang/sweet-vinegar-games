@@ -49,14 +49,6 @@ static func is_supported(p_game_id: String) -> bool:
 	return MicroTutorialGuides.is_supported(p_game_id)
 
 
-static func _find_slitherlink_edge(model: SlitherlinkLogic, dot_a: int, dot_b: int) -> int:
-	return MicroTutorialGuides.find_slitherlink_edge(model, dot_a, dot_b)
-
-
-func _slitherlink_edge_midpoint(edge_idx: int) -> Vector2:
-	return _guides._slitherlink_edge_midpoint(edge_idx) if _guides != null else Vector2.ZERO
-
-
 static func _seen_key(p_game_id: String) -> String:
 	return "seen_" + p_game_id
 
@@ -110,7 +102,9 @@ static func present(
 	tutorial.mark_seen_on_close = p_mark_seen_on_close
 	layer.add_child(tutorial)
 	host.add_child(layer)
-	tutorial.setup(p_game_id)
+	if not tutorial.setup(p_game_id):
+		layer.queue_free()
+		return null
 	tutorial.closed.connect(func(_was_completed: bool) -> void:
 		if is_instance_valid(layer):
 			layer.queue_free()
@@ -174,14 +168,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			skip_tutorial()
 			return
-		if game_id == "domino_weave" and not is_completed \
-				and event.keycode == KEY_R and not event.ctrl_pressed and not event.alt_pressed and not event.meta_pressed:
-			var dboard := active_board as DominoWeaveBoard
-			if dboard and dboard.can_turn():
-				get_viewport().set_input_as_handled()
-				dboard.turn()
-				return
-		if _guides != null and not is_completed and _guides.handle_key_input(game_id, event):
+		if _guides != null and not is_completed and _guides.handle_key_input(event):
 			get_viewport().set_input_as_handled()
 			return
 
@@ -189,6 +176,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func setup(p_game_id: String) -> bool:
 	if not is_supported(p_game_id):
 		push_warning("MicroTutorial: unsupported game_id '%s'" % p_game_id)
+		return false
+	var guide := load("res://scripts/ui/guides/%s.gd" % p_game_id) as Script
+	if not guide or not guide.can_instantiate():
+		push_error("MicroTutorial: failed to load guide for '%s'" % p_game_id)
 		return false
 	game_id = p_game_id
 	_closing = false
@@ -201,7 +192,7 @@ func setup(p_game_id: String) -> bool:
 		%GameIconFrame.visible = true
 	else:
 		%GameIconFrame.visible = false
-	_build_tutorial()
+	_build_tutorial(guide)
 	_apply_theme()
 	_schedule_layout()
 	return true
@@ -211,7 +202,7 @@ func replay_tutorial() -> void:
 	if game_id.is_empty():
 		return
 	FeedbackManager.play_select()
-	_build_tutorial()
+	_build_tutorial(_guides.get_script())
 	_apply_theme()
 	_schedule_layout()
 
@@ -360,10 +351,9 @@ func _clear_board() -> void:
 	active_logic = null
 
 
-func _build_tutorial() -> void:
+func _build_tutorial(guide: Script) -> void:
 	_clear_board()
-	if _guides == null:
-		_guides = MicroTutorialGuides.new(self)
+	_guides = guide.new(self)
 	steps.clear()
 	step_index = 0
 	is_completed = false
@@ -377,8 +367,8 @@ func _build_tutorial() -> void:
 	%MeterB.visible = false
 	%StatusSecondary.visible = false
 
-	_guides.build(game_id)
-	_guides.update_action_button(game_id)
+	_guides.build()
+	_guides.update_action_button()
 
 	_rebuild_step_pills()
 	_update_step_ui()
@@ -388,12 +378,12 @@ func _build_tutorial() -> void:
 
 func _on_rotate_pressed() -> void:
 	if _guides != null:
-		_guides.handle_action_button(game_id)
+		_guides.handle_action_button()
 
 
 func _update_rotate_button() -> void:
 	if _guides != null:
-		_guides.update_action_button(game_id)
+		_guides.update_action_button()
 
 
 # ---------------------------------------------------------------------------
@@ -469,7 +459,7 @@ func _update_step_ui() -> void:
 
 func _update_status_strip() -> void:
 	if _guides != null:
-		_guides.update_status_strip(game_id)
+		_guides.update_status_strip()
 
 
 func _rebuild_step_pills() -> void:
@@ -513,7 +503,7 @@ func _draw_cue_overlay() -> void:
 	var pulse := 0.5 + 0.5 * sin(_pulse_phase) if animations_enabled() else 0.78
 	var cue_color := _cue_highlight_color()
 	var backing := Color(0.03, 0.05, 0.12, 0.86) if AppTheme.is_dark or not AppTheme.palette.is_custom() else Color(1.0, 1.0, 1.0, 0.9)
-	_guides.draw_cue(game_id, steps[step_index], pulse, cue_color, backing)
+	_guides.draw_cue(steps[step_index], pulse, cue_color, backing)
 
 
 func draw_domino_target_frame(rect: Rect2, side: float, color: Color, backing: Color, width: float) -> void:
@@ -605,7 +595,7 @@ func _schedule_layout() -> void:
 
 
 func _board_aspect_ratio() -> float:
-	return MicroTutorialGuides.board_aspect_ratio(game_id)
+	return _guides.board_aspect_ratio() if _guides else 1.0
 
 
 func _draw_backdrop() -> void:
@@ -981,9 +971,10 @@ func _apply_theme() -> void:
 	var track_color := Color("ffffff38") if neon else Color(ink, 0.2)
 	var meter_a_color := accent
 	var meter_b_color := accent
-	if game_id == "charge_grid":
-		meter_a_color = _ensure_contrast(ChargeGridBoard.battery_color(true), strip_surface, 4.5)
-		meter_b_color = _ensure_contrast(ChargeGridBoard.battery_color(false), strip_surface, 4.5)
+	var colors := _guides.meter_colors() if _guides else PackedColorArray()
+	if not colors.is_empty():
+		meter_a_color = _ensure_contrast(colors[0], strip_surface, 4.5)
+		meter_b_color = _ensure_contrast(colors[1], strip_surface, 4.5)
 		%StatusPrimary.add_theme_color_override("font_color", meter_a_color)
 		%StatusSecondary.add_theme_color_override("font_color", meter_b_color)
 	else:
@@ -999,7 +990,7 @@ func _apply_theme() -> void:
 	_update_rotate_button()
 	_update_step_pills()
 	if _guides != null:
-		_guides.apply_theme(game_id)
+		_guides.apply_theme()
 	%CueOverlay.queue_redraw()
 
 

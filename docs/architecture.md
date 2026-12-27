@@ -155,7 +155,7 @@ Example: [Charge Grid](../scripts/charge_grid/). Use one stable `snake_case` ID 
 - [ ] Put the board, scripts and scene-tree-independent logic, generator and solver (as needed) in `scripts/<game>/`. Register `Scenes.<GAME>_MENU`, `_GAME` and `_STATS` in `scripts/scenes.gd` for `scenes/<game>_{menu,game,stats}.tscn`.
 - [ ] Inherit `scenes/components/base_menu.tscn` with a `GameMenu` script and `assets/menu/<game>_menu.tres` (`MenuConfig`). Set routes, display name, help, options and abandon counters. Set the illustration's `motif`, optional `scenery` and `night` color, and `Description`.
 - [ ] Use `glass_puzzle.tscn` with `GameScreen` for play and `base_stats.tscn` with `GameStatsScreen` for statistics. Implement the identity, return path and stats hooks; `_get_display_name()` supplies the heading.
-- [ ] Create `assets/menu/<game>_entry.tres` (`GameEntry`) and add it to `GameRegistry.ENTRIES` in `scripts/menu/game_registry.gd`. Reference the same `MenuConfig` as the menu, the adapters and a text-free `cover` under `assets/menu/gallery/`. Use full-bleed art with the current puzzle symbols, rounded corners and a dark lower margin for the title. Check the silhouette at 34 px. When reusing a 768 × 708 cover as the menu `motif`, crop out the rim and title margin with `Rect2(6, 6, 756, 594)`. For Resume, set `accent` and a `banner` with a dark left gradient and artwork on the right.
+- [ ] Create `assets/menu/<game>_entry.tres` (`GameEntry`) and add it to `GameRegistry.ENTRIES` in `scripts/menu/game_registry.gd`. Reference the same `MenuConfig` as the menu and a text-free `cover` under `assets/menu/gallery/`. Use full-bleed art with the current puzzle symbols, rounded corners and a dark lower margin for the title. Check the silhouette at 34 px. When reusing a 768 × 708 cover as the menu `motif`, crop out the rim and title margin with `Rect2(6, 6, 756, 594)`. For Resume, set `accent` and `banner_path` to art with a dark left gradient and artwork on the right. Set `save_adapter_path` and `replay_adapter_path` to the applicable `res://` script paths. Use paths, not external resources, so building the Hub doesn't load every board and shader.
 - [ ] Check the card appears once in both fresh and customized Hub orders. The Hub and replay browser/player read the registry; don't add parallel lists. A direct route may use `menu_scene_path` without a config. A non-saving menu sets `has_save_support = false`; no stats means an empty `stats_scene_path`.
 
 ### New Mode in an existing Game
@@ -171,7 +171,7 @@ Example: [Double Crown](../scripts/crown_grid/crown_grid_menu.gd). Keep the pare
 - [ ] **Launch and play:** Keep `MenuChoices` labels, option values and leaderboard modes aligned. An empty `option_values` uses the index. Exercise `launch(params: LaunchParams)` and `resume_game(data)` separately. For worker generation use `AsyncPuzzleGenerator`; handle cancellation, timeouts and leaving the screen without saving a partial board.
 - [ ] **Session:** Call `begin_session({}, seed)` for a new seeded board or `begin_session(saved_data)` on Resume. Emit `GameEvents.move_made` for accepted actions, save progress on Back, and finish once with `complete_session()` and `show_completion_dialog()`. Include Game and Mode in analytics and crash context. For timed puzzles reuse `record_timed_win()`, `play_board_win_celebration()` and `toggle_pause_ui()`.
 - [ ] **Persistence and replay:** Validate and migrate state in `<game>_save_adapter.gd` (`GameSaveAdapter`). Reject malformed or finished saves. Preserve the actual puzzle, rules and history needed to resume. In `<game>_replay_adapter.gd` (`GameReplayAdapter`), implement `setup_playback`, `apply_frame` and `reset_to_state`; override `show_saved_board()` when the initial state alone cannot show progress. Check both Resume previews, playback and backward seeking.
-- [ ] **Help, Interactive Guide, and Settings:** Supply `assets/help/<topic>_help.tres` and verify the menu and active board show the right rules with the parent Game's artwork. Add a 3-move real-board interactive guide for every new Game in `scripts/ui/micro_tutorial_guides.gd` (`MicroTutorialGuides.SUPPORTED_GAMES`) — `GameMenu` automatically presents it on first play and `HowToPlay` adds the `"Interactive guide (3 moves)"` button for replay. For configurable rules, register descriptors, defaults and scene paths via `register_rule_schema()` in `scripts/autoload/game_rules_registry.gd`, not branches in `SettingsScreen`.
+- [ ] **Help, Interactive Guide, and Settings:** Supply `assets/help/<topic>_help.tres` and verify the menu and active board show the right rules with the parent Game's artwork. Add the Game ID to `MicroTutorialGuides.SUPPORTED_GAMES` and put its 3-move real-board guide in `scripts/ui/guides/<game>.gd` extending `MicroTutorialGuides`. Keep concrete board types in that script so the first Game Menu doesn't compile every guide. `GameMenu` automatically presents it on first play and `HowToPlay` adds the `"Interactive guide (3 moves)"` button for replay. For configurable rules, register descriptors, defaults and scene paths via `register_rule_schema()` in `scripts/autoload/game_rules_registry.gd`, not branches in `SettingsScreen`.
 - [ ] **Audio and feedback:** Every Game must wire sound feedback via `FeedbackManager` (`_sound` helpers / `play_cue(&"...")` in `GameScreen`, or `FeedbackManager.play_cue` for non-`GameScreen` games) covering placement/action, erase/undo, hint (when supported), error/conflict, and win/loss outcomes — reusing or adding thematic procedural cues in `tools/audio/generate.py` and `FeedbackManager.SOUNDS` / `PROFILES` (see [audio design](audio-design.md)) while respecting `PlatformSettings.sound_enabled` and `sfx_volume`. Never ship a silent Game.
 - [ ] **Progress:** Match starts, completions, abandons, streaks, bests and history to the stats screen. Check `CATEGORY_ORDER` and `DEFINITIONS` in `scripts/achievements/achievement_catalog.gd`; use unique achievement IDs and trigger keys that the Game actually emits.
 - [ ] **Leaderboards:** For ranked choices, match the selected menu entry and `complete_session()` submission to `BOARD_CONFIG` in `server/signaling/db.ts`. Check units, sort direction and bounds in `server/signaling/server.test.ts`. Omit unranked choices from the picker and don't submit them.
@@ -190,6 +190,30 @@ Example: [Double Crown](../scripts/crown_grid/crown_grid_menu.gd). Keep the pare
 - [ ] The [shared integration tests](../test/test_logic_games_integration.gd) discover Hub entries and check menu wiring and shared puzzle palette roles, and [audio coverage tests](../test/test_audio_coverage.gd) verify every registered cue and require every Game in `GameRegistry.ENTRIES` to wire audio feedback. Extend explicit expectations for the new IDs, Mode mappings, adapters, help and achievement triggers. The generic checks cannot tell whether a tile launches the **right** rules or the board draws them legibly.
 - [ ] Run [GUT](#running-tests) and, for leaderboard changes, the signaling build and tests.
 - [ ] Update `README.md`, the relevant Game spec, and [replay documentation](replay-system.md) for changed rules or recording formats. Identify any unverified checks or deferred integration.
+
+## Measuring cold Hub and menu latency
+
+Use `tools/menu_latency.gd` instead of a test runner that already loaded the game scripts. Each command starts a new native process with the normal autoloads and Hub. This PowerShell example uses an isolated, onboarded profile without saves, then sends real button input at 390 × 844:
+
+```powershell
+$godot = 'C:\Godot\Godot_v4.6.3-stable_win64_console.exe'
+$previous = $env:APPDATA
+try {
+    $env:APPDATA = Join-Path $env:TEMP ("menu_" + [guid]::NewGuid().ToString("N"))
+    $profileDir = Join-Path $env:APPDATA 'Godot\app_userdata\Sweet Vinegar Games'
+    New-Item -ItemType Directory -Path $profileDir -Force | Out-Null
+    Set-Content "$profileDir\player_identity.cfg" "[profile]`nsetup_complete=true`ndata_enabled=false"
+    Set-Content "$profileDir\settings.cfg" "[effects]`nreduce_motion=true"
+    & $godot --headless --import
+    foreach ($target in 'minesweeper','sudoku','settings','achievements') {
+        & $godot --audio-driver Dummy --windowed --resolution 390x844 --main-loop MenuLatency -- $target --check
+    }
+} finally {
+    $env:APPDATA = $previous
+}
+```
+
+`BENCH` reports milliseconds from engine start to input-ready Hub (`hub`), button press to input-ready destination (`tap`), and New Game to first guide frame (`guide`, Game Menus only). `--check` rejects unrelated Blockudoku resources; omit it to time a baseline predating lazy loading. Compare medians across several fresh processes on the same machine. Set `reduce_motion=false` for normal motion: `fade` is the configured time per leg (one on startup, two on navigation), not a measured load cost. For an exported Windows pack use the matching template with `override.cfg` beside the executable containing `[application]` and `run/main_loop_type="MenuLatency"` on separate lines, instead of `--main-loop MenuLatency`. Keep the override and isolated data out of distributions.
 
 ## Running Tests
 

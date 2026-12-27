@@ -1,11 +1,8 @@
 [gd_resource type="Resource" script_class="GameEntry" format=3]
 
 [ext_resource type="Script" path="res://scripts/menu/game_entry.gd" id="1"]
-[ext_resource type="Script" path="res://scripts/nonograms/nonograms_save_adapter.gd" id="2"]
-[ext_resource type="Script" path="res://scripts/nonograms/nonograms_replay_adapter.gd" id="3"]
 [ext_resource type="Resource" path="res://assets/menu/nonograms_menu.tres" id="4"]
 [ext_resource type="Texture2D" path="res://assets/menu/gallery/nonograms.svg" id="5"]
-[ext_resource type="Texture2D" path="res://assets/menu/gallery/nonograms_banner.svg" id="6"]
 
 [resource]
 script = ExtResource("1")
@@ -13,10 +10,10 @@ id = "nonograms"
 title = "Nonograms"
 menu_config = ExtResource("4")
 cover = ExtResource("5")
-banner = ExtResource("6")
+banner_path = "res://assets/menu/gallery/nonograms_banner.svg"
 accent = Color(0.45, 0.92, 0.85, 1)
-save_adapter_script = ExtResource("2")
-replay_adapter_script = ExtResource("3")
+save_adapter_path = "res://scripts/nonograms/nonograms_save_adapter.gd"
+replay_adapter_path = "res://scripts/nonograms/nonograms_replay_adapter.gd"
 unlock_rule = "secret_tap"
 tap_mouse_count = 5
 tap_mouse_window_sec = 1.0

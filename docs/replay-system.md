@@ -168,4 +168,4 @@ func get_visual_event_types() -> Array[String]
 ## Carom status
 
 Carom-specific replay hooks are not added because no Carom gameplay scripts are present yet.
-To add Carom replay support, implement a `CaromReplayAdapter extends GameReplayAdapter` and assign it to `replay_adapter_script` in `assets/menu/carom_entry.tres`.
+To add Carom replay support, implement a `CaromReplayAdapter extends GameReplayAdapter` and set `replay_adapter_path` in `assets/menu/carom_entry.tres` to its `res://` script path.
