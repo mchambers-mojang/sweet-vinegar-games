@@ -151,6 +151,22 @@ func test_rapid_puzzle_strokes_vary_without_building_up_loud_tails() -> void:
 		assert_lt(linear_to_db(peak), -20.0, "%s burst peak" % cue)
 
 
+func test_shatter_alternates_full_recordings_at_quiet_gain_after_cooldown() -> void:
+	PlatformSettings.sound_enabled = true
+	_fb.play_cue(&"shatter")
+	_clock_msec = 349
+	_fb.play_cue(&"shatter")
+	assert_false(_fb._players[1].playing, "A second clear inside the cooldown must stay quiet")
+	_clock_msec = 350
+	_fb.play_cue(&"shatter")
+	assert_ne(_fb._players[0].stream, _fb._players[1].stream)
+	for i in 2:
+		var player: AudioStreamPlayer = _fb._players[i]
+		assert_true(player.playing)
+		assert_almost_eq(player.stream.get_length(), 0.64, 0.001)
+		assert_almost_eq(player.volume_db, -18.0, 0.001)
+
+
 func test_corrections_and_outcomes_stay_in_tune_and_do_not_stack_with_themselves() -> void:
 	PlatformSettings.sound_enabled = true
 	for cue: StringName in [&"error", &"hint", &"win", &"loss"]:

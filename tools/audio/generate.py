@@ -2,7 +2,7 @@
 
 Run from any directory: python tools/audio/generate.py
 Use --check to verify committed PCM, source loudness, headroom and click-free ends.
-See docs/audio-design.md for the playback mix and cue assignments.
+The CC0 shatter recordings are bundled locally. See docs/audio-design.md.
 """
 
 import argparse
@@ -23,7 +23,7 @@ DURATIONS = {
     "error": 0.23, "unit_complete": 0.36, "hint": 0.44, "win": 1.05,
     "shot": 0.14, "impact": 0.18, "wall": 0.10, "reload": 0.24,
     "goal": 0.85, "loss": 0.68, "water": 0.18,
-    "electric": 0.14, "wood": 0.125, "pop": 0.10, "stone": 0.12, "shatter": 0.42,
+    "electric": 0.14, "wood": 0.125, "pop": 0.10, "stone": 0.12, "shatter": 0.64,
 }
 VARIED = {
     "select", "place", "pencil", "erase", "shot", "impact", "wall", "water",
@@ -97,13 +97,6 @@ def puzzle_sample(name, t, variant, grain):
     if name == "error":
         knock = 0.55 * detent(t, 245, 0.022, grain)
         return knock + pluck(t, 196, 24) + 0.72 * pluck(t - 0.071, 164.81, 22)
-    if name == "shatter":
-        # A handful of glassy tokens, not a full-band crash. Stagger the bounces.
-        value = detent(t, 295 * color, gap, grain)
-        for i, hz in enumerate((659.25, 392, 783.99, 523.25, 329.63, 587.33)):
-            start = 0.008 * i * i + gap * (i % 2)
-            value += (1 - 0.09 * i) * coin(t - start, hz * color)
-        return value
     if name in PHRASES:
         value = sum(
             weight * pluck(t - start, hz, decay)
@@ -131,9 +124,25 @@ def bell(t, frequency, decay):
     )
 
 
+def recording(name, variant, count):
+    path = Path(__file__).parent / "recordings" / f"{name}_{variant + 1}.wav"
+    with wave.open(str(path), "rb") as wav:
+        if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, RATE):
+            raise ValueError(f"{path}: expected mono 16-bit PCM at {RATE} Hz")
+        samples = array.array("h", wav.readframes(count))
+    if len(samples) != count:
+        raise ValueError(f"{path}: expected at least {count} samples")
+    if sys.byteorder != "little":
+        samples.byteswap()
+    return samples
+
+
 def render(name, variant):
     rng = random.Random(4200 + variant)
     count = round(DURATIONS[name] * RATE)
+    if name == "shatter":
+        ice = recording("ice", variant, count)
+        window = recording("window", variant, count)
     samples = []
     low_noise = 0.0
     felt = rumble = 0.0
@@ -159,6 +168,9 @@ def render(name, variant):
         elif name == "reload":
             value = bell(t, 460, 45) + 0.65 * bell(t - 0.065, 690, 45)
             value += low_noise * math.exp(-t * 55) * 0.35
+        elif name == "shatter":
+            # The ice cracks first; taper the longer cascade of falling glass.
+            value = (0.65 * ice[i] + window[i] * (1.0 - i / count) ** 1.4) / 32768
         else:
             # Filter the contact noise twice, then subtract the low rumble.
             felt += 0.16 * (low_noise - felt)

@@ -3,8 +3,8 @@
 The puzzle palette borrows the small mechanical sounds of a slot machine:
 a spring catches and seats on selection, a muted coin lands on placement,
 and three spaced coin strikes resolve into a warm chord on a win. There is
-no spinning loop, background music or separate payout timer. All sounds
-are synthesized offline, including Blockudoku's short glassy token cascade.
+no spinning loop, background music or separate payout timer. Sounds are
+synthesized offline except for Blockudoku's recorded ice and glass.
 
 Filtered contact noise gives pencil and erase strokes a brushed texture.
 Game-specific actions keep their own shapes: rising drops, relay clicks,
@@ -54,7 +54,7 @@ events cannot overload the output.
 | Number Path | Drag selection, accepted path steps, truncation, contradiction, undo/redo, hints, completion |
 | Akari | Bulbs, exclusion marks, erase, bulb & clue conflicts, undo/redo, hints, completion |
 | Aquarium | Liquid placement/level-change cue, row/column overflow errors, undo/redo, hints, completion |
-| Blockudoku | Grab, quiet grid preview, rotation, stone placement/rejection, undo/redo, token cascade, game-over cadence |
+| Blockudoku | Grab, quiet grid preview, rotation, stone placement/rejection, undo/redo, glass shatter, game-over cadence |
 | Domino Weave | Tile placement, tray return/erase, conflict errors, undo/redo, hints, completion |
 | Charge Grid | Electric conduit moves, dead-end & rejected move errors, undo/redo/reset, hints, completion |
 | Bridges | Wood bridge placement, blocked/full route errors, checkpoint/revert, undo/redo/reset, hints, completion |
@@ -70,9 +70,10 @@ events cannot overload the output.
 | Achievements | Completion chime when the toast appears |
 
 Blockudoku plays the stone click only on drops that don't clear tiles.
-Clearing drops play just the `shatter` cascade when the first
-tile breaks, with no placement click or completion chime. Multi-line clears
-and game-over sweeps each trigger one shatter. Particle settings only affect visuals.
+Clearing drops play just the recorded `shatter` when the first tile breaks,
+with no placement click or completion chime. Multi-line clears and game-over
+sweeps each trigger one shatter. The two original 640 ms takes alternate
+at -18 dB player gain with a 350 ms cooldown. Particle settings only affect visuals.
 
 Generic UI feedback is deferred until gameplay handlers run; if that input
 already produced a semantic cue, the extra button tick is suppressed. Setting
@@ -106,3 +107,14 @@ To audition the actual mix, enable **Settings → General → Sound effects**.
 Drag a Number Path, alternate Sudoku notes, numbers and undo, and clear a
 Blockudoku line. Finish a puzzle to hear the resolving cadence. Playing the
 raw files in `assets/audio/` skips the per-cue gain and repetition controls.
+
+### Blockudoku recording sources
+
+Both sources are dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+The 640 ms excerpts in `tools/audio/recordings/` are mono 44.1 kHz, 16-bit PCM.
+They are build inputs only (`.gdignore`); only the two mixed shatter cues ship.
+
+| Excerpts | Source | Start times | Processing before trimming |
+|---|---|---|---|
+| `ice_1.wav`, `ice_2.wav` | Nox_Sound, [Foley_Natural_Ice_Breaking_Sequence_Stereo.wav](https://freesound.org/people/Nox_Sound/sounds/625740/) (Freesound HQ MP3 preview) | 0.115 s, 38.056 s | 65 Hz high-pass, downmix and resample |
+| `window_1.wav`, `window_2.wav` | USC Cinema, digitized by Craig Smith, [Red Library: Crashes](https://archive.org/details/Red_Library_Crashes), `R28-13-Glass Windows Smashed` (FLAC) | 8.535 s, 12.614 s | 90 Hz high-pass and resample |
