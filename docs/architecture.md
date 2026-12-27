@@ -103,6 +103,18 @@ Use `MenuStyle.destructive_confirmation()` for replacing or quitting a saved Gam
 
 `GameScreen.launch_practice()` sets the code and return route **before** calling the usual `launch(params)`. Forward `_launch_seed` to the generator and never retry a code with a different seed. Practice runs are local to that screen, including across a Settings push. Use `_emit_move()`, `_record_input()` and `_log_game_over()` instead of writing directly to global services: the active replay may still belong to a regular game. Practice skips the normal save, score, leaderboard, achievement and replay lifecycle. Back asks before discarding moves and returns to the originating Hub or Game Menu. Restart and Play Again reopen the same code.
 
+#### Released puzzle codes (GUT only)
+
+`test/test_released_puzzle_codes.gd` parses each historical code, launches its practice scene and checks the starting board against `test/puzzle_codes/<tag>.json`. Each value is the SHA-256 of compact, key-sorted JSON for `BOARD_FIELDS`, preserving array order. Only GUT reads these files; keep the directory's `.gdignore` so Godot does not import or export them. There is no startup or in-game check.
+
+The first set comes from **v1.0.71** (`e4a4087ffc224aa0dd7fa151637b889d51a94f6c`, Godot 4.6.3). It samples all 18 code-capable Games, including revealed Nonograms, and every rule set. `SUDOKU-0V3-9` was generated at difficulty 0 but rated 2. The ten `F` boards cover every fallback size in Islands, Tents and Calcudoku. Two fallbacks use ordinary `C` codes: `MINESWEEPER-12C-59068` was the successful second fallback candidate after seed 1262's first 16 boards failed, and `NUMBERPATH-0C-100` was the result of a zero primary budget for seed 42. Reopen those codes directly; do not race a timeout.
+
+For each release:
+
+1. Extract the **published tag** with `git archive` into a clean directory. Use its Godot version and [isolated user data](#running-tests). Copy in just the GUT test if needed. Choose fresh, fast seeds for each Game and rule set, and include verified fallback codes. Check the original board against the reopened one.
+2. In that disposable test copy, loop over the new codes in place of the fixture comparison. For each `text`, use `var board := await _open_board(text)` and `samples[text] = JSON.stringify(board, "", true).sha256_text()`. Print `JSON.stringify(samples, "\t", false)` after the loop. Confirm a second clean run agrees before saving the result as a **new** `<tag>.json`.
+3. Append the tag to `use_parameters` and run `-gconfig= -gtest=res://test/test_released_puzzle_codes.gd -gexit` with the isolated GUT command. Keep earlier fixtures unchanged. For a mismatch, compare `_open_board()` on the original tag and the new build; never refresh old hashes from the build under test.
+
 ### Puzzle screens
 
 `glass_puzzle.tscn` and `scripts/ui/puzzle_layout.gd` share the header, progress strip, and action deck. In Neon and custom themes, gameplay uses the palette's primary color for controls and secondary color for hints. The illustrated menus keep their quieter styling. `GlassBoard` frames the game-specific surfaces and uses the same `grid_rect()` for drawing, touch input, and replay previews.
