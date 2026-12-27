@@ -1145,7 +1145,7 @@ func _setup_harbor_scenario(container: Control, preset: String) -> Dictionary:
 		if preset == "conflict":
 			model.mark(15, HarborLogic.SHIP)
 	screen.logic = model
-	screen._setup_game({})
+	screen._setup_game({"fleet_marks": 0b0100 if n == 5 else 0b00100101})
 	if preset != "conflict":
 		screen.board.hint = model.hint_cell()
 		screen._refresh()
@@ -1155,6 +1155,12 @@ func _setup_harbor_scenario(container: Control, preset: String) -> Dictionary:
 
 func _collect_harbor_rois(board: HarborBoard, xform: Transform2D) -> Array:
 	var rois := []
+	for button: Button in board.get_node("%Fleet").get_children():
+		var transform := get_viewport().get_final_transform() * button.get_global_transform_with_canvas()
+		var rect := transform * Rect2(Vector2.ZERO, button.size)
+		var center := rect.get_center()
+		rois.append({"label": "ship_%d" % button.get_index(), "cx": center.x, "cy": center.y,
+				"radius": rect.size.y * 0.44})
 	for line in board.logic.counts.size():
 		var rect := xform * board.line_rect(line)
 		var center := rect.get_center()

@@ -203,6 +203,10 @@ func test_harbor_guide_extends_the_bow_then_fills_the_zero_row() -> void:
 	await wait_process_frames(3)
 	var board := tutorial.active_board as HarborBoard
 	var model := tutorial.active_logic as HarborLogic
+	var ship := tutorial.board_dock.get_child(0) as Button
+	_click(ship, ship.size * 0.5)
+	assert_true(ship.button_pressed)
+	assert_eq(tutorial.step_index, 0)
 	_right_click(board, board.cell_rect(2).get_center())
 	assert_eq(tutorial.step_index, 0)
 	assert_true(tutorial.get_node("%NudgeCard").visible)
@@ -222,6 +226,9 @@ func test_harbor_guide_extends_the_bow_then_fills_the_zero_row() -> void:
 	assert_eq(model.history.undo_size(), 3)
 	for i in range(5, 10):
 		assert_eq(model.cells[i], HarborLogic.WATER)
+	assert_true(ship.button_pressed)
+	tutorial.replay_tutorial()
+	assert_false(tutorial.board_dock.get_child(0).button_pressed)
 
 
 func test_charge_grid_tutorial_drag_tap_touch_and_mistake_nudge() -> void:

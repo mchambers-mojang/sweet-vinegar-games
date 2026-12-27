@@ -287,16 +287,7 @@ func _draw_hull(i: int, center: Vector2, side: float, color: Color) -> void:
 	var head := bow or not _joined(i, -step)
 	var tail := not _joined(i, step)
 	var angle := (0.0 if absi(step) == 1 else PI / 2) + (PI if step < 0 else 0.0)
-	var hull := PackedVector2Array([Vector2(-0.5, -0.29), Vector2(-0.5, 0.29)])
-	if head:
-		hull = PackedVector2Array([Vector2(-0.06, -0.29), Vector2(-0.23, -0.25),
-				Vector2(-0.36, -0.15), Vector2(-0.45, 0), Vector2(-0.36, 0.15),
-				Vector2(-0.23, 0.25), Vector2(-0.06, 0.29)])
-	if tail:
-		hull.append_array([Vector2(0.28, 0.29), Vector2(0.39, 0.24), Vector2(0.43, 0.12),
-				Vector2(0.43, -0.12), Vector2(0.39, -0.24), Vector2(0.28, -0.29)])
-	else:
-		hull.append_array([Vector2(0.5, 0.29), Vector2(0.5, -0.29)])
+	var hull := hull_outline(head, tail)
 	if bow:
 		color = AppTheme.custom_color("text_primary", Color("ffae42"))
 	var deck := PackedColorArray()
@@ -323,3 +314,17 @@ func _draw_hull(i: int, center: Vector2, side: float, color: Color) -> void:
 		for x in [-0.075, 0.075]:
 			draw_line(Vector2(x, -0.08) * side, Vector2(x, 0.08) * side, color, side * 0.075, true)
 	draw_set_transform(Vector2.ZERO)
+
+
+static func hull_outline(head: bool, tail: bool) -> PackedVector2Array:
+	var hull := PackedVector2Array([Vector2(-0.5, -0.29), Vector2(-0.5, 0.29)])
+	if head:
+		hull = PackedVector2Array([Vector2(-0.06, -0.29), Vector2(-0.23, -0.25),
+				Vector2(-0.36, -0.15), Vector2(-0.45, 0), Vector2(-0.36, 0.15),
+				Vector2(-0.23, 0.25), Vector2(-0.06, 0.29)])
+	if tail:
+		hull.append_array([Vector2(0.28, 0.29), Vector2(0.39, 0.24), Vector2(0.43, 0.12),
+				Vector2(0.43, -0.12), Vector2(0.39, -0.24), Vector2(0.28, -0.29)])
+	else:
+		hull.append_array([Vector2(0.5, 0.29), Vector2(0.5, -0.29)])
+	return hull

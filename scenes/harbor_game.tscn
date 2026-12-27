@@ -6,6 +6,7 @@
 [ext_resource type="Texture2D" path="res://assets/menu/gallery/harbor_banner.svg" id="4"]
 [ext_resource type="Texture2D" path="res://assets/icons/harbor_ship.svg" id="5"]
 [ext_resource type="Texture2D" path="res://assets/icons/harbor_water.svg" id="6"]
+[ext_resource type="Script" path="res://scripts/harbor/harbor_fleet.gd" id="7"]
 
 [node name="HarborGame" instance=ExtResource("1")]
 script = ExtResource("2")
@@ -20,6 +21,11 @@ text = "Harbor"
 
 [node name="ProgressMeter" parent="MarginContainer/Layout/Header/ProgressPanel/Counts" index=1]
 accessibility_name = "Ship squares found"
+
+[node name="Fleet" type="GridContainer" parent="MarginContainer/Layout/Header" index=3]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("7")
 
 [node name="HarborBoard" type="Control" parent="MarginContainer/Layout/BoardArea"]
 unique_name_in_owner = true

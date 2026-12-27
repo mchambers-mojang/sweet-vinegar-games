@@ -4,7 +4,9 @@ extends MicroTutorialGuides
 func build() -> void:
 	var model := HarborLogic.new(HarborGenerator.example(5))
 	var board := HarborBoard.new()
-	_host.mount_board(board, model)
+	var fleet := HarborFleet.new()
+	_host.mount_board_with_dock(board, fleet, model, 0.12, 44.0, 52.0)
+	fleet.setup(model.puzzle.fleet)
 	board.setup(model)
 	board.cell_tapped.connect(_tap)
 	board.line_tapped.connect(_tap_line)
@@ -29,8 +31,16 @@ func build() -> void:
 		},
 	]
 	_host.set_copy(
-			"One ship found! Use the remaining counts to find a pair and two singles. Ships cannot touch, even at corners. Water marks are optional.",
-			"Tap again with the same tool to erase a mark.")
+			"One ship found! A pair and two singles remain. Ships cannot touch, even at corners. Water marks are optional.",
+			"Tap a ship in the checklist to cross it off or restore it. This doesn't check your chart.")
+
+
+func board_aspect_ratio() -> float:
+	return 1.15
+
+
+func apply_theme() -> void:
+	_host.board_dock.modulate = MenuStyle.content_tint()
 
 
 func _tap(index: int, water: bool) -> void:
@@ -61,7 +71,7 @@ func _tap_line(line: int) -> void:
 
 func update_status_strip() -> void:
 	var model := _host.active_logic as HarborLogic
-	_host.set_status_meters("Ship squares  %d / 7" % model.ship_count, model.ship_count, 7, "Fleet  3 2 1 1")
+	_host.set_status_meters("Ship squares  %d / 7" % model.ship_count, model.ship_count, 7)
 
 
 func draw_cue(step: Dictionary, pulse: float, cue_color: Color, backing: Color) -> void:
