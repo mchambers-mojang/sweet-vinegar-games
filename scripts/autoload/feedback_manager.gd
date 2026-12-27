@@ -13,6 +13,7 @@ const SAMPLE_RATE := 44100
 const SFX_BUS_NAME := &"SFX"
 const MIN_AUDIBLE_VOLUME := 0.0001
 const MUTED_VOLUME_DB := -80.0
+const QUIET_MIN_PRIORITY := 2  # Hints, errors, milestones and outcomes.
 const SOUNDS := {
 	&"select": [preload("res://assets/audio/select_1.wav"), preload("res://assets/audio/select_2.wav")],
 	&"place": [preload("res://assets/audio/place_1.wav"), preload("res://assets/audio/place_2.wav")],
@@ -138,6 +139,8 @@ func play_cue(cue: StringName) -> void:
 	if _players.is_empty():
 		return
 	var profile: Array = PROFILES[cue]
+	if PlatformSettings.quiet_sounds and int(profile[3]) < QUIET_MIN_PRIORITY:
+		return
 	var now := _now_msec()
 	if _last_played.has(cue) and now - int(_last_played[cue]) < int(profile[2]):
 		return

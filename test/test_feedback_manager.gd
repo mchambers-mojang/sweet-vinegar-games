@@ -6,6 +6,7 @@ const FeedbackManagerScript := preload("res://scripts/autoload/feedback_manager.
 
 var _fb: Node
 var _saved_sound_enabled: bool = false
+var _saved_quiet_sounds: bool
 var _saved_sfx_volume: float = 1.0
 var _saved_haptic_enabled: bool = true
 var _vibrate_calls: Array[int] = []
@@ -14,8 +15,10 @@ var _clock_msec: int = 0
 
 func before_each() -> void:
 	_saved_sound_enabled = PlatformSettings.sound_enabled
+	_saved_quiet_sounds = PlatformSettings.quiet_sounds
 	_saved_sfx_volume = PlatformSettings.sfx_volume
 	_saved_haptic_enabled = PlatformSettings.haptic_enabled
+	PlatformSettings.quiet_sounds = false
 	PlatformSettings.sfx_volume = 1.0
 	_vibrate_calls.clear()
 	_clock_msec = 0
@@ -30,6 +33,7 @@ func before_each() -> void:
 
 func after_each() -> void:
 	PlatformSettings.sound_enabled = _saved_sound_enabled
+	PlatformSettings.quiet_sounds = _saved_quiet_sounds
 	PlatformSettings.sfx_volume = _saved_sfx_volume
 	PlatformSettings.haptic_enabled = _saved_haptic_enabled
 	FeedbackManager.apply_sfx_bus_volume()
@@ -73,6 +77,43 @@ func test_sound_enabled_plays_cached_high_quality_sample() -> void:
 	assert_lte(wav.get_length(), 0.16, "Placement should decay quickly during a drag")
 	assert_has(FeedbackManagerScript.SOUNDS[&"place"], player.stream)
 	assert_true(player.playing, "Player should be playing immediately after play_place()")
+
+
+func test_quiet_sounds_skip_ui_and_routine_moves_without_affecting_haptics_or_cooldowns() -> void:
+	PlatformSettings.sound_enabled = true
+	PlatformSettings.quiet_sounds = true
+	PlatformSettings.haptic_enabled = true
+	var button := Button.new()
+	button.pressed.connect(_fb.play_place)
+	add_child_autofree(button)
+	await get_tree().process_frame
+	button.pressed.emit()
+	await get_tree().process_frame
+	for cue in [&"pencil", &"erase", &"water", &"electric", &"wood", &"pop", &"stone"]:
+		_fb.play_cue(cue)
+	assert_null(_fb._players[0].stream)
+	_fb.vibrate_light()
+	assert_eq(_vibrate_calls, [15])
+
+	PlatformSettings.quiet_sounds = false
+	_fb.play_place()
+	assert_true(_fb._players[0].playing, "A skipped placement must not consume its cooldown")
+
+
+func test_quiet_sounds_keep_milestones_and_feedback_but_still_respect_mute() -> void:
+	PlatformSettings.sound_enabled = true
+	PlatformSettings.quiet_sounds = true
+	for cue in [&"unit_complete", &"shatter", &"hint", &"error", &"win", &"loss", &"goal"]:
+		_fb.play_cue(cue)
+		_fb.play_select()
+		assert_has(FeedbackManagerScript.SOUNDS[cue], _fb._players[0].stream)
+		assert_true(_fb._players[0].playing)
+		assert_null(_fb._players[1].stream)
+		_fb.stop_all_sounds()
+	PlatformSettings.sound_enabled = false
+	_clock_msec += 2000
+	_fb.play_win()
+	assert_false(_fb._players[0].playing)
 
 
 func test_every_cue_has_playable_audio_and_respects_its_mix() -> void:

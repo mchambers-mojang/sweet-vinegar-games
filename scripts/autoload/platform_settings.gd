@@ -14,9 +14,11 @@ var save_path: String = DEFAULT_SAVE_PATH
 ## Display settings
 var _show_timer: bool = true
 var precision_lens_enabled := false
+var mirror_controls := false
 
 ## Feedback settings
 var _sound_enabled: bool = false
+var quiet_sounds := false
 var _sfx_volume: float = 1.0
 var _haptic_enabled: bool = true
 var _screen_shake_enabled: bool = true
@@ -213,7 +215,9 @@ func _save_config(config: ConfigFile) -> Error:
 func _save_to_config(config: ConfigFile) -> void:
 	config.set_value("display", "show_timer", _show_timer)
 	config.set_value("display", "precision_lens", precision_lens_enabled)
+	config.set_value("display", "mirror_controls", mirror_controls)
 	config.set_value("feedback", "sound_enabled", _sound_enabled)
+	config.set_value("feedback", "quiet_sounds", quiet_sounds)
 	config.set_value("feedback", "sfx_volume", _sfx_volume)
 	config.set_value("feedback", "haptic_enabled", _haptic_enabled)
 	config.set_value("effects", "screen_shake", _screen_shake_enabled)
@@ -228,7 +232,11 @@ func _load_from_config(config: ConfigFile) -> void:
 	show_timer = config.get_value("display", "show_timer", _show_timer)
 	var lens: Variant = config.get_value("display", "precision_lens", false)
 	precision_lens_enabled = lens is bool and lens
+	var mirror: Variant = config.get_value("display", "mirror_controls", false)
+	mirror_controls = mirror is bool and mirror
 	sound_enabled = config.get_value("feedback", "sound_enabled", _sound_enabled)
+	var quiet: Variant = config.get_value("feedback", "quiet_sounds", false)
+	quiet_sounds = quiet is bool and quiet
 	var raw_volume: Variant = config.get_value("feedback", "sfx_volume", _sfx_volume)
 	if raw_volume is float or raw_volume is int:
 		sfx_volume = float(raw_volume)
@@ -272,7 +280,9 @@ func _snapshot() -> Dictionary:
 	return {
 		"show_timer": show_timer,
 		"precision_lens": precision_lens_enabled,
+		"mirror_controls": mirror_controls,
 		"sound_enabled": sound_enabled,
+		"quiet_sounds": quiet_sounds,
 		"sfx_volume": sfx_volume,
 		"haptic_enabled": haptic_enabled,
 		"screen_shake_enabled": screen_shake_enabled,

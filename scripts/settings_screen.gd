@@ -9,7 +9,7 @@ extends "res://scripts/menu/settings_page.gd"
 const Swatch := preload("res://scripts/menu/settings_swatch.gd")
 const GameOrderDialog := preload("res://scripts/menu/game_order_dialog.gd")
 const SLIDER_THUMB := preload("res://assets/icons/replays/thumb.svg")
-enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE, SEND, DELETE, RULE, RIPPLE, ORDER, REDUCE_MOTION, LENS }
+enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE, SEND, DELETE, RULE, RIPPLE, ORDER, REDUCE_MOTION, LENS, MIRROR, QUIET }
 
 static var return_scene: String = Scenes.SUDOKU_MENU
 
@@ -107,6 +107,13 @@ func _build_general(stack: VBoxContainer) -> void:
 	)
 	lens.accessibility_description = "Magnify cells while pressing or dragging on Shikaku 15 by 15 and Minesweeper 12 by 12."
 	lens.tooltip_text = lens.accessibility_description
+	var mirror := _add_toggle(card, "Mirror puzzle controls", Icon.MIRROR, PlatformSettings.mirror_controls,
+		func(value: bool) -> void:
+			PlatformSettings.mirror_controls = value
+			PlatformSettings.save_settings()
+	)
+	mirror.accessibility_description = "Move Undo and the first tool to the right. Keep the board and number keys in their usual order."
+	mirror.tooltip_text = mirror.accessibility_description
 	_add_toggle(card, "Sound effects", Icon.SOUND, PlatformSettings.sound_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.sound_enabled = value
@@ -114,6 +121,13 @@ func _build_general(stack: VBoxContainer) -> void:
 			PlatformSettings.save_settings()
 	)
 	_add_volume_row(card)
+	var quiet := _add_toggle(card, "Quiet sound mode", Icon.QUIET, PlatformSettings.quiet_sounds,
+		func(value: bool) -> void:
+			PlatformSettings.quiet_sounds = value
+			PlatformSettings.save_settings()
+	)
+	quiet.accessibility_description = "Skip taps and placements. Keep hints, errors, completions and game results when sound effects are on."
+	quiet.tooltip_text = quiet.accessibility_description
 	_add_toggle(card, "Haptic feedback", Icon.HAPTIC, PlatformSettings.haptic_enabled,
 		func(value: bool) -> void:
 			PlatformSettings.haptic_enabled = value

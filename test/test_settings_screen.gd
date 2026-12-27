@@ -25,6 +25,8 @@ var _orig_mode: String
 var _orig_palettes: Array
 var _orig_palette_index: int
 var _orig_sound_enabled: bool
+var _orig_quiet_sounds: bool
+var _orig_mirror_controls: bool
 var _orig_sfx_volume: float
 var _orig_screen_shake: bool
 var _orig_shockwave: bool
@@ -47,6 +49,8 @@ func before_each() -> void:
 	_orig_palettes = AppTheme.palette.custom_palettes
 	_orig_palette_index = AppTheme.palette.active_custom_palette_index
 	_orig_sound_enabled = PlatformSettings.sound_enabled
+	_orig_quiet_sounds = PlatformSettings.quiet_sounds
+	_orig_mirror_controls = PlatformSettings.mirror_controls
 	_orig_sfx_volume = PlatformSettings.sfx_volume
 	_orig_screen_shake = PlatformSettings.screen_shake_enabled
 	_orig_shockwave = PlatformSettings.shockwave_enabled
@@ -58,6 +62,8 @@ func before_each() -> void:
 	PlatformSettings.save_path = TEST_SETTINGS_PATH
 	PlayerIdentity.save_path = TEST_SETTINGS_PATH
 	PlatformSettings.sound_enabled = false
+	PlatformSettings.quiet_sounds = false
+	PlatformSettings.mirror_controls = false
 	PlatformSettings.sfx_volume = 1.0
 	PlatformSettings.screen_shake_enabled = true
 	PlatformSettings.shockwave_enabled = true
@@ -91,6 +97,8 @@ func after_each() -> void:
 	PlayerIdentity.save_path = _orig_identity_path
 	PlayerIdentity.leaderboard_data_enabled = _orig_submission
 	PlatformSettings.sound_enabled = _orig_sound_enabled
+	PlatformSettings.quiet_sounds = _orig_quiet_sounds
+	PlatformSettings.mirror_controls = _orig_mirror_controls
 	PlatformSettings.sfx_volume = _orig_sfx_volume
 	PlatformSettings.screen_shake_enabled = _orig_screen_shake
 	PlatformSettings.shockwave_enabled = _orig_shockwave
@@ -484,7 +492,10 @@ func test_drag_over_switch_reaches_last_row_without_toggling_then_reflows_on_des
 	var viewport := screen.get_viewport() as SubViewport
 	var toggle := _find_row_control(screen, "Screen shake") as CheckButton
 	var delete := _find_row_control(screen, "Delete leaderboard data")
+	screen.scroll.ensure_control_visible(toggle)
+	await wait_process_frames(2)
 	var area: Rect2 = screen.scroll.get_global_rect()
+	assert_true(area.encloses(toggle.get_global_rect()))
 	assert_false(area.intersects(delete.get_global_rect()))
 	watch_signals(toggle)
 	var motion := GutInputFactory.mouse_motion(toggle.get_global_rect().get_center())
@@ -743,6 +754,87 @@ func test_precision_lens_is_opt_in_and_shared_across_games() -> void:
 	reader.load_settings()
 	assert_false(reader.precision_lens_enabled)
 	PlatformSettings.precision_lens_enabled = original
+
+
+func test_quiet_sounds_and_mirroring_persist_independently_without_enabling_audio() -> void:
+	PlatformSettings.sfx_volume = 0.35
+	var screen := _open_phone(Scenes.GAME_PICKER)
+	var quiet := _find_row_control(screen, "Quiet sound mode") as CheckButton
+	var mirror := _find_row_control(screen, "Mirror puzzle controls") as CheckButton
+	for toggle in [quiet, mirror]:
+		assert_false(toggle.button_pressed)
+		assert_ne(toggle.focus_mode, Control.FOCUS_NONE)
+		assert_false(toggle.accessibility_description.is_empty())
+		toggle.button_pressed = true
+	var reader := PlatformSettingsScript.new()
+	autofree(reader)
+	reader.save_path = TEST_SETTINGS_PATH
+	reader.load_settings()
+	assert_true(reader.quiet_sounds)
+	assert_true(reader.mirror_controls)
+	assert_false(reader.sound_enabled)
+	assert_almost_eq(reader.sfx_volume, 0.35, 0.001)
+
+	var other := _open_settings(Scenes.PIPES_GAME)
+	var shared := _find_row_control(other, "Quiet sound mode") as CheckButton
+	assert_true(shared.button_pressed)
+	shared.button_pressed = false
+	reader.load_settings()
+	assert_false(reader.quiet_sounds)
+	assert_true(reader.mirror_controls)
+
+
+func test_mirror_controls_on_settings_return_keeps_board_and_tool_selection() -> void:
+	var game := preload("res://scenes/pipes_game.tscn").instantiate()
+	game._suppress_auto_resume = true
+	add_child_autofree(game)
+	game.logic = PipesLogic.new(PipesGenerator.generate(4, 202))
+	game._setup_game({})
+	game.lock_button.button_pressed = true
+	await wait_process_frames(3)
+	var board_rect: Rect2 = game.board.get_global_rect()
+	assert_lt(game.undo_button.position.x, game.hint_button.position.x)
+	assert_lt(game.rotate_button.position.x, game.lock_button.position.x)
+
+	remove_child(game)
+	var settings := _open_settings(Scenes.PIPES_GAME)
+	var mirror := _find_row_control(settings, "Mirror puzzle controls") as CheckButton
+	mirror.button_pressed = true
+	add_child(game)
+	PlatformSettings.settings_changed.emit()
+	await wait_process_frames(3)
+	assert_gt(game.undo_button.position.x, game.hint_button.position.x)
+	assert_gt(game.rotate_button.position.x, game.lock_button.position.x)
+	assert_true(game.lock_button.button_pressed)
+	assert_eq(game.board.get_global_rect(), board_rect)
+	mirror.button_pressed = false
+	await wait_process_frames(3)
+	assert_lt(game.undo_button.position.x, game.hint_button.position.x)
+	assert_lt(game.rotate_button.position.x, game.lock_button.position.x)
+
+
+func test_mirroring_custom_controls_keeps_digits_swatches_and_tray_in_order() -> void:
+	var settings := _open_settings(Scenes.SUDOKU_GAME)
+	(_find_row_control(settings, "Mirror puzzle controls") as CheckButton).button_pressed = true
+	remove_child(settings)
+	var sudoku := preload("res://scenes/sudoku_game.tscn").instantiate()
+	var blocks := preload("res://scenes/blockudoku_game.tscn").instantiate()
+	var domino := preload("res://scenes/domino_weave_game.tscn").instantiate()
+	for game in [sudoku, blocks, domino]:
+		game._suppress_auto_resume = true
+		add_child_autofree(game)
+	blocks._setup_game({})
+	sudoku.notes_mode = true
+	sudoku._sync_notes_button_ui()
+	await wait_process_frames(3)
+	assert_gt(sudoku.undo_button.position.x, sudoku.notes_button.position.x)
+	assert_lt(sudoku.fill_notes_button.position.x, sudoku.color_container.position.x)
+	assert_lt(sudoku._number_buttons.front().position.x, sudoku._number_buttons.back().position.x)
+	assert_eq(sudoku.color_container.get_child(0).accessibility_name, sudoku.COLOR_NAMES[0])
+	assert_lt(blocks._tray_panels.front().position.x, blocks._tray_panels.back().position.x)
+	assert_gt(blocks.undo_button.position.x, blocks.redo_button.position.x)
+	assert_gt(domino.rotate_button.position.x, domino.flip_button.position.x)
+	assert_gt(domino.flip_button.position.x, domino.return_button.position.x)
 
 
 func test_touch_ripples_switch_clears_the_overlay_and_preserves_particles() -> void:

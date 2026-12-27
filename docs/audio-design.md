@@ -32,6 +32,12 @@ the `SFX` audio bus fader (`AudioServer.set_bus_volume_db` / `set_bus_mute`) on
 startup and whenever settings change, keeping individual player gains fixed to
 `PROFILES` and preserving the saved **Sound effects** toggle (muted by default).
 
+**Quiet sound mode** (`[feedback] quiet_sounds`, off by default) skips cues
+below priority 2 before they use a voice or start a cooldown. This silences
+UI clicks, routine moves and collisions but keeps hints, errors, completed
+units, shatters, goals, wins and losses. It never enables sound, changes the
+volume or affects vibration.
+
 Repeated textures alternate between two source takes and use bounded pitch
 variation with no immediately repeated pitch. Corrections, hints, unit completions
 and outcomes retain their tuning. A dedicated RNG never touches
