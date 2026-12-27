@@ -49,9 +49,10 @@ func test_snapshot_includes_categories_with_general_first() -> void:
 		var category: String = str(achievement.get("category", ""))
 		if not categories.has(category):
 			categories.append(category)
-	assert_eq(categories, ["General", "Sudoku", "Blockudoku", "Shikaku", "Crown Grid",
-			"Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave", "Charge Grid",
-			"Bridges", "Slitherlink", "Skyscrapers", "Nonograms", "Minesweeper", "Pipes", "Islands", "Tents & Trees", "Calcudoku", "Harbor"])
+	assert_eq(categories.front(), "General")
+	assert_eq(categories.size(), AchievementCatalog.CATEGORY_ORDER.size())
+	for i in categories.size():
+		assert_eq(AchievementCatalog.CATEGORY_ORDER[categories[i]], i, categories[i])
 
 
 func test_nonograms_unlock_is_saved_and_shows_a_toast_on_a_fresh_visit() -> void:

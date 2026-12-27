@@ -595,32 +595,13 @@ func test_show_completion_dialog_bookmark_action_updates_text() -> void:
 
 
 func test_all_game_screen_scripts_compile() -> void:
-	var paths := [
-		"res://scripts/blockudoku/blockudoku_game_screen.gd",
-		"res://scripts/crown_grid/crown_grid_game_screen.gd",
-		"res://scripts/eclipse_grid/eclipse_grid_game_screen.gd",
-		"res://scripts/number_path/number_path_game_screen.gd",
-		"res://scripts/akari/akari_game_screen.gd",
-		"res://scripts/aquarium/aquarium_game_screen.gd",
-		"res://scripts/domino_weave/domino_weave_game_screen.gd",
-		"res://scripts/charge_grid/charge_grid_game_screen.gd",
-		"res://scripts/bridges/bridges_game_screen.gd",
-		"res://scripts/slitherlink/slitherlink_game_screen.gd",
-		"res://scripts/skyscrapers/skyscrapers_game_screen.gd",
-		"res://scripts/minesweeper/minesweeper_game_screen.gd",
-		"res://scripts/pipes/pipes_game_screen.gd",
-		"res://scripts/islands/islands_game_screen.gd",
-		"res://scripts/tents/tents_game_screen.gd",
-		"res://scripts/harbor/harbor_game_screen.gd",
-		"res://scripts/calcudoku/calcudoku_game_screen.gd",
-		"res://scripts/shikaku/shikaku_game_screen.gd",
-		"res://scripts/sudoku/sudoku_game_screen.gd",
-		"res://carom/scripts/carom_arena.gd",
-	]
-	for path in paths:
+	for entry in GameRegistry.ENTRIES:
+		var path := "res://carom/scripts/carom_arena.gd" if entry.id == "carom" \
+				else "res://scripts/%s/%s_game_screen.gd" % [entry.id, entry.id]
 		var script := load(path) as GDScript
 		assert_not_null(script, "%s should load" % path)
-		assert_true(script.can_instantiate(), "%s should compile" % path)
+		if script:
+			assert_true(script.can_instantiate(), "%s should compile" % path)
 
 
 func test_eclipse_grid_rejection_placement_and_undo_have_distinct_feedback() -> void:

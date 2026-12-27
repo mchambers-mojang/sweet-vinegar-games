@@ -728,33 +728,15 @@ func test_blockudoku_menu_resolves_blockudoku_save_adapter() -> void:
 
 
 func test_all_puzzle_menus_resolve_matching_save_adapter() -> void:
-	var menu_scripts := [
-		"res://scripts/sudoku/sudoku_menu.gd",
-		"res://scripts/shikaku/shikaku_menu.gd",
-		"res://scripts/blockudoku/blockudoku_menu.gd",
-		"res://scripts/crown_grid/crown_grid_menu.gd",
-		"res://scripts/eclipse_grid/eclipse_grid_menu.gd",
-		"res://scripts/number_path/number_path_menu.gd",
-		"res://scripts/akari/akari_menu.gd",
-		"res://scripts/aquarium/aquarium_menu.gd",
-		"res://scripts/domino_weave/domino_weave_menu.gd",
-		"res://scripts/charge_grid/charge_grid_menu.gd",
-		"res://scripts/bridges/bridges_menu.gd",
-		"res://scripts/slitherlink/slitherlink_menu.gd",
-		"res://scripts/skyscrapers/skyscrapers_menu.gd",
-		"res://scripts/minesweeper/minesweeper_menu.gd",
-		"res://scripts/pipes/pipes_menu.gd",
-		"res://scripts/islands/islands_menu.gd",
-		"res://scripts/tents/tents_menu.gd",
-		"res://scripts/harbor/harbor_menu.gd",
-	]
-	for script_path: String in menu_scripts:
-		var menu: GameMenu = load(script_path).new()
+	for entry in GameRegistry.ENTRIES:
+		if not entry.menu_config or not entry.menu_config.has_save_support:
+			continue
+		var menu := autofree(load(entry.menu_scene_path).instantiate()) as GameMenu
 		var adapter := menu._get_save_adapter()
-		assert_not_null(adapter, "%s must resolve a save adapter" % script_path)
-		assert_eq(adapter._get_game_id(), menu._get_game_id(),
-			"%s save adapter id must match menu game_id" % script_path)
-		menu.free()
+		assert_not_null(adapter, "%s must resolve a save adapter" % entry.id)
+		assert_eq(menu._get_game_id(), entry.id)
+		if adapter:
+			assert_eq(adapter._get_game_id(), entry.id)
 
 
 func test_unconfigured_and_carom_menu_return_null_save_adapter() -> void:
@@ -817,6 +799,28 @@ func test_charge_grid_continue_displays_rectangular_board_size() -> void:
 	add_child_autofree(menu)
 	menu._update_details({"width": 5, "height": 4})
 	assert_eq(menu.get_node("%Details").text, "5×4")
+
+
+func test_named_tiers_keep_launch_and_leaderboard_separate_from_resume() -> void:
+	for entry in GameRegistry.ENTRIES:
+		if entry.id not in MenuConfig.TIER_ONLY_GAMES:
+			continue
+		var menu := _open_menu(entry.menu_scene_path)
+		var modes := menu.config.leaderboard_modes
+		assert_eq(menu._get_help_topic(), entry.id)
+		assert_eq(Array(menu.config.option_values), range(modes.size()))
+		assert_eq(menu.config.abandon_stat_save_key, "tier")
+		assert_eq(menu.config.abandon_stat_prefix, "abandoned_t")
+		for tier in modes.size():
+			menu._choices.selected = tier
+			var params := menu._build_launch_params(menu._get_current_option_value())
+			assert_eq(params.option_value, tier)
+			var entries := menu._get_leaderboard_entries()
+			assert_eq(entries.modes[entries.selected_index], modes[tier])
+			assert_string_contains(entries.labels[entries.selected_index], modes[tier].capitalize())
+			var saved_tier := (tier + 1) % modes.size()
+			menu._update_details({"tier": saved_tier})
+			assert_eq(menu.get_node("%Details").text, modes[saved_tier].capitalize())
 
 
 func test_crown_grid_continue_distinguishes_same_size_saves_by_recorded_variant() -> void:

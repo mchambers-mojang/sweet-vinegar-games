@@ -10,8 +10,11 @@ const ReplayPlayerScript := preload("res://scripts/replays/replay_player.gd")
 const SudokuStatsScreenScript := preload("res://scripts/sudoku/sudoku_stats_screen.gd")
 const HUB_SETTINGS := "user://test_hub_settings.cfg"
 
-const NEW_GAME_IDS := ["crown_grid", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave",
-		"charge_grid", "bridges", "slitherlink", "skyscrapers", "minesweeper", "pipes", "islands", "tents", "harbor", "calcudoku", "nonograms"]
+const PUZZLE_GAME_IDS := [
+	"sudoku", "shikaku", "blockudoku", "crown_grid", "eclipse_grid", "number_path", "akari", "aquarium",
+	"domino_weave", "charge_grid", "bridges", "slitherlink", "skyscrapers", "minesweeper", "pipes",
+	"islands", "tents", "harbor", "calcudoku", "nonograms", "crosslights", "parcel_post",
+]
 
 const EXPECTED_LEADERBOARD_MODES := {
 	"crown_grid": ["easy", "medium", "hard", "expert"],
@@ -30,6 +33,8 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"tents": ["5", "7", "9"],
 	"harbor": ["5", "7"],
 	"calcudoku": ["4", "5", "6", "7"],
+	"crosslights": ["starter", "tricky", "challenge"],
+	"parcel_post": ["starter", "tricky", "challenge"],
 }
 
 var _settings_path: String
@@ -56,7 +61,7 @@ func test_registry_contains_new_distinct_games() -> void:
 	var ids: Array[String] = []
 	for entry: GameEntry in GameRegistry.ENTRIES:
 		ids.append(entry.id)
-	for gid in NEW_GAME_IDS:
+	for gid in PUZZLE_GAME_IDS:
 		assert_true(gid in ids, "GameRegistry must contain '%s'" % gid)
 
 
@@ -108,7 +113,7 @@ func test_registry_game_ids_are_unique() -> void:
 
 func test_new_games_have_no_unlock_rule() -> void:
 	for entry: GameEntry in GameRegistry.ENTRIES:
-		if entry.id in NEW_GAME_IDS:
+		if entry.id in PUZZLE_GAME_IDS:
 			assert_eq(entry.unlock_rule, "",
 				"Distinct game '%s' should always be visible in the Hub" % entry.id)
 
@@ -456,59 +461,23 @@ func test_registry_adapter_completeness_across_all_entries() -> void:
 
 
 func test_registry_save_adapter_types_for_all_puzzle_games() -> void:
-	assert_true(GameRegistry.create_save_adapter("sudoku") is SudokuSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("shikaku") is ShikakuSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("blockudoku") is BlockudokuSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("crown_grid") is CrownGridSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("eclipse_grid") is EclipseGridSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("number_path") is NumberPathSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("akari") is AkariSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("aquarium") is AquariumSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("domino_weave") is DominoWeaveSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("charge_grid") is ChargeGridSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("bridges") is BridgesSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("slitherlink") is SlitherlinkSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("skyscrapers") is SkyscrapersSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("nonograms") is NonogramsSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("minesweeper") is MinesweeperSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("pipes") is PipesSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("islands") is IslandsSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("tents") is TentsSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("harbor") is HarborSaveAdapter)
-	assert_true(GameRegistry.create_save_adapter("calcudoku") is CalcudokuSaveAdapter)
+	for id: String in PUZZLE_GAME_IDS:
+		var adapter := GameRegistry.create_save_adapter(id)
+		assert_not_null(adapter, id)
+		if adapter:
+			assert_eq(str(adapter.get_script().get_global_name()), id.to_pascal_case() + "SaveAdapter")
 	assert_null(GameRegistry.create_save_adapter("carom"))
 
 
 func test_all_puzzle_game_screens_resolve_matching_save_adapter() -> void:
-	var game_screens := {
-		"sudoku": "res://scripts/sudoku/sudoku_game_screen.gd",
-		"shikaku": "res://scripts/shikaku/shikaku_game_screen.gd",
-		"blockudoku": "res://scripts/blockudoku/blockudoku_game_screen.gd",
-		"crown_grid": "res://scripts/crown_grid/crown_grid_game_screen.gd",
-		"eclipse_grid": "res://scripts/eclipse_grid/eclipse_grid_game_screen.gd",
-		"number_path": "res://scripts/number_path/number_path_game_screen.gd",
-		"akari": "res://scripts/akari/akari_game_screen.gd",
-		"aquarium": "res://scripts/aquarium/aquarium_game_screen.gd",
-		"domino_weave": "res://scripts/domino_weave/domino_weave_game_screen.gd",
-		"charge_grid": "res://scripts/charge_grid/charge_grid_game_screen.gd",
-		"bridges": "res://scripts/bridges/bridges_game_screen.gd",
-		"slitherlink": "res://scripts/slitherlink/slitherlink_game_screen.gd",
-		"skyscrapers": "res://scripts/skyscrapers/skyscrapers_game_screen.gd",
-		"nonograms": "res://scripts/nonograms/nonograms_game_screen.gd",
-		"minesweeper": "res://scripts/minesweeper/minesweeper_game_screen.gd",
-		"pipes": "res://scripts/pipes/pipes_game_screen.gd",
-		"islands": "res://scripts/islands/islands_game_screen.gd",
-		"tents": "res://scripts/tents/tents_game_screen.gd",
-		"harbor": "res://scripts/harbor/harbor_game_screen.gd",
-		"calcudoku": "res://scripts/calcudoku/calcudoku_game_screen.gd",
-	}
-	for expected_id: String in game_screens.keys():
-		var screen: GameScreen = load(game_screens[expected_id]).new()
+	for entry in GameRegistry.ENTRIES:
+		if not entry.menu_config or not entry.menu_config.has_save_support:
+			continue
+		var screen := autofree(load(entry.menu_config.game_scene_path).instantiate()) as GameScreen
 		var adapter := screen._get_save_adapter()
-		assert_not_null(adapter, "%s must resolve a save adapter via GameRegistry" % expected_id)
-		assert_eq(adapter._get_game_id(), expected_id,
-			"%s GameScreen save adapter id must match" % expected_id)
-		screen.free()
+		assert_not_null(adapter, "%s must resolve a save adapter via GameRegistry" % entry.id)
+		if adapter:
+			assert_eq(adapter._get_game_id(), entry.id)
 
 
 # ---------------------------------------------------------------------------
@@ -516,30 +485,20 @@ func test_all_puzzle_game_screens_resolve_matching_save_adapter() -> void:
 # ---------------------------------------------------------------------------
 
 func test_scene_constants_point_to_existing_scenes() -> void:
-	var paths := [
-		Scenes.SUDOKU_MENU, Scenes.SUDOKU_GAME, Scenes.SUDOKU_STATS,
-		Scenes.BLOCKUDOKU_MENU, Scenes.BLOCKUDOKU_GAME, Scenes.BLOCKUDOKU_STATS,
-		Scenes.SHIKAKU_MENU, Scenes.SHIKAKU_GAME, Scenes.SHIKAKU_STATS,
-		Scenes.CROWN_GRID_MENU, Scenes.CROWN_GRID_GAME, Scenes.CROWN_GRID_STATS,
-		Scenes.ECLIPSE_GRID_MENU, Scenes.ECLIPSE_GRID_GAME, Scenes.ECLIPSE_GRID_STATS,
-		Scenes.NUMBER_PATH_MENU, Scenes.NUMBER_PATH_GAME, Scenes.NUMBER_PATH_STATS,
-		Scenes.AKARI_MENU, Scenes.AKARI_GAME, Scenes.AKARI_STATS,
-		Scenes.AQUARIUM_MENU, Scenes.AQUARIUM_GAME, Scenes.AQUARIUM_STATS,
-		Scenes.DOMINO_WEAVE_MENU, Scenes.DOMINO_WEAVE_GAME, Scenes.DOMINO_WEAVE_STATS,
-		Scenes.CHARGE_GRID_MENU, Scenes.CHARGE_GRID_GAME, Scenes.CHARGE_GRID_STATS,
-		Scenes.BRIDGES_MENU, Scenes.BRIDGES_GAME, Scenes.BRIDGES_STATS,
-		Scenes.SLITHERLINK_MENU, Scenes.SLITHERLINK_GAME, Scenes.SLITHERLINK_STATS,
-		Scenes.SKYSCRAPERS_MENU, Scenes.SKYSCRAPERS_GAME, Scenes.SKYSCRAPERS_STATS,
-		Scenes.NONOGRAMS_MENU, Scenes.NONOGRAMS_GAME, Scenes.NONOGRAMS_STATS,
-		Scenes.MINESWEEPER_MENU, Scenes.MINESWEEPER_GAME, Scenes.MINESWEEPER_STATS,
-		Scenes.PIPES_MENU, Scenes.PIPES_GAME, Scenes.PIPES_STATS,
-		Scenes.ISLANDS_MENU, Scenes.ISLANDS_GAME, Scenes.ISLANDS_STATS,
-		Scenes.TENTS_MENU, Scenes.TENTS_GAME, Scenes.TENTS_STATS,
-		Scenes.HARBOR_MENU, Scenes.HARBOR_GAME, Scenes.HARBOR_STATS,
-		Scenes.CALCUDOKU_MENU, Scenes.CALCUDOKU_GAME, Scenes.CALCUDOKU_STATS,
-	]
-	for path: String in paths:
-		assert_true(ResourceLoader.exists(path), "Scene constant path must exist: %s" % path)
+	var scenes: Script = Scenes
+	var constants := scenes.get_script_constant_map()
+	for entry in GameRegistry.ENTRIES:
+		if entry.id == "carom":
+			continue
+		var prefix := entry.id.to_upper()
+		var paths := {
+			prefix + "_MENU": entry.menu_scene_path,
+			prefix + "_GAME": entry.menu_config.game_scene_path,
+			prefix + "_STATS": entry.stats_scene_path,
+		}
+		for key in paths:
+			assert_eq(constants.get(key), paths[key], "Scenes." + key)
+			assert_true(ResourceLoader.exists(paths[key]), "Scene constant path must exist: %s" % paths[key])
 
 
 func test_sudoku_scenes_load_and_instantiate_cleanly() -> void:
@@ -562,11 +521,11 @@ func test_menu_configs_load_with_matching_ids() -> void:
 	for entry: GameEntry in GameRegistry.ENTRIES:
 		var config := entry.menu_config
 		if not config:
-			assert_false(entry.id in NEW_GAME_IDS, "%s needs a MenuConfig" % entry.id)
+			assert_false(entry.id in PUZZLE_GAME_IDS, "%s needs a MenuConfig" % entry.id)
 			continue
 		assert_eq(config.game_id, entry.id, "MenuConfig game_id must match %s" % entry.id)
 		assert_true(ResourceLoader.exists(config.game_scene_path), "%s game scene must exist" % entry.id)
-		if entry.id in NEW_GAME_IDS or not config.stats_scene_path.is_empty():
+		if entry.id in PUZZLE_GAME_IDS or not config.stats_scene_path.is_empty():
 			assert_true(ResourceLoader.exists(config.stats_scene_path), "%s stats scene must exist" % entry.id)
 		if config.has_save_support:
 			assert_not_null(entry.save_adapter_script, "%s needs a save adapter for Resume" % entry.id)
@@ -650,7 +609,7 @@ func test_leaderboard_keys_are_unique_across_new_games() -> void:
 func test_replay_factory_returns_adapter_for_supported_games() -> void:
 	var player := ReplayPlayerScript.new()
 	var supported := GameRegistry.get_replay_supported_game_ids()
-	for game_id in ["sudoku", "shikaku", "blockudoku"] + NEW_GAME_IDS:
+	for game_id in PUZZLE_GAME_IDS:
 		assert_has(supported, game_id, "Each puzzle game must support replay playback")
 	var seen: Dictionary = {}
 	for game_mode in supported:
@@ -665,26 +624,11 @@ func test_replay_factory_returns_adapter_for_supported_games() -> void:
 
 func test_replay_factory_returns_correct_adapter_types() -> void:
 	var player := ReplayPlayerScript.new()
-	assert_true(player._create_adapter("sudoku") is SudokuReplayAdapter)
-	assert_true(player._create_adapter("shikaku") is ShikakuReplayAdapter)
-	assert_true(player._create_adapter("blockudoku") is BlockudokuReplayAdapter)
-	assert_true(player._create_adapter("crown_grid") is CrownGridReplayAdapter)
-	assert_true(player._create_adapter("eclipse_grid") is EclipseGridReplayAdapter)
-	assert_true(player._create_adapter("number_path") is NumberPathReplayAdapter)
-	assert_true(player._create_adapter("akari") is AkariReplayAdapter)
-	assert_true(player._create_adapter("aquarium") is AquariumReplayAdapter)
-	assert_true(player._create_adapter("domino_weave") is DominoWeaveReplayAdapter)
-	assert_true(player._create_adapter("charge_grid") is ChargeGridReplayAdapter)
-	assert_true(player._create_adapter("bridges") is BridgesReplayAdapter)
-	assert_true(player._create_adapter("slitherlink") is SlitherlinkReplayAdapter)
-	assert_true(player._create_adapter("skyscrapers") is SkyscrapersReplayAdapter)
-	assert_true(player._create_adapter("nonograms") is NonogramsReplayAdapter)
-	assert_true(player._create_adapter("minesweeper") is MinesweeperReplayAdapter)
-	assert_true(player._create_adapter("pipes") is PipesReplayAdapter)
-	assert_true(player._create_adapter("islands") is IslandsReplayAdapter)
-	assert_true(player._create_adapter("tents") is TentsReplayAdapter)
-	assert_true(player._create_adapter("harbor") is HarborReplayAdapter)
-	assert_true(player._create_adapter("calcudoku") is CalcudokuReplayAdapter)
+	for id: String in PUZZLE_GAME_IDS:
+		var adapter: GameReplayAdapter = player._create_adapter(id)
+		assert_not_null(adapter, id)
+		if adapter:
+			assert_eq(str(adapter.get_script().get_global_name()), id.to_pascal_case() + "ReplayAdapter")
 	player.free()
 
 
@@ -701,16 +645,16 @@ func test_replay_factory_rejects_unknown_mode() -> void:
 # ---------------------------------------------------------------------------
 
 func test_help_resources_load_for_all_hub_games() -> void:
-	var topics := ["sudoku", "shikaku", "blockudoku", "carom",
-		"crown_grid", "crown_grid_double", "eclipse_grid", "number_path", "akari", "aquarium", "domino_weave", "charge_grid",
-		"bridges", "slitherlink", "skyscrapers", "nonograms", "minesweeper", "pipes", "pipes_torus", "pipes_split",
-		"islands", "tents", "harbor", "calcudoku",
+	var topics := PUZZLE_GAME_IDS + ["carom", "crown_grid_double", "pipes_torus", "pipes_split",
 		"sudoku_mini", "sudoku_variants", "shikaku_shapes", "shikaku_perimeters"]
 	for topic: String in topics:
 		var path := "res://assets/help/%s_help.tres" % topic
-		assert_true(ResourceLoader.exists(path), "Help resource must exist: %s" % path)
+		if not ResourceLoader.exists(path):
+			fail_test("Help resource must exist: %s" % path)
+			continue
 		var content: HelpContent = load(path)
 		assert_not_null(content, "Help must load for %s" % topic)
+		assert_false(content.title.is_empty(), "%s help title must not be empty" % topic)
 		assert_false(content.body.is_empty(), "%s help body must not be empty" % topic)
 
 
@@ -718,29 +662,18 @@ func test_help_resources_load_for_all_hub_games() -> void:
 # Save coexistence across all puzzle Games
 # ---------------------------------------------------------------------------
 
+func _puzzle_save_adapters() -> Dictionary:
+	var adapters := {}
+	for id in PUZZLE_GAME_IDS:
+		var adapter := GameRegistry.create_save_adapter(id)
+		assert_not_null(adapter, id)
+		if adapter:
+			adapters[id] = adapter
+	return adapters
+
+
 func test_save_adapters_have_distinct_game_ids() -> void:
-	var adapters := {
-		"sudoku": SudokuSaveAdapter.new(),
-		"shikaku": ShikakuSaveAdapter.new(),
-		"blockudoku": BlockudokuSaveAdapter.new(),
-		"crown_grid": CrownGridSaveAdapter.new(),
-		"eclipse_grid": EclipseGridSaveAdapter.new(),
-		"number_path": NumberPathSaveAdapter.new(),
-		"akari": AkariSaveAdapter.new(),
-		"aquarium": AquariumSaveAdapter.new(),
-		"domino_weave": DominoWeaveSaveAdapter.new(),
-		"charge_grid": ChargeGridSaveAdapter.new(),
-		"bridges": BridgesSaveAdapter.new(),
-		"slitherlink": SlitherlinkSaveAdapter.new(),
-		"skyscrapers": SkyscrapersSaveAdapter.new(),
-		"nonograms": NonogramsSaveAdapter.new(),
-		"minesweeper": MinesweeperSaveAdapter.new(),
-		"pipes": PipesSaveAdapter.new(),
-		"islands": IslandsSaveAdapter.new(),
-		"tents": TentsSaveAdapter.new(),
-		"harbor": HarborSaveAdapter.new(),
-		"calcudoku": CalcudokuSaveAdapter.new(),
-	}
+	var adapters := _puzzle_save_adapters()
 	var seen: Dictionary = {}
 	for expected_id in adapters.keys():
 		var gid: String = adapters[expected_id]._get_game_id()
@@ -755,28 +688,7 @@ func test_saves_coexist_in_distinct_sections() -> void:
 	GameSaveManager.save_path = test_path
 	GameSaveManager.clear_all()
 
-	var adapters := {
-		"sudoku": SudokuSaveAdapter.new(),
-		"shikaku": ShikakuSaveAdapter.new(),
-		"blockudoku": BlockudokuSaveAdapter.new(),
-		"crown_grid": CrownGridSaveAdapter.new(),
-		"eclipse_grid": EclipseGridSaveAdapter.new(),
-		"number_path": NumberPathSaveAdapter.new(),
-		"akari": AkariSaveAdapter.new(),
-		"aquarium": AquariumSaveAdapter.new(),
-		"domino_weave": DominoWeaveSaveAdapter.new(),
-		"charge_grid": ChargeGridSaveAdapter.new(),
-		"bridges": BridgesSaveAdapter.new(),
-		"slitherlink": SlitherlinkSaveAdapter.new(),
-		"skyscrapers": SkyscrapersSaveAdapter.new(),
-		"nonograms": NonogramsSaveAdapter.new(),
-		"minesweeper": MinesweeperSaveAdapter.new(),
-		"pipes": PipesSaveAdapter.new(),
-		"islands": IslandsSaveAdapter.new(),
-		"tents": TentsSaveAdapter.new(),
-		"harbor": HarborSaveAdapter.new(),
-		"calcudoku": CalcudokuSaveAdapter.new(),
-	}
+	var adapters := _puzzle_save_adapters()
 	var sentinel := 1
 	for game_id in adapters:
 		adapters[game_id].save({"integration_sentinel": sentinel})
@@ -817,7 +729,8 @@ func test_achievement_ids_unique_and_match_dict_key() -> void:
 
 func test_new_game_achievement_categories_registered() -> void:
 	for category in ["Crown Grid", "Eclipse Grid", "Number Path", "Akari", "Aquarium", "Domino Weave",
-			"Charge Grid", "Bridges", "Slitherlink", "Skyscrapers", "Nonograms", "Minesweeper", "Pipes", "Islands", "Tents & Trees", "Harbor", "Calcudoku"]:
+			"Charge Grid", "Bridges", "Slitherlink", "Skyscrapers", "Nonograms", "Minesweeper", "Pipes",
+			"Islands", "Tents & Trees", "Harbor", "Calcudoku", "Crosslights", "Parcel Post"]:
 		assert_true(AchievementCatalog.CATEGORY_ORDER.has(category),
 			"CATEGORY_ORDER must include %s" % category)
 
@@ -895,6 +808,14 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"harbor_unassisted": "harbor.unassisted_wins",
 		"harbor_challenge_win": "harbor.completed_s7",
 		"harbor_streak_5": "harbor.current_streak",
+		"crosslights_first_win": "crosslights.games_won",
+		"crosslights_unassisted": "crosslights.unassisted_wins",
+		"crosslights_challenge_win": "crosslights.completed_t2",
+		"crosslights_streak_5": "crosslights.current_streak",
+		"parcel_post_first_win": "parcel_post.games_won",
+		"parcel_post_unassisted": "parcel_post.unassisted_wins",
+		"parcel_post_challenge_win": "parcel_post.completed_t2",
+		"parcel_post_streak_5": "parcel_post.current_streak",
 		"calcudoku_first_win": "calcudoku.games_won",
 		"calcudoku_unassisted": "calcudoku.unassisted_wins",
 		"calcudoku_expert_win": "calcudoku.completed_s7",
@@ -905,8 +826,9 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"shikaku_perimeters_win": "shikaku.completed_perimeter_s5",
 	}
 	for id in expected_keys.keys():
-		assert_true(AchievementCatalog.DEFINITIONS.has(id),
-			"Missing achievement definition: %s" % id)
+		if not AchievementCatalog.DEFINITIONS.has(id):
+			fail_test("Missing achievement definition: %s" % id)
+			continue
 		var trigger: Dictionary = AchievementCatalog.DEFINITIONS[id].get("trigger", {})
 		assert_eq(str(trigger.get("key", "")), expected_keys[id],
 			"Achievement '%s' trigger key must be %s" % [id, expected_keys[id]])
@@ -941,6 +863,36 @@ func test_menu_config_builds_launch_params_without_rule_set() -> void:
 # ---------------------------------------------------------------------------
 # Mode labels / option-to-mode mapping and legacy Sudoku/Shikaku behavior
 # ---------------------------------------------------------------------------
+
+func test_crosslights_and_parcel_post_share_tier_names_across_resume_codes_and_history() -> void:
+	const GameCard := preload("res://scripts/menu/game_card.gd")
+	var examples := {
+		"crosslights": {"prefix": "CROSSLIGHTS", "sizes": [4, 5, 5]},
+		"parcel_post": {"prefix": "PARCELPOST", "sizes": [3, 4, 5]},
+	}
+	for id in examples:
+		var entry := GameRegistry.get_entry(id)
+		assert_not_null(entry, id)
+		if not entry:
+			continue
+		for tier in 3:
+			var label: String = ["Starter", "Tricky", "Challenge"][tier]
+			var saved := {"tier": tier, "size": examples[id].sizes[tier], "random_seed": 0}
+			var text := "%s-%dC-0" % [examples[id].prefix, tier]
+			assert_eq(GameCard.save_details(saved, entry.menu_config), label)
+			assert_eq(ReplayUI.details({"header": {"game_mode": id, "initial_state": saved}}), label)
+			assert_eq(CollectionStatsScreen._format_history_detail(entry, saved), label)
+			var code := PuzzleCode.from_state(id, saved)
+			assert_not_null(code, text)
+			if code:
+				assert_eq(code.text(), text)
+			var parsed := PuzzleCode.parse(text)
+			assert_not_null(parsed, text)
+			if parsed:
+				assert_eq(parsed.description(), label)
+				assert_eq(parsed.seed_value, 0)
+		assert_null(PuzzleCode.parse(examples[id].prefix + "-3C-0"))
+
 
 func test_sudoku_mini_is_a_mode_not_a_hub_game() -> void:
 	for entry: GameEntry in GameRegistry.ENTRIES:

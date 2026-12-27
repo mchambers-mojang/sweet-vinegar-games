@@ -508,26 +508,10 @@ func test_deduction_statistics_keep_starter_and_challenge_times_separate() -> vo
 
 
 func test_all_packed_stats_scenes_set_title_label_from_display_name() -> void:
-	var expected := {
-		Scenes.SUDOKU_STATS: "Sudoku Statistics",
-		Scenes.BLOCKUDOKU_STATS: "Blockudoku Statistics",
-		Scenes.SHIKAKU_STATS: "Shikaku Statistics",
-		Scenes.CROWN_GRID_STATS: "Crown Grid Statistics",
-		Scenes.ECLIPSE_GRID_STATS: "Eclipse Grid Statistics",
-		Scenes.NUMBER_PATH_STATS: "Number Path Statistics",
-		Scenes.AKARI_STATS: "Akari Statistics",
-		Scenes.AQUARIUM_STATS: "Aquarium Statistics",
-		Scenes.DOMINO_WEAVE_STATS: "Domino Weave Statistics",
-		Scenes.CHARGE_GRID_STATS: "Charge Grid Statistics",
-		Scenes.BRIDGES_STATS: "Bridges Statistics",
-		Scenes.SLITHERLINK_STATS: "Slitherlink Statistics",
-		Scenes.SKYSCRAPERS_STATS: "Skyscrapers Statistics",
-		Scenes.ISLANDS_STATS: "Islands Statistics",
-		Scenes.TENTS_STATS: "Tents & Trees Statistics",
-		Scenes.HARBOR_STATS: "Harbor Statistics",
-		Scenes.CALCUDOKU_STATS: "Calcudoku Statistics",
-	}
-	for scene_path in expected.keys():
+	for entry in GameRegistry.ENTRIES:
+		var scene_path := entry.stats_scene_path
+		if scene_path.is_empty():
+			continue
 		var packed := load(scene_path) as PackedScene
 		assert_not_null(packed, "%s must load as PackedScene" % scene_path)
 		var inst := packed.instantiate() as GameStatsScreen
@@ -536,7 +520,7 @@ func test_all_packed_stats_scenes_set_title_label_from_display_name() -> void:
 		add_child_autofree(inst)
 		var title := inst.get_node_or_null("%PageTitle") as Label
 		assert_not_null(title, "%s must expose %%PageTitle Label" % scene_path)
-		assert_eq(title.text, expected[scene_path],
+		assert_eq(title.text, entry.title + " Statistics",
 				"%s %%PageTitle.text must be set from _get_display_name()" % scene_path)
 
 
