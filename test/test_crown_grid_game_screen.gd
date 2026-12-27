@@ -27,8 +27,11 @@ class MockRecorder:
 		initial_state = initial
 		return "mock-replay-id"
 
-	func is_recording(_replay_id: String) -> bool:
+	func resume_session(_game_mode: String, _data: Dictionary) -> bool:
 		return started and not finished
+
+	func active_frame_count() -> int:
+		return inputs.size()
 
 	func record_input(timestamp: float, event_type: String, payload: Dictionary = {}) -> void:
 		inputs.append({"t": timestamp, "type": event_type, "payload": payload})

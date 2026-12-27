@@ -67,7 +67,7 @@ func _gallery_menu() -> GameMenu:
 	return menu
 
 
-func _follow_launch(action: Callable) -> GameScreen:
+func _follow_navigation(action: Callable) -> Node:
 	# Exercise the real scene callback without replacing GUT or writing to the global recorder.
 	var previous := get_tree().current_scene
 	get_tree().current_scene = null
@@ -78,13 +78,29 @@ func _follow_launch(action: Callable) -> GameScreen:
 	, CONNECT_ONE_SHOT)
 	action.call()
 	await wait_until(func() -> bool: return not SceneTransition.is_transitioning, 4.0)
-	var game := get_tree().current_scene as GameScreen
+	var destination := get_tree().current_scene
 	get_tree().current_scene = previous
+	assert_not_null(destination)
+	if destination:
+		autoqfree(destination)
+	return destination
+
+
+func _follow_launch(action: Callable) -> GameScreen:
+	var game := await _follow_navigation(action) as GameScreen
 	assert_not_null(game)
 	if game:
-		autoqfree(game)
 		await wait_until(game._is_initialized, 4.0)
 	return game
+
+
+func _solve_and_continue(screen: GameScreen) -> GameDialog:
+	for i in screen.logic.target_filled_count:
+		screen._on_hint()
+	assert_true(screen.continue_button.visible)
+	assert_true(screen.find_children("*", "AcceptDialog", true, false).is_empty())
+	screen.continue_button.pressed.emit()
+	return screen.find_children("*", "AcceptDialog", true, false)[0] as GameDialog
 
 
 func _save_picture(n: int, id: int) -> Dictionary:
@@ -157,6 +173,90 @@ func test_gallery_resumes_only_the_matching_unfinished_picture() -> void:
 	assert_gte(screen.elapsed_time, saved.elapsed_time)
 	assert_eq(GameStatsManager.get_counter("nonograms", "games_started"), 0)
 	assert_eq(GameStatsManager.get_counter("nonograms", "abandoned_s7"), 0)
+	assert_eq(_solve_and_continue(screen).ok_button_text, "Next unsolved")
+
+
+func test_gallery_wraps_skips_wins_and_finishes_the_size_without_starting_a_random_game() -> void:
+	for id in range(1, 47):
+		GameStatsManager.set_counter("nonograms", NonogramsPicture.win_counter(5, id), 2)
+	GameStatsManager.set_counter("nonograms", NonogramsPicture.win_counter(7, 0), 1)
+	MicroTutorial.mark_seen("nonograms")
+	var menu := _gallery_menu()
+	await wait_process_frames(4)
+	var scroll := menu.get_node("%LevelScroll") as ScrollContainer
+	scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
+	var last := await _follow_launch(menu.get_node("%Levels").get_child(47).pressed.emit)
+	var result := _solve_and_continue(last)
+	assert_eq(result.ok_button_text, "Next unsolved")
+	assert_string_contains(result.find_child("CopyPuzzleCode", true, false).text, "NONOGRAMS-5P-47")
+	var first := await _follow_launch(result.confirmed.emit)
+	assert_eq(first.puzzle_code().text(), "NONOGRAMS-5P-0")
+	assert_ne(first.replay_id, last.replay_id)
+	assert_false(first.is_timer_started())
+	var final := _solve_and_continue(first)
+	assert_eq(final.ok_button_text, "Back to gallery")
+	assert_string_contains(final.dialog_text, "All 48 pictures")
+	for button: Button in final.find_children("*", "Button", true, false):
+		assert_ne(button.text, "Next unsolved")
+	final.custom_action.emit(&"bookmark")
+	assert_string_contains(final.dialog_text, "Replay bookmarked")
+	var returned := await _follow_navigation(final.confirmed.emit) as GameMenu
+	assert_eq(returned.get_node("%Gallery")._sizes.captions[0], "48 / 48")
+	assert_eq(returned.get_node("%LevelScroll").scroll_vertical, 0)
+	assert_true(returned.get_node("%Levels").get_child(0).has_focus())
+	assert_false(NonogramsSaveAdapter.new().has_save())
+	assert_eq(GameStatsManager.get_counter("nonograms", "games_started"), 2)
+
+
+func test_gallery_resume_from_outside_the_menu_keeps_the_return_position_and_new_art() -> void:
+	MicroTutorial.mark_seen("nonograms")
+	var menu := _gallery_menu()
+	menu.get_node("%Gallery")._sizes.get_child(1).pressed.emit()
+	await wait_process_frames(4)
+	var scroll := menu.get_node("%LevelScroll") as ScrollContainer
+	scroll.scroll_vertical = 193
+	var game := await _follow_launch(menu.get_node("%Levels").get_child(28).pressed.emit)
+	var saved := NonogramsSaveAdapter.new().restore_if_resumable()
+	assert_eq(saved.gallery_scroll, 193)
+	game.queue_free()
+	await wait_process_frames(1)
+	var resumed := await _follow_launch(menu.config.resume_game.bind(saved))
+	assert_eq(resumed.replay_id, saved.replay_id)
+	var dialog := _solve_and_continue(resumed)
+	var back: Button
+	for button: Button in dialog.find_children("*", "Button", true, false):
+		if button.text == "Back to gallery":
+			back = button
+	assert_not_null(back)
+	var returned := await _follow_navigation(back.pressed.emit) as GameMenu
+	assert_true(returned.get_node("%Gallery").visible)
+	assert_eq(returned.get_node("%Gallery")._sizes.selected, 1)
+	assert_eq(returned.get_node("%Gallery")._sizes.captions[1], "1 / 48")
+	assert_eq(returned._get_current_option_value(), 5)
+	var revealed := returned.get_node("%Levels").get_child(28) as Button
+	assert_true(revealed.has_focus())
+	assert_true(revealed.get_child(0) is TextureRect)
+	var returned_scroll := returned.get_node("%LevelScroll") as ScrollContainer
+	assert_true(returned_scroll.get_global_rect().encloses(revealed.get_global_rect()))
+
+
+func test_gallery_reframes_return_tile_for_a_different_screen_size() -> void:
+	var menu := _gallery_menu()
+	var viewport := menu.get_viewport()
+	var scroll := menu.get_node("%LevelScroll") as ScrollContainer
+	menu.open_gallery(7, 28, 193)
+	await wait_process_frames(5)
+	assert_eq(scroll.scroll_vertical, 193)
+	for size in [Vector2i(320, 568), Vector2i(1280, 800)]:
+		viewport.size = size
+		menu.open_gallery(10, 47, 0)
+		await wait_process_frames(5)
+		var tile := menu.get_node("%Levels").get_child(47) as Button
+		assert_true(tile.has_focus())
+		assert_true(scroll.get_global_rect().encloses(tile.get_global_rect()), str(size))
+	viewport.size = Vector2i(320, 568)
+	await wait_process_frames(5)
+	assert_true(scroll.get_global_rect().encloses(menu.get_node("%Levels").get_child(47).get_global_rect()))
 
 
 func test_gallery_replacement_keeps_the_chosen_level_through_the_first_play_guide() -> void:
@@ -201,6 +301,9 @@ func test_gallery_opens_picture_code_in_practice_without_replacing_the_current_l
 	for i in practice.logic.target_filled_count:
 		practice._on_hint()
 	assert_true(practice.logic.is_completed)
+	practice.continue_button.pressed.emit()
+	var result := practice.find_children("*", "AcceptDialog", true, false)[0] as GameDialog
+	assert_eq(result.ok_button_text, "Play this puzzle again")
 	assert_eq(GameStatsManager.get_counter("nonograms", NonogramsPicture.win_counter(10, 47)), 2)
 	assert_eq(NonogramsSaveAdapter.new().restore(), saved)
 	assert_true(GameStatsManager.get_history("nonograms").is_empty())
@@ -528,6 +631,7 @@ func test_resume_unranked_win_stats_and_replay_stroke_playback_and_seek() -> voi
 	var dialogs := screen.find_children("*", "AcceptDialog", true, false)
 	assert_eq(dialogs.size(), 1)
 	if not dialogs.is_empty():
+		assert_eq(dialogs[0].ok_button_text, "Play Again")
 		assert_eq(dialogs[0].title, "You revealed a ghost!")
 		var artwork := dialogs[0].find_child("RevealedArtwork", true, false)
 		assert_not_null(artwork, "Win dialog must display the clean revealed mini-artwork")

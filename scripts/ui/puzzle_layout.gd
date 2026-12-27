@@ -50,14 +50,22 @@ func _notification(what: int) -> void:
 		%Header.scale = Vector2.ONE * zoom
 		%Deck.scale = Vector2.ONE * zoom
 	else:
-		var room := size.y - header.y - deck.y
+		# Keep full-size touch targets on short screens. Only scale if the
+		# controls would overflow the screen even with the side margins removed.
+		var min_width := maxf(header.x, deck.x)
+		var zoom := size.x / min_width if min_width > owner.size.x else 1.0
+		var room := size.y - (header.y + deck.y) * zoom
 		var width := minf(size.x, (room - board_gap * 2.0) / portrait_board_ratio)
 		var height := width * portrait_board_ratio
 		var left := (size.x - width) * 0.5
 		var top := (room - height - board_gap * 2.0) * 0.5
-		fit_child_in_rect(%Header, Rect2(left, top, width, header.y))
-		fit_child_in_rect(%BoardArea, Rect2(left, top + header.y + board_gap, width, height))
-		fit_child_in_rect(%Deck, Rect2(left, size.y - top - deck.y, width, deck.y))
+		var controls_width := maxf(width, min_width)
+		var controls_left := (size.x - controls_width * zoom) * 0.5
+		fit_child_in_rect(%Header, Rect2(controls_left, top, controls_width, header.y))
+		fit_child_in_rect(%BoardArea, Rect2(left, top + header.y * zoom + board_gap, width, height))
+		fit_child_in_rect(%Deck, Rect2(controls_left, size.y - top - deck.y * zoom, controls_width, deck.y))
+		%Header.scale = Vector2.ONE * zoom
+		%Deck.scale = Vector2.ONE * zoom
 	queue_redraw()
 
 
@@ -90,6 +98,14 @@ func set_progress(label: String, current: int, total: int, detail := "") -> void
 	%ProgressMeter.value = current
 	%ProgressDetail.visible = not detail.is_empty()
 	%ProgressDetail.text = detail
+
+
+func set_hint_preview(showing: bool) -> void:
+	var button: Button = %HintButton
+	button.text = "Hide hint" if showing else "Show hint"
+	button.accessibility_name = button.text
+	button.tooltip_text = "Hide the suggestion without making a move" if showing \
+			else "Preview a move without changing the board. Counts as one hint."
 
 
 func set_status(text: String, role := "") -> void:

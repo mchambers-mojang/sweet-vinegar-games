@@ -631,11 +631,12 @@ class FakeSaveStore extends RefCounted:
 	func has_saved_game(game_id: String) -> bool:
 		return sections.has(game_id)
 
-	func write_raw_section(game_id: String, data: Dictionary, version: int = 1, _mark_played := false) -> void:
+	func write_raw_section(game_id: String, data: Dictionary, version: int = 1, _mark_played := false) -> bool:
 		var stored: Dictionary = data.duplicate(true)
 		stored[GameSaveAdapter.VERSION_KEY] = version
 		sections[game_id] = stored
 		write_calls.append({"game_id": game_id, "version": version})
+		return true
 
 	func read_raw_section(game_id: String) -> Dictionary:
 		if not sections.has(game_id):
@@ -643,9 +644,10 @@ class FakeSaveStore extends RefCounted:
 		read_calls.append(game_id)
 		return (sections[game_id] as Dictionary).duplicate(true)
 
-	func clear_save(game_id: String) -> void:
+	func clear_save(game_id: String) -> bool:
 		sections.erase(game_id)
 		clear_calls.append(game_id)
+		return true
 
 
 class VersionedTestAdapter extends GameSaveAdapter:

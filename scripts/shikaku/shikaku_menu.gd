@@ -104,8 +104,3 @@ func _on_mode_changed(index: int) -> void:
 		MODE_PERIMETERS: %Description.text = "Count the edges around each rectangle."
 		MODE_SHAPES: %Description.text = "Match each rectangle to its shape clue."
 		MODE_STANDARD: %Description.text = "Divide the grid into rectangles."
-
-
-func _on_abandon_confirmed() -> void:
-	var save_data: Dictionary = _save_adapter.restore() if _save_adapter != null else GameSaveManager.load_game(config.game_id)
-	config.record_abandon(save_data)

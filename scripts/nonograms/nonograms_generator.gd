@@ -38,6 +38,15 @@ static func next_seed(n: int, counters: Dictionary, history: Array) -> int:
 	return index if index != 0 else NonogramsPicture.count(n)
 
 
+static func next_unsolved(n: int, picture_id: int, counters: Dictionary) -> int:
+	var count := NonogramsPicture.count(n)
+	for step in range(1, count):
+		var id := (picture_id + step) % count
+		if counters.get(NonogramsPicture.win_counter(n, id), 0) <= 0:
+			return id
+	return -1
+
+
 ## Keep the v1 generator for shared beta codes (C) only. Changing this
 ## sequence would silently open a different puzzle for an existing code.
 

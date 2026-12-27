@@ -225,16 +225,11 @@ func _on_drawer_quit_requested(entry: GameEntry, data: Dictionary) -> void:
 	dialog.cancel_button_text = "Cancel"
 	MenuStyle.destructive_confirmation(self, dialog, func() -> void:
 		var adapter := GameRegistry.create_save_adapter(entry.id)
-		var saved: Dictionary = adapter.restore() if adapter else GameSaveManager.load_game(entry.id)
-		if saved.is_empty():
-			saved = data
+		if not adapter or data.is_empty() or not adapter.clear(data):
+			return
 		if entry.menu_config:
-			entry.menu_config.record_abandon(saved)
-		ReplaySystem.abandon_saved_session(saved)
-		if adapter:
-			adapter.clear()
-		else:
-			GameSaveManager.clear_save(entry.id)
+			entry.menu_config.record_abandon(data)
+		ReplaySystem.abandon_saved_session(data)
 		_dismiss_resumable(entry.id)
 	)
 

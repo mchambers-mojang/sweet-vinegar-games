@@ -424,10 +424,6 @@ func _on_back() -> void:
 	if _practice_code:
 		navigate_to_menu(Scenes.NUMBER_PATH_MENU)
 		return
-	var completed: Dictionary = _recorder.finish_session("abandoned", logic.current_path.size(), elapsed_time, {
-		"tier": _tier,
-	})
-	_storage.save_replay(completed)
 	_crash.register_user_action("number_path_back_to_menu")
 	if not logic.is_completed:
 		_stats.set_counter("general", "current_win_streak", 0)

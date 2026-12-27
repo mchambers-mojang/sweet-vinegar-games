@@ -59,7 +59,6 @@ func before_each() -> void:
 	ReplaySystem.index_path = TEST_REPLAY_INDEX
 
 	_clean_test_files()
-	GameSaveManager.clear_all()
 	GameStatsManager.clear_all()
 	PlatformSettings.show_timer = true
 	PlayerIdentity.is_setup_complete = true
@@ -85,7 +84,8 @@ func after_each() -> void:
 
 
 func _clean_test_files() -> void:
-	for p in [TEST_SAVES_PATH, TEST_STATS_PATH, TEST_SETTINGS_PATH, TEST_REPLAY_PATH, TEST_REPLAY_INDEX]:
+	GameSaveManager.clear_all()
+	for p in [TEST_STATS_PATH, TEST_SETTINGS_PATH, TEST_REPLAY_PATH, TEST_REPLAY_INDEX]:
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(p)
 	if DirAccess.dir_exists_absolute(TEST_REPLAY_DIR):
@@ -513,6 +513,57 @@ func test_hub_drawer_quit_confirms_abandons_stats_and_replay_and_updates_live() 
 	assert_not_null(hub.resume_button)
 	assert_eq(hub.resume_button.entry.id, "aquarium")
 	assert_true((hub._game_buttons["aquarium"] as GameCard).in_progress)
+
+
+func test_failed_quit_or_replacement_keeps_the_board_replay_and_streak() -> void:
+	var replay_id := ReplaySystem.start_session("bridges", 23, {"tier": 1})
+	GameSaveManager.save_game("bridges", _make_bridges(1, 212.0, replay_id), true)
+	GameSaveManager.save_game("aquarium", _make_aquarium(), true)
+	GameStatsManager.set_counter("general", "current_win_streak", 7)
+	var hub := _spawn_hub()
+	var menu := load(Scenes.BRIDGES_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	await wait_process_frames(3)
+	hub.resume_drawer.set_expanded(true, false)
+	assert_eq(DirAccess.make_dir_absolute(TEST_SAVES_PATH + ".tmp"), OK)
+	hub.resume_drawer.get_row("bridges").quit_button.pressed.emit()
+	var dialog := hub.find_children("*", "ConfirmationDialog", false, false).back() as ConfirmationDialog
+	dialog.confirmed.emit()
+	await wait_process_frames(2)
+	var starts := []
+	menu._on_new_game_pressed(func() -> void: starts.append(true))
+	dialog = menu.find_children("*", "ConfirmationDialog", false, false).back() as ConfirmationDialog
+	dialog.confirmed.emit()
+	await wait_process_frames(2)
+	assert_eq(DirAccess.remove_absolute(TEST_SAVES_PATH + ".tmp"), OK)
+	var notice := GameSaveManager.get_node("SaveNotice") as CanvasLayer
+	var messages := notice.find_children("*", "Label", true, false)
+	assert_eq(messages.size(), 1)
+	assert_string_contains(messages[0].text, "Couldn't save")
+	assert_true(get_viewport().get_visible_rect().encloses(messages[0].get_global_rect()))
+	assert_true(starts.is_empty())
+	assert_false(menu.has_node(MicroTutorial.LAYER_NAME))
+	assert_eq(hub.resume_drawer.row_count(), 1)
+	assert_true(hub._game_buttons.bridges.in_progress)
+	assert_true(menu.get_node("%SavedGameRow").visible)
+	assert_true(ReplaySystem.is_recording(replay_id))
+	assert_eq(GameStatsManager.get_counter("bridges", "abandoned_t1"), 0)
+	assert_eq(GameStatsManager.get_counter("general", "current_win_streak"), 7)
+	assert_eq(GameSaveManager.get_recent_played(), ["aquarium", "bridges"])
+
+
+func test_menu_quit_does_not_clear_a_different_board_after_confirmation() -> void:
+	GameSaveManager.save_game("bridges", _make_bridges(), true)
+	var menu := load(Scenes.BRIDGES_MENU).instantiate() as GameMenu
+	add_child_autofree(menu)
+	menu.get_node("%QuitButton").pressed.emit()
+	var dialog := menu.find_children("*", "ConfirmationDialog", false, false).back() as ConfirmationDialog
+	GameSaveManager.save_game("bridges", _make_bridges(0), true)
+	dialog.confirmed.emit()
+	assert_false(SceneTransition.is_transitioning)
+	assert_eq(GameSaveManager.load_game("bridges").tier, 0)
+	assert_eq(GameStatsManager.get_counter("bridges", "abandoned_t1"), 0)
+	assert_eq(GameStatsManager.get_counter("bridges", "abandoned_t0"), 0)
 
 
 func test_menu_config_record_abandon_handles_mode_aware_games() -> void:

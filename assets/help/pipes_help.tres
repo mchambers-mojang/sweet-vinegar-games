@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Pipes · Power Grid"
-body = "Connect every tile to the glowing source. Match every pipe end to a neighbor without making loops.\n\nTap a pipe to turn it clockwise. Powered pipes light up.\n\nUse Lock or right-click to pin a tile. Hint turns and locks one pipe."
+body = "Connect every tile to the glowing source. Match every pipe end to a neighbor without making loops.\n\nTap a pipe to turn it clockwise. Powered pipes light up.\n\nUse Lock or right-click to pin a tile. Tap Apply hint to turn and lock one pipe."

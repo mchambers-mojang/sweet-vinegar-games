@@ -437,12 +437,6 @@ func _on_back() -> void:
 	if _practice_code:
 		navigate_to_menu(Scenes.SHIKAKU_MENU)
 		return
-	var completed: Dictionary = _recorder.finish_session("abandoned", logic.placed_rects.size(), elapsed_time, {
-		"width": grid_width,
-		"height": grid_height,
-		"mode": mode,
-	})
-	_storage.save_replay(completed)
 	_crash.register_user_action("shikaku_back_to_menu")
 	if not logic.is_completed:
 		_stats.set_counter("general", "current_win_streak", 0)

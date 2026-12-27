@@ -324,11 +324,15 @@ func test_auto_grass_rule_applies_on_start_resume_and_live_toggle_with_atomic_un
 	screen2.queue_free()
 	await wait_process_frames(1)
 
+	_replay.start_session("harbor", 42, {})
 	GameRulesRegistry.set_rule("tents", "auto_grass", true)
 	var resumed = _screen()
 	resumed.resume_game(saved)
 	assert_eq(resumed.logic.cells[3], TentsLogic.GRASS, "Resuming with auto_grass=true must mark satisfied row")
 	assert_eq(resumed.logic.cells[1 * 5 + 1], TentsLogic.GRASS, "Resuming with auto_grass=true must mark 0-clue rows")
+	var replay: Dictionary = _replay.get_crash_recovery_payload().active_replay
+	assert_eq(replay.id, saved.replay_id)
+	assert_eq(replay.frames.size(), 2, "Both the original tent and auto-grass during setup must be recorded")
 	resumed.undo_button.pressed.emit()
 	assert_eq(resumed.logic.cells[3], TentsLogic.EMPTY, "Undo after resume auto-grass must cleanly revert it")
 

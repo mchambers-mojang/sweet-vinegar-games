@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Charge Grid"
-body = "Use every number to fill both batteries exactly. Each battery shows how much charge it still needs.\n\nDrag a number along a wire or tap two neighbors. Moving 2 onto 5 makes 7. The square you leave blocks that route.\n\nHint previews a safe move. Play hint makes it."
+body = "Use every number to fill both batteries exactly. Each battery shows how much charge it still needs.\n\nDrag a number along a wire or tap two neighbors. Moving 2 onto 5 makes 7. The square you leave blocks that route.\n\nShow hint previews a safe move. Apply hint makes it."

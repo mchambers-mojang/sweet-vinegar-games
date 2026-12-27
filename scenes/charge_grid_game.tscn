@@ -48,6 +48,7 @@ icon = ExtResource("5")
 [node name="SecondTool" parent="MarginContainer/Layout/Deck/Tools" index=1]
 toggle_mode = false
 button_group = null
-tooltip_text = "Make the move shown by Hint"
-text = "Play hint"
+accessibility_name = "Apply hint"
+tooltip_text = "Make the previewed move without using another hint"
+text = "Apply hint"
 icon = ExtResource("6")

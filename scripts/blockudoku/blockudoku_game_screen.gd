@@ -671,11 +671,6 @@ func _check_for_new_best() -> void:
 func _on_back() -> void:
 	_crash.register_user_action("blockudoku_back_to_menu")
 	if not logic.is_game_over:
-		var completed: Dictionary = _recorder.finish_session("abandoned", logic.score, elapsed_time, {
-			"turns": logic.turns,
-			"board_state": board.get_state(),
-		})
-		_storage.save_replay(completed)
 		_stats.set_counter("general", "current_win_streak", 0)
 		_achievements.check_stats()
 		_save_current_state()
