@@ -16,7 +16,6 @@ const HINT_FALLBACK := Color("ffe082")
 const ERROR_DARK := Color("ff5573")
 const ERROR_LIGHT := Color("b81434")
 const REVEAL_DURATION := 0.45
-const PICTURE_CANVAS := Color("0d1526")
 
 var logic: NonogramsLogic
 var _bold := MenuStyle.bold()
@@ -805,7 +804,7 @@ static func _draw_reveal_frame_chrome(
 	canvas.draw_style_box(outer_box, outer)
 
 	# Keep the authored colors on dark paper, even inside a light gallery mat.
-	var paper := PICTURE_CANVAS if has_picture else canvas_bg
+	var paper := NonogramsPicture.CANVAS if has_picture else canvas_bg
 	canvas.draw_rect(art_rect.grow(2.0), Color(paper, alpha), true)
 	canvas.draw_rect(art_rect.grow(2.0), Color(border_col, 0.42 * alpha), false, 1.5)
 

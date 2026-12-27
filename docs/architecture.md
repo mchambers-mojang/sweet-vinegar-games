@@ -113,6 +113,8 @@ For Nonograms, `P` identifies an authored picture by its zero-based position wit
 
 Regular Nonograms play draws from the pictures with the fewest wins at the selected size. `record_timed_win()` increments `picture_s<size>_<id>`; the capped history only breaks ties in favor of less recent pictures. This keeps each size's rotation independent across sessions. Practice codes bypass both selection and win recording.
 
+The Nonograms **Picture gallery** counts each positive picture counter once. Levels are numbered from 1 within each size, while saves and `P` codes keep their zero-based IDs. Selecting an unrevealed level passes its size and ID through the regular replacement confirmation and Quick Guide, bypassing random selection only for that launch. A matching unfinished save resumes instead. Revealed pictures use the shared code dialog's copy action and practice launch.
+
 #### Released puzzle codes (GUT only)
 
 `test/test_released_puzzle_codes.gd` parses each historical code, launches its practice scene and checks the starting board against `test/puzzle_codes/<tag>.json`. Each value is the SHA-256 of compact, key-sorted JSON for `BOARD_FIELDS`, preserving array order. Only GUT reads these files; keep the directory's `.gdignore` so Godot does not import or export them. There is no startup or in-game check.

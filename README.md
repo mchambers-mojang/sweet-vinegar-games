@@ -52,7 +52,9 @@ Carve one connected, pool-free ocean around every numbered island so each island
 Pure-deduction, guess-free Minesweeper with a guaranteed safe opening (`✦`), Reveal/Flag tools, chording, right-click flagging, explainable logical hints, and opt-in **Auto-Flag Numbers** and **No-Flag Mode** rules (off by default). Choose Quick (6×6), Classic (9×9), or Challenge (12×12).
 
 ### Nonograms
-Solve 144 hand-drawn pixel pictures across Quick (5×5), Classic (7×7), and Challenge (10×10). Each size cycles through all 48 pictures before repeating a completed one. Match the row and column clues to reveal the picture's colors and name. The framed result stays on screen until you tap **Continue**. Share pictures with `P` codes (for example, `NONOGRAMS-7P-0`); older `C` codes still open their original patterns.
+Solve 144 hand-drawn pixel pictures across Quick (5×5), Classic (7×7), and Challenge (10×10). **Start new game** cycles through all 48 pictures of a size before repeating a completed one. Or open **Picture gallery** to track progress by size, choose a numbered level, or resume your current puzzle. Match the row and column clues to reveal the picture's colors and name. The framed result stays on screen until you tap **Continue**.
+
+Select a revealed picture in the gallery to admire it, copy its `P` code (for example, `NONOGRAMS-7P-0`), or replay it in practice without changing your save or progress. Older `C` codes still open their original patterns.
 
 ### Pipes
 Tap to rotate a pipe 90° clockwise. Use Lock or right-click to pin a tile. In **Classic** and **Wrap-Around (Torus)**, power every tile from one source with no leaks or loops. In **Split Circuit**, trace each lit pipe back to A or B (orange in the built-in themes). Match every pipe end and keep the two sources apart. All three modes have separate times and leaderboards for 4×4, 6×6 and 8×8. Try `PIPES-6S-42` in practice.

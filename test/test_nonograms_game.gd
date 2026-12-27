@@ -56,6 +56,156 @@ func _cell_center(board: NonogramsBoard, col: int, row: int) -> Vector2:
 	return board.get_cell_rect(col, row).get_center()
 
 
+func _gallery_menu() -> GameMenu:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	viewport.gui_embed_subwindows = true
+	add_child_autofree(viewport)
+	var menu := load(Scenes.NONOGRAMS_MENU).instantiate() as GameMenu
+	viewport.add_child(menu)
+	menu.get_node("%GalleryButton").pressed.emit()
+	return menu
+
+
+func _follow_launch(action: Callable) -> GameScreen:
+	# Exercise the real scene callback without replacing GUT or writing to the global recorder.
+	var previous := get_tree().current_scene
+	get_tree().current_scene = null
+	get_tree().root.child_entered_tree.connect(func(scene: Node) -> void:
+		if scene is GameScreen:
+			scene._recorder = _replay
+			scene._storage = _replay
+	, CONNECT_ONE_SHOT)
+	action.call()
+	await wait_until(func() -> bool: return not SceneTransition.is_transitioning, 4.0)
+	var game := get_tree().current_scene as GameScreen
+	get_tree().current_scene = previous
+	assert_not_null(game)
+	if game:
+		autoqfree(game)
+		await wait_until(game._is_initialized, 4.0)
+	return game
+
+
+func _save_picture(n: int, id: int) -> Dictionary:
+	var data := NonogramsLogic.from_puzzle(NonogramsGenerator.generate(n, id)).serialize()
+	data.merge({"random_seed": id, "elapsed_time": 28.0})
+	NonogramsSaveAdapter.new().save(data)
+	return data
+
+
+func test_gallery_counts_distinct_wins_and_hides_unsolved_art_even_from_accessibility() -> void:
+	GameStatsManager.set_counter("nonograms", NonogramsPicture.win_counter(5, 0), 3)
+	GameStatsManager.set_counter("nonograms", NonogramsPicture.win_counter(10, 47), 1)
+	GameStatsManager.set_counter("nonograms", "completed_s7", 9)
+	var menu := _gallery_menu()
+	var viewport := menu.get_viewport()
+	var tabs := menu.get_node("%Gallery")._sizes as MenuChoices
+	var levels := menu.get_node("%Levels") as GridContainer
+	var scroll := menu.get_node("%LevelScroll") as ScrollContainer
+	await wait_process_frames(4)
+	assert_string_contains(menu.get_node("%GalleryButton").text, "2 / 144")
+	assert_eq(Array(tabs.captions), ["1 / 48", "0 / 48", "1 / 48"])
+	assert_string_contains(levels.get_child(0).accessibility_name, "ghost")
+	assert_true(levels.get_child(0).get_child(0) is TextureRect)
+	var unknown := levels.get_child(1) as Button
+	assert_eq(unknown.text, "2")
+	assert_eq(unknown.accessibility_name, "Play 5×5 · Level 2")
+	assert_eq(unknown.tooltip_text, "")
+	assert_eq(unknown.get_child_count(), 0)
+
+	var motion := GutInputFactory.mouse_motion(levels.get_child(0).get_global_rect().get_center())
+	viewport.push_input(motion, true)
+	viewport.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	motion = GutInputFactory.mouse_relative_motion(Vector2(0, -40), motion)
+	viewport.push_input(motion, true)
+	viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
+	await wait_process_frames(2)
+	assert_gt(scroll.scroll_vertical, 0)
+	assert_true(menu.find_children("*", "AcceptDialog", true, false).is_empty())
+	var phone_columns := levels.columns
+	viewport.size = Vector2i(1280, 800)
+	await wait_process_frames(5)
+	assert_gt(levels.columns, phone_columns)
+	assert_false(scroll.get_v_scroll_bar().visible, "All levels fit after expanding to desktop width")
+	for index in [1, 2]:
+		tabs.get_child(index).pressed.emit()
+		assert_eq(levels.get_child_count(), NonogramsPicture.count(NonogramsLogic.SIZES[index]))
+		assert_eq(scroll.scroll_vertical, 0)
+	assert_string_contains(levels.get_child(47).accessibility_name, "snow globe")
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	viewport.push_input(esc, true)
+	await wait_process_frames(2)
+	assert_false(menu.get_node("%Gallery").visible)
+	assert_true(menu.get_node("%MenuScroll").visible)
+	assert_eq(menu._get_current_option_value(), 5)
+	assert_false(SceneTransition.is_transitioning)
+
+
+func test_gallery_resumes_only_the_matching_unfinished_picture() -> void:
+	var saved := _save_picture(7, 3)
+	var menu := _gallery_menu()
+	var levels := menu.get_node("%Levels")
+	assert_eq(levels.get_child(3).text, "4")
+	menu.get_node("%Gallery")._sizes.get_child(1).pressed.emit()
+	assert_string_contains(levels.get_child(3).text, "Resume")
+	var screen := await _follow_launch(levels.get_child(3).pressed.emit)
+	assert_eq(screen.puzzle_code().text(), "NONOGRAMS-7P-3")
+	assert_gte(screen.elapsed_time, saved.elapsed_time)
+	assert_eq(GameStatsManager.get_counter("nonograms", "games_started"), 0)
+	assert_eq(GameStatsManager.get_counter("nonograms", "abandoned_s7"), 0)
+
+
+func test_gallery_replacement_keeps_the_chosen_level_through_the_first_play_guide() -> void:
+	var saved := _save_picture(7, 4)
+	var menu := _gallery_menu()
+	var levels := menu.get_node("%Levels")
+	levels.get_child(4).pressed.emit()
+	var prompt := menu.find_children("*", "ConfirmationDialog", true, false)[0] as ConfirmationDialog
+	prompt.canceled.emit()
+	await wait_process_frames(2)
+	assert_eq(NonogramsSaveAdapter.new().restore(), saved)
+	assert_eq(GameStatsManager.get_counter("nonograms", "abandoned_s7"), 0)
+	menu.get_node("%Gallery")._sizes.get_child(2).pressed.emit()
+	levels.get_child(0).pressed.emit()
+	prompt = menu.find_children("*", "ConfirmationDialog", true, false)[0]
+	prompt.confirmed.emit()
+	assert_eq(GameStatsManager.get_counter("nonograms", "abandoned_s7"), 1)
+	var guide := menu.get_node(MicroTutorial.LAYER_NAME) as MicroTutorial
+	assert_eq(guide.game_id, "nonograms")
+	var screen := await _follow_launch(guide.skip_tutorial)
+	assert_eq(screen.puzzle_code().text(), "NONOGRAMS-10P-0")
+	assert_eq(NonogramsSaveAdapter.new().restore_if_resumable().picture_id, 0)
+	for i in screen.logic.target_filled_count:
+		screen._on_hint()
+	assert_eq(GameStatsManager.get_counter("nonograms", NonogramsPicture.win_counter(10, 0)), 1)
+	assert_false(NonogramsSaveAdapter.new().has_save())
+
+
+func test_gallery_opens_picture_code_in_practice_without_replacing_the_current_level() -> void:
+	var saved := _save_picture(5, 0)
+	GameStatsManager.set_counter("nonograms", NonogramsPicture.win_counter(10, 47), 2)
+	var menu := _gallery_menu()
+	assert_string_contains(menu.get_node("%Levels").get_child(0).text, "Resume")
+	menu.get_node("%Gallery")._sizes.get_child(2).pressed.emit()
+	menu.get_node("%Levels").get_child(47).pressed.emit()
+	var dialog := menu.find_children("*", "AcceptDialog", true, false)[0] as GameDialog
+	assert_eq(dialog.title, "Snow Globe")
+	assert_string_contains(dialog.find_child("CopyPuzzleCode", true, false).text, "NONOGRAMS-10P-47")
+	assert_eq(NonogramsSaveAdapter.new().restore(), saved)
+	var practice := await _follow_launch(dialog.confirmed.emit)
+	assert_eq(practice.puzzle_code().text(), "NONOGRAMS-10P-47")
+	for i in practice.logic.target_filled_count:
+		practice._on_hint()
+	assert_true(practice.logic.is_completed)
+	assert_eq(GameStatsManager.get_counter("nonograms", NonogramsPicture.win_counter(10, 47)), 2)
+	assert_eq(NonogramsSaveAdapter.new().restore(), saved)
+	assert_true(GameStatsManager.get_history("nonograms").is_empty())
+
+
 func test_nonograms_appears_once_on_upgrading_a_custom_hub_without_unlocking_carom() -> void:
 	var old_order := GameRegistry.default_hub_order()
 	assert_eq(old_order.count("nonograms"), 1)
