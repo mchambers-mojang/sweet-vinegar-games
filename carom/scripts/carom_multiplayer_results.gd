@@ -96,6 +96,7 @@ func _ensure_ui() -> void:
 	vbox.add_child(_score_label)
 
 	var menu_button := Button.new()
+	MenuStyle.bind_back_shortcut(menu_button)
 	menu_button.name = "BackToMenuButton"
 	menu_button.text = "Back to Menu"
 	menu_button.custom_minimum_size = Vector2(150, 44)

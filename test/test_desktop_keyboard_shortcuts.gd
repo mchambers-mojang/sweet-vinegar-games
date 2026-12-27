@@ -186,6 +186,82 @@ func _push_key_press_and_release(viewport: Viewport, keycode: Key) -> void:
 	viewport.push_input(_key(keycode, false, false, false, false, false, false), true)
 
 
+func test_escape_uses_only_the_visible_menu_back_action() -> void:
+	for path in [Scenes.PIPES_MENU, Scenes.SETTINGS, Scenes.THEME_EDITOR, Scenes.PIPES_STATS,
+			Scenes.LEADERBOARD, Scenes.REPLAYS, Scenes.REPLAY_VIEWER, Scenes.COLLECTION_STATS, Scenes.ACHIEVEMENTS]:
+		var viewport := SubViewport.new()
+		viewport.size = Vector2i(390, 844)
+		add_child_autofree(viewport)
+		var page := load(path).instantiate() as Control
+		viewport.add_child(page)
+		var back := page.get_node("%BackButton") as Button
+		for connection in back.pressed.get_connections():
+			back.pressed.disconnect(connection.callable)
+		var presses := [0]
+		back.pressed.connect(func() -> void: presses[0] += 1)
+		await wait_process_frames(2)
+		_push_key(viewport, KEY_ESCAPE, true)
+		_push_key(viewport, KEY_ESCAPE, false, false, false, false, true)
+		back.disabled = true
+		_push_key_press_and_release(viewport, KEY_ESCAPE)
+		back.disabled = false
+		page.hide()
+		_push_key_press_and_release(viewport, KEY_ESCAPE)
+		page.show()
+		assert_eq(presses[0], 0, path)
+		_push_key_press_and_release(viewport, KEY_ESCAPE)
+		assert_eq(presses[0], 1, path)
+
+
+func test_escape_dismisses_the_guide_before_the_menu_or_running_puzzle() -> void:
+	for path in [Scenes.PIPES_MENU, Scenes.PIPES_GAME]:
+		var viewport := SubViewport.new()
+		viewport.size = Vector2i(390, 844)
+		add_child_autofree(viewport)
+		var page := load(path).instantiate() as Control
+		viewport.add_child(page)
+		if page is GameScreen:
+			page.launch_practice(PuzzleCode.parse("PIPES-4C-42"), Scenes.GAME_PICKER)
+			await wait_until(page._is_initialized, 4.0)
+		var back := page.get_node("%BackButton") as Button
+		for connection in back.pressed.get_connections():
+			back.pressed.disconnect(connection.callable)
+		watch_signals(back)
+		var guide := MicroTutorial.present(page, "pipes", Callable(), false)
+		await wait_process_frames(2)
+		_push_key_press_and_release(viewport, KEY_ESCAPE)
+		await wait_process_frames(2)
+		assert_false(is_instance_valid(guide), path)
+		assert_signal_not_emitted(back, "pressed")
+		if page is GameScreen:
+			assert_true(page._should_tick_timer(), "Closing a guide must not also pause the game")
+
+
+func test_escape_cancels_only_the_current_carom_panel() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	var menu := CaromOnlineMenu.new()
+	viewport.add_child(menu)
+	watch_signals(menu)
+	menu._show_bot()
+	_push_key_press_and_release(viewport, KEY_ESCAPE)
+	assert_true(menu._lobby_view.visible)
+	assert_signal_not_emitted(menu, "cancelled")
+	menu._show_join()
+	await wait_process_frames(2)
+	_push_key_press_and_release(viewport, KEY_ESCAPE)
+	assert_signal_emit_count(menu, "cancelled", 1)
+	menu.hide()
+	var overlay := load("res://carom/scenes/carom_connection_overlay.tscn").instantiate() as CaromConnectionOverlay
+	viewport.add_child(overlay)
+	watch_signals(overlay)
+	overlay.show_status("waiting")
+	_push_key_press_and_release(viewport, KEY_ESCAPE)
+	assert_signal_emit_count(overlay, "back_requested", 1)
+	assert_signal_emit_count(menu, "cancelled", 1)
+
+
 func _mount_scene(game_id: String) -> GameScreen:
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(390, 844)

@@ -1194,7 +1194,7 @@ func _setup_color_buttons() -> void:
 			btn.expand_icon = true
 			btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			btn.add_theme_constant_override("icon_max_width", 24)
-		var swatch := fill / MenuStyle.content_tint()
+		var swatch := SudokuCell.paint_fill(fill)
 		MenuStyle.button(btn, ink, swatch, Color(ink, 0.4), 18)
 		btn.pressed.connect(_on_color_pressed.bind(fill))
 		color_container.add_child(btn)

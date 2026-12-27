@@ -158,17 +158,16 @@ func _process(delta: float) -> void:
 			active_board.queue_redraw()
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if not visible or _closing:
+func _shortcut_input(event: InputEvent) -> void:
+	if not is_visible_in_tree() or _closing:
+		return
+	if event.is_action_pressed("ui_cancel", false, true):
+		get_viewport().set_input_as_handled()
+		skip_tutorial()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_ESCAPE:
-			get_viewport().set_input_as_handled()
-			skip_tutorial()
-			return
 		if _guides != null and not is_completed and _guides.handle_key_input(event):
 			get_viewport().set_input_as_handled()
-			return
 
 
 func setup(p_game_id: String, topic := "") -> bool:

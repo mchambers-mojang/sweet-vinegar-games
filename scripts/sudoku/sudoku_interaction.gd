@@ -11,7 +11,7 @@ const DOUBLE_CLICK_TIME := 0.4
 const INPUT_MODE_CELL_FIRST := "cell_first"
 const INPUT_MODE_NUMBER_FIRST := "number_first"
 
-# Color palette for cell coloring (light/dark themes)
+# Keep these stored colors stable. SudokuCell supplies the visible swatches.
 const CELL_COLORS: Array[Color] = [
 	Color.TRANSPARENT,          # Clear
 	Color(1.0, 0.85, 0.85),    # Light red
@@ -22,7 +22,7 @@ const CELL_COLORS: Array[Color] = [
 	Color(0.93, 0.85, 1.0),    # Light purple
 ]
 
-# Darker palette for neon mode — avoids bloom washing out distinctions
+# The original Neon equivalents are also persisted in saves.
 const NEON_CELL_COLORS: Array[Color] = [
 	Color.TRANSPARENT,          # Clear
 	Color(0.4, 0.1, 0.1),      # Dark red
@@ -96,6 +96,26 @@ class ActionResult:
 
 static func get_color_palette(is_neon: bool) -> Array[Color]:
 	return NEON_CELL_COLORS if is_neon else CELL_COLORS
+
+
+## Saves store 8-bit HTML colors. Both historical palettes represent the same six marks.
+static func paint_slot(color: Color) -> int:
+	if color == Color.TRANSPARENT:
+		return 0
+	var rgba := color.to_rgba32()
+	for i in range(1, CELL_COLORS.size()):
+		if rgba == CELL_COLORS[i].to_rgba32() or rgba == NEON_CELL_COLORS[i].to_rgba32():
+			return i
+	return -1
+
+
+static func same_paint(a: Color, b: Color) -> bool:
+	if a == b:
+		return true
+	if a == Color.TRANSPARENT or b == Color.TRANSPARENT:
+		return false
+	var slot := paint_slot(a)
+	return slot > 0 and slot == paint_slot(b)
 
 
 ## Reset all transient selection, filter, notes, and double-tap state.
@@ -284,7 +304,7 @@ func on_color_pressed(
 
 	# Double-click on a non-transparent color selects all non-given cells of that color
 	var dt := now_sec - last_color_press_time
-	if color == last_color_pressed and color != Color.TRANSPARENT and dt >= 0.0 and dt < DOUBLE_CLICK_TIME:
+	if same_paint(color, last_color_pressed) and color != Color.TRANSPARENT and dt >= 0.0 and dt < DOUBLE_CLICK_TIME:
 		last_color_pressed = Color.TRANSPARENT
 		filter_color = Color.TRANSPARENT
 		filter_number = 0
@@ -307,7 +327,7 @@ func on_color_pressed(
 			result.sync_board_state = true
 			result.update_button_states = true
 			result.should_save = true
-		elif color != multi_selected_color:
+		elif not same_paint(color, multi_selected_color):
 			for idx: int in multi_selected_cells:
 				logic.set_cell_color(idx, color)
 				result.color_updated_cells.append({"index": idx, "color": color})
@@ -321,7 +341,7 @@ func on_color_pressed(
 	# No cell selected: toggle color filter highlighting
 	if selected_index < 0 or selected_index >= logic.grid_cells:
 		if color != Color.TRANSPARENT:
-			filter_color = color if filter_color != color else Color.TRANSPARENT
+			filter_color = Color.TRANSPARENT if same_paint(filter_color, color) else color
 			filter_number = 0
 			result.action = "toggle_color_filter"
 			result.sync_board_state = true
@@ -596,7 +616,7 @@ func _select_cells_by_color(logic: SudokuLogic, color: Color) -> void:
 		multi_selected_color = Color.TRANSPARENT
 		return
 	for i in logic.grid_cells:
-		if logic.colors[i] == color and logic.puzzle[i] == 0:
+		if logic.puzzle[i] == 0 and same_paint(logic.colors[i], color):
 			multi_selected_cells.append(i)
 	multi_selected_color = color if not multi_selected_cells.is_empty() else Color.TRANSPARENT
 

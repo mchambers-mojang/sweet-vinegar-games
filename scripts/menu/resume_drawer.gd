@@ -137,6 +137,13 @@ func set_entries(items: Array[Dictionary]) -> void:
 	layout_changed.emit()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if is_expanded and is_visible_in_tree() and event.is_action_pressed("ui_cancel", false, true):
+		get_viewport().set_input_as_handled()
+		set_expanded(false)
+		toggle_button.grab_focus()
+
+
 func set_expanded(expanded: bool, animate: bool = true) -> void:
 	if _rows.is_empty():
 		expanded = false
@@ -208,8 +215,9 @@ func apply_theme() -> void:
 	for line in _dividers:
 		line.color = Color(ink, 0.12)
 
+	var chip_fill := MenuStyle.accent().clamp()
+	var chip_ink := MenuStyle.on_accent(chip_fill)
 	for row_info in _rows:
-		var entry := row_info["entry"] as GameEntry
 		var resume_btn := row_info["resume_button"] as Button
 		var quit_btn := row_info["quit_button"] as Button
 		var title_lbl := row_info["title_label"] as Label
@@ -223,8 +231,6 @@ func apply_theme() -> void:
 		title_lbl.add_theme_color_override("font_color", row_title_color)
 		details_lbl.add_theme_color_override("font_color", row_details_color)
 
-		var chip_fill := MenuStyle.game_accent(entry).clamp()
-		var chip_ink := MenuStyle.on_accent(chip_fill)
 		var chip_box := MenuStyle.panel(chip_fill, 15)
 		chip_box.content_margin_left = 10
 		chip_box.content_margin_right = 11

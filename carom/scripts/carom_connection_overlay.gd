@@ -41,6 +41,7 @@ func _ready() -> void:
 	_apply_label_shadow(_indicator_label)
 
 	_back_button.custom_minimum_size = Vector2(180.0, 48.0)
+	MenuStyle.bind_back_shortcut(_back_button)
 	_back_button.pressed.connect(func() -> void:
 		back_requested.emit()
 	)

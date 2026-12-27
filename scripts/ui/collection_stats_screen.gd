@@ -40,12 +40,6 @@ func _exit_tree() -> void:
 	_disconnect_stats_signals()
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
-		get_viewport().set_input_as_handled()
-		_go_home()
-
-
 func _style_page() -> void:
 	super._style_page()
 	var title_color := _readable_on(MenuStyle.ink(), MenuStyle.background())

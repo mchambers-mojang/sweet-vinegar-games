@@ -272,12 +272,6 @@ func _on_backdrop_input(event: InputEvent) -> void:
 		_back()
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
-		get_viewport().set_input_as_handled()
-		_back()
-
-
 func _back() -> void:
 	if not _detail_id.is_empty():
 		_detail_id = ""

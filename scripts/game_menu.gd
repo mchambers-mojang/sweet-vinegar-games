@@ -220,6 +220,7 @@ func _ready() -> void:
 		start_btn.text = config.start_button_text
 
 	if back_btn:
+		MenuStyle.bind_back_shortcut(back_btn)
 		back_btn.pressed.connect(func() -> void:
 			_cancel_owned_prefetch()
 			SceneTransition.navigate(Scenes.GAME_PICKER)

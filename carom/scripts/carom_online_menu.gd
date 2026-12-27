@@ -314,6 +314,11 @@ func _build_join_view() -> Control:
 
 	_code_input.text_changed.connect(_on_code_input_changed)
 	_code_input.text_submitted.connect(_on_code_submitted)
+	_code_input.gui_input.connect(func(event: InputEvent) -> void:
+		if event.is_action_pressed("ui_cancel", false, true):
+			_code_input.accept_event()
+			_on_join_cancelled()
+	)
 	vbox.add_child(_code_input)
 
 	var connect_btn := _make_primary_button("Connect")
@@ -396,6 +401,7 @@ func _make_secondary_button(text: String) -> Button:
 
 func _make_cancel_button() -> Button:
 	var btn := Button.new()
+	MenuStyle.bind_back_shortcut(btn)
 	btn.text = "Cancel"
 	btn.add_theme_font_size_override("font_size", 14)
 	btn.add_theme_color_override("font_color", DIM_COLOR)

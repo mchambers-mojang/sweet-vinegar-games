@@ -11,6 +11,7 @@ var _cover: TextureRect
 ## Add up to two expanding vertical stacks to columns. They flow one below
 ## the other on phones; header and optional Hub tabs stay outside the scroll.
 func setup_page(title: String, tab_scene: String = "") -> void:
+	MenuStyle.bind_back_shortcut(back_button)
 	title_label.text = title
 	title_label.add_theme_font_override("font", MenuStyle.bold())
 	%Footer.visible = not tab_scene.is_empty()

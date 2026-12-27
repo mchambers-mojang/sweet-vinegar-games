@@ -110,6 +110,12 @@ static func primary(btn: Button, fill: Color, radius := 14) -> void:
 	btn.add_theme_font_override("font", bold())
 
 
+static func bind_back_shortcut(button: Button) -> void:
+	button.shortcut = Shortcut.new()
+	button.shortcut.events = InputMap.action_get_events(&"ui_cancel")
+	button.shortcut_in_tooltip = false
+
+
 static func pad_button(btn: Button, horizontal: int, vertical := 0) -> void:
 	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
 		var box := btn.get_theme_stylebox(state) as StyleBoxFlat

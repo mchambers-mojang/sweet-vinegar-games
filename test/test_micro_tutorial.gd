@@ -390,7 +390,7 @@ func test_persistence_skip_and_start_playing_cta() -> void:
 	var esc := InputEventKey.new()
 	esc.keycode = KEY_ESCAPE
 	esc.pressed = true
-	dw._unhandled_input(esc)
+	dw.get_viewport().push_input(esc, true)
 	await wait_process_frames(2)
 	assert_true(esc_called[0], "Escape should skip and invoke continuation callback")
 	assert_true(MicroTutorial.has_seen("domino_weave"))
@@ -767,7 +767,7 @@ func test_remaining_five_guides_complete_in_three_moves_with_nudges() -> void:
 	var key3 := InputEventKey.new()
 	key3.keycode = KEY_3
 	key3.pressed = true
-	sd._unhandled_input(key3)
+	sd.get_viewport().push_input(key3, true)
 	await wait_process_frames(1)
 	assert_eq(sd.step_index, 2)
 	assert_eq(sd_logic.current_grid[24], 3)

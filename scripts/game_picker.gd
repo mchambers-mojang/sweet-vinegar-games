@@ -339,6 +339,8 @@ func _apply_theme() -> void:
 	MenuStyle.circle(surprise_button)
 	MenuStyle.circle(%PuzzleCodeButton)
 	MenuStyle.circle(settings_button)
+	if resume_button:
+		resume_button.queue_redraw()
 	if resume_drawer:
 		resume_drawer.apply_theme()
 	for card in _game_buttons.values():
