@@ -1109,6 +1109,8 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'islands:5', 'islands:7', 'islands:9',
     'tents:5', 'tents:7', 'tents:9',
     'harbor:5', 'harbor:7',
+    'crosslights:starter', 'crosslights:tricky', 'crosslights:challenge',
+    'parcel_post:starter', 'parcel_post:tricky', 'parcel_post:challenge',
     'aquarium:5', 'aquarium:7', 'aquarium:9', 'aquarium:11',
     'domino_weave:6', 'domino_weave:7', 'domino_weave:8',
     'domino_weave:9', 'domino_weave:10', 'domino_weave:11', 'domino_weave:12',
@@ -1205,6 +1207,24 @@ describe('Logic Games Integration — score submission', () => {
       expect(res.status).toBe(200);
       expect((res.body as Record<string, unknown>).accepted).toBe(true);
     }
+  });
+
+  test.each([
+    { game: 'crosslights', minimums: { starter: 0.1, tricky: 0.2, challenge: 0.3 } },
+    { game: 'parcel_post', minimums: { starter: 0.25, tricky: 0.5, challenge: 0.75 } },
+  ])('keeps separate $game tier records in fractional seconds', async ({ game, minimums }) => {
+    const submit = (mode: string, value: number) => httpRequest({
+      method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game, mode, value },
+    });
+    for (const [mode, min] of Object.entries(minimums)) {
+      expect((await submit(mode, min - 0.01)).status).toBe(400);
+      expect((await submit(mode, 3601)).status).toBe(400);
+      expect((await submit(mode, 3600)).body).toMatchObject({ accepted: true });
+      expect((await submit(mode, min)).body).toMatchObject({ accepted: true });
+      expect((await submit(mode, min + 0.01)).body).toMatchObject({ accepted: false, personal_best: min });
+    }
+    expect((await submit('hard', 30)).status).toBe(400);
+    expect((await submit('2', 30)).status).toBe(400);
   });
 
   test('separates Harbor sizes and ranks lower times first within bounds', async () => {

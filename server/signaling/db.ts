@@ -118,6 +118,13 @@ export const BOARD_CONFIG: Record<string, BoardConfigEntry> = {
   'tents:9':              { sort: 'asc',  min: 8,   max: 3600   },
   'harbor:5':             { sort: 'asc',  min: 2,   max: 3600   },
   'harbor:7':             { sort: 'asc',  min: 4,   max: 3600   },
+  // The clock starts on the first move. Two mirror taps or one continuous drag can finish a board.
+  'crosslights:starter':   { sort: 'asc', min: 0.1,  max: 3600 },
+  'crosslights:tricky':    { sort: 'asc', min: 0.2,  max: 3600 },
+  'crosslights:challenge': { sort: 'asc', min: 0.3,  max: 3600 },
+  'parcel_post:starter':   { sort: 'asc', min: 0.25, max: 3600 },
+  'parcel_post:tricky':    { sort: 'asc', min: 0.5,  max: 3600 },
+  'parcel_post:challenge': { sort: 'asc', min: 0.75, max: 3600 },
   'aquarium:5':           { sort: 'asc',  min: 2,   max: 3600   },
   'aquarium:7':           { sort: 'asc',  min: 4,   max: 3600   },
   'aquarium:9':           { sort: 'asc',  min: 8,   max: 3600   },
