@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HelpContent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/help/help_content.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Crosslights"
+body = "Guide each beam from its solid letter to the matching ring. A check means the ring is lit. An × means the wrong beam reached it.\n\nTap a tile to place a / mirror. Tap again to turn it to \\, then once more to clear it. Right-click to go backwards. On a keyboard, use the arrows and Space, or Shift+Space to reverse.\n\nBeams cross freely on empty tiles. A mirror bends every beam that reaches it. Try tracing back from a ring to find a turn.\n\nOut of mirrors? Turn one in place or clear it first. Hint shows one change without making it. Restart clears the board but keeps your time and hints."

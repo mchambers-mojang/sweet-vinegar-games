@@ -63,6 +63,7 @@ events cannot overload the output.
 | Blockudoku | Grab, quiet grid preview, rotation, stone placement/rejection, undo/redo, glass shatter, game-over cadence |
 | Domino Weave | Tile placement, tray return/erase, conflict errors, undo/redo, hints, completion |
 | Charge Grid | Electric conduit moves, dead-end & rejected move errors, undo/redo/reset, hints, completion |
+| Crosslights | Electric mirror placements and turns, wrong ring and mirror limit errors, erasing, restart, undo/redo, hint previews, completion |
 | Bridges | Wood bridge placement, blocked/full route errors, checkpoint/revert, undo/redo/reset, hints, completion |
 | Slitherlink | Edge placement, X-mark pencil, clear/undo/reset, dot/clue conflict errors, checkpoint/revert, hints, completion |
 | Skyscrapers | Stone tower placement, notes toggle & pencil, locked/conflict errors, checkpoint/revert, undo/redo/reset, hints, completion |

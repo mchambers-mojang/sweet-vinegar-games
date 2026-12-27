@@ -7,6 +7,7 @@ extends RefCounted
 const SUPPORTED_GAMES: Array[String] = [
 	"slitherlink",
 	"charge_grid",
+	"crosslights",
 	"domino_weave",
 	"islands",
 	"minesweeper",

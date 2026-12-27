@@ -18,6 +18,7 @@ static var ENTRIES: Array[GameEntry] = [
 	preload("res://assets/menu/slitherlink_entry.tres"),
 	preload("res://assets/menu/skyscrapers_entry.tres"),
 	preload("res://assets/menu/charge_grid_entry.tres"),
+	preload("res://assets/menu/crosslights_entry.tres"),
 	preload("res://assets/menu/domino_weave_entry.tres"),
 	preload("res://assets/menu/aquarium_entry.tres"),
 	preload("res://assets/menu/akari_entry.tres"),

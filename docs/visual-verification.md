@@ -81,6 +81,8 @@ For `--scenario=nonograms`, `--preset=showcase` samples clues on a populated boa
 
 Use `--scenario=micro_tutorial --preset=<guide>` to capture the real Quick Guide overlay, including its gameplay lighting. Use a game ID, `pipes_split` or `shikaku_perimeters`. Append `_step2` or `_complete` to the preset to inspect the next move or the finished board. Guide captures are for visual inspection; use the board scenarios below for measured contrast.
 
+Use `--scenario=crosslights` with `--preset=starter` or `--preset=showcase` for a hint on a partially lit Starter or Challenge board, or `--preset=conflict` for beam C at the wrong ring on Tricky. Every emitter and receiver letter is measured. Use `--themes=system,light,dark,neon,custom,custom_light --mono --assert` for the palette sweep.
+
 Use `--scenario=pipes --preset=split` for a partially solved 6×6 Split Circuit board with a hint. `split_4` and `split_8` exercise the other sizes. Each checks both source letters and powered conduits. Include `--themes=system,light,dark,neon,custom,custom_light --mono --assert` for the full palette sweep.
 
 Use `--scenario=harbor` with `--preset=starter` for a filled zero row and hint, `--preset=showcase` for a populated Challenge chart with a hint, or `--preset=conflict` for touching ships and overfilled lines. Each includes a partly crossed-off fleet. Every ship button and every row and column number is measured. Use `--themes=system,light,dark,neon,custom,custom_light --mono --assert` for the palette checks.

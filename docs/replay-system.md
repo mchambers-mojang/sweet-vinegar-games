@@ -78,6 +78,7 @@ The active (in-progress) replay is snapshotted to `user://active_replay.json` fo
 | Bridges      | `scripts/bridges/bridges_replay_adapter.gd`           |
 | Calcudoku    | `scripts/calcudoku/calcudoku_replay_adapter.gd`       |
 | Charge Grid  | `scripts/charge_grid/charge_grid_replay_adapter.gd`   |
+| Crosslights  | `scripts/crosslights/crosslights_replay_adapter.gd`   |
 | Crown Grid   | `scripts/crown_grid/crown_grid_replay_adapter.gd`     |
 | Domino Weave | `scripts/domino_weave/domino_weave_replay_adapter.gd` |
 | Eclipse Grid | `scripts/eclipse_grid/eclipse_grid_replay_adapter.gd` |
@@ -142,6 +143,11 @@ func get_visual_event_types() -> Array[String]
 
 - Playback starts from the circuit dimensions and initial values (negative battery capacities, positive numbers and zero for gaps). A command list and cursor restore any progress, including undo and redo history, if recording starts partway through a game.
 - `charge_moved` and `hint_applied` specify the source and destination. `board_reset`, `undo_applied` and `redo_applied` rebuild both tiles and battery levels. Previewing a hint alone does not move a number.
+
+### Crosslights
+
+- The initial state stores `tier`, the ordered `puzzle.ports` and `puzzle.ends`, and the edit history with its cursor. Each edge index identifies a side (left, top, right, bottom) then a lane (top to bottom or left to right). Playback reconstructs the board from these clues rather than regenerating it.
+- `puzzle_edit` stores a row-major `index` and resulting `value` (0 empty, 1 slash, 2 backslash). Reverse cycling uses the same event. `board_reset`, `undo_applied` and `redo_applied` replay through the same history. A hint is a preview, not an edit.
 
 ### Harbor
 

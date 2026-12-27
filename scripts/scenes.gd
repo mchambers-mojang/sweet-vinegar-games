@@ -61,6 +61,11 @@ const CHARGE_GRID_MENU := "res://scenes/charge_grid_menu.tscn"
 const CHARGE_GRID_GAME := "res://scenes/charge_grid_game.tscn"
 const CHARGE_GRID_STATS := "res://scenes/charge_grid_stats.tscn"
 
+# Crosslights
+const CROSSLIGHTS_MENU := "res://scenes/crosslights_menu.tscn"
+const CROSSLIGHTS_GAME := "res://scenes/crosslights_game.tscn"
+const CROSSLIGHTS_STATS := "res://scenes/crosslights_stats.tscn"
+
 # Bridges
 const BRIDGES_MENU := "res://scenes/bridges_menu.tscn"
 const BRIDGES_GAME := "res://scenes/bridges_game.tscn"

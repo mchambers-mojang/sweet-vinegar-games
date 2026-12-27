@@ -220,6 +220,8 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		var setup := _setup_number_path_scenario(container, opts)
 		meta = setup["meta"]
 		rois = setup["rois"]
+	elif str(opts["scenario"]) == "crosslights":
+		meta = _setup_crosslights_scenario(container, str(opts["preset"]))
 	elif str(opts["scenario"]) == "micro_tutorial":
 		var setup := _setup_micro_tutorial_scenario(container, opts)
 		meta = setup["meta"]
@@ -263,7 +265,18 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 		await RenderingServer.frame_post_draw
 
 	# Refresh ROI coordinates after layout has settled
-	if str(opts["scenario"]) == "number_path" and meta.has("_board_ref"):
+	if str(opts["scenario"]) == "crosslights" and meta.has("_board_ref"):
+		var board_node: CrosslightsBoard = meta["_board_ref"]
+		meta.erase("_board_ref")
+		var xform := get_viewport().get_final_transform() * board_node.get_global_transform_with_canvas()
+		var grid := xform * board_node.tiles_rect()
+		var side := grid.size.x / board_node.logic.side
+		meta["board_rect"] = {"x": grid.position.x, "y": grid.position.y, "w": grid.size.x,
+				"h": grid.size.y, "cell_size": side}
+		for edge in board_node.logic.ports + board_node.logic.ends:
+			var center := xform * board_node.edge_center(edge)
+			rois.append({"label": "edge_%d" % edge, "cx": center.x, "cy": center.y, "radius": side * 0.26})
+	elif str(opts["scenario"]) == "number_path" and meta.has("_board_ref"):
 		var board_node: NumberPathBoard = meta["_board_ref"]
 		meta.erase("_board_ref")
 		rois = _collect_number_path_rois(board_node)
@@ -639,6 +652,24 @@ func _collect_number_path_rois(board: NumberPathBoard) -> Array:
 	return rois
 
 
+func _setup_crosslights_scenario(container: Control, preset: String) -> Dictionary:
+	var screen := (load(Scenes.CROSSLIGHTS_GAME) as PackedScene).instantiate() as DeductionGameScreen
+	screen._suppress_auto_resume = true
+	container.add_child(screen)
+	var tier := 0 if preset == "starter" else (1 if preset == "conflict" else 2)
+	var model := CrosslightsGenerator.generate(tier, 0)
+	for i in (3 if tier == 2 else 1):
+		var move := model.hint()
+		model.move(move.x, move.y)
+	screen.logic = model
+	screen._setup_game({})
+	if tier != 1:
+		var hint := model.hint_with_reason()
+		screen.board.refresh(hint.index, hint.reason)
+	screen.timer_label.text = "01:12"
+	return {"scenario": "crosslights", "preset": preset, "_board_ref": screen.board}
+
+
 func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dictionary:
 	var preset := str(opts["preset"]).to_lower()
 	var game_id := "slitherlink"
@@ -665,6 +696,8 @@ func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dic
 				tutorial.active_board.move_requested.emit(int(step["edge"]), SlitherlinkLogic.LINE)
 			"charge_grid":
 				tutorial.active_board.move_requested.emit(int(step["source"]), int(step["target"]))
+			"crosslights":
+				tutorial.active_board.move_requested.emit(int(step.cell), int(step.value))
 			"domino_weave":
 				tutorial.active_board.placement_requested.emit(int(step["slot"]), step["pair"])
 			"islands":

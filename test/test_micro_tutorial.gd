@@ -256,6 +256,31 @@ func test_parcel_post_guide_fills_the_bag_then_delivers_only_the_matching_box() 
 	assert_eq(model.history.undo_size(), 3)
 
 
+func test_crosslights_guide_turns_a_then_b_and_leaves_the_crossing_empty() -> void:
+	var tutorial := _mount_tutorial("crosslights")
+	await wait_process_frames(3)
+	var board := tutorial.active_board as CrosslightsBoard
+	var model := tutorial.active_logic as CrosslightsLogic
+	_right_click(board, board.cell_rect(7).get_center())
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	assert_false(model.history.can_undo())
+	_touch_tap(board, board.cell_rect(7).get_center())
+	await wait_process_frames(1)
+	assert_eq(model.values[7], CrosslightsLogic.SLASH)
+	_click(board, board.cell_rect(7).get_center())
+	await wait_process_frames(1)
+	assert_eq(model.progress(), Vector2i(1, 2))
+	_click(board, board.cell_rect(6).get_center())
+	assert_eq(tutorial.step_index, 2)
+	assert_true(tutorial.get_node("%NudgeCard").visible)
+	assert_eq(model.values[6], CrosslightsLogic.EMPTY)
+	_touch_tap(board, board.cell_rect(10).get_center())
+	await wait_process_frames(1)
+	assert_true(tutorial.is_completed)
+	assert_true(model.solved())
+	assert_eq(model.history.undo_size(), 3)
+
+
 func test_charge_grid_tutorial_drag_tap_touch_and_mistake_nudge() -> void:
 	var tutorial := _mount_tutorial("charge_grid")
 	await wait_process_frames(3)
@@ -445,7 +470,7 @@ func test_how_to_play_shows_interactive_guide_only_for_supported_games_and_launc
 	var host := Control.new()
 	add_child_autofree(host)
 
-	assert_eq(MicroTutorial.SUPPORTED_GAMES.size(), 20, "All 20 puzzle games should have Quick Guides")
+	assert_eq(MicroTutorial.SUPPORTED_GAMES.size(), 21, "All 21 puzzle games should have Quick Guides")
 
 	# Unsupported game (Carom): no interactive guide action button
 	HowToPlay.show_for(host, "carom", "carom")
@@ -492,6 +517,7 @@ func test_how_to_play_shows_interactive_guide_only_for_supported_games_and_launc
 func test_first_play_menu_flow_for_slitherlink_and_domino_weave() -> void:
 	for pair in [
 		{"scene": Scenes.SLITHERLINK_MENU, "id": "slitherlink"},
+		{"scene": Scenes.CROSSLIGHTS_MENU, "id": "crosslights"},
 		{"scene": Scenes.DOMINO_WEAVE_MENU, "id": "domino_weave"},
 		{"scene": Scenes.ISLANDS_MENU, "id": "islands"},
 		{"scene": Scenes.MINESWEEPER_MENU, "id": "minesweeper"},
@@ -1098,6 +1124,7 @@ func _trigger_wrong_move_for_regression(tut: MicroTutorial, gid: String) -> void
 	match gid:
 		"slitherlink": tut.active_board.move_requested.emit(0, SlitherlinkLogic.LINE)
 		"charge_grid": tut.active_board.move_requested.emit(1, 0)
+		"crosslights": tut.active_board.move_requested.emit(6, 1)
 		"domino_weave": tut.active_board.placement_requested.emit(1, Vector2i(1, 2))
 		"islands":
 			var bad: Array[Dictionary] = [{"index": 2, "from": IslandsLogic.EMPTY, "to": IslandsLogic.SEA}]
