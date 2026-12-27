@@ -6,6 +6,8 @@ This implementation provides deterministic input capture, crash reproduction, an
 
 Puzzle codes are not replay codes. A puzzle code recreates the starting board without sharing any moves. Opening one starts an unranked practice game: it neither replaces nor appends to the active replay, and its results do not offer Save Replay.
 
+Nonograms stores a size-specific `picture_id` alongside the clues in new saves and replay initial states. The board reveals the named, colored picture only on completion; seeking backward hides it again. States without an ID retain their original clues and monochrome reveal. `NONOGRAMS-7P-0` selects picture 0 at size 7, whereas `NONOGRAMS-7C-0` uses the original beta generator with seed 0.
+
 Each replay is stored as:
 
 - **Header**

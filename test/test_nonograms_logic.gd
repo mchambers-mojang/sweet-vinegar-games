@@ -44,21 +44,70 @@ func test_fallback_puzzles_have_strictly_unique_solutions() -> void:
 		assert_eq(res["solutions"][0], puzzle["solution"])
 
 
-func test_generator_produces_deterministic_unique_puzzles_for_all_sizes() -> void:
+func test_every_picture_is_distinct_and_solvable_by_line_deductions_without_changing_pixels() -> void:
 	for n: int in NonogramsLogic.SIZES:
-		var seeds := [1, 7, 42, 101, 2026, 9999]
-		for s: int in seeds:
-			var a := NonogramsGenerator.generate(n, s)
-			var b := NonogramsGenerator.generate(n, s)
-			assert_false(a.is_empty(), "Generate %dx%d seed %d must succeed" % [n, n, s])
-			assert_eq(a["row_clues"], b["row_clues"], "Generator must be deterministic")
-			assert_eq(a["col_clues"], b["col_clues"], "Generator must be deterministic")
-			assert_eq(a["solution"], b["solution"], "Generator solution must be deterministic")
-			var res := NonogramsLogic.solve_solutions(n, a["row_clues"], a["col_clues"], 2)
-			assert_false(res["capped"], "Generated %dx%d seed %d must not cap" % [n, n, s])
-			assert_eq(res["solutions"].size(), 1,
-				"Generated %dx%d seed %d must have unique solution" % [n, n, s])
-			assert_eq(res["solutions"][0], a["solution"])
+		var seen := []
+		for id in NonogramsPicture.count(n):
+			var puzzle := NonogramsGenerator.generate(n, id)
+			var picture: NonogramsPicture = puzzle.picture
+			var label := "%dx%d %s" % [n, n, picture.subject]
+			var rows: Array = NonogramsPicture.CATALOG[n][picture.subject]
+			assert_eq(rows.size(), n, label)
+			for row: String in rows:
+				assert_eq(row.length(), n, label)
+			for pixel in picture.pixels:
+				if pixel != "." and not NonogramsPicture.COLORS.has(pixel):
+					fail_test("%s has no color for %s" % [label, pixel])
+			assert_eq(picture.id, id, label)
+			assert_false(puzzle.solution in seen, label)
+			seen.append(puzzle.solution)
+			var res := NonogramsLogic.solve_solutions(n, puzzle.row_clues, puzzle.col_clues, 2)
+			assert_false(res.capped, label)
+			assert_eq(res.solutions, [picture.mask()], label)
+			assert_eq(res.nodes, 1, "%s should not require search" % label)
+
+
+func test_rotation_finishes_each_size_before_repeating_even_when_history_rolls_off() -> void:
+	var counters := {}
+	var history := [{"size": 7}]
+	for cycle in 2:
+		for n: int in NonogramsLogic.SIZES:
+			var seen := []
+			for i in NonogramsPicture.count(n):
+				var seed_value := NonogramsGenerator.next_seed(n, counters, history)
+				var puzzle := NonogramsGenerator.generate(n, seed_value)
+				var id: int = puzzle.picture.id
+				assert_false(id in seen, "%dx%d repeated %d within a round" % [n, n, id])
+				seen.append(id)
+				counters[NonogramsPicture.win_counter(n, id)] = cycle + 1
+				history.append({"size": n, "picture_id": id})
+				if history.size() > GameStatsManager.HISTORY_LIMIT:
+					history.pop_front()
+			var next := NonogramsGenerator.next_seed(n, counters, history)
+			assert_ne(NonogramsGenerator.generate(n, next).picture.id, seen.back())
+
+
+func test_rotation_prefers_an_unsolved_picture_over_one_missing_from_recent_history() -> void:
+	var counters := {}
+	for id in range(1, NonogramsPicture.count(7)):
+		counters[NonogramsPicture.win_counter(7, id)] = 1
+	counters[NonogramsPicture.win_counter(5, 0)] = 1
+	var next := NonogramsGenerator.next_seed(7, counters, [])
+	assert_ne(next, 0, "Menu prefetch reserves zero")
+	assert_eq(NonogramsGenerator.generate(7, next).picture.id, 0)
+
+
+func test_saved_picture_must_match_the_recorded_clues() -> void:
+	var model := NonogramsLogic.from_puzzle(NonogramsGenerator.generate(10, 0))
+	var data := model.serialize()
+	var restored := NonogramsLogic.from_save(data)
+	assert_eq(restored.picture.subject, "a sailboat")
+	assert_eq(restored.solution, model.solution)
+	for bad in [1, -1, 0.5, "0", NonogramsPicture.count(10)]:
+		data.picture_id = bad
+		assert_null(NonogramsLogic.from_save(data))
+	data.erase("picture_id")
+	assert_null(NonogramsLogic.from_save(data).picture, "Legacy saves still load without artwork")
 
 
 func test_generator_respects_cooperative_cancellation() -> void:

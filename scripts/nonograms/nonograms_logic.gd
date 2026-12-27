@@ -22,6 +22,7 @@ var row_clues: Array = []
 var col_clues: Array = []
 var cells: PackedByteArray = PackedByteArray()
 var solution: PackedByteArray = PackedByteArray()
+var picture: NonogramsPicture
 var history: UndoStack = UndoStack.new()
 var hints_used: int = 0
 var is_completed: bool = false
@@ -53,6 +54,12 @@ func _init(
 		setup(p_size, p_row_clues, p_col_clues, p_solution, p_cells)
 
 
+static func from_puzzle(puzzle: Dictionary) -> NonogramsLogic:
+	var model := NonogramsLogic.new(puzzle.size, puzzle.row_clues, puzzle.col_clues, puzzle.solution)
+	model.picture = puzzle.get("picture")
+	return model
+
+
 func setup(
 	p_size: int,
 	p_row_clues: Array,
@@ -61,6 +68,7 @@ func setup(
 	p_cells: PackedByteArray = PackedByteArray()
 ) -> void:
 	size = p_size
+	picture = null
 	row_clues = _copy_clues(p_row_clues)
 	col_clues = _copy_clues(p_col_clues)
 	solution = p_solution.duplicate()
@@ -88,6 +96,12 @@ func setup(
 
 func can_edit(index: int) -> bool:
 	return size > 0 and index >= 0 and index < size * size
+
+
+func reveal_message() -> String:
+	if not is_completed:
+		return ""
+	return "You revealed %s!" % picture.subject if picture else "Picture complete!"
 
 
 func is_cell_in_conflict(index: int) -> bool:
@@ -421,12 +435,15 @@ func board_state(empty_cells: bool = false) -> Dictionary:
 		cell_arr.fill(EMPTY)
 	else:
 		cell_arr = cells
-	return {
+	var data := {
 		"size": size,
 		"row_clues": _copy_clues(row_clues),
 		"col_clues": _copy_clues(col_clues),
 		"cells": Array(cell_arr),
 	}
+	if picture:
+		data["picture_id"] = picture.id
+	return data
 
 
 func serialize() -> Dictionary:
@@ -460,6 +477,15 @@ static func from_board_state(data: Dictionary) -> NonogramsLogic:
 			return null
 		parsed_cells[i] = v
 	var logic := NonogramsLogic.new(n, _normalize_clues_list(r_clues), _normalize_clues_list(c_clues), PackedByteArray(), parsed_cells)
+	if data.has("picture_id"):
+		var id: Variant = data["picture_id"]
+		if not _is_integer(id) or id < 0 or id >= NonogramsPicture.count(n):
+			return null
+		logic.picture = NonogramsPicture.new(n, int(id))
+		logic.solution = logic.picture.mask()
+		if compute_row_clues(logic.solution, n) != logic.row_clues \
+				or compute_col_clues(logic.solution, n) != logic.col_clues:
+			return null
 	return logic
 
 

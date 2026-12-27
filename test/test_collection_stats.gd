@@ -123,14 +123,9 @@ func _populated_mock() -> MockStatsStore:
 	mock.record("blockudoku", {"type": "game_over", "score": 300, "turns": 22})
 	mock.record("blockudoku", {"type": "game_over", "score": 420, "turns": 35})
 
-	# Secret games (Carom, Nonograms) must be excluded from public collection totals
+	# Carom remains excluded from public collection totals.
 	mock.set_counter("carom", "games_started", 99)
 	mock.set_counter("carom", "games_won", 99)
-	mock.set_counter("nonograms", "games_started", 15)
-	mock.set_counter("nonograms", "games_won", 12)
-	mock.set_counter("nonograms", "unassisted_wins", 12)
-	mock.set_counter("nonograms", "best_streak", 12)
-	mock.record("nonograms", {"type": "completion", "size": 10, "time": 999.0, "hints_used": 0})
 
 	return mock
 
@@ -258,6 +253,21 @@ func test_recent_solves_distinguish_variants_from_legacy_games_of_the_same_size(
 	assert_has(details, "Split Circuit 6×6 · 1 hint")
 	assert_has(details, "7×7")
 	assert_has(details, "Perimeters 7×7")
+
+
+func test_nonograms_progress_counts_in_collection_stats() -> void:
+	var mock := MockStatsStore.new()
+	mock.set_counter("nonograms", "games_started", 15)
+	mock.set_counter("nonograms", "games_won", 12)
+	mock.set_counter("nonograms", "unassisted_wins", 9)
+	mock.record("nonograms", {"type": "completion", "size": 10, "time": 99.0, "hints_used": 0})
+	var screen := _mount_screen(mock)
+	var summary := screen.get_summary()
+	assert_eq(summary.total_started, 15)
+	assert_eq(summary.total_solved, 12)
+	assert_eq(summary.hintless_wins, 9)
+	assert_eq(summary.total_solve_time, 99.0)
+	assert_not_null(screen.find_child("GameRow_nonograms", true, false))
 
 
 func test_legacy_completed_buckets_started_only_games_and_hour_formatting() -> void:

@@ -75,6 +75,8 @@ C:\Godot\Godot_v4.6.3-stable_win64_console.exe --headless --path . `
 | `--min-contrast=<n>` | `4.5` | Minimum WCAG 2.1 contrast ratio required per ROI |
 | `--assert` | `false` | Exit with code `1` if any ROI fails legibility assertions |
 
+For `--scenario=nonograms`, `--preset=showcase` samples clues on a populated board. Use `reveal_quick`, `reveal`, or `reveal_challenge` for the 5×5, 7×7, or 10×10 picture, and `reveal_dialog` for the results preview. Reveal checks sample the boundary between filled squares and blank canvas, not the caption. Include `custom_light` alongside `custom` to check both custom backgrounds.
+
 ## Extending to Other Games
 
 Use `--scenario=micro_tutorial --preset=<guide>` to capture the real Quick Guide overlay, including its gameplay lighting. Use a game ID, `pipes_split` or `shikaku_perimeters`. Append `_step2` or `_complete` to the preset to inspect the next move or the finished board. Guide captures are for visual inspection; use the board scenarios below for measured contrast.

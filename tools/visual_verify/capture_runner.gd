@@ -280,15 +280,23 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 	elif str(opts["scenario"]) == "nonograms" and meta.has("_board_ref"):
 		var board_node: NonogramsBoard = meta["_board_ref"]
 		meta.erase("_board_ref")
-		rois = _collect_nonograms_rois(board_node)
-		var gpos := board_node.get_global_transform_with_canvas().origin
-		var grid := board_node.grid_rect()
+		var xform := get_viewport().get_final_transform() * board_node.get_global_transform_with_canvas()
+		var grid := xform * board_node.grid_rect()
+		if board_node.is_picture_revealed():
+			grid = xform * board_node._compute_reveal_grid()
+			# The modal covers the board. Measure the visible artwork instead.
+			var preview := container.find_child("RevealedArtwork", true, false) as NonogramsBoard.ArtworkPreview
+			if preview:
+				grid = preview.get_global_transform_with_canvas() * preview.art_rect()
+				grid.position += Vector2(preview.get_window().position)
+				grid = get_viewport().get_final_transform() * grid
+		rois = _collect_nonograms_rois(board_node, grid, xform)
 		meta["board_rect"] = {
-			"x": gpos.x + grid.position.x,
-			"y": gpos.y + grid.position.y,
+			"x": grid.position.x,
+			"y": grid.position.y,
 			"w": grid.size.x,
 			"h": grid.size.y,
-			"cell_size": board_node.get_cell_size(),
+			"cell_size": grid.size.x / board_node.logic.size,
 		}
 	elif str(opts["scenario"]) == "minesweeper" and meta.has("_board_ref"):
 		var board_node: MinesweeperBoard = meta["_board_ref"]
@@ -723,10 +731,11 @@ func _setup_nonograms_scenario(container: Control, opts: Dictionary) -> Dictiona
 	container.add_child(screen)
 
 	var preset := str(opts["preset"]).to_lower()
-	var is_reveal := preset in ["reveal", "reveal_dialog"]
-	var n := 10 if preset in ["challenge", "10", "10x10"] else (5 if preset in ["quick", "5", "5x5"] else 7)
-	var puzzle := NonogramsGenerator.fallback_puzzle(n)
-	var logic := NonogramsLogic.new(n, puzzle["row_clues"], puzzle["col_clues"], puzzle["solution"])
+	var is_reveal := preset in ["reveal", "reveal_dialog", "reveal_quick", "reveal_challenge"]
+	var choice := preset.trim_prefix("reveal_")
+	var n := 10 if choice in ["challenge", "10", "10x10"] else (5 if choice in ["quick", "5", "5x5"] else 7)
+	var puzzle := NonogramsGenerator.generate(n, 0) if is_reveal else NonogramsGenerator.fallback_puzzle(n)
+	var logic := NonogramsLogic.from_puzzle(puzzle)
 	var sol: PackedByteArray = puzzle["solution"]
 
 	if is_reveal:
@@ -781,22 +790,20 @@ func _setup_nonograms_scenario(container: Control, opts: Dictionary) -> Dictiona
 	}
 
 
-func _collect_nonograms_rois(board: NonogramsBoard) -> Array:
+func _collect_nonograms_rois(board: NonogramsBoard, grid: Rect2, xform: Transform2D) -> Array:
 	var rois: Array = []
-	var xform := board.get_global_transform_with_canvas()
 	var n := board.logic.size
+	var cs := grid.size.x / float(n)
 	if board.is_picture_revealed():
-		var rev := board._compute_reveal_grid()
-		var cs := rev.size.x / float(n)
-		var radius := maxf(10.0, cs * 0.55)
+		# Keep the boundary in the sample on large screens, not just flat interiors.
+		var radius := clampf(cs * 0.55, 8.0, 20.0)
 		# Sample boundary transitions between filled pixels and clean blank canvas.
 		for r in n:
 			for c in n - 1:
 				var a := board.logic.cells[r * n + c] == NonogramsLogic.FILLED
 				var b := board.logic.cells[r * n + c + 1] == NonogramsLogic.FILLED
 				if a != b:
-					var edge_pt := Vector2(rev.position.x + (c + 1) * cs, rev.position.y + (r + 0.5) * cs)
-					var pt := xform * edge_pt
+					var pt := grid.position + Vector2((c + 1) * cs, (r + 0.5) * cs)
 					rois.append({
 						"label": "reveal_edge_r%dc%d" % [r, c],
 						"cx": snappedf(pt.x, 0.01),
@@ -807,15 +814,15 @@ func _collect_nonograms_rois(board: NonogramsBoard) -> Array:
 						return rois
 		return rois
 
-	var cs := board.get_cell_size()
 	var radius := maxf(8.0, cs * 0.44)
+	var local_cs := board.get_cell_size()
 
 	for r in n:
 		var rect := board.get_row_clue_rect(r)
 		var state := "conflict" if board.logic.row_conflict[r] != 0 else (
 			"satisfied" if board.logic.row_satisfied[r] != 0 else "normal"
 		)
-		var local_pt := Vector2(rect.end.x - minf(rect.size.x * 0.35, cs * 0.45), rect.get_center().y)
+		var local_pt := Vector2(rect.end.x - minf(rect.size.x * 0.35, local_cs * 0.45), rect.get_center().y)
 		var pt := xform * local_pt
 		rois.append({
 			"label": "row_%d_%s" % [r, state],
@@ -829,7 +836,7 @@ func _collect_nonograms_rois(board: NonogramsBoard) -> Array:
 		var state := "conflict" if board.logic.col_conflict[c] != 0 else (
 			"satisfied" if board.logic.col_satisfied[c] != 0 else "normal"
 		)
-		var local_pt := Vector2(rect.get_center().x, rect.end.y - minf(rect.size.y * 0.35, cs * 0.45))
+		var local_pt := Vector2(rect.get_center().x, rect.end.y - minf(rect.size.y * 0.35, local_cs * 0.45))
 		var pt := xform * local_pt
 		rois.append({
 			"label": "col_%d_%s" % [c, state],

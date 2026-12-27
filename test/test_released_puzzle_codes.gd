@@ -23,15 +23,6 @@ const BOARD_FIELDS := {
 }
 
 
-func before_each() -> void:
-	GameRegistry.begin_hub_visit()
-	GameRegistry.reveal_for_visit(GameRegistry.get_entry("nonograms"))
-
-
-func after_each() -> void:
-	GameRegistry.begin_hub_visit()
-
-
 func test_released_puzzle_codes(release = use_parameters(["v1.0.71"])) -> void:
 	var path := "res://test/puzzle_codes/%s.json" % release
 	var fixtures: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
