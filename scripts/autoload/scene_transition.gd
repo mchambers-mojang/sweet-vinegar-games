@@ -14,6 +14,8 @@ signal transition_completed
 
 var _overlay: ColorRect
 var _tween: Tween
+var _preview: Control
+var _return_preview: Callable
 const FADE_DURATION := 0.15
 const REDUCED_MOTION_FADE_DURATION := 0.0
 var _transitioning := false
@@ -66,8 +68,8 @@ func _exit_tree() -> void:
 ## SceneTransition always owns instantiation and scene lifecycle.
 ## The optional setup Callable receives the new scene after its _ready() runs.
 ## Clears the navigation stack, freeing any stacked scenes.
-func navigate(target_path: String, setup: Callable = Callable()) -> void:
-	_do_navigate(func() -> Node: return load(target_path).instantiate(), setup, true)
+func navigate(target_path: String, setup: Callable = Callable(), preview: Control = null) -> void:
+	_do_navigate(func() -> Node: return load(target_path).instantiate(), setup, true, preview)
 
 
 ## Push the current scene onto the navigation stack and navigate to target_path.
@@ -151,14 +153,30 @@ func _fade_in() -> void:
 		_tween.kill()
 	var duration := get_fade_duration()
 	if duration <= 0.0:
+		_finish_preview()
 		_overlay.color = _get_fade_color(0.0)
 		_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_transitioning = false
 		transition_completed.emit()
 		return
 	_tween = create_tween()
-	_tween.tween_property(_overlay, "color:a", 0.0, duration)
+	if _preview:
+		# Reveal the destination only as the two boards line up.
+		_tween.tween_property(_overlay, "color:a", 0.0, duration * 0.45).set_delay(duration * 0.55)
+		var board := get_tree().current_scene.get("board") as Control
+		if board and board.is_visible_in_tree():
+			var bounds := board.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, board.size)
+			var side := minf(bounds.size.x, bounds.size.y)
+			if _preview.get_child_count() > 0:
+				var miniature := _preview.get_child(0) as Control
+				if miniature and miniature.size.x > 0:
+					side *= _preview.size.x / miniature.size.x
+			_fly_to(bounds.get_center(), side, duration * 0.75)
+		_tween.parallel().tween_property(_preview, "modulate:a", 0.0, duration * 0.25).set_delay(duration * 0.75)
+	else:
+		_tween.tween_property(_overlay, "color:a", 0.0, duration)
 	_tween.tween_callback(func() -> void:
+		_finish_preview()
 		_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_transitioning = false
 		transition_completed.emit()
@@ -174,11 +192,61 @@ func _fade_in() -> void:
 func cancel_transition() -> void:
 	if _tween and _tween.is_valid():
 		_tween.kill()
+	_finish_preview(true)
 	_transitioning = false
 	_transition_gen += 1
 	if _overlay:
 		_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_overlay.color = _get_fade_color(0.0)
+
+
+# Carry the disabled miniature above the fade instead of loading the save twice
+# or reading a screenshot back from the GPU. Both legs share the fade clock.
+func _lift_preview(preview: Control, duration: float) -> void:
+	var parent := preview.get_parent()
+	var pos := preview.position
+	var pivot := preview.pivot_offset
+	var angle := preview.rotation
+	var scale := preview.scale
+	var transform := preview.get_global_transform_with_canvas()
+	_return_preview = func() -> void:
+		if is_instance_valid(parent) and parent.is_inside_tree():
+			preview.reparent(parent, false)
+			preview.pivot_offset = pivot
+			preview.position = pos
+			preview.rotation = angle
+			preview.scale = scale
+			preview.modulate.a = 1.0
+		else:
+			preview.queue_free()
+	_preview = preview
+	preview.reparent(_overlay, false)
+	preview.pivot_offset = preview.size * 0.5
+	var center := transform * preview.pivot_offset
+	preview.position = center - preview.pivot_offset
+	preview.rotation = transform.get_rotation()
+	preview.scale = transform.get_scale()
+	var view := _overlay.size
+	_fly_to(center.lerp(view * 0.5, 0.54), minf(view.x, view.y) * 0.52, duration)
+	_tween.parallel().tween_property(preview, "rotation", 0.0, duration)
+
+
+func _fly_to(center: Vector2, side: float, duration: float) -> void:
+	_tween.parallel().tween_property(_preview, "position", center - _preview.pivot_offset, duration) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween.parallel().tween_property(_preview, "scale", Vector2.ONE * side / _preview.size.x, duration) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func _finish_preview(cancelled := false) -> void:
+	if not _preview:
+		return
+	if cancelled:
+		_return_preview.call()
+	else:
+		_preview.queue_free()
+	_preview = null
+	_return_preview = Callable()
 
 
 ## Auto-apply safe area to every scene root under the tree root.
@@ -204,7 +272,7 @@ func _update_overlay_color() -> void:
 ## factory creates the new scene Node; setup (optional) runs after _ready(); free_old
 ## controls whether the old scene is freed (navigate) or pushed onto the
 ## navigation stack (push).
-func _do_navigate(factory: Callable, setup: Callable, free_old: bool) -> void:
+func _do_navigate(factory: Callable, setup: Callable, free_old: bool, preview: Control = null) -> void:
 	if _transitioning:
 		return
 	AppTheme.clear_screen_shake()
@@ -226,6 +294,8 @@ func _do_navigate(factory: Callable, setup: Callable, free_old: bool) -> void:
 		return
 	_tween = create_tween()
 	_tween.tween_property(_overlay, "color:a", 1.0, duration)
+	if preview and preview.is_visible_in_tree() and preview.size.x > 0:
+		_lift_preview(preview, duration)
 	_tween.tween_callback(func() -> void:
 		_swap_to_new_scene(factory, setup, free_old)
 		_queue_fade_in(expected_gen)

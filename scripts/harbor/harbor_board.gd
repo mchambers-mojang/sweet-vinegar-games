@@ -15,6 +15,9 @@ var show_counts := false
 var _cursor := Vector2i.ONE
 var _keyboard := false
 var _font := MenuStyle.bold()
+var _motion := BoardMotion.new(self)
+var _last_cells := PackedByteArray()
+var _last_counts := PackedInt32Array()
 
 
 func _init() -> void:
@@ -41,12 +44,15 @@ func _ready() -> void:
 
 
 func setup(model: HarborLogic) -> void:
+	_motion.clear()
 	logic = model
 	hint = -1
 	_cursor = Vector2i.ONE
 	_keyboard = false
 	focus_mode = FOCUS_ALL if model and mouse_filter != MOUSE_FILTER_IGNORE else FOCUS_NONE
 	if model:
+		_last_cells = model.cells.duplicate()
+		_last_counts = model.counts.duplicate()
 		_setup_tiles(model.puzzle.size, model.puzzle.size, Color("072345"))
 	else:
 		_tray.hide()
@@ -54,6 +60,15 @@ func setup(model: HarborLogic) -> void:
 
 
 func refresh() -> void:
+	if logic and _last_cells != logic.cells:
+		for i in logic.cells.size():
+			if logic.cells[i] != _last_cells[i]:
+				_motion.play(0.19, i)
+		for line in logic.counts.size():
+			if logic.counts[line] != _last_counts[line] and logic.counts[line] == logic.puzzle.targets[line]:
+				_motion.play(0.14, -1 - line)
+		_last_cells = logic.cells.duplicate()
+		_last_counts = logic.counts.duplicate()
 	accessibility_name = _focus_description() if logic and has_focus() and _keyboard else "Harbor chart"
 	queue_redraw()
 
@@ -136,10 +151,17 @@ func _draw() -> void:
 	for i in logic.cells.size():
 		var rect := cell_rect(i)
 		var mark := logic.cells[i]
+		var t := _motion.progress(i)
+		var center := rect.get_center()
+		var scale_factor := 1.0
+		if t < 1.0:
+			var wake := Color(AppTheme.custom_color("text_secondary", SEA), 0.8 * (1.0 - t))
+			draw_arc(center, side * (0.18 + 0.38 * BoardMotion.ease_out(t)), 0, TAU, 32, wake, side * 0.045, true)
+			scale_factor = lerpf(0.58, 1.0, BoardMotion.settle(minf(1.0, t * 1.5)))
 		if mark == HarborLogic.SHIP:
-			_draw_hull(i, rect.get_center(), side, secondary)
+			_draw_hull(i, center + Vector2.UP * side * 0.38 * (1.0 - scale_factor), side * scale_factor, secondary)
 		elif mark == HarborLogic.WATER or logic.is_completed:
-			_draw_water(rect.get_center(), side, logic.fixed(i))
+			_draw_water(center, side * scale_factor, logic.fixed(i))
 		if logic.conflicts[i]:
 			var corner := rect.position + Vector2(0.15, 0.16) * side
 			draw_rect(rect.grow(-side * 0.06), _plate_color(), false, side * 0.09)
@@ -148,8 +170,8 @@ func _draw() -> void:
 			_draw_bang(corner, side, error)
 		if hint == i:
 			var cue := AppTheme.custom_color("text_secondary", Color("a4ffcf"))
-			for scale_factor in [0.41, 0.47]:
-				draw_arc(rect.get_center(), side * scale_factor, 0, TAU, 48, cue, side * 0.033, true)
+			for radius in [0.41, 0.47]:
+				draw_arc(rect.get_center(), side * radius, 0, TAU, 48, cue, side * 0.033, true)
 	if has_focus() and _keyboard:
 		_draw_focus_rect(_tile(_cursor).grow(-side * 0.045), primary, side)
 
@@ -233,8 +255,14 @@ func _draw_number(line: int, primary: Color, error: Color) -> void:
 	if wrong:
 		_draw_bang(corner, side, error)
 	elif met:
-		draw_polyline([corner + Vector2(-0.095, 0.0) * side, corner + Vector2(-0.03, 0.065) * side,
-				corner + Vector2(0.1, -0.09) * side], accent, side * 0.05, true)
+		var t := _motion.progress(-1 - line)
+		var start := corner + Vector2(-0.095, 0.0) * side
+		var elbow := corner + Vector2(-0.03, 0.065) * side
+		var end := corner + Vector2(0.1, -0.09) * side
+		if t < 0.32:
+			draw_line(start, start.lerp(elbow, t / 0.32), accent, side * 0.05, true)
+		else:
+			draw_polyline([start, elbow, elbow.lerp(end, (t - 0.32) / 0.68)], accent, side * 0.05, true)
 
 
 func _draw_bang(point: Vector2, side: float, color: Color) -> void:

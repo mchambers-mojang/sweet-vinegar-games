@@ -160,6 +160,25 @@ func test_sculpted_token_and_clasp_geometry_are_well_formed_at_all_sizes() -> vo
 		assert_eq(alert_oct.size(), 8, "Broken relation alert clasp must form a crisp octagon")
 
 
+func test_coin_retargets_mid_flip_without_delaying_cell_text_or_erase() -> void:
+	var board := _make_board()
+	var values := board.cells.duplicate()
+	values[1] = board.MINUS
+	board.update_cells(values)
+	assert_string_contains(board._cell_accessible_text(1), "moon")
+	board._motion._tweens[1].custom_step(0.045)
+	var pose := board._coin_pose(1)
+	assert_between(pose.x, 0.01, 0.99)
+	values[1] = board.EMPTY
+	board.update_cells(values)
+	assert_eq(board._coin_pose(1), pose)
+	assert_eq(board.cells[1], board.EMPTY)
+	PlatformSettings.reduce_motion = true
+	PlatformSettings.settings_changed.emit()
+	assert_eq(board._coin_pose(1), Vector2.ZERO)
+	assert_true(board._motion._tweens.is_empty())
+
+
 func test_reduce_motion_skips_win_flash_and_keeps_zero_idle_redraws() -> void:
 	var board := _make_board()
 	assert_false(board.is_processing())

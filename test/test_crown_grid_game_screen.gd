@@ -379,6 +379,40 @@ func test_classic_c2_practice_and_resume_keep_the_original_board() -> void:
 	assert_eq(resumed.logic.regions, game.logic.regions)
 
 
+func test_crown_drop_staggers_only_new_auto_marks_and_never_delays_a_swipe() -> void:
+	var old_motion := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
+	var board := CrownGridBoard.new()
+	add_child_autofree(board)
+	var regions := PackedInt32Array()
+	for i in 36:
+		regions.append(i / 6)
+	board.setup(6, regions, CrownGridLogic.RULE_CLASSIC, true)
+	var states := board.cell_states.duplicate()
+	states[0] = CrownGridLogic.CELL_CROWN
+	states[1] = CrownGridLogic.CELL_EXCLUDED
+	states[5] = CrownGridLogic.CELL_EXCLUDED
+	board.set_cells(states)
+	var cascade := board._motion._tweens[-1]
+	for frame in 4:
+		cascade.custom_step(1.0 / 60.0)
+	assert_gt(board._mark_scale(1), board._mark_scale(5))
+	assert_lt(board._motion.progress(0), 1.0)
+	board._motion._tweens[0].custom_step(0.15)
+	for frame in 9:
+		if not cascade.custom_step(1.0 / 60.0):
+			break
+	assert_eq(board._mark_scale(5), 1.0)
+	states[0] = CrownGridLogic.CELL_EMPTY
+	states[6] = CrownGridLogic.CELL_EXCLUDED
+	board.set_cells(states)
+	assert_eq(board._mark_scale(6), 1.0)
+	assert_eq(board._motion.progress(0), 1.0)
+	board.hide()
+	assert_true(board._motion._tweens.is_empty())
+	PlatformSettings.reduce_motion = old_motion
+
+
 func test_double_auto_marks_follow_crowns_and_replay_with_manual_swipes_and_hints() -> void:
 	var recorder := MockRecorder.new()
 	var screen := _mount_screen(recorder)

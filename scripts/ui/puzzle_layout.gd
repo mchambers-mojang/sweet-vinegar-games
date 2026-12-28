@@ -94,8 +94,7 @@ func _draw() -> void:
 func set_progress(label: String, current: int, total: int, detail := "") -> void:
 	%Progress.text = label
 	%ProgressMeter.visible = true
-	%ProgressMeter.max_value = total
-	%ProgressMeter.value = current
+	%ProgressMeter.set_count(current, total)
 	%ProgressDetail.visible = not detail.is_empty()
 	%ProgressDetail.text = detail
 

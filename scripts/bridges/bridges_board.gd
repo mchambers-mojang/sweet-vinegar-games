@@ -17,6 +17,13 @@ var _pointer := Vector2.ZERO
 var _conflict_route := -1
 var _anim_time := 0.0
 var _redraw_accum := 0.0
+var _motion := BoardMotion.new(self)
+var _counts: Array[int] = []
+var _span_starts := PackedVector3Array()
+var _shores := PackedByteArray()
+var _last_island := 0
+var _hops := PackedInt32Array()
+var _max_hops := 0
 
 
 static func _make_pier_font() -> FontVariation:
@@ -98,9 +105,15 @@ func _process(delta: float) -> void:
 
 
 func setup(model: DeductionPuzzle) -> void:
+	_motion.clear()
 	logic = model as BridgesLogic
 	_conflict_route = -1
+	_last_island = 0
 	if logic:
+		_counts = logic.values.duplicate()
+		_span_starts.resize(_counts.size())
+		_shores.resize(_counts.size())
+		_shores.fill(0)
 		_setup_tiles(1, 1, Color("105471"))
 		_surface.set_shader_parameter("side", logic.side)
 	else:
@@ -111,6 +124,20 @@ func setup(model: DeductionPuzzle) -> void:
 
 
 func refresh(highlight_index := -1, hint_reason := "") -> void:
+	if logic and _counts != logic.values:
+		for i in _counts.size():
+			if _counts[i] == logic.values[i]:
+				continue
+			var pair := logic.routes[i]
+			var pose := _span_pose(i)
+			if _selected == pair.x or _selected == pair.y:
+				_shores[i] = int(_selected == pair.y)
+			if _counts[i] == 0 and _motion.progress(i) == 1.0:
+				pose = Vector3(_shores[i], _shores[i], 0)
+			_last_island = pair[_shores[i]]
+			_span_starts[i] = pose
+			_counts[i] = logic.values[i]
+			_motion.play(0.11 if _counts[i] == 0 else 0.145, i)
 	_stop_tracking()
 	_hover = MISS
 	_selected = -1
@@ -121,6 +148,33 @@ func refresh(highlight_index := -1, hint_reason := "") -> void:
 		reason = ["Hint: leave this route empty.", "Hint: one bridge here.", "Hint: two bridges here."][count]
 	super.refresh(highlight_index, reason)
 	_sync_animation_state()
+
+
+# Span endpoints in route coordinates, plus the separation of a double deck.
+func _span_pose(index: int) -> Vector3:
+	var shore := _shores[index]
+	var end := Vector3(shore, shore, 0) if _counts[index] == 0 else Vector3(0, 1, _counts[index] - 1)
+	return _span_starts[index].lerp(end, BoardMotion.ease_out(_motion.progress(index)))
+
+
+func play_solution() -> void:
+	# Follow built spans from the last island, not proximity across open water.
+	_hops.resize(logic.points.size())
+	_hops.fill(-1)
+	_hops[_last_island] = 0
+	var queue := [_last_island]
+	var cursor := 0
+	while cursor < queue.size():
+		var island: int = queue[cursor]
+		cursor += 1
+		for route: int in logic.incident[island]:
+			var pair := logic.routes[route]
+			var other := pair.y if island == pair.x else pair.x
+			if logic.values[route] > 0 and _hops[other] < 0:
+				_hops[other] = _hops[island] + 1
+				queue.append(other)
+	_max_hops = _hops[queue.back()]
+	_motion.play(0.46, -1)
 
 
 func _notification(what: int) -> void:
@@ -463,6 +517,22 @@ func _draw() -> void:
 	for i in logic.routes.size():
 		if logic.values[i] > 0:
 			_draw_route(i, grid, route_unit, radius, pal)
+	if _motion.progress(-1) < 1.0:
+		var wave := _motion.progress(-1) * (_max_hops + 2)
+		for i in logic.routes.size():
+			if logic.values[i] == 0:
+				continue
+			var pair := logic.routes[i]
+			var phase := wave - minf(_hops[pair.x], _hops[pair.y])
+			if phase > 0.0 and phase < 2.0:
+				var reverse := _hops[pair.y] < _hops[pair.x]
+				var a := _center(pair.y if reverse else pair.x, grid)
+				var b := _center(pair.x if reverse else pair.y, grid)
+				var tail := a.lerp(b, maxf(0.0, phase - 1.0))
+				var head := a.lerp(b, minf(phase, 1.0))
+				draw_line(tail, head, Color(pal["accent"], 0.65), route_unit * 14.0, true)
+				draw_line(tail, head, Color.WHITE, route_unit * 3.0, true)
+				draw_circle(head, route_unit * 6.0, Color.WHITE, true, -1, true)
 	_draw_keyboard_focus(grid, route_unit, radius, pal)
 	_draw_drag_preview(grid, route_unit, radius, pal)
 	for i in logic.points.size():
@@ -532,14 +602,26 @@ func _draw_route(index: int, grid: Rect2, unit: float, radius: float, pal: Dicti
 			draw_circle(mid, 11.2 * unit, guide_backing, true, -1, true)
 			draw_circle(mid, 9.4 * unit, err, true, -1, true)
 			_draw_mark(mid, 32.0 * unit, mark_ink)
-		return
+		if _motion.progress(index) >= 1.0:
+			return
+
+	var separation := float(count - 1)
+	if _motion.progress(index) < 1.0:
+		var pose := _span_pose(index)
+		if pose.y - pose.x < 0.001:
+			return
+		var span := b - a
+		b = a + span * pose.y
+		a += span * pose.x
+		separation = pose.z
+		count = 2 if separation > 0.02 else 1
 
 	var dir := a.direction_to(b)
 	var normal := dir.orthogonal() * unit
 	var shadow_offset := Vector2(2.2, 5.0) * unit
-	var outer_w := (12.2 if count == 1 else 8.8) * unit
-	var deck_w := (8.4 if count == 1 else 5.8) * unit
-	var spacing := 15.5
+	var outer_w := lerpf(12.2, 8.8, separation) * unit
+	var deck_w := lerpf(8.4, 5.8, separation) * unit
+	var spacing := 15.5 * separation
 	var deck_col: Color = accent if hinted else (err if conflict else (pal["deck_lit"] if lit else pal["deck_fill"]))
 	var outline_col: Color = pal["deck_outline"]
 	var plank_col: Color = pal["deck_plank"]

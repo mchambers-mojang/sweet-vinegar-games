@@ -202,25 +202,27 @@ func test_reduce_motion_skips_lift_tweens_and_cleans_up_on_toggle() -> void:
 
 	# With motion enabled, selecting a tile starts a bounded lift tween (still zero _process polling).
 	board.select_tile(0)
-	assert_not_null(board._lift_tween, "Selecting a tile should smoothly elevate it when motion is enabled")
+	assert_between(board._lift_progress, 0.01, 0.99, "Selecting starts a lift rather than snapping up")
+	board._motion._tweens[board.LIFT_TRACK].custom_step(0.03)
+	assert_gt(board._lift_progress, 0.15)
 	assert_false(board.is_processing())
 
 	# Toggling reduce_motion via settings_changed immediately kills active tweens and freezes lift.
 	PlatformSettings.reduce_motion = true
 	PlatformSettings.settings_changed.emit()
 	assert_true(bool(board._surface.get_shader_parameter("reduce_motion")))
-	assert_null(board._lift_tween, "Enabling reduce_motion must clean up active lift tweens")
+	assert_true(board._motion._tweens.is_empty(), "Enabling reduce_motion must clean up active lift tweens")
 	assert_almost_eq(board._lift_progress, 1.0, 0.0001)
 	assert_false(board.is_processing())
 
 	# While reduce_motion is active, selecting another tile snaps immediately with zero tweens.
 	board.select_tile(1)
-	assert_null(board._lift_tween, "reduce_motion must skip lift tweens on tile selection")
+	assert_true(board._motion._tweens.is_empty(), "reduce_motion must skip lift tweens on tile selection")
 	assert_almost_eq(board._lift_progress, 1.0, 0.0001)
 
 	# Deselecting resets lift to 0 cleanly.
 	board.select_tile(-1)
-	assert_null(board._lift_tween)
+	assert_true(board._motion._tweens.is_empty())
 	assert_almost_eq(board._lift_progress, 0.0, 0.0001)
 
 
@@ -242,7 +244,7 @@ func test_replay_preview_mounts_felt_shader_disables_input_and_skips_tweens() ->
 
 	# Replay preview never creates lift tweens even when reduce_motion is false.
 	preview.select_tile(0)
-	assert_null(preview._lift_tween, "Replay preview must never spawn lift tweens")
+	assert_true(preview._motion._tweens.is_empty(), "Replay preview must never spawn lift tweens")
 	preview.select_tile(-1)
 
 	# Pointer input is ignored cleanly in replay preview mode.
@@ -271,4 +273,4 @@ func test_replay_preview_mounts_felt_shader_disables_input_and_skips_tweens() ->
 	preview.queue_redraw()
 	await wait_process_frames(1)
 	assert_false(preview.is_processing())
-	assert_null(preview._lift_tween)
+	assert_true(preview._motion._tweens.is_empty())

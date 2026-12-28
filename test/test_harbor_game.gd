@@ -80,6 +80,30 @@ func _solve(screen: GameScreen) -> void:
 			screen.get_node("%HarborBoard").cell_tapped.emit(i, false)
 
 
+func test_chart_wakes_overlap_and_line_fill_can_be_undone_before_they_settle() -> void:
+	var screen = _screen()
+	screen.resume_game(HarborLogic.new(HarborGenerator.example(5)).serialize())
+	var board: HarborBoard = screen.board
+	var was_reduced := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
+	board.cell_tapped.emit(2, false)
+	board._motion._tweens[2].custom_step(0.04)
+	var first := board._motion.progress(2)
+	board.cell_tapped.emit(3, false)
+	assert_eq(board._motion.progress(2), first)
+	assert_lt(board._motion.progress(-1), 1.0, "Completing row 1 draws its check")
+	board.line_tapped.emit(1)
+	for i in range(5, 10):
+		assert_eq(board.logic.cells[i], HarborLogic.WATER)
+		assert_lt(board._motion.progress(i), 1.0)
+	screen._on_undo()
+	await wait_until(func() -> bool: return board._motion._tweens.is_empty(), 1.0)
+	assert_true(board._motion._tweens.is_empty())
+	assert_eq(board.logic.cells.count(HarborLogic.WATER), 2)
+	assert_false(board.is_processing())
+	PlatformSettings.reduce_motion = was_reduced
+
+
 func test_menu_remembers_challenge_but_practice_leaves_preferences_progress_and_rank_untouched() -> void:
 	var menu := MENU.instantiate() as GameMenu
 	add_child_autofree(menu)

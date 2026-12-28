@@ -1222,6 +1222,8 @@ func _setup_parcel_post_scenario(container: Control, preset: String) -> Dictiona
 		await get_tree().process_frame
 	for i: int in screen.logic.route.slice(1, [2, 5, 4, 6, 7][code.option]):
 		screen._on_drive(i)
+	# The badge ROI is at the destination, not partway along the last street.
+	screen.board._motion.clear()
 	if preset == "conflict":
 		screen._on_drive(7)
 	else:

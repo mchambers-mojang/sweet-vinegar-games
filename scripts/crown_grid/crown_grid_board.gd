@@ -33,6 +33,8 @@ var swipe_enabled := true:
 var _drag_pointer := -1
 var _drag_cells: Array[Vector2i] = []
 var _last_drag_cell: Vector2i = Vector2i(-1, -1)
+var _motion := BoardMotion.new(self)
+var _mark_delays := PackedFloat32Array()
 
 const CROWN := preload("res://assets/icons/royal_crown.svg")
 const REGION_PALETTE: Array[Color] = [
@@ -60,6 +62,7 @@ func _notification(what: int) -> void:
 
 func setup(p_size: int, p_regions: PackedInt32Array,
 		p_rule_set := CrownGridLogic.RULE_CLASSIC, p_auto_mark := false) -> void:
+	_motion.clear()
 	_cancel_drag()
 	_tray.hide()
 	inspected_region = -1
@@ -73,6 +76,7 @@ func setup(p_size: int, p_regions: PackedInt32Array,
 	cell_states = PackedByteArray()
 	cell_states.resize(p_size * p_size)
 	cell_states.fill(0)
+	_mark_delays.resize(cell_states.size())
 	violation_cells.clear()
 	var bounds := PackedVector4Array()
 	bounds.resize(REGION_PALETTE.size())
@@ -97,10 +101,42 @@ func setup(p_size: int, p_regions: PackedInt32Array,
 	refresh_counts()
 
 
-func set_cells(states: PackedByteArray) -> void:
+func set_cells(states: PackedByteArray, animate := true) -> void:
 	_cancel_drag()
+	var previous := cell_states
+	var old_blocked := blocked
 	cell_states = states.duplicate()
 	refresh_counts()
+	if not animate:
+		_motion.clear()
+		return
+	var placed := -1
+	for i in states.size():
+		if states[i] == previous[i]:
+			continue
+		_motion.stop(i)
+		_mark_delays[i] = -1.0
+		if states[i] == CrownGridLogic.CELL_CROWN:
+			placed = i
+			_motion.play(0.14, i)
+	if placed >= 0 and auto_mark:
+		_mark_delays.fill(-1.0)
+		var origin := Vector2(placed % grid_size, placed / grid_size)
+		for i in states.size():
+			var added := previous[i] == CrownGridLogic.CELL_EMPTY and states[i] == CrownGridLogic.CELL_EXCLUDED
+			if rule_set == CrownGridLogic.RULE_DOUBLE:
+				added = states[i] == CrownGridLogic.CELL_EMPTY and blocked[i] and not old_blocked[i]
+			if added:
+				var distance := origin.distance_to(Vector2(i % grid_size, i / grid_size))
+				_mark_delays[i] = minf(0.65, distance * 0.65 / grid_size)
+		_motion.play(0.20, -1)
+
+
+func _mark_scale(index: int) -> float:
+	var t := _motion.progress(-1)
+	if t >= 1.0 or _mark_delays[index] < 0.0:
+		return 1.0
+	return lerpf(0.45, 1.0, BoardMotion.settle(clampf((t - _mark_delays[index]) / 0.35, 0.0, 1.0)))
 
 
 func refresh_counts() -> void:
@@ -193,14 +229,23 @@ func _draw() -> void:
 			continue
 		if state == CrownGridLogic.CELL_EMPTY:
 			if rule_set == CrownGridLogic.RULE_DOUBLE and auto_mark and blocked[i]:
-				_draw_mark(get_cell_center(cell.x, cell.y), cs * 0.8, Color("1a183779"))
+				_draw_mark(get_cell_center(cell.x, cell.y), cs * 0.8 * _mark_scale(i), Color("1a183779"))
 			continue
 		var rect := get_cell_screen_rect(cell.x, cell.y)
 		var dim := inspected_region >= 0 and region_map[i] != inspected_region
 		if state == CrownGridLogic.CELL_EXCLUDED:
-			_draw_mark(rect.get_center(), cs, Color("1a1837"), not dim)
+			_draw_mark(rect.get_center(), cs * _mark_scale(i), Color("1a1837"), not dim)
 		else:
-			draw_texture_rect(CROWN, rect, false, Color.WHITE * 0.25 if dim else Color.WHITE)
+			var t := _motion.progress(i)
+			var crown := rect
+			if t < 1.0:
+				var lift := 1.0 - BoardMotion.settle(t)
+				draw_set_transform(rect.get_center() + Vector2.DOWN * cs * 0.25, 0, Vector2(1, 0.24))
+				draw_circle(Vector2.ZERO, cs * (0.28 + lift * 0.10), Color("160d35", 0.36 * (1.0 - t)), true, -1, true)
+				draw_set_transform(Vector2.ZERO)
+				crown = rect.grow(-cs * lift * 0.07)
+				crown.position.y -= cs * lift * 0.22
+			draw_texture_rect(CROWN, crown, false, Color.WHITE * 0.25 if dim else Color.WHITE)
 			if not dim and violation_cells.has(cell):
 				_draw_conflict(rect)
 	if previewing and _drag_cells.size() == 1:

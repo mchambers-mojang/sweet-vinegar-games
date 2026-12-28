@@ -30,6 +30,20 @@ func _award(id := "first_game") -> Dictionary:
 	return definition
 
 
+func test_medal_can_draw_the_last_subpixel_sparkles_before_they_disappear() -> void:
+	PlatformSettings.particle_effects_enabled = true
+	presenter.present_unlock(_award())
+	var toast := presenter._active_toast
+	var medal := toast._medal
+	medal._reveal_tween.pause()
+	# These late reveal frames used to fail triangulation at the outermost points.
+	for progress in [0.998932, 0.998924]:
+		medal._reveal = progress
+		await wait_process_frames(2)
+		assert_true(medal.is_visible_in_tree())
+	assert_same(presenter._active_toast, toast)
+
+
 func test_toast_has_readable_copy_and_dismiss_button_without_stealing_focus() -> void:
 	var button := Button.new()
 	add_child_autofree(button)

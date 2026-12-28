@@ -198,7 +198,7 @@ func _on_play_hint() -> void:
 func _after_action(event_type: String, payload: Dictionary = {}) -> void:
 	payload.merge({"elapsed_time": elapsed_time, "event_type": event_type})
 	_emit_move(payload)
-	board.refresh(payload.get("target", -1))
+	board.refresh(payload.get("target", -1), payload.get("source", -1))
 	if logic.is_completed:
 		_handle_win()
 		return
@@ -231,8 +231,7 @@ func _refresh() -> void:
 	var a := goal_a + logic.values[0]
 	var b := goal_b + logic.values[-1]
 	%Layout.set_progress("A  %d / %d" % [a, goal_a], a, goal_a, "B  %d / %d" % [b, goal_b])
-	%BatteryB.max_value = goal_b
-	%BatteryB.value = b
+	%BatteryB.set_count(b, goal_b)
 	if is_paused:
 		%Layout.set_status("Tap Resume to continue.")
 	elif logic.is_completed:

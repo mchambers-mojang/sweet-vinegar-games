@@ -5,6 +5,11 @@ const LOCK := preload("res://assets/achievements/lock.svg")
 const METAL := {"Gold": Color("ffb438"), "Silver": Color("bbd5fa"), "Bronze": Color("d87748")}
 const SHADE := {"Gold": Color("a34507"), "Silver": Color("4f6098"), "Bronze": Color("752844")}
 const SHINE := {"Gold": Color("fff9a3"), "Silver": Color.WHITE, "Bronze": Color("ffe3a5")}
+const MEDAL_SIZE := Vector2(47, 53)
+const SPARKLE: Array[Vector2] = [
+	Vector2.UP, Vector2(0.22, -0.22), Vector2.RIGHT, Vector2(0.22, 0.22),
+	Vector2.DOWN, Vector2(-0.22, 0.22), Vector2.LEFT, Vector2(-0.22, -0.22),
+]
 
 var _tier: String
 var _unlocked: bool
@@ -20,7 +25,7 @@ func _init(award: Dictionary, large := false) -> void:
 	_tier = award.tier
 	_unlocked = award.unlocked
 	_revealed = award.is_visible
-	custom_minimum_size = Vector2(112, 126) if large else Vector2(47, 53)
+	custom_minimum_size = Vector2(112, 126) if large else MEDAL_SIZE
 	size_flags_vertical = SIZE_SHRINK_CENTER
 	size_flags_horizontal = SIZE_SHRINK_CENTER
 	mouse_filter = MOUSE_FILTER_IGNORE
@@ -49,7 +54,7 @@ func _sync_motion() -> void:
 
 
 func _draw() -> void:
-	draw_set_transform(Vector2.ZERO, 0, size / Vector2(47, 53))
+	draw_set_transform(Vector2.ZERO, 0, size / MEDAL_SIZE)
 	var center := Vector2(23.5, 21.5)
 	var metal: Color = METAL[_tier]
 	var shade: Color = SHADE[_tier]
@@ -101,7 +106,8 @@ func _draw() -> void:
 func _sparkle(at: Vector2, radius: float, color: Color) -> void:
 	if radius < 0.01:
 		return
-	var waist := radius * 0.22
-	draw_colored_polygon([at + Vector2.UP * radius, at + Vector2(waist, -waist),
-			at + Vector2.RIGHT * radius, at + Vector2(waist, waist), at + Vector2.DOWN * radius,
-			at + Vector2(-waist, waist), at + Vector2.LEFT * radius, at + Vector2(-waist, -waist)], color)
+	# Triangulate at unit size; tiny translated vertices lose precision during fade-out.
+	var medal_scale := size / MEDAL_SIZE
+	draw_set_transform(at * medal_scale, 0, medal_scale * radius)
+	draw_colored_polygon(SPARKLE, color)
+	draw_set_transform(Vector2.ZERO, 0, medal_scale)

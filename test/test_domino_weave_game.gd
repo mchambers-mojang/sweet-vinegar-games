@@ -236,6 +236,28 @@ func test_tapping_a_placed_domino_turns_around_the_touched_square() -> void:
 	assert_eq(board.logic.placements[2], Vector2i(11, 12))
 
 
+func test_undo_mid_turn_keeps_the_domino_pose_and_hit_targets_follow_the_committed_move() -> void:
+	var screen = await _open()
+	var board: DominoWeaveBoard = screen.board
+	var was_reduced := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
+	board.placement_requested.emit(2, Vector2i(11, 12))
+	board._motion._tweens[2].custom_step(0.2)
+	_click(board, board.cell_rect(12).get_center())
+	assert_eq(board._tile_at(board.cell_rect(17).get_center()), 2)
+	board._motion._tweens[2].custom_step(0.025)
+	var offset := board._tile_offset(2)
+	assert_between(offset.z, -PI / 2, 0.0)
+	screen._on_undo()
+	assert_eq(board._tile_at(board.cell_rect(17).get_center()), -1)
+	assert_almost_eq(board._tile_offset(2).z, offset.z + PI / 2, 0.001)
+	screen._on_redo()
+	assert_almost_eq(board._tile_offset(2).z, offset.z, 0.001)
+	screen._on_pause()
+	assert_true(board._motion._tweens.is_empty())
+	PlatformSettings.reduce_motion = was_reduced
+
+
 func test_right_click_while_dragging_turns_the_held_tile_without_returning_another() -> void:
 	var screen = await _open()
 	var board: DominoWeaveBoard = screen.board

@@ -756,7 +756,9 @@ func play_board_win_celebration(
 		if vibrate_new_best:
 			_haptic.vibrate_medium()
 	if board_control != null:
-		if AppTheme.is_neon:
+		if board_control.has_method("play_solution"):
+			board_control.play_solution()
+		elif AppTheme.is_neon:
 			EffectFactory.neon_ring(board_control, center, ring_color, ring_radius, 0.5, 1.2)
 			AppTheme.screen_shake(6.0, 0.2)
 		if board_control.has_method("flash_all"):

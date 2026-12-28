@@ -124,6 +124,34 @@ func test_taps_dead_end_reset_undo_pause_and_hint_preview() -> void:
 	assert_eq(screen.get_node("%BatteryB").value, 0.0)
 
 
+func test_delivery_animates_only_the_painted_meter_and_packet_and_undo_retargets_both() -> void:
+	var screen = _screen()
+	screen.resume_game(ChargeGridLogic.new(0, EASY).serialize())
+	await wait_process_frames(2)
+	var old_motion := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
+	var meter = screen.get_node("%ProgressMeter")
+	var board: ChargeGridBoard = screen.board
+	board.move_requested.emit(1, 0)
+	assert_eq(meter.value, 5.0)
+	assert_eq(board.logic.values[1], 0)
+	board._tween.custom_step(0.05)
+	meter._tween.custom_step(0.05)
+	assert_between(board._transfer, 0.01, 0.99)
+	var progress: float = meter._displayed
+	assert_between(progress, 0.01, 5.0 / 11.0)
+	screen._on_undo()
+	assert_eq(meter.value, 0.0)
+	assert_eq(meter._displayed, progress)
+	assert_eq(board._transfer, 1.0)
+	PlatformSettings.reduce_motion = true
+	PlatformSettings.settings_changed.emit()
+	assert_eq(meter._displayed, 0.0)
+	assert_false(meter._ink.visible)
+	PlatformSettings.reduce_motion = old_motion
+	PlatformSettings.settings_changed.emit()
+
+
 func test_show_hide_and_apply_hint_are_distinct_actions() -> void:
 	var screen = _screen()
 	screen.resume_game(ChargeGridLogic.new(0, EASY).serialize())

@@ -6,6 +6,7 @@
 [ext_resource type="Texture2D" path="res://assets/menu/gallery/charge_grid_banner.svg" id="4"]
 [ext_resource type="Texture2D" path="res://assets/icons/charge_reset.svg" id="5"]
 [ext_resource type="Texture2D" path="res://assets/icons/play.svg" id="6"]
+[ext_resource type="Script" path="res://scripts/ui/puzzle_meter.gd" id="7"]
 
 [node name="ChargeGridGame" instance=ExtResource("1")]
 script = ExtResource("2")
@@ -22,6 +23,7 @@ accessibility_name = "Battery A"
 
 [node name="BatteryB" type="ProgressBar" parent="MarginContainer/Layout/Header/ProgressPanel/Counts" index=3]
 unique_name_in_owner = true
+script = ExtResource("7")
 layout_mode = 2
 accessibility_name = "Battery B"
 custom_minimum_size = Vector2(0, 6)

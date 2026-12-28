@@ -95,6 +95,8 @@ The Hub keeps its header and navigation fixed. Only the gallery scrolls, vertica
 
 Game covers and Resume cards draw focus outlines only for visible keyboard/controller focus (`has_focus(true)`). Automatic or pointer-acquired hidden focus must not highlight a card for touch-only players.
 
+Hub Resume passes the existing, non-interactive miniature to `SceneTransition` through `MenuConfig.resume_game()`. It straightens over the outgoing fade and expands to the incoming board during the return fade. Cancelling before the scene swap restores the miniature; Reduce Motion and launches without a preview use ordinary navigation.
+
 **Settings → Appearance → Game order** lists every public Game. Tap a name to move it to the top, use the arrows to move it one spot, or switch it off to hide it. Reset shows all public Games in registry order. **Save changes** writes `[hub] game_order` and `hidden_games` together through `PlatformSettings`. `GameRegistry.hub_order()` keeps hidden Games in place, prepends unseen Games in registry order, and drops removed, secret or duplicate IDs. The Hub remembers these additions even if the player never opens Settings.
 
 `GameRegistry.is_visible_in_hub()` gates the gallery, Resume, Surprise Me and puzzle codes. Returning from Settings refreshes the same Hub. If all Games are hidden, **Choose games** opens the same editor. Hiding a Game never removes a save or changes recency, statistics, replays or achievements. History uses the full registry and `is_unlocked()` where secret Games need to stay concealed.
@@ -162,6 +164,10 @@ For each release:
 ### Puzzle screens
 
 `glass_puzzle.tscn` and `scripts/ui/puzzle_layout.gd` share the header, progress strip, and action deck. In Neon and custom themes, gameplay uses the palette's primary color for controls and secondary color for hints. The illustrated menus keep their quieter styling. `GlassBoard` frames the game-specific surfaces and uses the same `grid_rect()` for drawing, touch input, and replay previews.
+
+`BoardMotion` runs short, independent transitions for Crosslights, Domino Weave, Harbor, Parcel Post, Eclipse Grid, Crown Grid, Bridges and Slitherlink. Commit the move first; hit testing, saves, Undo and accessibility read the new state immediately. Sample the current pose before replacing a track with the same key. Tracks stop when the board hides or leaves the tree, and are skipped in previews and with Reduce Motion. They add no idle polling.
+
+`puzzle_meter.gd` updates the progress bar value immediately and eases only the painted fill, including both Charge Grid batteries. Boards that implement `play_solution()` (Bridges and Slitherlink) trace the solved network instead of the generic Neon ring and shake, within the existing results delay.
 
 For a game-specific cue, `AppTheme.custom_color(role, fallback)` preserves the original color in built-in themes and uses the custom hue with the fallback's opacity otherwise. Use `text_primary` for clues, `text_secondary` for moves and hints, and `text_error` for conflicts. Pass the same role to `%Layout.set_status(message, role)` so the message follows theme changes; omit it for ordinary instructions. Keep non-color cues such as stripes, symbols and double rings, and preserve distinct region and piece colors.
 

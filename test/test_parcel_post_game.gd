@@ -77,6 +77,41 @@ func _key(board: ParcelPostBoard, code: Key) -> void:
 	board.get_viewport().push_input(event, true)
 
 
+func test_van_reverses_in_place_and_follows_streets_through_rapid_turns() -> void:
+	var screen = _screen()
+	screen.start_new_game(0, 0)
+	await wait_process_frames(3)
+	var board: ParcelPostBoard = screen.board
+	var was_reduced := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
+	_key(board, KEY_RIGHT)
+	board._motion._tweens[0].custom_step(0.015)
+	var pickup := board._van_position()
+	assert_between(pickup.x, 0.01, 0.99)
+	assert_eq(board.logic.bag, "A")
+	_key(board, KEY_Z)
+	assert_eq(board.logic.at, 6)
+	assert_true(board._van_position().is_equal_approx(pickup))
+	board._motion._tweens[0].custom_step(0.01)
+	assert_lt(board._van_position().x, pickup.x)
+	_key(board, KEY_Y)
+	_key(board, KEY_RIGHT)
+	_key(board, KEY_UP)
+	assert_eq(board.logic.at, 5)
+	board._motion._tweens[0].custom_step(0.005)
+	assert_eq(board._van_position().y, 2.0, "Finish the last horizontal street before turning")
+	_key(board, KEY_LEFT)
+	assert_eq(board.logic.at, 4)
+	for step in 10:
+		board._motion._tweens[0].custom_step(0.006)
+		var p := board._van_position()
+		assert_true(is_equal_approx(p.x, 2.0) or is_equal_approx(p.y, 1.0), "Stay on the street")
+	screen._on_pause()
+	assert_true(board._motion._tweens.is_empty())
+	assert_eq(board._van_position(), Vector2.ONE)
+	PlatformSettings.reduce_motion = was_reduced
+
+
 func test_mouse_touch_backtracking_keyboard_pause_and_recoverable_restart() -> void:
 	var screen = _screen()
 	screen.start_new_game(0, 0)
