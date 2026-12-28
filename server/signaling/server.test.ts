@@ -1111,6 +1111,7 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'harbor:5', 'harbor:7', 'harbor:9', 'harbor:10',
     'crosslights:starter', 'crosslights:tricky', 'crosslights:challenge', 'crosslights:detours',
     'crosslights:expert', 'crosslights:master',
+    'crosslights:classic_hard', 'crosslights:classic_expert', 'crosslights:classic_master', 'crosslights:detours_challenge',
     'parcel_post:starter', 'parcel_post:tricky', 'parcel_post:challenge', 'parcel_post:hard', 'parcel_post:expert',
     'aquarium:5', 'aquarium:7', 'aquarium:9', 'aquarium:11',
     'domino_weave:6', 'domino_weave:7', 'domino_weave:8',
@@ -1216,7 +1217,10 @@ describe('Logic Games Integration — score submission', () => {
   test.each([
     { game: 'akari', minimums: { '11': 12, '13': 16 } },
     { game: 'harbor', minimums: { '5': 2, '7': 4, '9': 8, '10': 10 } },
-    { game: 'crosslights', minimums: { starter: 0.1, tricky: 0.2, challenge: 0.3, detours: 0.5, expert: 0.6, master: 0.7 } },
+    { game: 'crosslights', minimums: {
+      starter: 0.1, tricky: 0.2, challenge: 0.3, detours: 0.5, expert: 0.6, master: 0.7,
+      classic_hard: 0.4, classic_expert: 0.5, classic_master: 0.6, detours_challenge: 0.4,
+    } },
     { game: 'parcel_post', minimums: { starter: 0.25, tricky: 0.5, challenge: 0.75, hard: 1, expert: 1.25 } },
   ])('keeps separate $game mode records in fractional seconds', async ({ game, minimums }) => {
     const submit = (mode: string, value: number) => httpRequest({

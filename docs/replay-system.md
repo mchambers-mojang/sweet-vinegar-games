@@ -156,8 +156,8 @@ func get_visual_event_types() -> Array[String]
 ### Crosslights
 
 - The initial state stores `tier`, the ordered `puzzle.ports` and `puzzle.ends`, and the edit history with its cursor. Each edge index identifies a side (left, top, right, bottom) then a lane (top to bottom or left to right). Playback reconstructs the board from these clues rather than regenerating it.
-- Detours (`tier` 3) also stores `puzzle.side` and `puzzle.walls` (row-major indices). Walls block beams and cannot be edited. The 7×7 and 8×8 networks record `puzzle.limit` and use `rule_set` 1 for `3D` practice codes. Legacy 5×5 and 6×6 `3C` boards use six and seven mirrors respectively. The original three tiers still use their fixed dimensions and have no wall field.
-- Expert and Master use the same network fields and `rule_set` 1 with tiers 4 and 5. Their `4D` and `5D` codes identify 9×9 and 10×10 boards respectively.
+- Version 2 stores `rule_set` in the header's initial state and puzzle clues. It must agree with the wall list: empty for Classic, populated for Detours. Both store `puzzle.side`, `puzzle.limit` and row-major `puzzle.walls`. Keep the generator version and rules when opening the same board or playing from a paused position.
+- Version 1 retains the original wall-free `0C`–`2C` boards, three-beam `3C` Detours, 7×7 and 8×8 `3D` networks, and six-beam `4D`/`5D` boards. Older `3C` recordings have walls but no rule field.
 - `puzzle_edit` stores a row-major `index` and resulting `value` (0 empty, 1 slash, 2 backslash). Reverse cycling uses the same event. `board_reset`, `undo_applied` and `redo_applied` replay through the same history. A hint is a preview, not an edit.
 
 ### Harbor

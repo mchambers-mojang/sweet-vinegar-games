@@ -671,9 +671,15 @@ func _setup_crosslights_scenario(container: Control, preset: String) -> Dictiona
 	var detours := {"detours": 0, "detours_6": 3, "detours_7": 9, "detours_8": 4}
 	if detours.has(preset):
 		tier = CrosslightsLogic.DETOURS
-	elif preset in ["expert", "master"]:
-		tier = screen.config.tier_modes.find(preset)
-	var model := CrosslightsGenerator.generate(tier, detours.get(preset, 0))
+	var model: CrosslightsLogic
+	if preset.begins_with("classic_") or preset in ["detours_challenge", "detours_hard", "detours_expert", "detours_master"]:
+		tier = CrosslightsLogic.DIFFICULTIES.find(preset.get_slice("_", 1).capitalize())
+		var rules := CrosslightsLogic.CLASSIC if preset.begins_with("classic_") else CrosslightsLogic.WITH_WALLS
+		model = CrosslightsGenerator.generate_open(tier, 0, Callable(), rules)
+	else:
+		if preset in ["expert", "master"]:
+			tier = screen.config.tier_modes.find(preset)
+		model = CrosslightsGenerator.generate(tier, detours.get(preset, 0))
 	for i in (model.limit - 1 if tier >= 2 else 1):
 		var move := model.hint()
 		model.move(move.x, move.y)

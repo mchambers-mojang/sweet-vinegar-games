@@ -81,7 +81,7 @@ For `--scenario=nonograms`, `--preset=showcase` samples clues on a populated boa
 
 Use `--scenario=micro_tutorial --preset=<guide>` to capture the real Quick Guide overlay, including its gameplay lighting. Use a game ID, `pipes_split` or `shikaku_perimeters`. Append `_step2` or `_complete` to the preset to inspect the next move or the finished board. Guide captures are for visual inspection; use the board scenarios below for measured contrast.
 
-Use `--scenario=crosslights` with `--preset=starter` or `--preset=showcase` for a hint on a partially lit Starter or Challenge board, or `--preset=conflict` for beam C at the wrong ring on Tricky. `--preset=detours_7` and `--preset=detours_8` show hints on four- and five-beam networks; `detours` and `detours_6` cover legacy wall boards. `expert` and `master` show the 9×9 and 10×10 networks. Every emitter and receiver letter is measured. Use `--themes=system,light,dark,neon,custom,custom_light --mono --assert` for the palette sweep.
+Use `--scenario=crosslights` with `--preset=classic_master` or `--preset=detours_master` for seven-beam boards. Both mode prefixes also accept `challenge`, `hard` and `expert`. The original `starter`, `showcase`, `conflict`, `detours`, `detours_6`, `detours_7`, `detours_8`, `expert` and `master` presets retain their legacy boards. Every emitter and receiver letter is measured. Use `--themes=system,light,dark,neon,custom,custom_light --mono --assert` for the palette sweep.
 
 Use `--scenario=pipes --preset=split` for a partially solved 6×6 Split Circuit board with a hint. `split_4` and `split_8` exercise the other sizes. Each checks both source letters and powered conduits. Include `--themes=system,light,dark,neon,custom,custom_light --mono --assert` for the full palette sweep.
 

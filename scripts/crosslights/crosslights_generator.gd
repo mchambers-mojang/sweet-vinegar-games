@@ -146,11 +146,29 @@ static func generate_network(puzzle_seed: int, cancel := Callable(), tier := Cro
 		boards = CrosslightsLargeNetworks.EXPERT
 	elif tier == CrosslightsLogic.MASTER:
 		boards = CrosslightsLargeNetworks.MASTER
+	return _network(boards, tier, puzzle_seed, cancel)
+
+
+static func generate_open(tier: int, puzzle_seed: int, cancel: Callable, rules: int) -> CrosslightsLogic:
+	if cancel.is_valid() and cancel.call():
+		return null
+	if tier == CrosslightsLogic.CHALLENGE and rules == CrosslightsLogic.CLASSIC:
+		return generate(tier, puzzle_seed, cancel)
+	var catalog := CrosslightsOpenNetworks.CLASSIC if rules == CrosslightsLogic.CLASSIC else CrosslightsOpenNetworks.DETOURS
+	if not catalog.has(tier) or rules not in [CrosslightsLogic.CLASSIC, CrosslightsLogic.WITH_WALLS] or puzzle_seed < 0:
+		push_error("Crosslights: invalid mode, difficulty or seed")
+		return null
+	return _network(catalog[tier], tier, puzzle_seed, cancel, rules)
+
+
+static func _network(boards: Array, tier: int, puzzle_seed: int, cancel: Callable, rules := -1) -> CrosslightsLogic:
 	var count := boards.size()
-	var layout := boards[puzzle_seed % count]
+	var layout: Array = boards[puzzle_seed % count]
 	var side: int = layout[0]
 	var symmetry := (puzzle_seed / count) % 8
 	var data := {"side": side, "limit": layout[1], "ports": [], "ends": [], "walls": []}
+	if rules >= 0:
+		data.rule_set = rules
 	for index: int in layout[4]:
 		var wall := _transform(Vector2i(index % side, index / side), side, symmetry)
 		data.walls.append(wall.y * side + wall.x)

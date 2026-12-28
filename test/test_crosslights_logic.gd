@@ -290,6 +290,60 @@ func test_large_network_seeds_symmetries_and_save_validation() -> void:
 		assert_true(sample.solution.is_empty())
 
 
+func test_open_networks_offer_competing_routes_and_shared_turns() -> void:
+	for rules in [CrosslightsLogic.CLASSIC, CrosslightsLogic.WITH_WALLS]:
+		for tier in range(2 if rules else 3, 6):
+			for puzzle_seed in [0, 42, 137]:
+				var model := CrosslightsGenerator.generate_open(tier, puzzle_seed, Callable(), rules)
+				assert_not_null(model)
+				if not model:
+					return
+				assert_eq(model.beam_count, tier + 2)
+				assert_eq(model.walls.is_empty(), rules == CrosslightsLogic.CLASSIC)
+				assert_lte(model.walls.size() * 8, model.side * model.side)
+				var shared := {}
+				var owners := {}
+				for beam in model.beam_count:
+					var port := model.ports[beam]
+					var direction := port / model.side
+					var start := model.edge_position(port) + model.STEPS[direction]
+					var exits := 0
+					for turn in [0, 1, 3]:
+						var next: Vector2i = start + model.STEPS[direction ^ turn]
+						if Rect2i(0, 0, model.side, model.side).has_point(next) and next.y * model.side + next.x not in model.walls:
+							exits += 1
+					assert_gte(exits, 2, "Walls must not dictate the first move")
+					var search := CrosslightsLogic.DetourSearch.new()
+					search.model = model
+					search.cells.resize(model.values.size())
+					search.remaining = 80000
+					assert_gte(search._count([beam], [4]), 2, "Each beam alone has more than one plausible route")
+					var bends: Array[Vector2i] = []
+					assert_eq(model.trace(port, model.solution, bends), model.ends[beam])
+					for bend in bends:
+						if owners.has(bend):
+							shared[Vector2i(owners[bend], beam)] = true
+						owners[bend] = beam
+				assert_gte(shared.size(), model.beam_count - 1)
+				assert_eq(owners.size(), model.limit)
+				assert_eq(CrosslightsLogic.from_puzzle(model.puzzle_data(), tier).solution, model.solution)
+
+
+func test_open_networks_reject_mismatched_modes_and_cancelled_proofs() -> void:
+	var model := CrosslightsGenerator.generate_open(5, 42, Callable(), CrosslightsLogic.WITH_WALLS)
+	var saved := model.serialize()
+	saved.rule_set = 0
+	assert_null(CrosslightsSaveAdapter.new().decode(saved))
+	saved = model.serialize()
+	saved.erase("generator_version")
+	assert_null(CrosslightsSaveAdapter.new().decode(saved))
+	var clues := model.puzzle_data()
+	clues.rule_set = 0
+	assert_null(CrosslightsLogic.from_puzzle(clues, 5))
+	assert_false(model.solve_unique(func() -> bool: return true))
+	assert_true(model.solution.is_empty())
+
+
 func test_detours_networks_can_strand_the_last_ring_with_spare_mirrors() -> void:
 	var shortcuts := {
 		Vector2i(3, 4): {54: 2, 51: 2, 35: 1, 39: 1, 48: 1, 63: 2, 8: 2, 0: 2},

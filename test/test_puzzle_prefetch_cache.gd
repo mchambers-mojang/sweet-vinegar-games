@@ -681,7 +681,8 @@ func test_islands_and_calcudoku_prefetch_forced_seed_bypass_and_win_warm() -> vo
 func test_larger_menu_choices_warm_and_share_the_selected_board(sample = use_parameters([
 		["harbor", 9, "9", "9C"], ["harbor", 10, "10", "10C"],
 		["parcel_post", 3, "hard", "3C2"], ["parcel_post", 4, "expert", "4C2"],
-		["crosslights", 4, "expert", "4D"], ["crosslights", 5, "master", "5D"],
+		["crosslights", 4, "expert", "4D2"], ["crosslights", 5, "master", "5D2"],
+		["crosslights", 5, "classic_master", "5C2"],
 ])) -> void:
 	var entry := GameRegistry.get_entry(sample[0])
 	var config := entry.menu_config
@@ -691,12 +692,15 @@ func test_larger_menu_choices_warm_and_share_the_selected_board(sample = use_par
 	assert_gte(index, 0)
 	if index < 0:
 		return
+	if entry.id == "crosslights":
+		var mode := menu.get_node("%ModeButton") as MenuChoices
+		mode.get_child(1 if "D" in sample[3] else 0).pressed.emit()
 	menu._choices.get_child(index).pressed.emit()
 	var option := menu._get_current_option_value()
 	var entries := menu._get_leaderboard_entries()
 	assert_eq(entries.modes[entries.selected_index], sample[2])
-	assert_eq(menu._prefetch_key, PuzzlePrefetchCache.make_key(entry.id, sample[1]))
 	var params := menu._build_launch_params(option)
+	assert_eq(menu._prefetch_key, PuzzlePrefetchCache.make_key(entry.id, sample[1], params.rule_set))
 	var example := PuzzleCode.example(entry, params)
 	assert_eq(example.text().get_slice("-", 1), sample[3])
 

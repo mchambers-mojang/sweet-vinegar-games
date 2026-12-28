@@ -4,5 +4,5 @@
 
 [resource]
 script = ExtResource("1")
-title = "Crosslights"
+title = "Crosslights · Classic"
 body = "Guide each beam from its solid letter to the matching ring.\n\nTap to place a mirror, tap again to turn it, then tap to clear it. Right-click cycles backwards.\n\nBeams cross on empty tiles. A mirror turns every beam that hits it. An × means the wrong beam reached a ring."

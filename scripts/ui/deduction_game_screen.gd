@@ -11,6 +11,7 @@ var progress_unit: String
 var logic: DeductionPuzzle
 var is_paused := false
 var _generation_seed: int
+var _rule_set := 0
 var _generator := AsyncPuzzleGenerator.new()
 
 @onready var board: DeductionBoard = %PuzzleBoard
@@ -71,10 +72,10 @@ func _apply_game_theme() -> void:
 
 
 func launch(params: LaunchParams) -> void:
-	start_new_game(params.option_value, _launch_seed)
+	start_new_game(params.option_value, _launch_seed, params.rule_set)
 
 
-func start_new_game(tier: int, preset_seed := -1) -> void:
+func start_new_game(tier: int, preset_seed := -1, rules := 0) -> void:
 	_suppress_auto_resume = true
 	_generator.cancel()
 	if tier < 0 or tier >= config.tier_modes.size():
@@ -92,9 +93,10 @@ func start_new_game(tier: int, preset_seed := -1) -> void:
 	_refresh()
 
 	%Layout.set_status("Generating puzzle", "")
-	_generator_version = _launch_version(tier)
+	_rule_set = rules
+	_generator_version = _launch_version(tier, rules)
 	_generator.animate_label(self, status, "Generating puzzle")
-	_generator.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), tier), preset_seed,
+	_generator.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), tier, rules), preset_seed,
 		func(cancel_check: Callable, puzzle_seed: int) -> DeductionPuzzle:
 			return _generate(tier, puzzle_seed, cancel_check),
 		_on_generated,
@@ -156,7 +158,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 
 func _increment_stats() -> void:
 	_stats.increment_counter(config.game_id, "games_started")
-	_stats.increment_counter(config.game_id, "started_t%d" % logic.tier)
+	_stats.increment_counter(config.game_id, "started_" + config.tier_stat_key(logic.tier, _rule_set))
 
 
 func _get_analytics_params() -> Dictionary:
@@ -334,7 +336,7 @@ func _refresh() -> void:
 		return
 	var counts := logic.progress()
 	%Layout.set_progress("%d / %d %s" % [counts.x, counts.y, progress_unit], counts.x, counts.y,
-			DeductionPuzzle.mode_name(config.tier_modes, logic.tier))
+			config.tier_label(logic.tier, _rule_set))
 	if is_paused:
 		%Layout.set_status("Tap Resume to continue.")
 	elif logic.is_completed:
@@ -365,9 +367,12 @@ func _on_back() -> void:
 func _handle_win() -> void:
 	var tier := logic.tier
 	var result := {"tier": tier, "hints_used": logic.hints_used}
-	complete_session("win", logic.history.undo_size(), result, config.tier_modes[tier], elapsed_time)
-	var best := record_timed_win("best_t%d" % tier, "completed_t%d" % tier,
-			{"type": "completion", "tier": tier, "time": elapsed_time, "hints_used": logic.hints_used})
+	if config.game_id == "crosslights":
+		result.rule_set = _rule_set
+	complete_session("win", logic.history.undo_size(), result, config.tier_board(tier, _rule_set), elapsed_time)
+	var key := config.tier_stat_key(tier, _rule_set)
+	var best := record_timed_win("best_" + key, "completed_" + key,
+			result.merged({"type": "completion", "time": elapsed_time}))
 	_log_game_over({"game": config.game_id, "won": true, "tier": tier,
 			"elapsed_time": elapsed_time, "hints_used": logic.hints_used})
 	var grid := board.grid_rect()
@@ -382,7 +387,7 @@ func _warm_next_puzzle(tier: int) -> void:
 		return
 	var next_seed := PuzzlePrefetchCache.create_seed()
 	PuzzlePrefetchCache.prefetch(
-		PuzzlePrefetchCache.make_key(_get_game_id(), tier),
+		PuzzlePrefetchCache.make_key(_get_game_id(), tier, _rule_set),
 		next_seed,
 		_make_prefetch_work(gen, tier, next_seed)
 	)
@@ -396,9 +401,9 @@ static func _make_prefetch_work(gen: Callable, tier: int, puzzle_seed: int) -> C
 func _show_win_dialog() -> void:
 	var tier := logic.tier
 	var body := "%s solved in %s\nHints used: %d" % [
-			DeductionPuzzle.mode_name(config.tier_modes, tier), TimeFormat.format_time(elapsed_time, true), logic.hints_used]
+			config.tier_label(tier, _rule_set), TimeFormat.format_time(elapsed_time, true), logic.hints_used]
 	show_completion_dialog("Puzzle solved!", body, config.menu_scene_path, func() -> void:
 		SceneTransition.navigate(config.game_scene_path, func(scene: Node) -> void:
-			scene.start_new_game(config.next_playable_tier(tier))
+			scene.start_new_game(config.next_playable_tier(tier), -1, _rule_set)
 		)
 	)

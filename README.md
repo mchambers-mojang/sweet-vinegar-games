@@ -40,15 +40,20 @@ Fill 1–N once per row and column while matching every bold cage's arithmetic t
 Fill two batteries exactly on a 4×3, 4×4 or 5×4 circuit. Each battery shows how much charge it still needs. After the first delivery, its original target appears beside A or B. Drag a number onto a connected neighbor or tap the two squares in order. Numbers add up at the destination, even when they differ. The square you leave goes dark, so moving a 2 onto a 5 can leave a different route than moving the 5 onto the 2. A battery can take several deliveries but never more than its target. **Show hint** previews a safe move; **Apply hint** makes it without using another hint. If you cut off the last route, undo the move or reset the board.
 
 ### Crosslights
-Route each beam from its solid letter to the matching ring. Tap to place a `/` mirror, tap again for `\`, then tap to clear. Right-click cycles backwards. Beams cross freely on empty tiles, but a mirror turns every beam that hits it. **Challenge** gives you four mirrors on a 5×5 board. **Show hint** previews one change without playing it.
+Route each beam from its solid letter to the matching ring. Tap to place a `/` mirror, tap again for `\`, then tap to clear. Right-click cycles backwards. Beams cross freely on empty tiles, but a mirror turns every beam that hits it. **Show hint** previews one change without playing it.
 
-**Detours** gives you four or five beams and nine to eleven mirrors on a 7×7 or 8×8 board. Striped walls stop light and can't hold mirrors. Some routes need a shared turn; others need an empty crossing. If the last beam won't fit, try rerouting a pair you already linked. Try `CROSSLIGHTS-3D-9` for a four-way loop or `CROSSLIGHTS-3D-4` for five interlocking routes. Earlier three-beam puzzles still open with `3C` codes.
+Pick **Classic** for a wall-free board or **Detours** for scattered striped walls that stop light and can't hold mirrors. Choose difficulty separately. If the last beam won't fit, try rerouting a pair you already linked: a turn that works for one beam can block another.
 
-**Expert (9×9)** and **Master (10×10)** add a sixth beam. Expert gives you 12–13 mirrors and Master gives you 14–15. Before placing a mirror, check which other beams need that square to stay empty. Try `CROSSLIGHTS-4D-42` or `CROSSLIGHTS-5D-42`.
+| Difficulty | Board | Beams | Classic mirrors | Detours mirrors | Detours walls |
+|---|---|---|---|---|---|
+| Challenge | 5×5 | 4 | 4 | 6 | 3 |
+| Hard | 7×7 | 5 | 6–7 | 8 | 6 |
+| Expert | 9×9 | 6 | 7–8 | 9–10 | 10 |
+| Master | 10×10 | 7 | 8–9 | 10–11 | 12 |
 
 Use arrows and **Space** to place, turn or clear mirrors. **Shift+Space** cycles backwards. **Z** or **Backspace** undoes, **Y** redoes, **H** toggles a hint, and **P** pauses. **Restart** clears mirrors without resetting your time or hints.
 
-Try `CROSSLIGHTS-2C-0` for the original Challenge puzzle. Older Starter and Tricky saves and codes still work.
+Compare `CROSSLIGHTS-5C2-0` (Classic Master) and `CROSSLIGHTS-5D2-0` (Detours Master). `CROSSLIGHTS-2C-0` still opens the original Challenge puzzle. Older Starter, Tricky and Detours saves and codes keep their original layouts.
 
 ### Crown Grid
 Choose **Classic** for one crown per row, column and outlined region, or **Double Crown** for two of each on an 8×8, 9×9 or 10×10 board. Classic ranges from Easy (6×6) to **Master (10×10)**. On Master, no region starts with a single square, and you'll need to follow chains of deductions to rule out placements.

@@ -1,15 +1,23 @@
 class_name CrosslightsLogic
 extends DeductionPuzzle
 
-const CLASSIC_SIZES: Array[int] = [4, 5, 5]
-const DETOURS := 3
+const CLASSIC := 0
+const WITH_WALLS := 1
+const CHALLENGE := 2
+const HARD := 3
+const DETOURS := HARD # Original tier 3 codes, including the three-beam puzzles.
 const EXPERT := 4
 const MASTER := 5
+const SIZES := [4, 5, 5, 7, 9, 10]
+const WALL_COUNTS := [0, 0, 3, 6, 10, 12]
+const DIFFICULTIES := ["Starter", "Tricky", "Challenge", "Hard", "Expert", "Master"]
+const MODE_NAMES := ["Classic", "Detours"]
+const DETOUR_BUDGETS := [Vector2i(6, 6), Vector2i(8, 8), Vector2i(9, 10), Vector2i(10, 11)]
 const BLOCKED := -1
 const EMPTY := 0
 const SLASH := 1
 const BACKSLASH := 2
-const LETTERS := "ABCDEF"
+const LETTERS := "ABCDEFG"
 const STEPS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 
 var side: int
@@ -18,6 +26,27 @@ var beam_count: int
 var ports: Array[int] = []
 var ends: Array[int] = []
 var walls: Array[int] = []
+var open_network := false
+var rule_set: int:
+	get: return CLASSIC if walls.is_empty() else WITH_WALLS
+
+
+static func original_rules(level: int) -> int:
+	return WITH_WALLS if level >= HARD else CLASSIC
+
+
+static func mode_title(level: int, rules: int) -> String:
+	if level < 0 or level > MASTER or rules not in [CLASSIC, WITH_WALLS]:
+		return ""
+	if level < CHALLENGE:
+		return DIFFICULTIES[level]
+	return MODE_NAMES[rules] + " · " + DIFFICULTIES[level]
+
+
+static func stat_key(level: int, rules: int) -> String:
+	if rules not in [CLASSIC, WITH_WALLS] or rules == original_rules(level):
+		return "t%d" % level
+	return "%s_t%d" % [MODE_NAMES[rules].to_lower(), level]
 
 
 func _init(level: int, detour_side := 5) -> void:
@@ -26,7 +55,7 @@ func _init(level: int, detour_side := 5) -> void:
 		limit = 12 if level == EXPERT else 14
 		beam_count = 6
 	else:
-		side = detour_side if level == DETOURS else CLASSIC_SIZES[level]
+		side = detour_side if level == DETOURS else SIZES[level]
 		limit = side + 1 if level == DETOURS else level + 2
 		beam_count = 3 if level == DETOURS else limit
 	var blank: Array[int] = []
@@ -113,7 +142,7 @@ func status_role() -> String:
 
 func status_text() -> String:
 	if not can_reset():
-		if tier >= DETOURS:
+		if not walls.is_empty():
 			return "Striped walls stop light. Tap to place or turn a mirror. Try sharing turns."
 		return "Tap to place a mirror. Tap again to turn it, then once more to clear."
 	var wrong := wrong_receiver()
@@ -145,7 +174,9 @@ func _mirror_hint(i: int) -> Dictionary:
 
 func puzzle_data() -> Dictionary:
 	var data := {"ports": ports.duplicate(), "ends": ends.duplicate()}
-	if tier >= DETOURS:
+	if open_network:
+		data.merge({"side": side, "limit": limit, "walls": walls.duplicate(), "rule_set": rule_set})
+	elif tier >= DETOURS:
 		data.merge({"side": side, "walls": walls.duplicate()})
 		if side >= 7:
 			data.limit = limit
@@ -154,7 +185,10 @@ func puzzle_data() -> Dictionary:
 
 func serialize() -> Dictionary:
 	var data := super.serialize()
-	if side >= 7:
+	if open_network:
+		data.rule_set = rule_set
+		data.generator_version = 2
+	elif side >= 7:
 		data.rule_set = 1
 	return data
 
@@ -162,8 +196,20 @@ func serialize() -> Dictionary:
 static func from_puzzle(data: Dictionary, level: int, cancel := Callable()) -> CrosslightsLogic:
 	if level < 0 or level > MASTER or not data.get("ports") is Array or not data.get("ends") is Array:
 		return null
+	var modern := data.has("rule_set")
 	var detour_side := 5
-	if level == DETOURS:
+	if modern:
+		if level < CHALLENGE or not in_range(data.rule_set, CLASSIC, WITH_WALLS) \
+				or not in_range(data.get("side"), SIZES[level], SIZES[level]) or not data.get("walls") is Array:
+			return null
+		var walled := int(data.rule_set) == WITH_WALLS
+		var expected: int = WALL_COUNTS[level] if walled else 0
+		var limits: Vector2i = DETOUR_BUDGETS[level - CHALLENGE] if walled else Vector2i(level + 3, level + 4)
+		if data.walls.size() != expected or (not walled and level == CHALLENGE) \
+				or not in_range(data.get("limit"), limits.x, limits.y):
+			return null
+		detour_side = SIZES[level]
+	elif level == DETOURS:
 		if not in_range(data.get("side"), 5, 8) or not data.get("walls") is Array:
 			return null
 		detour_side = int(data.side)
@@ -176,7 +222,11 @@ static func from_puzzle(data: Dictionary, level: int, cancel := Callable()) -> C
 	elif level < DETOURS and data.has("walls"):
 		return null
 	var model := CrosslightsLogic.new(level, detour_side)
-	if level >= EXPERT:
+	if modern:
+		model.open_network = true
+		model.limit = int(data.limit)
+		model.beam_count = level + 2
+	elif level >= EXPERT:
 		if not in_range(data.get("side"), model.side, model.side) \
 				or not in_range(data.get("limit"), model.limit, model.limit + 1) \
 				or not data.get("walls") is Array or not in_range(data.walls.size(), 28, 41):
@@ -202,7 +252,7 @@ static func from_puzzle(data: Dictionary, level: int, cancel := Callable()) -> C
 
 
 func solve_unique(cancel := Callable()) -> bool:
-	if tier >= EXPERT:
+	if open_network or tier >= EXPERT:
 		return NetworkSearch.new().solve(self, cancel)
 	if tier == DETOURS:
 		return DetourSearch.new().solve(self, cancel)
@@ -364,6 +414,8 @@ class NetworkSearch:
 	var links := PackedInt32Array()
 	var first_terminal: int
 	var mirrors: Array[int]
+	var straight := PackedInt32Array()
+	var active := PackedInt32Array()
 
 	func solve(puzzle: CrosslightsLogic, cancel_check: Callable) -> bool:
 		model = puzzle
@@ -372,6 +424,9 @@ class NetworkSearch:
 		model.solution.clear()
 		mirrors = model.initial.duplicate()
 		first_terminal = mirrors.size() * 4
+		if model.open_network:
+			straight.resize(2 * model.beam_count)
+			active.resize(first_terminal)
 		links.resize(first_terminal + 2 * model.beam_count)
 		links.fill(BLOCKED)
 		var n := model.side
@@ -400,16 +455,49 @@ class NetworkSearch:
 			return false
 		return true
 
+	# With undecided cells empty, alternate straight connections and required
+	# letter pairs. One mirror can close at most one more alternating cycle.
+	# Count both directions of each cycle, including already matched pairs.
+	func _minimum_turns() -> int:
+		for i in straight.size():
+			var end := links[first_terminal + i]
+			while end >= 0 and end < first_terminal:
+				active[end] = remaining
+				active[end ^ 2] = remaining
+				end = links[end ^ 2]
+			straight[i] = end - first_terminal
+		var seen := 0
+		var cycles := 0
+		for i in straight.size():
+			if seen & (1 << i):
+				continue
+			var end := i
+			while end >= 0 and not (seen & (1 << end)):
+				seen |= 1 << end
+				end = straight[end ^ 1]
+			if end == i:
+				cycles += 1
+		return model.beam_count - cycles / 2
+
 	func _count(left: int) -> int:
 		remaining -= 1
 		if remaining < 0 or (remaining % 64 == 0 and cancel.is_valid() and cancel.call()):
 			return 2
+		var minimum := _minimum_turns() if model.open_network else -1
+		if left < minimum:
+			return 0
 		var best := 4
 		var socket := -1
+		var straight_only := false
 		for terminal in range(first_terminal, links.size()):
 			var source := links[terminal]
 			if source >= first_terminal:
 				continue
+			# At the minimum cost every turn must join two active tracks.
+			if left == minimum and active[source ^ 1] != remaining:
+				socket = source
+				straight_only = true
+				break
 			var options := 0
 			for turn in range(1, 4):
 				var dest := links[source ^ turn]
@@ -430,7 +518,7 @@ class NetworkSearch:
 		var count := 0
 		# XOR 1, 2 and 3 pair adjacent (/), opposite (empty) and adjacent (\) sockets.
 		for turn in range(1, 4):
-			if left == 0 and turn != 2:
+			if (left == 0 or straight_only) and turn != 2:
 				continue
 			var other := socket ^ (2 if turn == 1 else 1)
 			if not _connect(socket, socket ^ turn):

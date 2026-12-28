@@ -2,9 +2,9 @@ class_name CrosslightsBoard
 extends DeductionBoard
 
 const BEAMS: Array[Color] = [
-	Color("55eee7"), Color("ffb65f"), Color("eea0ff"), Color("afceff"), Color("b7fa7e"), Color("ffadb6"),
+	Color("55eee7"), Color("ffb65f"), Color("eea0ff"), Color("afceff"), Color("b7fa7e"), Color("ffadb6"), Color("ffed73"),
 ]
-const DASH_LENGTHS := [0.0, 0.22, 0.09, 0.43, 0.15, 0.31]
+const DASH_LENGTHS := [0.0, 0.22, 0.09, 0.43, 0.15, 0.31, 0.56]
 const INK := Color("061225")
 const GUTTER := 0.73
 
@@ -273,10 +273,14 @@ func _draw_source(i: int, unit: float) -> void:
 func _draw_receiver(i: int, unit: float, hit: int, error: Color) -> void:
 	var center := edge_center(logic.ends[i])
 	var linked := i == hit
-	draw_circle(center, unit * 0.333, INK, true, -1.0, true)
+	var large := logic.side >= 7
+	draw_circle(center, unit * 0.333, Color.BLACK if large else INK, true, -1.0, true)
 	draw_arc(center, unit * 0.311, PI, TAU, 24, BEAMS[i].darkened(0.28), unit * 0.022, true)
-	draw_circle(center, unit * 0.26, BEAMS[i], linked, -1.0 if linked else unit * 0.052, true)
-	_letter(center, unit, i, INK if linked else BEAMS[i])
+	var radius := 0.285 if large and not linked else 0.26
+	draw_circle(center, unit * radius, BEAMS[i], linked, -1.0 if linked else unit * 0.052, true)
+	var letter := BEAMS[i].lightened(0.75) if large else BEAMS[i]
+	# Leave a dark gap between the glyph and the bright ring on small cells.
+	_letter(center, unit * 0.9 if large and not linked else unit, i, INK if linked else letter)
 	if hit < 0:
 		return
 	var badge := center + Vector2(0.21, -0.21) * unit

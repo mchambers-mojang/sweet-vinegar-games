@@ -831,6 +831,7 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"crosslights_challenge_win": "crosslights.completed_t2",
 		"crosslights_detours_win": "crosslights.completed_t3",
 		"crosslights_master_win": "crosslights.completed_t5",
+		"crosslights_classic_master_win": "crosslights.completed_classic_t5",
 		"crosslights_streak_5": "crosslights.current_streak",
 		"parcel_post_first_win": "parcel_post.games_won",
 		"parcel_post_unassisted": "parcel_post.unassisted_wins",
@@ -890,7 +891,7 @@ func test_crosslights_and_parcel_post_share_tier_names_across_resume_codes_and_h
 	var examples := {
 		"crosslights": {
 			"prefix": "CROSSLIGHTS", "sizes": [4, 5, 5, 5, 9, 10],
-			"labels": ["Starter", "Tricky", "Challenge", "Detours", "Expert", "Master"],
+			"labels": ["Starter", "Tricky", "Challenge", "Detours", "Detours · Expert", "Detours · Master"],
 		},
 		"parcel_post": {
 			"prefix": "PARCELPOST", "sizes": [3, 4, 5, 6, 7],
