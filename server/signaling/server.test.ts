@@ -1108,9 +1108,10 @@ describe('Logic Games Integration — leaderboard registry', () => {
     'akari:5', 'akari:7', 'akari:9', 'akari:11', 'akari:13',
     'islands:5', 'islands:7', 'islands:9',
     'tents:5', 'tents:7', 'tents:9',
-    'harbor:5', 'harbor:7',
+    'harbor:5', 'harbor:7', 'harbor:9', 'harbor:10',
     'crosslights:starter', 'crosslights:tricky', 'crosslights:challenge', 'crosslights:detours',
-    'parcel_post:starter', 'parcel_post:tricky', 'parcel_post:challenge',
+    'crosslights:expert', 'crosslights:master',
+    'parcel_post:starter', 'parcel_post:tricky', 'parcel_post:challenge', 'parcel_post:hard', 'parcel_post:expert',
     'aquarium:5', 'aquarium:7', 'aquarium:9', 'aquarium:11',
     'domino_weave:6', 'domino_weave:7', 'domino_weave:8',
     'domino_weave:9', 'domino_weave:10', 'domino_weave:11', 'domino_weave:12',
@@ -1214,8 +1215,9 @@ describe('Logic Games Integration — score submission', () => {
 
   test.each([
     { game: 'akari', minimums: { '11': 12, '13': 16 } },
-    { game: 'crosslights', minimums: { starter: 0.1, tricky: 0.2, challenge: 0.3, detours: 0.5 } },
-    { game: 'parcel_post', minimums: { starter: 0.25, tricky: 0.5, challenge: 0.75 } },
+    { game: 'harbor', minimums: { '5': 2, '7': 4, '9': 8, '10': 10 } },
+    { game: 'crosslights', minimums: { starter: 0.1, tricky: 0.2, challenge: 0.3, detours: 0.5, expert: 0.6, master: 0.7 } },
+    { game: 'parcel_post', minimums: { starter: 0.25, tricky: 0.5, challenge: 0.75, hard: 1, expert: 1.25 } },
   ])('keeps separate $game mode records in fractional seconds', async ({ game, minimums }) => {
     const submit = (mode: string, value: number) => httpRequest({
       method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game, mode, value },
@@ -1227,22 +1229,8 @@ describe('Logic Games Integration — score submission', () => {
       expect((await submit(mode, min)).body).toMatchObject({ accepted: true });
       expect((await submit(mode, min + 0.01)).body).toMatchObject({ accepted: false, personal_best: min });
     }
-    expect((await submit('hard', 30)).status).toBe(400);
+    expect((await submit(game === 'parcel_post' ? 'master' : 'hard', 30)).status).toBe(400);
     expect((await submit('2', 30)).status).toBe(400);
-  });
-
-  test('separates Harbor sizes and ranks lower times first within bounds', async () => {
-    const submit = (mode: string, value: number) => httpRequest({
-      method: 'POST', port, path: '/scores', body: { device_id: TEST_UUID, game: 'harbor', mode, value },
-    });
-    expect((await submit('5', 2)).body).toMatchObject({ accepted: true });
-    expect((await submit('7', 3600)).body).toMatchObject({ accepted: true });
-    expect((await submit('7', 4)).body).toMatchObject({ accepted: true });
-    expect((await submit('7', 5)).body).toMatchObject({ accepted: false, personal_best: 4 });
-    expect((await submit('5', 1)).status).toBe(400);
-    expect((await submit('7', 3)).status).toBe(400);
-    expect((await submit('7', 3601)).status).toBe(400);
-    expect((await submit('9', 120)).status).toBe(400);
   });
 
   test.each(['islands', 'tents'])('separates %s board sizes and checks their time bounds', async game => {

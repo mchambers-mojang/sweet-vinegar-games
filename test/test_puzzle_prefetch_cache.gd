@@ -678,6 +678,51 @@ func test_islands_and_calcudoku_prefetch_forced_seed_bypass_and_win_warm() -> vo
 			"winning Calcudoku must warm PuzzlePrefetchCache for the same size")
 
 
+func test_larger_menu_choices_warm_and_share_the_selected_board(sample = use_parameters([
+		["harbor", 9, "9", "9C"], ["harbor", 10, "10", "10C"],
+		["parcel_post", 3, "hard", "3C2"], ["parcel_post", 4, "expert", "4C2"],
+		["crosslights", 4, "expert", "4D"], ["crosslights", 5, "master", "5D"],
+])) -> void:
+	var entry := GameRegistry.get_entry(sample[0])
+	var config := entry.menu_config
+	var menu := (load(config.menu_scene_path) as PackedScene).instantiate() as GameMenu
+	add_child_autofree(menu)
+	var index := config.option_values.find(sample[1])
+	assert_gte(index, 0)
+	if index < 0:
+		return
+	menu._choices.get_child(index).pressed.emit()
+	var option := menu._get_current_option_value()
+	var entries := menu._get_leaderboard_entries()
+	assert_eq(entries.modes[entries.selected_index], sample[2])
+	assert_eq(menu._prefetch_key, PuzzlePrefetchCache.make_key(entry.id, sample[1]))
+	var params := menu._build_launch_params(option)
+	var example := PuzzleCode.example(entry, params)
+	assert_eq(example.text().get_slice("-", 1), sample[3])
+
+	var screen := _mount_screen(config.game_scene_path)
+	screen.launch(params)
+	await wait_until(screen._is_initialized, 15.0)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized():
+		return
+	var saved := screen._save_adapter.restore_if_resumable()
+	var code := PuzzleCode.from_state(entry.id, saved)
+	assert_not_null(code)
+	if not code:
+		return
+	assert_eq(code.option, sample[1])
+	assert_eq(code.rules, example.rules)
+	assert_eq(code.generator_version, example.generator_version)
+	assert_eq(screen._get_help_topic(), menu._get_help_topic())
+	var replayed := _mount_screen(config.game_scene_path)
+	replayed.launch_practice(PuzzleCode.parse(code.text()), Scenes.GAME_PICKER)
+	await wait_until(replayed._is_initialized, 15.0)
+	assert_true(replayed._is_initialized())
+	if replayed._is_initialized():
+		assert_eq(replayed._get_initial_state(), screen._get_initial_state(), code.text())
+
+
 func test_deduction_games_prefetch_forced_seed_bypass_and_win_warm() -> void:
 	var cases := [
 		{

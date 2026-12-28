@@ -138,6 +138,8 @@ func test_retired_tiers_show_existing_records_but_not_empty_buckets() -> void:
 	assert_does_not_have(headers, "Starter")
 	assert_has(headers, "Challenge")
 	assert_has(headers, "Detours")
+	assert_has(headers, "Expert")
+	assert_has(headers, "Master")
 
 
 # ---------------------------------------------------------------------------
