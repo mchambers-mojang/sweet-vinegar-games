@@ -5,6 +5,11 @@ func test_approved_fleets_are_unique_and_need_no_water_marks() -> void:
 	for sample in [
 		[5, [3, 2, 1, 1], [1, 2, 3, 10, 14, 15, 22]],
 		[7, [4, 3, 2, 2, 1, 1, 1, 1], [0, 7, 14, 21, 6, 13, 20, 16, 17, 35, 36, 3, 31, 33, 46]],
+		[9, [4, 3, 3, 2, 2, 2, 1, 1, 1, 1],
+				[1, 4, 10, 13, 17, 19, 26, 30, 35, 41, 47, 48, 54, 62, 65, 66, 67, 68, 79, 80]],
+		[10, [5, 4, 3, 3, 2, 2, 2, 2, 1, 1, 1, 1],
+				[2, 7, 8, 10, 12, 14, 15, 22, 32, 38, 40, 46, 48, 54, 56, 58, 61, 62, 66, 76,
+				80, 82, 83, 84, 86, 89, 99]],
 	]:
 		var puzzle := HarborGenerator.example(sample[0])
 		assert_not_null(puzzle)
@@ -31,6 +36,8 @@ func test_generation_is_repeatable_varied_and_uniquely_solvable() -> void:
 			assert_not_null(chart)
 			if not chart:
 				continue
+			if n >= 9:
+				assert_gte(chart.matching_grids, 4 if n == 9 else 8, "Fleet lengths must matter")
 			assert_eq(chart.serialize(), HarborGenerator.generate(n, s).serialize())
 			var recovered := HarborPuzzle.from_state(JSON.parse_string(JSON.stringify(chart.serialize())))
 			assert_not_null(recovered)
@@ -46,6 +53,34 @@ func test_generation_is_repeatable_varied_and_uniquely_solvable() -> void:
 			layouts[chart.solution] = true
 		assert_gt(layouts.size(), 28)
 		assert_null(HarborGenerator.generate(n, 42, func() -> bool: return true))
+
+
+func test_published_seed_layouts_keep_their_original_clues() -> void:
+	assert_eq(HarborGenerator.generate(5, 42).serialize(), {
+		"size": 5, "targets": [2, 1, 1, 2, 1, 0, 1, 2, 0, 4], "bows": [[17, -1]], "water": [1, 13]})
+	assert_eq(HarborGenerator.generate(7, 42).serialize(), {
+		"size": 7, "targets": [0, 4, 2, 3, 1, 2, 3, 4, 0, 4, 0, 2, 0, 5],
+		"bows": [[35, 7], [27, -7]], "water": [14, 44, 3]})
+
+
+func test_interrupted_uniqueness_proof_does_not_leave_an_answer() -> void:
+	var chart := HarborGenerator.example(10)
+	assert_false(chart.solve_unique(func() -> bool: return chart.matching_grids > 0))
+	assert_true(chart.solution.is_empty())
+	assert_true(chart.solve_unique())
+
+
+func test_expert_hint_distinguishes_squares_64_apart_and_rejects_impossible_water() -> void:
+	var chart := HarborGenerator.example(10)
+	var model := HarborLogic.new(chart)
+	model.mark(99, HarborLogic.WATER)
+	model.mark(35, HarborLogic.WATER)
+	assert_eq(model.hint_cell(), 99)
+	model.mark(99, HarborLogic.SHIP)
+	assert_ne(model.hint_cell(), 35)
+	var data := chart.serialize()
+	data.water[0] = 83 # The bow at 82 points here.
+	assert_null(HarborPuzzle.from_state(data))
 
 
 func test_solver_rejects_ambiguous_and_impossible_clues() -> void:
