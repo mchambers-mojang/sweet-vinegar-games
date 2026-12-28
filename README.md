@@ -44,7 +44,7 @@ Route each beam from its solid letter to the matching ring. Tap to place a `/` m
 
 **Detours** gives you four or five beams and nine to eleven mirrors on a 7×7 or 8×8 board. Striped walls stop light and can't hold mirrors. Some routes need a shared turn; others need an empty crossing. If the last beam won't fit, try rerouting a pair you already linked. Try `CROSSLIGHTS-3D-9` for a four-way loop or `CROSSLIGHTS-3D-4` for five interlocking routes. Earlier three-beam puzzles still open with `3C` codes.
 
-**Expert (9×9)** and **Master (10×10)** add a sixth beam. Before placing a mirror, check which other beams need that square to stay empty. Try `CROSSLIGHTS-4D-42` or `CROSSLIGHTS-5D-42`.
+**Expert (9×9)** and **Master (10×10)** add a sixth beam. Expert gives you 12–13 mirrors and Master gives you 14–15. Before placing a mirror, check which other beams need that square to stay empty. Try `CROSSLIGHTS-4D-42` or `CROSSLIGHTS-5D-42`.
 
 Use arrows and **Space** to place, turn or clear mirrors. **Shift+Space** cycles backwards. **Z** or **Backspace** undoes, **Y** redoes, **H** toggles a hint, and **P** pauses. **Restart** clears mirrors without resetting your time or hints.
 
@@ -101,7 +101,14 @@ Pitch one orthogonal tent beside every tree so no two tents touch (even diagonal
 ### Harbor
 Find the fleet using row and column counts of ship squares. Ships are straight and cannot touch, even diagonally. A locked bow counts as a ship square and points to the next one. Waves in a round porthole are fixed water.
 
-Choose **Starter (5×5)**, **Challenge (7×7)**, **Hard (9×9)** or **Expert (10×10)**. Tap any ship above the chart to cross it off or restore it. This checklist saves with your game but never checks your placements. Choose **Ship** or **Water** and tap, then repeat to erase. Water is optional: right-click a square or tap a checked number to fill a line. **Show hint** circles a mark to clear or a ship square to add. Try `HARBOR-5C-42` or `HARBOR-10C-42` in practice.
+| Chart | Fleet lengths |
+|---|---|
+| Starter (5×5) | 3, 2, 1, 1 |
+| Challenge (7×7) | 4, 3, 2, 2, 1, 1, 1, 1 |
+| Hard (9×9) | 4, 3, 3, 2, 2, 2, 1, 1, 1, 1 |
+| Expert (10×10) | 5, 4, 3, 3, 2, 2, 2, 2, 1, 1, 1, 1 |
+
+Tap any ship above the chart to cross it off or restore it. This checklist saves with your game but never checks your placements. Choose **Ship** or **Water** and tap, then repeat to erase. Water is optional: right-click a square or tap a checked number to fill a line. **Show hint** circles a mark to clear or a ship square to add. Try `HARBOR-5C-42` or `HARBOR-10C-42` in practice.
 
 With the chart focused, use the arrow keys to move between squares and counts. **Space** or **Enter** uses the selected tool or fills a checked line. **W** toggles water without changing tools.
 

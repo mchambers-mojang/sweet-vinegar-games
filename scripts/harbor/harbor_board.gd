@@ -215,7 +215,7 @@ func _draw_number(line: int, primary: Color, error: Color) -> void:
 	var accent := error if wrong else AppTheme.custom_color("text_secondary", Color("76ffd6"))
 	var plate := _plate_color()
 	if wrong or met:
-		plate = plate.lerp(accent, 0.15 if AppTheme.palette.is_custom() else 0.25)
+		plate = plate.lerp(accent, 0.15 if AppTheme.palette.is_custom() or AppTheme.uses_glow() else 0.25)
 	var rim := Color(accent, 0.85) if wrong or met else Color(primary, 0.32)
 	var box := MenuStyle.panel(plate, roundi(side * 0.19), rim)
 	box.shadow_color = Color(INK, 0.35)

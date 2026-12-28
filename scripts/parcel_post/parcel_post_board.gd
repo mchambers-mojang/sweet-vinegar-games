@@ -287,7 +287,7 @@ func _draw_stop(i: int, center: Vector2, side: float) -> void:
 		draw_circle(badge, side * 0.14, INK, true, -1, true)
 		_letter(badge, side * 0.24, letter, Color.WHITE)
 	elif item != "." and not logic.served(i):
-		var ink := INK if item == letter else color
+		var ink := MenuStyle.on_accent(color) if item == letter else color
 		_letter(center + LETTER_OFFSET * side, side * 0.34, letter, AppTheme.custom_color("text_primary", ink))
 	if i == blocked:
 		var badge := center + Vector2(0.31, -0.31) * side
