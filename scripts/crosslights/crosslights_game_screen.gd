@@ -24,7 +24,7 @@ func _get_place_cue() -> StringName:
 
 
 func _get_help_topic() -> String:
-	return "crosslights_detours" if _get_difficulty() == CrosslightsLogic.DETOURS else config.help_topic
+	return "crosslights_detours" if _get_difficulty() >= CrosslightsLogic.DETOURS else config.help_topic
 
 
 func _handle_shortcut_key(event: InputEvent) -> bool:

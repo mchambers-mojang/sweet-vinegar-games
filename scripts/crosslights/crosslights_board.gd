@@ -1,7 +1,10 @@
 class_name CrosslightsBoard
 extends DeductionBoard
 
-const BEAMS: Array[Color] = [Color("55eee7"), Color("ffb65f"), Color("eea0ff"), Color("afceff"), Color("b7fa7e")]
+const BEAMS: Array[Color] = [
+	Color("55eee7"), Color("ffb65f"), Color("eea0ff"), Color("afceff"), Color("b7fa7e"), Color("ffadb6"),
+]
+const DASH_LENGTHS := [0.0, 0.22, 0.09, 0.43, 0.15, 0.31]
 const INK := Color("061225")
 const GUTTER := 0.73
 
@@ -26,6 +29,7 @@ func setup(model: DeductionPuzzle) -> void:
 	logic = model as CrosslightsLogic
 	_keyboard = false
 	if logic:
+		_font.variation_embolden = 0.95 if logic.tier >= CrosslightsLogic.EXPERT else 0.7
 		_setup_tiles(logic.side, logic.side, Color("16334f"))
 	else:
 		_tray.hide()
@@ -179,9 +183,10 @@ func _draw() -> void:
 	for i in logic.values.size():
 		if logic.values[i] != CrosslightsLogic.EMPTY:
 			_draw_mirror(cell_rect(i).get_center(), unit, logic.values[i], primary)
+	var badge_size := unit * 1.08 if logic.tier >= CrosslightsLogic.EXPERT else unit
 	for i in logic.beam_count:
-		_draw_source(i, unit)
-		_draw_receiver(i, unit, exits.find(logic.ends[i]), error)
+		_draw_source(i, badge_size)
+		_draw_receiver(i, badge_size, exits.find(logic.ends[i]), error)
 	if highlight >= 0:
 		var rect := cell_rect(highlight).grow(-unit * 0.035)
 		var outline := Color.WHITE if ThemePalette.is_dark_color(secondary) else INK
@@ -224,7 +229,7 @@ func _draw_beam(points: PackedVector2Array, unit: float, i: int, opposed: bool) 
 	else:
 		for j in points.size() - 1:
 			draw_dashed_line(points[j], points[j + 1], Color(INK, 0.85), unit * 0.035,
-					unit * [0.0, 0.22, 0.09, 0.43, 0.15][i], true, true)
+					unit * DASH_LENGTHS[i], true, true)
 
 
 func _draw_mirror(center: Vector2, unit: float, shape: int, trim: Color) -> void:
