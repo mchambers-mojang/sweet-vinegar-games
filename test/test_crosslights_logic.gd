@@ -208,16 +208,23 @@ func test_detours_reject_unconvincing_shortcuts_and_cancel_during_search() -> vo
 
 
 func test_networks_are_unique_and_vary_the_shape_of_the_solution() -> void:
+	_check_networks(3, CrosslightsNetworks.BOARDS.size(), 45)
+	_check_networks(4, CrosslightsLargeNetworks.EXPERT.size(), 80)
+	_check_networks(5, CrosslightsLargeNetworks.MASTER.size(), 100)
+
+
+func _check_networks(tier: int, count: int, min_styles: int) -> void:
 	var styles := {}
-	for i in CrosslightsNetworks.BOARDS.size():
-		var model := CrosslightsGenerator.generate_network(i)
-		assert_not_null(model, "3D-%d must have exactly one solution" % i)
+	for i in count:
+		var model := CrosslightsGenerator.generate_network(i, Callable(), tier)
+		assert_not_null(model, "%dD-%d must have exactly one solution" % [tier, i])
 		if not model:
 			continue
 		assert_eq(model.progress(), Vector2i(0, model.beam_count))
 		var turns: Array[int] = []
 		var shared: Array[int] = []
 		var owners := {}
+		var pairs := {}
 		for beam in model.beam_count:
 			var bends: Array[Vector2i] = []
 			assert_eq(model.trace(model.ports[beam], model.solution, bends), model.ends[beam])
@@ -225,6 +232,7 @@ func test_networks_are_unique_and_vary_the_shape_of_the_solution() -> void:
 			shared.append(0)
 			for bend in bends:
 				if owners.has(bend):
+					pairs[Vector2i(owners[bend], beam)] = true
 					shared[owners[bend]] += 1
 					shared[beam] += 1
 				owners[bend] = beam
@@ -233,22 +241,67 @@ func test_networks_are_unique_and_vary_the_shape_of_the_solution() -> void:
 		shared.sort()
 		assert_gte(turns[0], 2)
 		assert_gte(shared[0], 1)
+		if tier >= 4:
+			assert_eq(model.side, 9 if tier == 4 else 10)
+			assert_eq(model.beam_count, 6)
+			assert_between(model.limit, 12 if tier == 4 else 14, 13 if tier == 4 else 15)
+			assert_gte(pairs.size(), 6)
+			var connected := {0: true}
+			for step in model.beam_count:
+				for pair: Vector2i in pairs:
+					if connected.has(pair.x) or connected.has(pair.y):
+						connected[pair.x] = true
+						connected[pair.y] = true
+			assert_eq(connected.size(), model.beam_count, "No independent sub-puzzles")
 		var style := "%s:%s" % [turns, shared]
 		styles[style] = styles.get(style, 0) + 1
-	assert_gte(styles.size(), 45, "Count solutions, not directions or letter permutations")
-	assert_lte(styles.values().max(), CrosslightsNetworks.BOARDS.size() / 10)
+	assert_gte(styles.size(), min_styles, "Count solutions, not directions or letter permutations")
+	assert_lte(styles.values().max(), count / 10)
+
+
+func test_large_network_seeds_symmetries_and_save_validation() -> void:
+	for tier in [4, 5]:
+		var count := CrosslightsLargeNetworks.EXPERT.size() if tier == 4 else CrosslightsLargeNetworks.MASTER.size()
+		var variants := {}
+		for puzzle_seed in [0, 1, 2, 3, count, count * 3, count * 7]:
+			var model := CrosslightsGenerator.generate(tier, puzzle_seed)
+			assert_eq(model.serialize().rule_set, 1)
+			var data := model.puzzle_data()
+			assert_eq(CrosslightsLogic.from_puzzle(data, tier).solution, model.solution)
+			variants[JSON.stringify(data)] = true
+			assert_null(CrosslightsLogic.from_puzzle(data, 3))
+			assert_null(CrosslightsLogic.from_puzzle(data, 5 if tier == 4 else 4))
+		assert_eq(variants.size(), 7)
+		var sample := CrosslightsGenerator.generate(tier, 0)
+		var saved := sample.serialize()
+		saved.rule_set = 0
+		assert_null(CrosslightsSaveAdapter.new().decode(saved))
+		var clues := sample.puzzle_data()
+		clues.walls.erase(67 if tier == 4 else 12)
+		assert_null(CrosslightsLogic.from_puzzle(clues, tier), "Removing this wall opens another route")
+		clues = sample.puzzle_data()
+		clues.limit += 1
+		assert_null(CrosslightsLogic.from_puzzle(clues, tier), "A spare mirror makes the layout ambiguous")
+		var checks := [0]
+		assert_false(sample.solve_unique(func() -> bool:
+			checks[0] += 1
+			return checks[0] == 2
+		))
+		assert_true(sample.solution.is_empty())
 
 
 func test_detours_networks_can_strand_the_last_ring_with_spare_mirrors() -> void:
 	var shortcuts := {
-		4: {54: 2, 51: 2, 35: 1, 39: 1, 48: 1, 63: 2, 8: 2, 0: 2},
-		9: {20: 1, 48: 1, 43: 1, 36: 1, 8: 2, 25: 1},
-		10: {21: 1, 24: 2, 0: 2, 40: 1, 41: 1, 10: 1, 17: 2},
+		Vector2i(3, 4): {54: 2, 51: 2, 35: 1, 39: 1, 48: 1, 63: 2, 8: 2, 0: 2},
+		Vector2i(3, 9): {20: 1, 48: 1, 43: 1, 36: 1, 8: 2, 25: 1},
+		Vector2i(3, 10): {21: 1, 24: 2, 0: 2, 40: 1, 41: 1, 10: 1, 17: 2},
+		Vector2i(4, 0): {9: 2, 18: 2, 24: 1, 26: 1, 45: 2, 54: 1, 60: 1, 62: 2, 68: 1, 69: 1},
+		Vector2i(5, 0): {11: 2, 21: 2, 23: 1, 29: 1, 41: 2, 49: 2, 61: 2, 63: 2, 76: 1, 79: 2},
 	}
-	for puzzle_seed in shortcuts:
-		var model := CrosslightsGenerator.generate(3, puzzle_seed)
-		for index in shortcuts[puzzle_seed]:
-			assert_true(model.move(index, shortcuts[puzzle_seed][index]))
+	for key: Vector2i in shortcuts:
+		var model := CrosslightsGenerator.generate(key.x, key.y)
+		for index in shortcuts[key]:
+			assert_true(model.move(index, shortcuts[key][index]))
 		assert_eq(model.progress().x, model.beam_count - 1)
 		assert_gte(model.mirrors_left(), 2)
-		assert_true(shortcuts[puzzle_seed].has(model.hint().x))
+		assert_true(shortcuts[key].has(model.hint().x))
