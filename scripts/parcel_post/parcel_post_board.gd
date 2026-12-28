@@ -6,7 +6,8 @@ signal backtrack_requested
 
 const GOLD := Color("ffda8a")
 const INK := Color("08172b")
-const COLORS := [Color("68f4e5"), Color("ffbc6b"), Color("f2a9ff"), Color("b2ccff")]
+const COLORS := [Color("68f4e5"), Color("ffbc6b"), Color("f2a9ff"), Color("b2ccff"),
+		Color("b8f983"), Color("ffb5be")]
 const BADGE_OFFSET := Vector2(0.28, -0.28)
 const LETTER_OFFSET := Vector2(0, 0.10)
 
@@ -231,7 +232,7 @@ func _draw_street(a: int, b: int, side: float) -> void:
 	draw_line(start, end, INK, side * 0.3, true)
 	draw_line(start, end, Color("7293a6"), side * 0.25, true)
 	draw_line(start, end, Color("16283b"), side * 0.2, true)
-	if logic.used & ParcelPostLogic.edge(a, b):
+	if logic.spent(a, b):
 		if AppTheme.uses_glow():
 			draw_line(start, end, Color(GOLD, 0.2), side * 0.16, true)
 		draw_line(start, end, Color("e39b4e"), side * 0.066, true)
@@ -286,7 +287,7 @@ func _draw_stop(i: int, center: Vector2, side: float) -> void:
 		draw_circle(badge, side * 0.14, INK, true, -1, true)
 		_letter(badge, side * 0.24, letter, Color.WHITE)
 	elif item != "." and not logic.served(i):
-		var ink := INK if item == letter else color
+		var ink := MenuStyle.on_accent(color) if item == letter else color
 		_letter(center + LETTER_OFFSET * side, side * 0.34, letter, AppTheme.custom_color("text_primary", ink))
 	if i == blocked:
 		var badge := center + Vector2(0.31, -0.31) * side

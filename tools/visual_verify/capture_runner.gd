@@ -250,7 +250,7 @@ func _capture_one(opts: Dictionary, out_dir: String, theme_name: String) -> Dict
 	elif str(opts["scenario"]) == "harbor":
 		meta = _setup_harbor_scenario(container, str(opts["preset"]))
 	elif str(opts["scenario"]) == "parcel_post":
-		meta = _setup_parcel_post_scenario(container, str(opts["preset"]))
+		meta = await _setup_parcel_post_scenario(container, str(opts["preset"]))
 	elif str(opts["scenario"]) == "calcudoku":
 		var setup := _setup_calcudoku_scenario(container, opts)
 		meta = setup["meta"]
@@ -671,7 +671,15 @@ func _setup_crosslights_scenario(container: Control, preset: String) -> Dictiona
 	var detours := {"detours": 0, "detours_6": 3, "detours_7": 9, "detours_8": 4}
 	if detours.has(preset):
 		tier = CrosslightsLogic.DETOURS
-	var model := CrosslightsGenerator.generate(tier, detours.get(preset, 0))
+	var model: CrosslightsLogic
+	if preset.begins_with("classic_") or preset in ["detours_challenge", "detours_hard", "detours_expert", "detours_master"]:
+		tier = CrosslightsLogic.DIFFICULTIES.find(preset.get_slice("_", 1).capitalize())
+		var rules := CrosslightsLogic.CLASSIC if preset.begins_with("classic_") else CrosslightsLogic.WITH_WALLS
+		model = CrosslightsGenerator.generate_open(tier, 0, Callable(), rules)
+	else:
+		if preset in ["expert", "master"]:
+			tier = screen.config.tier_modes.find(preset)
+		model = CrosslightsGenerator.generate(tier, detours.get(preset, 0))
 	for i in (model.limit - 1 if tier >= 2 else 1):
 		var move := model.hint()
 		model.move(move.x, move.y)
@@ -681,7 +689,7 @@ func _setup_crosslights_scenario(container: Control, preset: String) -> Dictiona
 		var hint := model.hint_with_reason()
 		screen.board.refresh(hint.index, hint.reason)
 	screen.timer_label.text = "01:12"
-	return {"scenario": "crosslights", "preset": preset, "_board_ref": screen.board}
+	return {"scenario": "crosslights", "preset": preset, "tier": tier, "size": model.side, "_board_ref": screen.board}
 
 
 func _setup_micro_tutorial_scenario(container: Control, opts: Dictionary) -> Dictionary:
@@ -1205,9 +1213,14 @@ func _setup_parcel_post_scenario(container: Control, preset: String) -> Dictiona
 	var code := PuzzleCode.new()
 	code.entry = GameRegistry.get_entry("parcel_post")
 	code.option = 0 if preset == "starter" else (1 if preset == "conflict" else 2)
+	if preset in ["hard", "expert"]:
+		var config := code.entry.menu_config
+		code = PuzzleCode.example(code.entry, config.build_launch_params(config.tier_modes.find(preset)))
 	screen.launch_practice(code, Scenes.GAME_PICKER)
 	screen.set_process(false)
-	for i: int in screen.logic.route.slice(1, [2, 5, 4][code.option]):
+	while screen._generator.is_running():
+		await get_tree().process_frame
+	for i: int in screen.logic.route.slice(1, [2, 5, 4, 6, 7][code.option]):
 		screen._on_drive(i)
 	if preset == "conflict":
 		screen._on_drive(7)
@@ -1236,19 +1249,22 @@ func _setup_harbor_scenario(container: Control, preset: String) -> Dictionary:
 	var screen := HARBOR_SCENE.instantiate()
 	screen._suppress_auto_resume = true
 	container.add_child(screen)
-	var n := 5 if preset == "starter" else 7
-	var model := HarborLogic.new(HarborGenerator.example(n))
+	var n: int = {"starter": 5, "hard": 9, "expert": 10}.get(preset, 7)
+	var model := HarborLogic.new(HarborGenerator.generate(n, 42) if n > 7 else HarborGenerator.example(n))
 	if n == 5:
 		model.mark(2, HarborLogic.SHIP)
 		model.mark(3, HarborLogic.SHIP)
 		model.fill_line(1)
-	else:
+	elif n == 7:
 		for i in [0, 7, 14, 21, 17, 13, 6]:
 			model.mark(i, HarborLogic.SHIP)
 		model.fill_line(2)
 		model.mark(8, HarborLogic.WATER)
 		if preset == "conflict":
 			model.mark(15, HarborLogic.SHIP)
+	else:
+		for i in n:
+			model.mark(model.hint_cell(), HarborLogic.SHIP)
 	screen.logic = model
 	screen._setup_game({"fleet_marks": 0b0100 if n == 5 else 0b00100101})
 	if preset != "conflict":

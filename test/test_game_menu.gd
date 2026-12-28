@@ -818,11 +818,16 @@ func test_named_tiers_keep_launch_and_leaderboard_separate_from_resume() -> void
 			var params := menu._build_launch_params(menu._get_current_option_value())
 			assert_eq(params.option_value, menu.config.option_values[index])
 			var entries := menu._get_leaderboard_entries()
-			assert_eq(entries.modes[entries.selected_index], modes[index])
-			assert_string_contains(entries.labels[entries.selected_index], modes[index].capitalize())
+			assert_eq(entries.modes[entries.selected_index], menu.config.tier_board(params.option_value, params.rule_set))
+			assert_string_contains(entries.labels[entries.selected_index], menu.config.tier_label(params.option_value, params.rule_set))
 		for saved_tier in all_modes.size():
 			menu._update_details({"tier": saved_tier})
 			assert_eq(menu.get_node("%Details").text, all_modes[saved_tier].capitalize())
+		if entry.id == "crosslights":
+			menu._update_details({"tier": 5, "rule_set": 1})
+			assert_eq(menu.get_node("%Details").text, "Detours · Master")
+			menu._update_details({"tier": 5, "rule_set": 0})
+			assert_eq(menu.get_node("%Details").text, "Classic · Master")
 
 
 func test_crown_grid_continue_distinguishes_same_size_saves_by_recorded_variant() -> void:

@@ -34,13 +34,20 @@ Fill 1–N once per row and column while matching every bold cage's arithmetic t
 Fill two batteries exactly on a 4×3, 4×4 or 5×4 circuit. Each battery shows how much charge it still needs. After the first delivery, its original target appears beside A or B. Drag a number onto a connected neighbor or tap the two squares in order. Numbers add up at the destination, even when they differ. The square you leave goes dark, so moving a 2 onto a 5 can leave a different route than moving the 5 onto the 2. A battery can take several deliveries but never more than its target. **Show hint** previews a safe move; **Apply hint** makes it without using another hint. If you cut off the last route, undo the move or reset the board.
 
 ### Crosslights
-Route each beam from its solid letter to the matching ring. Tap to place a `/` mirror, tap again for `\`, then tap to clear. Right-click cycles backwards. Beams cross freely on empty tiles, but a mirror turns every beam that hits it. **Challenge** gives you four mirrors on a 5×5 board. **Show hint** previews one change without playing it.
+Route each beam from its solid letter to the matching ring. Tap to place a `/` mirror, tap again for `\`, then tap to clear. Right-click cycles backwards. Beams cross freely on empty tiles, but a mirror turns every beam that hits it. **Show hint** previews one change without playing it.
 
-**Detours** gives you four or five beams and nine to eleven mirrors on a 7×7 or 8×8 board. Striped walls stop light and can't hold mirrors. Some routes need a shared turn; others need an empty crossing. If the last beam won't fit, try rerouting a pair you already linked. Try `CROSSLIGHTS-3D-9` for a four-way loop or `CROSSLIGHTS-3D-4` for five interlocking routes. Earlier three-beam puzzles still open with `3C` codes.
+Pick **Classic** for a wall-free board or **Detours** for scattered striped walls that stop light and can't hold mirrors. Choose difficulty separately. If the last beam won't fit, try rerouting a pair you already linked: a turn that works for one beam can block another.
+
+| Difficulty | Board | Beams | Classic mirrors | Detours mirrors | Detours walls |
+|---|---|---|---|---|---|
+| Challenge | 5×5 | 4 | 4 | 6 | 3 |
+| Hard | 7×7 | 5 | 6–7 | 8 | 6 |
+| Expert | 9×9 | 6 | 7–8 | 9–10 | 10 |
+| Master | 10×10 | 7 | 8–9 | 10–11 | 12 |
 
 Use arrows and **Space** to place, turn or clear mirrors. **Shift+Space** cycles backwards. **Z** or **Backspace** undoes, **Y** redoes, **H** toggles a hint, and **P** pauses. **Restart** clears mirrors without resetting your time or hints.
 
-Try `CROSSLIGHTS-2C-0` for the original Challenge puzzle. Older Starter and Tricky saves and codes still work.
+Compare `CROSSLIGHTS-5C2-0` (Classic Master) and `CROSSLIGHTS-5D2-0` (Detours Master). `CROSSLIGHTS-2C-0` still opens the original Challenge puzzle. Older Starter, Tricky and Detours saves and codes keep their original layouts.
 
 ### Crown Grid
 Choose **Classic** for one crown per row, column and outlined region, or **Double Crown** for two of each on an 8×8, 9×9 or 10×10 board. Classic ranges from Easy (6×6) to **Master (10×10)**. On Master, no region starts with a single square, and you'll need to follow chains of deductions to rule out placements.
@@ -91,16 +98,25 @@ Draw a single loop without branches. Each number counts the edges of its square 
 Pitch one orthogonal tent beside every tree so no two tents touch (even diagonally) and every row and column matches its tent count. Tap to pitch or remove a tent. Drag or select **Grass** to mark squares you've ruled out. Grass is optional, and **Auto-Mark Grass** is off by default. Choose Quick (5×5), Classic (7×7), or Challenge (9×9).
 
 ### Harbor
-Find the fleet using row and column counts of ship squares. Ships are straight and cannot touch, even diagonally. A locked bow counts as a ship square and points to the next one. Waves in a round porthole are fixed water. Starter (5×5) has lengths 3, 2, 1, 1; Challenge (7×7) has 4, 3, 2, 2 and four singles. Tap any ship above the chart to cross it off or restore it. This checklist saves with your game but never checks your placements. Choose **Ship** or **Water** and tap, then repeat to erase. Water is optional: right-click a square or tap a checked number to fill a line. **Show hint** circles a mark to clear or a ship square to add. Try `HARBOR-5C-42` in practice.
+Find the fleet using row and column counts of ship squares. Ships are straight and cannot touch, even diagonally. A locked bow counts as a ship square and points to the next one. Waves in a round porthole are fixed water.
+
+| Chart | Fleet lengths |
+|---|---|
+| Starter (5×5) | 3, 2, 1, 1 |
+| Challenge (7×7) | 4, 3, 2, 2, 1, 1, 1, 1 |
+| Hard (9×9) | 4, 3, 3, 2, 2, 2, 1, 1, 1, 1 |
+| Expert (10×10) | 5, 4, 3, 3, 2, 2, 2, 2, 1, 1, 1, 1 |
+
+Tap any ship above the chart to cross it off or restore it. This checklist saves with your game but never checks your placements. Choose **Ship** or **Water** and tap, then repeat to erase. Water is optional: right-click a square or tap a checked number to fill a line. **Show hint** circles a mark to clear or a ship square to add. Try `HARBOR-5C-42` or `HARBOR-10C-42` in practice.
 
 With the chart focused, use the arrow keys to move between squares and counts. **Space** or **Enter** uses the selected tool or fills a checked line. **W** toggles water without changing tools.
 
 ### Parcel Post
-New games go straight to **Challenge**: deliver four parcels on a 5×5 map. Pick up boxes and deliver them to houses with the same letter. Your van carries two parcels. You can visit a house early or return to a junction, but each street can be used only once in either direction. The last delivery ends the route.
+Choose **Challenge** (four parcels on a 5×5 map), **Hard** (five on 6×6) or **Expert** (six on 7×7). Pick up boxes and deliver them to houses with the same letter. Your van still carries only two parcels. You can visit a house early or return to a junction, but each street can be used only once in either direction. The last delivery ends the route.
 
 Tap an adjacent stop, use the arrow keys, or drag from the van along dotted streets. Drag back before lifting to undo steps in that drag. **Show hint** points out a safe next street or how far to undo. **Restart** restores the map without resetting the clock or hints. **Z** or **Backspace** undoes, **Y** redoes, **H** toggles a hint, and **P** pauses.
 
-Try `PARCELPOST-2C2-42` for a route where you need to pass a house before bringing its box back. `PARCELPOST-2C-0` opens the original Challenge route. Older Starter and Tricky saves and codes still work.
+Try `PARCELPOST-2C2-42` for a route where you need to pass a house before bringing its box back, or `PARCELPOST-4C2-42` for an Expert route. `PARCELPOST-2C-0` opens the original Challenge route. Older Starter and Tricky saves and codes still work.
 
 ### Blockudoku
 Block-placement puzzle combining Sudoku grid logic with Tetris-style pieces. Line and region clears with combo scoring.

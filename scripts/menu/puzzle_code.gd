@@ -12,10 +12,12 @@ var generator_version := 1
 
 static func current_version(game_id: String, choice: int, mode := 0) -> int:
 	match game_id:
+		"crosslights":
+			return 2 if choice >= CrosslightsLogic.HARD or (choice == CrosslightsLogic.CHALLENGE and mode == CrosslightsLogic.WITH_WALLS) else 1
 		"crown_grid":
 			return CrownGridLogic.generator_version_for(mode)
 		"parcel_post":
-			return ParcelPostGenerator.GENERATOR_VERSION if choice == ParcelPostGenerator.CHALLENGE else 1
+			return ParcelPostGenerator.GENERATOR_VERSION if choice >= ParcelPostGenerator.CHALLENGE else 1
 		"akari", "domino_weave", "eclipse_grid", "number_path", "slitherlink":
 			return 2
 	return 1
@@ -110,8 +112,6 @@ static func example(game: GameEntry, params: LaunchParams) -> PuzzleCode:
 		return null
 	if game.id == "nonograms":
 		return _make(game, params.option_value, NonogramsPicture.CODE_RULE, 0)
-	if game.id == "crosslights" and params.option_value == CrosslightsLogic.DETOURS:
-		return _make(game, params.option_value, 1, 1403)
 	return _make(game, params.option_value, params.rule_set, 42 if game.id == "parcel_post" else 1403,
 			false, current_version(game.id, params.option_value, params.rule_set))
 
@@ -139,6 +139,11 @@ static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallb
 		if not game.menu_config.option_values.has(choice) \
 				and not (choice >= 0 and choice < game.menu_config.retired_tier_modes.size()):
 			return null
+		# Only the original tiers have legacy generators.
+		if game.id == "parcel_post" and choice > ParcelPostGenerator.CHALLENGE and version == 1:
+			return null
+		if game.id == "crosslights" and version == 1 and choice > CrosslightsLogic.DETOURS and mode == 0:
+			return null
 		if mode != 0:
 			match game.id:
 				"pipes":
@@ -154,7 +159,8 @@ static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallb
 					if mode != CrownGridLogic.RULE_DOUBLE or not DoubleCrownGenerator.TIER_SIZES.has(choice):
 						return null
 				"crosslights":
-					if choice != CrosslightsLogic.DETOURS or mode != 1:
+					if mode != CrosslightsLogic.WITH_WALLS or choice < CrosslightsLogic.CHALLENGE \
+							or (version == 1 and choice == CrosslightsLogic.CHALLENGE):
 						return null
 				"nonograms":
 					if mode != NonogramsPicture.CODE_RULE or value >= NonogramsPicture.count(choice):
@@ -174,7 +180,7 @@ static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallb
 func _option_token() -> String:
 	if fallback:
 		return "%dF" % option
-	if rules == 0 or entry.id == "crown_grid":
+	if rules == 0 or entry.id in ["crown_grid", "crosslights"]:
 		var suffix := "C" if rules == 0 else "D"
 		return str(option) + suffix + (str(generator_version) if generator_version > 1 else "")
 	if entry.id == "sudoku":
@@ -183,7 +189,7 @@ func _option_token() -> String:
 		return "%dS" % option
 	if entry.id == "shikaku" and rules == ShikakuLogic.RULE_SET_PERIMETERS:
 		return "%dP" % option
-	return str(option) + {"pipes": "W", "crosslights": "D", "shikaku": "S", "nonograms": "P"}[entry.id]
+	return str(option) + {"pipes": "W", "shikaku": "S", "nonograms": "P"}[entry.id]
 
 
 func text() -> String:
@@ -213,7 +219,9 @@ func description() -> String:
 			return ("Double Crown · " if rules == CrownGridLogic.RULE_DOUBLE else "") \
 					+ config.leaderboard_modes[option].capitalize()
 	if config.abandon_stat_save_key == "tier":
-		return DeductionPuzzle.mode_name(config.tier_modes, option)
+		if entry.id == "crosslights" and generator_version == 1 and rules == CrosslightsLogic.CLASSIC:
+			return config.tier_label(option)
+		return config.tier_label(option, rules)
 	if not config.save_size_unit.is_empty():
 		return "%d %s" % [option, config.save_size_unit]
 	return size

@@ -3,7 +3,6 @@ extends RefCounted
 
 ## A move changes an indexed route, edge or cell, or a whole-board snapshot.
 ## The puzzle owns the rules; undo, replay and hints use the same edits as the player.
-const MODES: Array[String] = ["starter", "challenge", "hard", "expert"]
 const EVENTS: Array[String] = ["puzzle_edit", "hint_applied", "undo_applied", "redo_applied", "board_reset"]
 const MIN_VALUE := -1
 const MAX_VALUE := 6

@@ -222,20 +222,34 @@ func test_menu_launch_and_practice_do_not_replace_each_others_sessions() -> void
 	var menu := MENU.instantiate() as GameMenu
 	add_child_autofree(menu)
 	var choices := menu.get_node("%TierButton") as MenuChoices
-	assert_eq(Array(choices.labels), ["Challenge", "Detours"])
+	assert_eq(Array(choices.captions), ["Challenge", "Hard", "Expert", "Master"])
+	var modes := menu.get_node("%ModeButton") as MenuChoices
+	assert_eq(Array(modes.labels), ["Classic", "Detours"])
 	assert_eq(menu._get_current_option_value(), 2)
 	var regular := _screen()
-	for index in 2:
-		var tier := index + 2
-		choices.get_child(index).pressed.emit()
-		var entries := menu._get_leaderboard_entries()
-		assert_eq(Array(entries.modes), ["challenge", "detours"])
-		assert_eq(entries.selected_index, index)
-		regular.launch(menu._build_launch_params(menu._get_current_option_value()))
-		await wait_until(regular._is_initialized, 5.0)
-		assert_eq(regular.logic.tier, tier)
-		assert_eq(regular._get_help_topic(), menu._get_help_topic())
-		assert_eq(regular.logic.puzzle_data(), CrosslightsGenerator.generate(tier, regular.random_seed).puzzle_data())
+	for rules in 2:
+		modes.get_child(rules).pressed.emit()
+		for index in choices.labels.size():
+			var tier := index + 2
+			choices.get_child(index).pressed.emit()
+			var entries := menu._get_leaderboard_entries()
+			assert_eq(Array(entries.modes), ["challenge", "classic_hard", "classic_expert", "classic_master",
+					"detours_challenge", "detours", "expert", "master"])
+			assert_eq(entries.selected_index, rules * 4 + index)
+			var params := menu._build_launch_params(menu._get_current_option_value())
+			assert_eq(params.rule_set, rules)
+			regular.launch(params)
+			await wait_until(regular._is_initialized, 5.0)
+			var model := regular.logic as CrosslightsLogic
+			assert_not_null(model)
+			if not model:
+				return
+			assert_eq(model.tier, tier)
+			assert_eq(model.side, [5, 7, 9, 10][index])
+			assert_eq(model.walls.is_empty(), rules == 0)
+			assert_eq(regular._get_help_topic(), menu._get_help_topic())
+			assert_eq(regular.puzzle_code().rules, rules)
+			assert_eq(model.puzzle_data(), CrosslightsGenerator.generate_open(tier, regular.random_seed, Callable(), rules).puzzle_data())
 	var saves := CrosslightsSaveAdapter.new()
 	var saved := saves.restore_if_resumable()
 	regular.queue_free()
@@ -254,23 +268,43 @@ func test_menu_launch_and_practice_do_not_replace_each_others_sessions() -> void
 	assert_true(_replays.is_recording(saved.replay_id))
 	assert_eq(saves.restore_if_resumable(), saved)
 	assert_eq(GameStatsManager.get_counter("crosslights", "unassisted_wins"), 0)
-	assert_eq(PlatformSettings.get_section_value("last_mode", "crosslights", -1), 3)
+	assert_eq(PlatformSettings.get_section_value("last_mode", "crosslights", -1), 5)
 
 
 func test_last_tier_keeps_stable_ids_when_intro_tiles_are_retired() -> void:
-	for saved_tier in [0, 1, 2, 3]:
+	for saved_tier in [0, 1, 2, 3, 4, 5]:
 		PlatformSettings.set_section_value("last_mode", "crosslights", saved_tier)
 		var menu := MENU.instantiate() as GameMenu
 		add_child_autofree(menu)
-		assert_eq(menu._get_current_option_value(), 3 if saved_tier == 3 else 2)
-		assert_eq(menu._get_help_topic(), "crosslights_detours" if saved_tier == 3 else "crosslights")
+		assert_eq(menu._get_current_option_value(), maxi(2, saved_tier))
+		assert_eq(menu._get_help_topic(), "crosslights_detours" if saved_tier >= 3 else "crosslights")
 		menu.queue_free()
 		await wait_process_frames(1)
 
 
+func test_difficulty_and_mode_are_remembered_independently() -> void:
+	var menu := MENU.instantiate() as GameMenu
+	add_child_autofree(menu)
+	menu.get_node("%TierButton").get_child(3).pressed.emit()
+	var reopened := MENU.instantiate() as GameMenu
+	add_child_autofree(reopened)
+	assert_eq(reopened._get_current_option_value(), 5)
+	assert_eq(reopened._get_help_topic(), "crosslights")
+	var classic := reopened._prefetch_key
+	reopened.get_node("%ModeButton").get_child(1).pressed.emit()
+	assert_ne(reopened._prefetch_key, classic)
+	assert_eq(reopened._get_current_option_value(), 5)
+	assert_eq(reopened._get_help_topic(), "crosslights_detours")
+	reopened.get_node("%TierButton").get_child(0).pressed.emit()
+	var again := MENU.instantiate() as GameMenu
+	add_child_autofree(again)
+	assert_eq(again._get_current_option_value(), 2)
+	assert_eq(again._get_help_topic(), "crosslights_detours")
+
+
 func test_detours_walls_resume_completion_and_large_replay_edits() -> void:
 	var screen := _screen()
-	screen.start_new_game(3, 3)
+	screen._on_generated(CrosslightsGenerator.generate(3, 3), 3)
 	await wait_until(screen._is_initialized, 5.0)
 	await wait_process_frames(2)
 	var board := screen.board as CrosslightsBoard
@@ -332,7 +366,7 @@ func test_detours_walls_resume_completion_and_large_replay_edits() -> void:
 
 func test_five_beam_detours_code_resume_and_replay_keep_the_last_cell() -> void:
 	var screen := _screen()
-	screen.start_new_game(3, 4)
+	screen._on_generated(CrosslightsGenerator.generate(3, 4), 4)
 	await wait_until(screen._is_initialized, 5.0)
 	await wait_process_frames(2)
 	var board := screen.board as CrosslightsBoard
@@ -362,6 +396,104 @@ func test_five_beam_detours_code_resume_and_replay_keep_the_last_cell() -> void:
 	await wait_until(legacy._is_initialized, 5.0)
 	assert_eq(legacy.logic.progress(), Vector2i(0, 3))
 	assert_eq(legacy.logic.puzzle_data().ports, [21, 8, 4])
+
+
+func test_six_beam_phone_touch_resume_practice_and_replay(tier = use_parameters([4, 5])) -> void:
+	var screen := _screen()
+	screen._on_generated(CrosslightsGenerator.generate(tier, 0), 0)
+	await wait_until(screen._is_initialized, 5.0)
+	await wait_process_frames(2)
+	var board := screen.board as CrosslightsBoard
+	assert_string_contains(board.accessibility_description, "F from")
+	assert_gt(board.cell_rect(0).size.x, 30.0)
+	var last := board.logic.values.size() - 1
+	var touch := InputEventScreenTouch.new()
+	touch.position = board.get_global_transform() * board.cell_rect(last).get_center()
+	touch.pressed = true
+	board.get_viewport().push_input(touch, true)
+	touch.pressed = false
+	board.get_viewport().push_input(touch, true)
+	assert_eq(board.logic.values[last], CrosslightsLogic.SLASH)
+	await _check_hint_after_settings(screen, last)
+	var saves := CrosslightsSaveAdapter.new()
+	var saved := saves.restore_if_resumable()
+	var code := screen.puzzle_code()
+	assert_eq(code.text(), "CROSSLIGHTS-%dD-0" % tier)
+	assert_null(PuzzleCode.parse("CROSSLIGHTS-%dC-0" % tier))
+	var practice := _screen()
+	practice.launch_practice(PuzzleCode.parse(code.text()), Scenes.CROSSLIGHTS_MENU)
+	await wait_until(practice._is_initialized, 5.0)
+	assert_eq(practice.logic.puzzle_data(), saved.puzzle)
+	assert_eq(practice.logic.values, board.logic.initial)
+	screen.queue_free()
+	await wait_process_frames(1)
+
+	var resumed := _screen()
+	resumed.resume_game(saved)
+	assert_eq(resumed.logic.values[last], CrosslightsLogic.SLASH)
+	assert_eq(resumed.puzzle_code().text(), code.text())
+	resumed.get_node("%UndoButton").pressed.emit()
+	resumed.elapsed_time = 60.0
+	watch_signals(GameEvents)
+	for index in resumed.logic.solution.size():
+		if resumed.logic.solution[index] != CrosslightsLogic.EMPTY:
+			resumed.board.move_requested.emit(index, resumed.logic.solution[index])
+	assert_true(resumed.logic.solved())
+	assert_eq(GameStatsManager.get_counter("crosslights", "completed_t%d" % tier), 1)
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready",
+			["crosslights", "expert" if tier == 4 else "master", 60.0])
+	var replay: Dictionary = JSON.parse_string(JSON.stringify(_replays.get_replay_by_id(resumed.replay_id)))
+	var player := CrosslightsReplayAdapter.new()
+	var initial := player.get_initial_state(replay)
+	var visual := player.setup_playback(initial) as CrosslightsBoard
+	add_child_autofree(visual)
+	player.reset_to_state(initial, visual)
+	for frame in replay.frames:
+		assert_true(player.should_include_frame(frame))
+		player.apply_frame(frame, visual, true)
+	assert_true(visual.logic.solved())
+	player.reset_to_state(initial, visual)
+	player.apply_frame(replay.frames[0], visual)
+	assert_eq(visual.logic.values[last], CrosslightsLogic.SLASH)
+	assert_eq(player.practice_state(visual).rule_set, 1)
+
+
+func test_new_modes_keep_their_identity_on_resume_completion_and_replay(sample = use_parameters([
+		[5, 0, "5C2", "Classic · Master", "classic_master", "classic_t5"],
+		[5, 1, "5D2", "Detours · Master", "master", "t5"],
+		[2, 1, "2D2", "Detours · Challenge", "detours_challenge", "detours_t2"],
+])) -> void:
+	var screen := _screen()
+	screen.start_new_game(sample[0], 42, sample[1])
+	await wait_until(screen._is_initialized, 5.0)
+	var first := screen.logic.hint()
+	screen.board.move_requested.emit(first.x, first.y)
+	var saved := CrosslightsSaveAdapter.new().restore_if_resumable()
+	var resumed := _screen()
+	resumed.resume_game(saved)
+	assert_eq(resumed.puzzle_code().text(), "CROSSLIGHTS-%s-42" % sample[2])
+	assert_eq(resumed.puzzle_code().description(), sample[3])
+	assert_eq(resumed.logic.values, screen.logic.values)
+	assert_eq(resumed._get_help_topic(), screen._get_help_topic())
+	resumed.elapsed_time = 70.0
+	watch_signals(GameEvents)
+	for i in resumed.logic.solution.size():
+		if resumed.logic.solution[i] != resumed.logic.values[i]:
+			resumed.board.move_requested.emit(i, resumed.logic.solution[i])
+	assert_true(resumed.logic.solved())
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["crosslights", sample[4], 70.0])
+	assert_eq(GameStatsManager.get_counter("crosslights", "completed_" + sample[5]), 1)
+	assert_eq(GameStatsManager.get_counter("crosslights", "best_" + sample[5]), 70000)
+	var replay: Dictionary = JSON.parse_string(JSON.stringify(_replays.get_replay_by_id(resumed.replay_id)))
+	assert_eq(ReplayUI.details(replay), sample[3])
+	var adapter := CrosslightsReplayAdapter.new()
+	var visual := adapter.setup_playback(replay.header.initial_state) as CrosslightsBoard
+	add_child_autofree(visual)
+	adapter.reset_to_state(replay.header.initial_state, visual)
+	for frame in replay.frames:
+		adapter.apply_frame(frame, visual, true)
+	assert_true(visual.logic.solved())
+	assert_eq(visual.logic.rule_set, sample[1])
 
 
 func test_reverse_cycle_cap_keyboard_and_restart_keep_a_single_history() -> void:

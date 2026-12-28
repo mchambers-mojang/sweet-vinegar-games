@@ -31,10 +31,10 @@ const EXPECTED_LEADERBOARD_MODES := {
 	"pipes": ["4", "6", "8"],
 	"islands": ["5", "7", "9"],
 	"tents": ["5", "7", "9"],
-	"harbor": ["5", "7"],
+	"harbor": ["5", "7", "9", "10"],
 	"calcudoku": ["4", "5", "6", "7"],
-	"crosslights": ["challenge", "detours"],
-	"parcel_post": ["challenge"],
+	"crosslights": ["challenge", "detours", "expert", "master"],
+	"parcel_post": ["challenge", "hard", "expert"],
 }
 
 var _settings_path: String
@@ -824,15 +824,19 @@ func test_new_game_achievements_reference_real_stat_keys() -> void:
 		"harbor_first_win": "harbor.games_won",
 		"harbor_unassisted": "harbor.unassisted_wins",
 		"harbor_challenge_win": "harbor.completed_s7",
+		"harbor_expert_win": "harbor.completed_s10",
 		"harbor_streak_5": "harbor.current_streak",
 		"crosslights_first_win": "crosslights.games_won",
 		"crosslights_unassisted": "crosslights.unassisted_wins",
 		"crosslights_challenge_win": "crosslights.completed_t2",
 		"crosslights_detours_win": "crosslights.completed_t3",
+		"crosslights_master_win": "crosslights.completed_t5",
+		"crosslights_classic_master_win": "crosslights.completed_classic_t5",
 		"crosslights_streak_5": "crosslights.current_streak",
 		"parcel_post_first_win": "parcel_post.games_won",
 		"parcel_post_unassisted": "parcel_post.unassisted_wins",
 		"parcel_post_challenge_win": "parcel_post.completed_t2",
+		"parcel_post_expert_win": "parcel_post.completed_t4",
 		"parcel_post_streak_5": "parcel_post.current_streak",
 		"calcudoku_first_win": "calcudoku.games_won",
 		"calcudoku_unassisted": "calcudoku.unassisted_wins",
@@ -885,8 +889,14 @@ func test_menu_config_builds_launch_params_without_rule_set() -> void:
 func test_crosslights_and_parcel_post_share_tier_names_across_resume_codes_and_history() -> void:
 	const GameCard := preload("res://scripts/menu/game_card.gd")
 	var examples := {
-		"crosslights": {"prefix": "CROSSLIGHTS", "sizes": [4, 5, 5, 5]},
-		"parcel_post": {"prefix": "PARCELPOST", "sizes": [3, 4, 5]},
+		"crosslights": {
+			"prefix": "CROSSLIGHTS", "sizes": [4, 5, 5, 5, 9, 10],
+			"labels": ["Starter", "Tricky", "Challenge", "Detours", "Detours · Expert", "Detours · Master"],
+		},
+		"parcel_post": {
+			"prefix": "PARCELPOST", "sizes": [3, 4, 5, 6, 7],
+			"labels": ["Starter", "Tricky", "Challenge", "Hard", "Expert"],
+		},
 	}
 	for id in examples:
 		var entry := GameRegistry.get_entry(id)
@@ -894,9 +904,16 @@ func test_crosslights_and_parcel_post_share_tier_names_across_resume_codes_and_h
 		if not entry:
 			continue
 		for tier in examples[id].sizes.size():
-			var label: String = ["Starter", "Tricky", "Challenge", "Detours"][tier]
+			var label: String = examples[id].labels[tier]
 			var saved := {"tier": tier, "size": examples[id].sizes[tier], "random_seed": 0}
-			var text := "%s-%dC-0" % [examples[id].prefix, tier]
+			var suffix := "C"
+			if id == "crosslights" and tier >= 4:
+				saved.rule_set = 1
+				suffix = "D"
+			elif id == "parcel_post" and tier >= 3:
+				saved.generator_version = 2
+				suffix = "C2"
+			var text := "%s-%d%s-0" % [examples[id].prefix, tier, suffix]
 			assert_eq(GameCard.save_details(saved, entry.menu_config), label)
 			assert_eq(ReplayUI.details({"header": {"game_mode": id, "initial_state": saved}}), label)
 			assert_eq(CollectionStatsScreen._format_history_detail(entry, saved), label)

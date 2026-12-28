@@ -74,13 +74,13 @@ const DETOURS_FAMILIES := [
 
 
 static func generate(tier: int, puzzle_seed: int, cancel := Callable()) -> CrosslightsLogic:
-	if tier < 0 or tier > CrosslightsLogic.DETOURS or puzzle_seed < 0:
+	if tier < 0 or tier > CrosslightsLogic.MASTER or puzzle_seed < 0:
 		push_error("Crosslights: invalid difficulty or seed")
 		return null
-	if tier == CrosslightsLogic.DETOURS:
-		if puzzle_seed < DETOURS_EXAMPLES.size():
+	if tier >= CrosslightsLogic.DETOURS:
+		if tier == CrosslightsLogic.DETOURS and puzzle_seed < DETOURS_EXAMPLES.size():
 			return generate_legacy_detours(puzzle_seed, cancel)
-		return generate_network(puzzle_seed, cancel)
+		return generate_network(puzzle_seed, cancel, tier)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = puzzle_seed
 	for attempt in 256:
@@ -138,21 +138,44 @@ static func _route(model: CrosslightsLogic, rng: RandomNumberGenerator) -> bool:
 	return true
 
 
-static func generate_network(puzzle_seed: int, cancel := Callable()) -> CrosslightsLogic:
+static func generate_network(puzzle_seed: int, cancel := Callable(), tier := CrosslightsLogic.DETOURS) -> CrosslightsLogic:
 	if cancel.is_valid() and cancel.call():
 		return null
-	var count := CrosslightsNetworks.BOARDS.size()
-	var layout := CrosslightsNetworks.BOARDS[puzzle_seed % count]
+	var boards := CrosslightsNetworks.BOARDS
+	if tier == CrosslightsLogic.EXPERT:
+		boards = CrosslightsLargeNetworks.EXPERT
+	elif tier == CrosslightsLogic.MASTER:
+		boards = CrosslightsLargeNetworks.MASTER
+	return _network(boards, tier, puzzle_seed, cancel)
+
+
+static func generate_open(tier: int, puzzle_seed: int, cancel: Callable, rules: int) -> CrosslightsLogic:
+	if cancel.is_valid() and cancel.call():
+		return null
+	if tier == CrosslightsLogic.CHALLENGE and rules == CrosslightsLogic.CLASSIC:
+		return generate(tier, puzzle_seed, cancel)
+	var catalog := CrosslightsOpenNetworks.CLASSIC if rules == CrosslightsLogic.CLASSIC else CrosslightsOpenNetworks.DETOURS
+	if not catalog.has(tier) or rules not in [CrosslightsLogic.CLASSIC, CrosslightsLogic.WITH_WALLS] or puzzle_seed < 0:
+		push_error("Crosslights: invalid mode, difficulty or seed")
+		return null
+	return _network(catalog[tier], tier, puzzle_seed, cancel, rules)
+
+
+static func _network(boards: Array, tier: int, puzzle_seed: int, cancel: Callable, rules := -1) -> CrosslightsLogic:
+	var count := boards.size()
+	var layout: Array = boards[puzzle_seed % count]
 	var side: int = layout[0]
 	var symmetry := (puzzle_seed / count) % 8
 	var data := {"side": side, "limit": layout[1], "ports": [], "ends": [], "walls": []}
+	if rules >= 0:
+		data.rule_set = rules
 	for index: int in layout[4]:
 		var wall := _transform(Vector2i(index % side, index / side), side, symmetry)
 		data.walls.append(wall.y * side + wall.x)
 	for i in layout[2].size():
 		data.ports.append(_transform_port(layout[2][i], side, symmetry))
 		data.ends.append(_transform_port(layout[3][i], side, symmetry))
-	return CrosslightsLogic.from_puzzle(data, CrosslightsLogic.DETOURS, cancel)
+	return CrosslightsLogic.from_puzzle(data, tier, cancel)
 
 
 static func _transform(point: Vector2i, side: int, symmetry: int) -> Vector2i:

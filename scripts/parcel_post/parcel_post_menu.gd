@@ -6,4 +6,4 @@ func _init() -> void:
 
 
 func _get_prefetch_spec() -> Dictionary:
-	return ParcelPostGenerator.prefetch_spec()
+	return ParcelPostGenerator.prefetch_spec(_get_current_option_value())

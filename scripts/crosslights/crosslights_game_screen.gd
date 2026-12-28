@@ -8,6 +8,8 @@ func _init() -> void:
 
 
 func _generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> DeductionPuzzle:
+	if _generator_version == 2:
+		return CrosslightsGenerator.generate_open(tier, puzzle_seed, cancel_check, _rule_set)
 	if tier == CrosslightsLogic.DETOURS and _practice_code:
 		if _practice_code.rules == 0:
 			return CrosslightsGenerator.generate_legacy_detours(puzzle_seed, cancel_check)
@@ -16,7 +18,7 @@ func _generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable())
 
 
 func _get_prefetch_generator() -> Callable:
-	return Callable() if _practice_code else CrosslightsGenerator.generate
+	return Callable() if _practice_code else CrosslightsGenerator.generate_open.bind(_rule_set)
 
 
 func _get_place_cue() -> StringName:
@@ -24,7 +26,7 @@ func _get_place_cue() -> StringName:
 
 
 func _get_help_topic() -> String:
-	return "crosslights_detours" if _get_difficulty() == CrosslightsLogic.DETOURS else config.help_topic
+	return "crosslights_detours" if _rule_set == CrosslightsLogic.WITH_WALLS else config.help_topic
 
 
 func _handle_shortcut_key(event: InputEvent) -> bool:
@@ -36,15 +38,22 @@ func _handle_shortcut_key(event: InputEvent) -> bool:
 
 
 func _setup_game(saved_data: Dictionary) -> void:
-	%Title.text = "Crosslights  ·  " + DeductionPuzzle.mode_name(config.tier_modes, logic.tier)
+	_rule_set = (logic as CrosslightsLogic).rule_set
+	%Title.text = "Crosslights  ·  " + CrosslightsLogic.DIFFICULTIES[logic.tier]
 	super._setup_game(saved_data)
+
+
+func _get_analytics_params() -> Dictionary:
+	return super._get_analytics_params().merged({"rule_set": _rule_set})
 
 
 func _refresh() -> void:
 	super._refresh()
 	%Layout.set_hint_preview(board.highlight >= 0)
 	if logic:
-		%ProgressDetail.text = "Mirrors left  %d" % (logic as CrosslightsLogic).mirrors_left()
+		var left := (logic as CrosslightsLogic).mirrors_left()
+		%ProgressDetail.text = "%s  ·  %d %s" % [
+				CrosslightsLogic.MODE_NAMES[_rule_set], left, "mirror" if left == 1 else "mirrors"]
 		if logic.is_completed:
 			%Layout.set_status("Lights aligned! Every ring is lit.")
 

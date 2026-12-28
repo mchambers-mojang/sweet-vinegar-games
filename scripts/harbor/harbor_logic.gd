@@ -85,14 +85,14 @@ func redo() -> bool:
 
 func hint_cell() -> int:
 	for i in cells.size():
-		if cells[i] != EMPTY and (cells[i] == SHIP) != bool(puzzle.solution & (1 << i)):
+		if cells[i] != EMPTY and (cells[i] == SHIP) != puzzle.has_ship(i):
 			return i
 	for i in puzzle.bows:
 		var next := i + puzzle.bows[i]
 		if cells[next] == EMPTY:
 			return next
 	for i in cells.size():
-		if cells[i] == EMPTY and puzzle.solution & (1 << i):
+		if cells[i] == EMPTY and puzzle.has_ship(i):
 			return i
 	return -1
 
@@ -104,12 +104,13 @@ func _refresh() -> void:
 	ship_count = 0
 	problem = ""
 	var n := puzzle.size
-	var occupied := 0
+	var occupied := PackedInt32Array()
+	occupied.resize(n)
 	for i in cells.size():
 		if cells[i] != SHIP:
 			continue
 		ship_count += 1
-		occupied |= 1 << i
+		occupied[i / n] |= 1 << (i % n)
 		counts[i / n] += 1
 		counts[n + i % n] += 1
 		for dx: int in [-1, 1]:

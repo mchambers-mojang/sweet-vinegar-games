@@ -128,6 +128,8 @@ func record_abandon(save_data: Dictionary) -> void:
 	elif game_id == "crown_grid":
 		var rules := int(save_data.get("rule_set", CrownGridLogic.RULE_CLASSIC))
 		key = ("abandoned_double_t%d" if rules == CrownGridLogic.RULE_DOUBLE else "abandoned_t%d") % stat_val
+	elif game_id == "crosslights":
+		key = "abandoned_" + tier_stat_key(stat_val, int(save_data.get("rule_set", -1)))
 	elif game_id == "pipes":
 		var rules := int(save_data.get("rule_set", PipesPuzzle.RULE_CLASSIC))
 		if rules not in PipesPuzzle.RULES:
@@ -170,6 +172,25 @@ var tier_modes: PackedStringArray:
 
 func next_playable_tier(tier: int) -> int:
 	return maxi(tier, retired_tier_modes.size())
+
+
+func tier_label(tier: int, rules := -1) -> String:
+	if game_id == "crosslights" and rules >= 0:
+		return CrosslightsLogic.mode_title(tier, rules)
+	return DeductionPuzzle.mode_name(tier_modes, tier)
+
+
+func tier_stat_key(tier: int, rules := -1) -> String:
+	if game_id == "crosslights" and rules >= 0:
+		return CrosslightsLogic.stat_key(tier, rules)
+	return "t%d" % tier
+
+
+func tier_board(tier: int, rules: int) -> String:
+	# Keep the original scoreboards for their original combinations.
+	if game_id == "crosslights" and rules != CrosslightsLogic.original_rules(tier):
+		return ("%s_%s" % [CrosslightsLogic.MODE_NAMES[rules], CrosslightsLogic.DIFFICULTIES[tier]]).to_lower()
+	return tier_modes[tier]
 
 
 ## True for time-based leaderboards (values are seconds; display as MM:SS.cc).

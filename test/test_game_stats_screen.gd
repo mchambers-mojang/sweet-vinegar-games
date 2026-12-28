@@ -136,8 +136,9 @@ func test_retired_tiers_show_existing_records_but_not_empty_buckets() -> void:
 	var headers := _collect_headers(screen.columns)
 	assert_has(headers, "Tricky")
 	assert_does_not_have(headers, "Starter")
-	assert_has(headers, "Challenge")
-	assert_has(headers, "Detours")
+	for mode in ["Classic", "Detours"]:
+		for difficulty in ["Challenge", "Hard", "Expert", "Master"]:
+			assert_has(headers, mode + " · " + difficulty)
 
 
 # ---------------------------------------------------------------------------

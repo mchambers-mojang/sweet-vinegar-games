@@ -76,7 +76,7 @@ func _click(ctrl: Control, position: Vector2, right := false) -> void:
 func _solve(screen: GameScreen) -> void:
 	var model: HarborLogic = screen.get_node("%HarborBoard").logic
 	for i in model.cells.size():
-		if model.puzzle.solution & (1 << i) and model.cells[i] != HarborLogic.SHIP:
+		if model.puzzle.has_ship(i) and model.cells[i] != HarborLogic.SHIP:
 			screen.get_node("%HarborBoard").cell_tapped.emit(i, false)
 
 
@@ -316,15 +316,89 @@ func test_preview_resume_undo_and_replay_seek_preserve_whole_line_moves() -> voi
 	assert_false(player.should_include_frame({"input_event": {"type": "harbor_fill", "payload": {"line": -1}}}))
 
 
-func test_challenge_code_zero_hinted_win_and_return_from_settings() -> void:
+func test_large_sizes_keep_menu_code_and_leaderboard_identity(n = use_parameters([9, 10])) -> void:
+	var menu := MENU.instantiate() as GameMenu
+	add_child_autofree(menu)
+	menu.get_node("%SizeButton").get_child(2 if n == 9 else 3).pressed.emit()
+	var reopened := MENU.instantiate() as GameMenu
+	add_child_autofree(reopened)
+	var entries := reopened._get_leaderboard_entries()
+	assert_eq(entries.modes[entries.selected_index], str(n))
+	assert_eq(reopened._get_prefetch_spec().key, PuzzlePrefetchCache.make_key("harbor", n))
 	var screen = _screen()
-	screen.start_new_game(7, 0)
+	screen.launch(reopened._build_launch_params(reopened._get_current_option_value()))
+	await wait_until(screen._is_initialized, 5.0)
+	assert_eq(screen.logic.puzzle.size, n)
+	var saved := HarborSaveAdapter.new().restore_if_resumable()
+	var code := PuzzleCode.parse("HARBOR-%dC-%d" % [n, saved.random_seed])
+	assert_not_null(code)
+	if not code:
+		return
+	var practice = _screen()
+	practice.launch_practice(code, Scenes.HARBOR_MENU)
+	await wait_until(practice._is_initialized, 5.0)
+	assert_eq(practice.logic.puzzle.serialize(), screen.logic.puzzle.serialize())
+	assert_eq(GameStatsManager.get_counter("harbor", "started_s%d" % n), 1)
+
+
+func test_last_cell_and_column_survive_touch_resume_and_replay(n = use_parameters([9, 10])) -> void:
+	var screen = _screen()
+	screen._on_generated(HarborGenerator.example(n))
+	await wait_process_frames(3)
+	var board: HarborBoard = screen.board
+	var last: int = n * n - 1
+	var touch := InputEventScreenTouch.new()
+	touch.position = board.get_global_transform() * board.cell_rect(last).get_center()
+	for pressed in [true, false]:
+		touch.pressed = pressed
+		board.get_viewport().push_input(touch, true)
+	assert_eq(board.logic.cells[last], HarborLogic.SHIP)
+	for i in range(n - 1, last, n):
+		if board.logic.puzzle.has_ship(i) and not board.logic.fixed(i):
+			_click(board, board.cell_rect(i).get_center())
+	var line: int = 2 * n - 1
+	assert_true(board.logic.can_fill_line(line))
+	_click(board, board.line_rect(line).get_center())
+	var ship := screen.fleet.get_child(-1) as Button
+	_click(ship, ship.size * 0.5)
+	var saved := HarborSaveAdapter.new().restore_if_resumable()
+	var before := board.logic.cells.duplicate()
+	screen.queue_free()
+	await wait_process_frames(2)
+	screen = _screen()
+	screen.resume_game(saved)
+	assert_true(screen.fleet.get_child(-1).button_pressed)
+	assert_eq(screen.logic.cells, before)
+	screen._on_undo()
+	assert_true(screen.logic.can_fill_line(line))
+	screen._on_redo()
+	_solve(screen)
+	var replay: Dictionary = _replay.get_replay_by_id(screen.replay_id)
+	assert_eq(ReplayUI.details(replay), "Hard · 9×9" if n == 9 else "Expert · 10×10")
+	var adapter := HarborReplayAdapter.new()
+	var initial := adapter.get_initial_state(replay)
+	var visual := adapter.setup_playback(initial) as HarborBoard
+	add_child_autofree(visual)
+	adapter.reset_to_state(initial, visual)
+	for frame in replay.frames:
+		assert_true(adapter.should_include_frame(frame))
+		adapter.apply_frame(frame, visual, true)
+	assert_eq(visual.logic.cells, screen.logic.cells)
+	assert_true(visual.logic.is_completed)
+	adapter.reset_to_state(initial, visual)
+	assert_eq(visual.logic.cells[last], HarborLogic.EMPTY)
+	assert_false(adapter.should_include_frame({"input_event": {"type": "harbor_fill", "payload": {"line": line + 1}}}))
+
+
+func test_code_zero_hinted_win_and_return_from_settings(n = use_parameters([7, 9, 10])) -> void:
+	var screen = _screen()
+	screen.start_new_game(n, 0)
 	await wait_until(screen._is_initialized, 5.0)
 	screen.set_process(false)
 	var viewport: SubViewport = screen.get_viewport()
 	var board: HarborBoard = screen.board
 	var model := board.logic
-	assert_eq(screen.puzzle_code().text(), "HARBOR-7C-0")
+	assert_eq(screen.puzzle_code().text(), "HARBOR-%dC-0" % n)
 	var i := model.hint_cell()
 	screen._on_cell(i, true)
 	screen._on_hint()
@@ -366,6 +440,8 @@ func test_challenge_code_zero_hinted_win_and_return_from_settings() -> void:
 		assert_true(bounds.encloses(board.get_global_rect()))
 		assert_true(bounds.encloses(screen.get_node("%Deck").get_global_rect()))
 		assert_gt(board.grid_rect().size.x, 190.0)
+		if size.y >= 844:
+			assert_gte(board.cell_rect(n * n - 1).size.x, 30.0)
 		for button: Button in screen.fleet.get_children():
 			var rect := button.get_global_rect()
 			assert_true(bounds.encloses(rect), "%s at %s" % [rect, size])
@@ -377,6 +453,6 @@ func test_challenge_code_zero_hinted_win_and_return_from_settings() -> void:
 	screen.elapsed_time = 60.0
 	watch_signals(GameEvents)
 	_solve(screen)
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["harbor", "7", 60.0])
-	assert_eq(GameStatsManager.get_counter("harbor", "completed_s7"), 1)
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["harbor", str(n), 60.0])
+	assert_eq(GameStatsManager.get_counter("harbor", "completed_s%d" % n), 1)
 	assert_eq(GameStatsManager.get_counter("harbor", "unassisted_wins"), 0)

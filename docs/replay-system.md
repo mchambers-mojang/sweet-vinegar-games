@@ -156,7 +156,8 @@ func get_visual_event_types() -> Array[String]
 ### Crosslights
 
 - The initial state stores `tier`, the ordered `puzzle.ports` and `puzzle.ends`, and the edit history with its cursor. Each edge index identifies a side (left, top, right, bottom) then a lane (top to bottom or left to right). Playback reconstructs the board from these clues rather than regenerating it.
-- Detours (`tier` 3) also stores `puzzle.side` and `puzzle.walls` (row-major indices). Walls block beams and cannot be edited. The 7×7 and 8×8 networks record `puzzle.limit` and use `rule_set` 1 for `3D` practice codes. Legacy 5×5 and 6×6 `3C` boards use six and seven mirrors respectively. The original three tiers still use their fixed dimensions and have no wall field.
+- Version 2 stores `rule_set` in the header's initial state and puzzle clues. It must agree with the wall list: empty for Classic, populated for Detours. Both store `puzzle.side`, `puzzle.limit` and row-major `puzzle.walls`. Keep the generator version and rules when opening the same board or playing from a paused position.
+- Version 1 retains the original wall-free `0C`–`2C` boards, three-beam `3C` Detours, 7×7 and 8×8 `3D` networks, and six-beam `4D`/`5D` boards. Older `3C` recordings have walls but no rule field.
 - `puzzle_edit` stores a row-major `index` and resulting `value` (0 empty, 1 slash, 2 backslash). Reverse cycling uses the same event. `board_reset`, `undo_applied` and `redo_applied` replay through the same history. A hint is a preview, not an edit.
 
 ### Harbor
@@ -166,7 +167,7 @@ func get_visual_event_types() -> Array[String]
 
 ### Parcel Post
 
-- `generator_version` distinguishes the new Challenge routes (`2C2`) from the original `2C` generator. A missing version means 1. Playback uses the stored map, not a fresh generation.
+- `generator_version` distinguishes the new Challenge routes (`2C2`) from the original `2C` generator. Hard (6×6, `3C2`) and Expert (7×7, `4C2`) only exist in version 2. A missing version means 1. Playback uses the stored map, not a fresh generation.
 - The initial map stores `tier`, row-major `stops` (uppercase boxes, lowercase houses, dots elsewhere), undirected `roads` and a verified `route` starting at the van. The player’s `actions` are destination indices or `-1` for restart. `cursor` separates applied actions from redo history. Resume and backward seeks reconstruct the bag, deliveries and spent streets from those actions, not the example route.
 - Each accepted street records `parcel_drive` with its destination `index`, including individual steps in a drag. Backtracking records `undo_applied`; `redo_applied` and `board_reset` restore or restart the route. Pickups and deliveries happen automatically. Hints and blocked moves do not change the replay board.
 
