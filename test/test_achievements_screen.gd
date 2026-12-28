@@ -197,6 +197,7 @@ func test_hidden_detail_reveals_after_prerequisite_and_tracks_live_unlocks() -> 
 	AchievementEngine.check_stats()
 	await wait_process_frames(2)
 	assert_has(_labels(screen.columns), "1 of 3 unlocked")
+	assert_eq(screen.get_node("%DetailCard").scale, Vector2.ONE, "A live refresh settles rather than replaying the entrance")
 	assert_has(_labels(detail), "In the Flow")
 	assert_has(_labels(detail), "3 / 5")
 	GameStatsManager.set_counter("aquarium", "current_streak", 4)
@@ -232,3 +233,40 @@ func test_ordered_categories_includes_unlisted_fallback_category() -> void:
 
 	assert_eq(ordered, ["Number Path", "Alpha Extra", "Bonus Pack"],
 			"Unregistered categories follow available games deterministically")
+
+
+func test_long_details_fit_small_phones_and_keep_dismissal_reachable() -> void:
+	var screen := _instantiate_screen()
+	screen.get_viewport().size = Vector2i(320, 568)
+	var award: Dictionary = AchievementEngine.get_achievement_snapshot().front()
+	award.is_visible = true
+	award.title = "An achievement with a long title that wraps across several lines"
+	award.description = "Keep solving puzzles and exploring the Collection. ".repeat(12)
+	screen._show_detail(award)
+	await wait_process_frames(6)
+	var detail := screen.get_node("%DetailCard") as Control
+	assert_true(screen.get_viewport().get_visible_rect().encloses(detail.get_global_rect()))
+	var scroll := screen.get_node("%DetailScroll") as ScrollContainer
+	assert_gt(scroll.get_v_scroll_bar().max_value, scroll.size.y)
+	var done := _button(detail, "Done")
+	assert_true(detail.get_global_rect().encloses(done.get_global_rect()), "Dismissal stays outside the scrolling content")
+	assert_false(scroll.get_global_rect().intersects(done.get_global_rect()))
+	done.pressed.emit()
+	assert_false(screen.get_node("%Detail").visible)
+
+
+func test_reduced_motion_opens_details_without_scale_or_sparkle_animation() -> void:
+	var reduced := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = true
+	var screen := _instantiate_screen()
+	var award: Dictionary = AchievementEngine.get_achievement_snapshot().front()
+	award.unlocked = true
+	screen._show_detail(award)
+	assert_eq(screen.get_node("%DetailCard").scale, Vector2.ONE)
+	assert_eq(screen.get_node("%DetailCard").modulate.a, 1.0)
+	assert_null(screen._detail_tween)
+	var banner := screen.find_child("TrophyBanner", true, false)
+	assert_null(banner._reveal_tween)
+	var medal := screen.get_node("%DetailContent").get_child(0)
+	assert_null(medal._reveal_tween)
+	PlatformSettings.reduce_motion = reduced

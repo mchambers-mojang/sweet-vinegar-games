@@ -3,9 +3,35 @@ extends Node
 
 signal platform_unlock_requested(payload: Dictionary)
 
+const Toast := preload("res://scripts/achievements/achievement_toast.gd")
+const DISPLAY_SECONDS := 5.5
+
 var _toast_layer: CanvasLayer
 var _toast_queue: Array[Dictionary] = []
 var _toast_showing := false
+var _active_toast: Toast
+var _lifetime: Tween
+var _entrance: Tween
+var _expiring := false
+
+
+func _ready() -> void:
+	get_tree().root.size_changed.connect(_layout_toast)
+	PlatformSettings.settings_changed.connect(_sync_motion)
+
+
+func _exit_tree() -> void:
+	if _lifetime:
+		_lifetime.kill()
+	if _entrance:
+		_entrance.kill()
+	if is_instance_valid(_toast_layer):
+		_toast_layer.queue_free()
+	_toast_layer = null
+	_active_toast = null
+	_toast_queue.clear()
+	_toast_showing = false
+	_expiring = false
 
 
 func present_unlock(definition: Dictionary) -> void:
@@ -37,35 +63,72 @@ func _show_next_toast() -> void:
 		_toast_layer.name = "AchievementToastLayer"
 		root.add_child(_toast_layer)
 
-	var label := Label.new()
-	label.text = "Achievement Unlocked: %s" % str(definition.get("title", ""))
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var vp_size: Vector2 = root.get_visible_rect().size
-	var safe_top: int = SafeAreaManager.get_insets().get("top", 0)
-	var toast_width: float = minf(420.0, vp_size.x * 0.85)
-	label.custom_minimum_size = Vector2(toast_width, 48)
-	label.size = Vector2(toast_width, 48)
-	label.position = Vector2((vp_size.x - toast_width) * 0.5, safe_top + 24)
-	label.add_theme_font_size_override("font_size", 24)
-	label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.35))
-	label.add_theme_constant_override("outline_size", 5)
-	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	label.add_theme_constant_override("shadow_offset_x", 2)
-	label.add_theme_constant_override("shadow_offset_y", 2)
-	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
-	label.pivot_offset = Vector2(toast_width, 48) / 2.0
-	label.scale = Vector2(1.2, 1.2)
-	_toast_layer.add_child(label)
+	_active_toast = Toast.new(definition)
+	_toast_layer.add_child(_active_toast)
+	_active_toast.dismissed.connect(_dismiss_toast)
+	_layout_toast()
+	_active_toast.minimum_size_changed.connect(_layout_toast)
+	_active_toast.resized.connect(func() -> void:
+		if is_instance_valid(_active_toast):
+			_active_toast.pivot_offset = _active_toast.size * 0.5
+	)
 	FeedbackManager.play_unit_complete()
 
-	var tween: Tween = create_tween()
-	tween.set_parallel(true)
-	tween.tween_property(label, "scale", Vector2(1.0, 1.0), 0.3).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-	tween.tween_property(label, "position:y", label.position.y + 12.0, 3.5).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_SINE)
-	tween.tween_property(label, "modulate:a", 0.0, 0.6).set_delay(2.8).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-	tween.chain().tween_callback(func() -> void:
-		label.queue_free()
-		_show_next_toast()
-	)
+	if not PlatformSettings.reduce_motion:
+		_active_toast.scale = Vector2.ONE * 0.94
+		_active_toast.modulate.a = 0.0
+		_entrance = create_tween().set_parallel(true)
+		_entrance.tween_property(_active_toast, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_entrance.tween_property(_active_toast, "modulate:a", 1.0, 0.2)
+	_lifetime = create_tween()
+	_lifetime.tween_interval(DISPLAY_SECONDS)
+	_lifetime.tween_callback(_expire_toast)
+
+
+func _layout_toast() -> void:
+	if not is_instance_valid(_active_toast):
+		return
+	var available := get_tree().root.get_visible_rect().size
+	var insets := SafeAreaManager.get_insets()
+	var width := minf(460.0, available.x - insets.left - insets.right)
+	_active_toast.size = Vector2(width, 0)
+	_active_toast.position = Vector2(insets.left + (available.x - insets.left - insets.right - width) * 0.5, insets.top + 8)
+	_active_toast.pivot_offset = _active_toast.size * 0.5
+
+
+func _sync_motion() -> void:
+	if PlatformSettings.reduce_motion and is_instance_valid(_active_toast):
+		if _expiring:
+			_dismiss_toast()
+			return
+		if _entrance:
+			_entrance.kill()
+		_active_toast.scale = Vector2.ONE
+		_active_toast.modulate.a = 1.0
+
+
+func _expire_toast() -> void:
+	if not is_instance_valid(_active_toast):
+		return
+	if PlatformSettings.reduce_motion:
+		_dismiss_toast()
+		return
+	_expiring = true
+	_entrance = create_tween()
+	_entrance.tween_property(_active_toast, "modulate:a", 0.0, 0.25)
+	_entrance.tween_callback(_dismiss_toast)
+
+
+func _dismiss_toast() -> void:
+	if not is_instance_valid(_active_toast):
+		return
+	if _lifetime:
+		_lifetime.kill()
+	if _entrance:
+		_entrance.kill()
+	_active_toast.hide()
+	_active_toast.queue_free()
+	_active_toast = null
+	_expiring = false
+	# Don't let the pointer event that closed one notification dismiss the next.
+	_show_next_toast.call_deferred()
