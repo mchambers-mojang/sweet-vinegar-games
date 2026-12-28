@@ -7,7 +7,8 @@ extends GameSaveAdapter
 
 
 func decode(data: Dictionary) -> DeductionPuzzle:
-	if not DeductionPuzzle.in_range(data.get("tier"), 0, DeductionPuzzle.MODES.size() - 1) \
+	# Each game's from_puzzle validates its own tiers, including retired ones.
+	if not DeductionPuzzle.in_range(data.get("tier"), 0, 0x7fffffff) \
 			or not data.get("puzzle") is Dictionary or data.get("is_completed", false):
 		return null
 	var model := _from_puzzle(data.puzzle, int(data.tier))

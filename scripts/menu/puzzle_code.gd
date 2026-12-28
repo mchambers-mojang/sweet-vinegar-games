@@ -15,7 +15,7 @@ static func current_version(game_id: String, choice: int, mode := 0) -> int:
 		"crown_grid":
 			return CrownGridLogic.generator_version_for(mode)
 		"parcel_post":
-			return ParcelPostGenerator.GENERATOR_VERSION if choice == ParcelPostGenerator.CHALLENGE else 1
+			return ParcelPostGenerator.GENERATOR_VERSION if choice >= ParcelPostGenerator.CHALLENGE else 1
 		"akari", "domino_weave", "eclipse_grid", "number_path", "slitherlink":
 			return 2
 	return 1
@@ -110,7 +110,7 @@ static func example(game: GameEntry, params: LaunchParams) -> PuzzleCode:
 		return null
 	if game.id == "nonograms":
 		return _make(game, params.option_value, NonogramsPicture.CODE_RULE, 0)
-	if game.id == "crosslights" and params.option_value == CrosslightsLogic.DETOURS:
+	if game.id == "crosslights" and params.option_value >= CrosslightsLogic.DETOURS:
 		return _make(game, params.option_value, 1, 1403)
 	return _make(game, params.option_value, params.rule_set, 42 if game.id == "parcel_post" else 1403,
 			false, current_version(game.id, params.option_value, params.rule_set))
@@ -139,6 +139,11 @@ static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallb
 		if not game.menu_config.option_values.has(choice) \
 				and not (choice >= 0 and choice < game.menu_config.retired_tier_modes.size()):
 			return null
+		# Only the original tiers have legacy generators.
+		if game.id == "parcel_post" and choice > ParcelPostGenerator.CHALLENGE and version == 1:
+			return null
+		if game.id == "crosslights" and choice > CrosslightsLogic.DETOURS and mode == 0:
+			return null
 		if mode != 0:
 			match game.id:
 				"pipes":
@@ -154,7 +159,7 @@ static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallb
 					if mode != CrownGridLogic.RULE_DOUBLE or not DoubleCrownGenerator.TIER_SIZES.has(choice):
 						return null
 				"crosslights":
-					if choice != CrosslightsLogic.DETOURS or mode != 1:
+					if choice < CrosslightsLogic.DETOURS or mode != 1:
 						return null
 				"nonograms":
 					if mode != NonogramsPicture.CODE_RULE or value >= NonogramsPicture.count(choice):
