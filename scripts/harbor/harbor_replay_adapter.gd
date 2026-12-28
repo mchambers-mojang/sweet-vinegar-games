@@ -1,6 +1,8 @@
 class_name HarborReplayAdapter
 extends GameReplayAdapter
 
+var _size := HarborPuzzle.SIZES[-1]
+
 
 func setup_playback(_initial_state: Dictionary) -> Control:
 	var board := HarborBoard.new()
@@ -10,6 +12,7 @@ func setup_playback(_initial_state: Dictionary) -> Control:
 
 func reset_to_state(initial_state: Dictionary, visual: Control) -> void:
 	var model := HarborLogic.from_state(initial_state)
+	_size = model.puzzle.size if model else 0
 	if not model:
 		push_warning("Harbor: invalid replay chart")
 	(visual as HarborBoard).setup(model)
@@ -25,10 +28,10 @@ func should_include_frame(frame: Dictionary) -> bool:
 		return false
 	match event.get("type"):
 		"harbor_mark":
-			return DeductionPuzzle.in_range(event.payload.get("index"), 0, 48) \
+			return DeductionPuzzle.in_range(event.payload.get("index"), 0, _size * _size - 1) \
 					and DeductionPuzzle.in_range(event.payload.get("tool"), HarborLogic.SHIP, HarborLogic.WATER)
 		"harbor_fill":
-			return DeductionPuzzle.in_range(event.payload.get("line"), 0, 13)
+			return DeductionPuzzle.in_range(event.payload.get("line"), 0, _size * 2 - 1)
 		"undo_applied", "redo_applied":
 			return true
 	return false

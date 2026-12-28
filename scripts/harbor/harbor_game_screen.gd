@@ -82,7 +82,7 @@ func start_new_game(n: int, preset_seed := -1) -> void:
 	board.setup(null)
 	_refresh()
 	if n not in HarborPuzzle.SIZES:
-		%Layout.set_status("Unknown size. Choose Starter or Challenge.", "text_error")
+		%Layout.set_status("Unknown size. Choose a chart from the menu.", "text_error")
 		return
 	_generator.animate_label(self, %Status, "Charting the harbor")
 	_generator.start_puzzle(PuzzlePrefetchCache.make_key("harbor", n), preset_seed,
