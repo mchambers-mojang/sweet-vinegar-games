@@ -93,6 +93,8 @@ The Game Screen tries up to three seeds on a worker, or just the requested seed 
 
 The Hub keeps its header and navigation fixed. Only the gallery scrolls, vertically. Its usable width after safe-area padding selects two, three (520+ logical units), or four (840+) columns, including on live window resizes. `menu_frame.gd` centers and bounds the Hub and shared Game Menus on wide displays. Selecting a cover opens the Game Menu; the optional full-row Resume card opens the saved Game Screen directly.
 
+Game covers and Resume cards draw focus outlines only for visible keyboard/controller focus (`has_focus(true)`). Automatic or pointer-acquired hidden focus must not highlight a card for touch-only players.
+
 **Settings → Appearance → Game order** lists every public Game. Tap a name to move it to the top, use the arrows to move it one spot, or switch it off to hide it. Reset shows all public Games in registry order. **Save changes** writes `[hub] game_order` and `hidden_games` together through `PlatformSettings`. `GameRegistry.hub_order()` keeps hidden Games in place, prepends unseen Games in registry order, and drops removed, secret or duplicate IDs. The Hub remembers these additions even if the player never opens Settings.
 
 `GameRegistry.is_visible_in_hub()` gates the gallery, Resume, Surprise Me and puzzle codes. Returning from Settings refreshes the same Hub. If all Games are hidden, **Choose games** opens the same editor. Hiding a Game never removes a save or changes recency, statistics, replays or achievements. History uses the full registry and `is_unlocked()` where secret Games need to stay concealed.
