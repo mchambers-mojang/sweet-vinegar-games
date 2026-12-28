@@ -10,6 +10,7 @@ var _overview_scroll := 0
 var _detail_id := ""
 var _return_focus: Control
 var _refresh_pending := false
+var _detail_tween: Tween
 
 
 func _ready() -> void:
@@ -17,7 +18,13 @@ func _ready() -> void:
 	back_button.pressed.connect(_back)
 	%Detail.add_theme_stylebox_override("panel", MenuStyle.panel(Color("010711a8"), 0))
 	%Detail.resized.connect(_fit_detail)
+	get_viewport().size_changed.connect(_fit_detail)
 	%Detail.gui_input.connect(_on_backdrop_input)
+	%DetailContent.minimum_size_changed.connect(_fit_detail)
+	%DetailHeader.minimum_size_changed.connect(_fit_detail)
+	%DetailDone.pressed.connect(_back)
+	%DetailCard.resized.connect(func() -> void: %DetailCard.pivot_offset = %DetailCard.size * 0.5)
+	PlatformSettings.settings_changed.connect(_sync_motion)
 	AppTheme.bind_theme_changed(self, _build_ui)
 	AchievementEngine.achievement_unlocked.connect(_request_refresh.unbind(2))
 	GameStatsManager.stats_recorded.connect(_request_refresh.unbind(1))
@@ -170,6 +177,8 @@ func _add_award(parent: Container, award: Dictionary) -> void:
 	row.add_child(copy)
 	var title := _title(award)
 	copy.add_child(_label(title, 16, MenuStyle.ink(), true))
+	var tier := _label(award.tier.to_upper(), 11, MenuStyle.muted(), true)
+	copy.add_child(tier)
 	var note := _description(award)
 	if award.unlocked:
 		note = _unlock_date(award)
@@ -182,6 +191,12 @@ func _add_award(parent: Container, award: Dictionary) -> void:
 		copy.add_child(_progress(award))
 		caption += ", %d of %d" % [award.current_value, award.target_value]
 	var button := _add_action(parent, row, caption, true)
+	if award.unlocked:
+		var panel := button.get_parent() as PanelContainer
+		var metal: Color = Medal.METAL[award.tier]
+		var frame := MenuStyle.panel(Color(MenuStyle.ink(), 0.07), 18, Color(metal, 0.42))
+		frame.border_width_left = 3
+		panel.add_theme_stylebox_override("panel", frame)
 	button.pressed.connect(_show_detail.bind(award))
 
 
@@ -207,33 +222,45 @@ func _progress(award: Dictionary) -> HBoxContainer:
 
 
 func _show_detail(award: Dictionary) -> void:
-	if _detail_id.is_empty():
+	var opening := _detail_id.is_empty()
+	if opening:
 		_return_focus = get_viewport().gui_get_focus_owner()
+	else:
+		_finish_detail_animation()
 	_detail_id = award.id
 	$MarginContainer.focus_behavior_recursive = FOCUS_BEHAVIOR_DISABLED
 	$MarginContainer.mouse_behavior_recursive = MOUSE_BEHAVIOR_DISABLED
 	%Detail.show()
 	_fit_detail()
-	var card := MenuStyle.panel(MenuStyle.background().lerp(MenuStyle.ink(), 0.06), 24, Color(MenuStyle.ink(), 0.16))
+	var edge := MenuStyle.ink()
+	if award.unlocked:
+		edge = Medal.METAL[award.tier]
+	var card := MenuStyle.panel(MenuStyle.background().lerp(MenuStyle.ink(), 0.06), 24, Color(edge, 0.44))
 	card.set_content_margin_all(20)
+	card.shadow_color = Color(0, 0, 0, 0.28)
+	card.shadow_size = 24
 	%DetailCard.add_theme_stylebox_override("panel", card)
 	%DetailCard.modulate = MenuStyle.content_tint()
 	var content: VBoxContainer = %DetailContent
 	_clear(content)
-	var header := _row()
+	var header: HBoxContainer = %DetailHeader
+	_clear(header)
 	var title := _label(_title(award), 21, MenuStyle.ink(), true)
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	header.add_child(title)
 	var close := Button.new()
 	close.text = "×"
+	close.custom_minimum_size = Vector2(44, 44)
 	close.accessibility_name = "Close"
 	close.add_theme_font_size_override("font_size", 22)
 	MenuStyle.circle(close)
 	close.pressed.connect(_back)
 	header.add_child(close)
-	content.add_child(header)
-	content.add_child(Medal.new(award, true))
+	var medal := Medal.new(award, true)
+	content.add_child(medal)
+	if opening:
+		medal.celebrate()
 	var meta := _label("%s · %s" % [award.category, award.tier], 16, MenuStyle.ink(), true)
 	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(meta)
@@ -252,19 +279,38 @@ func _show_detail(award: Dictionary) -> void:
 		reward.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		content.add_child(reward)
-	var done := Button.new()
-	done.text = "Done"
-	done.custom_minimum_size.y = 48
+	var done: Button = %DetailDone
 	MenuStyle.primary(done, MenuStyle.accent())
-	done.pressed.connect(_back)
-	content.add_child(done)
 	done.grab_focus()
+	if opening and not PlatformSettings.reduce_motion:
+		%DetailCard.scale = Vector2.ONE * 0.96
+		%DetailCard.modulate.a = 0.0
+		_detail_tween = create_tween().set_parallel(true)
+		_detail_tween.tween_property(%DetailCard, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_detail_tween.tween_property(%DetailCard, "modulate:a", 1.0, 0.18)
+
+
+func _sync_motion() -> void:
+	if PlatformSettings.reduce_motion:
+		_finish_detail_animation()
+
+
+func _finish_detail_animation() -> void:
+	if _detail_tween:
+		_detail_tween.kill()
+	%DetailCard.scale = Vector2.ONE
+	%DetailCard.modulate.a = 1.0
 
 
 func _fit_detail() -> void:
 	SafeAreaManager.apply(%DetailMargins)
 	var insets := SafeAreaManager.get_insets()
-	%DetailCard.custom_minimum_size.x = minf(382, size.x - insets.left - insets.right)
+	var available := get_viewport().get_visible_rect().size
+	%DetailCard.custom_minimum_size.x = minf(382, available.x - insets.left - insets.right)
+	var fixed_height: float = %DetailHeader.get_combined_minimum_size().y + %DetailDone.get_combined_minimum_size().y
+	fixed_height += 40 + 2 * %DetailFrame.get_theme_constant("separation")
+	%DetailScroll.custom_minimum_size.y = minf(%DetailContent.get_combined_minimum_size().y,
+			maxf(0, available.y - insets.top - insets.bottom - fixed_height))
 
 
 func _on_backdrop_input(event: InputEvent) -> void:
@@ -275,6 +321,7 @@ func _on_backdrop_input(event: InputEvent) -> void:
 func _back() -> void:
 	if not _detail_id.is_empty():
 		_detail_id = ""
+		_finish_detail_animation()
 		%Detail.hide()
 		$MarginContainer.focus_behavior_recursive = FOCUS_BEHAVIOR_INHERITED
 		$MarginContainer.mouse_behavior_recursive = MOUSE_BEHAVIOR_INHERITED
