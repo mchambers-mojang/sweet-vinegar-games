@@ -24,7 +24,8 @@ func should_include_frame(frame: Dictionary) -> bool:
 	if not event is Dictionary or not event.get("payload") is Dictionary:
 		return false
 	if event.get("type") == "parcel_drive":
-		return DeductionPuzzle.in_range(event.payload.get("index"), 0, 24)
+		var n := ParcelPostLogic.MAX_SIZE
+		return DeductionPuzzle.in_range(event.payload.get("index"), 0, n * n - 1)
 	return event.get("type") in ["board_reset", "undo_applied", "redo_applied"]
 
 
