@@ -76,7 +76,7 @@ func start_new_game(tier: int, preset_seed := -1) -> void:
 	_suppress_auto_resume = true
 	_generator.cancel()
 	_generator_version = _launch_version(tier)
-	if preset_seed == 0 or tier != ParcelPostGenerator.CHALLENGE or _generator_version == 1:
+	if _generator_version == 1 or (preset_seed == 0 and tier <= ParcelPostGenerator.CHALLENGE):
 		_generator_version = 1
 		var puzzle_seed := preset_seed if preset_seed >= 0 else PuzzlePrefetchCache.create_seed()
 		_on_generated(ParcelPostGenerator.generate(tier, puzzle_seed, true), puzzle_seed)
@@ -128,7 +128,7 @@ func _serialize_state() -> Dictionary:
 
 func _setup_game(saved_data: Dictionary) -> void:
 	if saved_data.is_empty():
-		random_seed = _generation_seed # Zero is an authored map, not a request for a new seed.
+		random_seed = _generation_seed # Zero is a valid code seed.
 	is_paused = false
 	%Paused.hide()
 	%PauseButton.text = "Pause"
@@ -283,7 +283,7 @@ func _refresh() -> void:
 		%Layout.set_status(_notice)
 	elif logic.path.size() == 1:
 		var intro := "Match boxes to houses."
-		if random_seed == 0:
+		if random_seed == 0 and logic.tier < ParcelPostGenerator.EXAMPLES.size():
 			intro = ParcelPostGenerator.EXAMPLES[logic.tier].name + "."
 		%Layout.set_status(intro + " Tap a stop or drag from the van.")
 	elif logic.bag.length() == 2:
@@ -327,7 +327,7 @@ func _handle_win() -> void:
 	var grid := board.grid_rect()
 	play_board_win_celebration(board, grid.get_center(), best, ParcelPostBoard.GOLD, grid.size.x)
 	if not _practice_code:
-		var spec := ParcelPostGenerator.prefetch_spec()
+		var spec := ParcelPostGenerator.prefetch_spec(CONFIG.next_playable_tier(tier))
 		PuzzlePrefetchCache.prefetch(spec.key, spec.seed, spec.work)
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
 

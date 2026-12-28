@@ -137,14 +137,14 @@ func test_mouse_touch_backtracking_keyboard_pause_and_recoverable_restart() -> v
 	assert_string_contains(board.accessibility_name, "left to junction")
 
 
-func test_menu_starts_challenge_only_and_old_practice_codes_still_work() -> void:
+func test_menu_defaults_retired_choices_to_challenge_and_old_practice_codes_still_work() -> void:
 	PlatformSettings.set_section_value("last_mode", "parcel_post", 1)
 	var menu := MENU.instantiate() as GameMenu
 	add_child_autofree(menu)
-	assert_false(menu.get_node("%Options").visible)
+	assert_true(menu.get_node("%Options").visible)
 	assert_true(menu.get_node("%PuzzleCodeButton").visible)
 	assert_eq(menu._get_current_option_value(), 2)
-	assert_eq(Array(menu._get_leaderboard_entries().modes), ["challenge"])
+	assert_eq(Array(menu._get_leaderboard_entries().modes), ["challenge", "hard", "expert"])
 	assert_eq(menu._get_leaderboard_entries().selected_index, 0)
 	var regular = _screen()
 	regular.launch(menu._build_launch_params(menu._get_current_option_value()))
@@ -180,6 +180,100 @@ func test_menu_starts_challenge_only_and_old_practice_codes_still_work() -> void
 	assert_true(_replay.is_recording(saved.replay_id))
 	assert_eq(_replay._active_replay.frames.size(), 0)
 	assert_eq(GameStatsManager.get_counter("parcel_post", "games_won"), 0)
+
+
+func test_larger_menu_choices_launch_and_restore_the_selected_map(tier = use_parameters([3, 4])) -> void:
+	var menu := MENU.instantiate() as GameMenu
+	add_child_autofree(menu)
+	var choices := menu.get_node("%TierButton") as MenuChoices
+	var index: int = tier - 2
+	choices.get_child(index).pressed.emit()
+	var entries := menu._get_leaderboard_entries()
+	assert_eq(entries.selected_index, index)
+	assert_eq(entries.labels[index], "Hard 6×6" if tier == 3 else "Expert 7×7")
+	assert_eq(menu._prefetch_key, PuzzlePrefetchCache.make_key("parcel_post", tier))
+	var screen = _screen()
+	screen.launch(menu._build_launch_params(menu._get_current_option_value()))
+	await wait_until(screen._is_initialized, 10.0)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized():
+		return
+	assert_eq(screen.logic.size, tier + 3)
+	assert_eq(screen.logic.total, tier + 2)
+	assert_eq(screen.puzzle_code().text(), "PARCELPOST-%dC2-%d" % [tier, screen.random_seed])
+	var restored := MENU.instantiate() as GameMenu
+	add_child_autofree(restored)
+	assert_eq(restored._get_current_option_value(), tier)
+	assert_eq(restored._prefetch_key, menu._prefetch_key)
+
+
+func test_larger_seed_zero_resume_practice_and_replay(tier = use_parameters([3, 4])) -> void:
+	var text := "PARCELPOST-%dC2-0" % tier
+	var code := PuzzleCode.parse(text)
+	assert_not_null(code)
+	assert_null(PuzzleCode.parse("PARCELPOST-%dC-0" % tier))
+	var screen = _screen()
+	screen.start_new_game(tier, 0)
+	await wait_until(screen._is_initialized, 5.0)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized() or not code:
+		return
+	assert_eq(screen.puzzle_code().text(), text)
+	var route: Array[int] = screen.logic.route
+	var viewport: SubViewport = screen.get_viewport()
+	viewport.size = Vector2i(320, 568)
+	await wait_process_frames(3)
+	var touch := InputEventScreenTouch.new()
+	touch.position = _point(screen.board, route[1])
+	touch.pressed = true
+	viewport.push_input(touch, true)
+	touch.pressed = false
+	viewport.push_input(touch, true)
+	assert_eq(screen.logic.at, route[1])
+	screen._on_drive(route[2])
+	screen._on_undo()
+	var adapter := ParcelPostSaveAdapter.new()
+	var saved := adapter.restore_if_resumable()
+	assert_eq(saved.generator_version, 2)
+	assert_false(adapter._can_resume_from(saved.merged({"generator_version": 1}, true)))
+	screen.queue_free()
+	await wait_process_frames(2)
+	var practice = _screen()
+	practice.launch_practice(code, Scenes.GAME_PICKER)
+	await wait_until(practice._is_initialized, 5.0)
+	assert_eq(practice.logic.route, route)
+	assert_eq(practice.logic.roads, saved.roads)
+	assert_eq(practice.logic.stops, saved.stops)
+	assert_eq(adapter.restore_if_resumable(), saved)
+	practice.queue_free()
+	await wait_process_frames(2)
+	screen = _screen()
+	screen.resume_game(saved)
+	assert_eq(screen.puzzle_code().text(), text)
+	screen._on_redo()
+	assert_eq(screen.logic.at, route[2])
+	watch_signals(GameEvents)
+	screen.elapsed_time = 34.5
+	for i: int in route.slice(3):
+		screen._on_drive(i)
+	var mode := "hard" if tier == 3 else "expert"
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["parcel_post", mode, 34.5])
+	assert_eq(GameStatsManager.get_counter("parcel_post", "completed_t%d" % tier), 1)
+	assert_eq(GameStatsManager.get_counter("parcel_post", "best_t%d" % tier), 34500)
+	assert_false(adapter.has_save())
+	var replay: Dictionary = _replay.get_replay_by_id(screen.replay_id)
+	var player := ParcelPostReplayAdapter.new()
+	var initial := player.get_initial_state(replay)
+	assert_eq(int(initial.generator_version), 2)
+	var visual := player.setup_playback(initial) as ParcelPostBoard
+	add_child_autofree(visual)
+	player.reset_to_state(initial, visual)
+	for frame in replay.frames:
+		player.apply_frame(frame, visual, true)
+	assert_true(visual.logic.is_completed)
+	assert_eq(visual.logic.path, route)
+	player.reset_to_state(initial, visual)
+	assert_eq(visual.logic.path, [route[0]])
 
 
 func test_versioned_challenge_and_old_code_reopen_the_correct_routes() -> void:
@@ -263,16 +357,25 @@ func test_resume_preview_history_completion_rank_and_replay_seek() -> void:
 	assert_false(player.should_include_frame({"input_event": {"type": "parcel_drive", "payload": {"index": -1}}}))
 
 
-func test_return_from_settings_preserves_route_and_hint_with_timer_off() -> void:
+func test_return_from_settings_preserves_route_and_hint_with_timer_off(tier = use_parameters([2, 3, 4])) -> void:
 	var screen = _screen()
-	screen.start_new_game(2, 0)
+	screen.start_new_game(tier, 0)
+	await wait_until(screen._is_initialized, 5.0)
+	assert_true(screen._is_initialized())
+	if not screen._is_initialized():
+		return
 	var viewport: SubViewport = screen.get_viewport()
 	var board: ParcelPostBoard = screen.board
 	var palette := AppTheme.palette
 	var mode := palette.get_mode()
 	var old_index := palette.active_custom_palette_index
 	var timer := PlatformSettings.show_timer
-	screen._on_drive(15)
+	for target: int in screen.logic.route.slice(1):
+		screen._on_drive(target)
+		if not screen.logic.bag.is_empty():
+			break
+	var bag: String = screen.logic.bag
+	var moves: int = screen.logic.path.size()
 	screen._on_hint()
 	for bg in [Color.WHITE, Color.BLACK]:
 		viewport.remove_child(screen)
@@ -283,8 +386,8 @@ func test_return_from_settings_preserves_route_and_hint_with_timer_off() -> void
 		AppTheme.set_theme_mode("custom")
 		viewport.add_child(screen)
 		await wait_process_frames(2)
-		assert_eq(board.logic.bag, "A")
-		assert_eq(board.hint, 16)
+		assert_eq(board.logic.bag, bag)
+		assert_eq(board.hint, board.logic.route[moves])
 		assert_false(screen.timer_label.visible)
 		assert_eq(screen.get_node("%Status").get_theme_color("font_color"), hint)
 		palette.remove_custom_palette(index)
@@ -297,9 +400,11 @@ func test_return_from_settings_preserves_route_and_hint_with_timer_off() -> void
 		var bounds := Rect2(Vector2.ZERO, size)
 		assert_true(bounds.encloses(board.get_global_rect()))
 		assert_true(bounds.encloses(screen.get_node("%Deck").get_global_rect()))
-	for i: int in screen.logic.route.slice(2):
+		if size.x >= 390:
+			assert_gt(board.cell_rect(0).size.x, 44.0)
+	for i: int in screen.logic.route.slice(moves):
 		screen._on_drive(i)
-	assert_eq(GameStatsManager.get_counter("parcel_post", "completed_t2"), 1)
+	assert_eq(GameStatsManager.get_counter("parcel_post", "completed_t%d" % tier), 1)
 	assert_eq(GameStatsManager.get_counter("parcel_post", "unassisted_wins"), 0)
 
 

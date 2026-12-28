@@ -48,8 +48,11 @@ func test_generated_routes_vary_and_use_both_slots_without_reusing_roads() -> vo
 	for tier in 3:
 		var maps := {}
 		var networks := {}
-		for puzzle_seed in range(1, 65):
+		var boards := ""
+		for puzzle_seed in 65:
 			var model := ParcelPostGenerator.generate(tier, puzzle_seed)
+			if tier == 2:
+				boards += JSON.stringify([model.stops, model.roads, model.route])
 			var state := model.serialize()
 			assert_eq(state, ParcelPostGenerator.generate(tier, puzzle_seed).serialize())
 			assert_not_null(ParcelPostLogic.from_state(JSON.parse_string(JSON.stringify(state))))
@@ -64,16 +67,88 @@ func test_generated_routes_vary_and_use_both_slots_without_reusing_roads() -> vo
 			assert_eq(model.delivered.length(), tier + 2)
 		assert_gt(maps.size(), 48)
 		assert_gt(networks.size(), 8)
+		if tier == 2:
+			assert_eq(boards.sha256_text(), "3033e998b33c6365bec110963d9435c5dcdf7b594c9d197e7c119c4c026335a8",
+					"Original Challenge C2 maps for seeds 0 through 64")
 
 
-func test_challenge_can_cancel_the_search_before_accepting_a_route() -> void:
+func test_can_cancel_the_search_before_accepting_a_route(tier = use_parameters([2, 3, 4])) -> void:
 	var checks := [0]
-	var map := ParcelPostGenerator.generate(2, 42, false, func() -> bool:
+	var map := ParcelPostGenerator.generate(tier, 42, false, func() -> bool:
 		checks[0] += 1
 		return checks[0] >= 2
 	)
 	assert_null(map)
 	assert_eq(checks[0], 2)
+
+
+func test_larger_maps_require_choices_throughout_a_unique_route(tier = use_parameters([3, 4])) -> void:
+	var schedules := {}
+	var networks := {}
+	var lengths := {}
+	for puzzle_seed in [0, 1, 2, 3, 42]:
+		var model := ParcelPostGenerator.generate(tier, puzzle_seed)
+		assert_not_null(model)
+		if not model:
+			return
+		var state := model.serialize()
+		assert_eq(state, ParcelPostGenerator.generate(tier, puzzle_seed).serialize())
+		assert_not_null(ParcelPostLogic.from_state(JSON.parse_string(JSON.stringify(state))))
+		networks[str(model.roads)] = true
+		lengths[model.route.size() - 1] = true
+		assert_gte(model.route.size() - 1, 24 if tier == 3 else 32)
+		var forks := 0
+		var gap := 0
+		var peak := 0
+		var schedule := ""
+		var seen := {}
+		for target: int in model.route.slice(1):
+			assert_eq(model.hint(), target)
+			var fork := false
+			for other: int in model.neighbors[model.at]:
+				if other == target or not model.drive(other):
+					continue
+				fork = true
+				assert_eq(model.hint(), -1)
+				if puzzle_seed == 0 and _can_finish(model):
+					fail_test("Alternate winning path: %s" % str(model.path))
+					return
+				assert_true(model.undo())
+			if fork:
+				forks += 1
+				gap = 0
+			gap += 1
+			assert_lte(gap, 7)
+			var a := model.at
+			var before := model.bag.length()
+			assert_true(model.drive(target))
+			assert_true(model.spent(target, a))
+			var street := Vector2i(mini(a, target), maxi(a, target))
+			assert_false(seen.has(street))
+			seen[street] = true
+			peak = maxi(peak, model.bag.length())
+			if before != model.bag.length():
+				schedule += "P" if model.bag.length() > before else "D"
+		assert_eq(peak, 2)
+		assert_true(model.is_completed)
+		assert_eq(model.delivered.length(), tier + 2)
+		assert_gte(forks, 11 if tier == 3 else 14)
+		schedules[schedule] = true
+	assert_gt(schedules.size(), 1)
+	assert_gt(lengths.size(), 1)
+	assert_eq(networks.size(), 5)
+
+
+func test_bottom_row_streets_do_not_alias_top_row_or_vertical_streets() -> void:
+	var model := ParcelPostLogic.new(4, ".".repeat(49), [[15, 16], [40, 47], [40, 41], [47, 48]], [47])
+	assert_true(model.drive(48))
+	assert_false(model.drive(47))
+	assert_false(model.spent(15, 16))
+	assert_false(model.spent(40, 47))
+	assert_true(model.undo())
+	assert_true(model.drive(40))
+	assert_false(model.spent(40, 41))
+	assert_false(model.spent(47, 48))
 
 
 func test_challenge_forces_different_schedules_and_junction_decisions() -> void:
@@ -90,7 +165,7 @@ func test_challenge_forces_different_schedules_and_junction_decisions() -> void:
 		for target: int in model.route.slice(1):
 			var fork := false
 			for other: int in model.neighbors[model.at]:
-				if other == target or model.used & ParcelPostLogic.edge(model.at, other):
+				if other == target or model.spent(model.at, other):
 					continue
 				if not model.drive(other):
 					full_bag_forks += 1
