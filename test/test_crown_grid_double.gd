@@ -187,6 +187,9 @@ func test_hint_corrections_and_swipes_round_trip_through_save_history() -> void:
 	save.tier = 2
 	var adapter := CrownGridSaveAdapter.new()
 	assert_true(adapter._can_resume_from(save))
+	save.generator_version = 3
+	assert_false(adapter._can_resume_from(save), "C3 applies only to Classic")
+	save.generator_version = 2
 	var restored := CrownGridLogic.new()
 	restored.init_from_save(save)
 	assert_eq(restored.rule_set, DOUBLE)

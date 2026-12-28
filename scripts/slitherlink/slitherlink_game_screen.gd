@@ -17,7 +17,7 @@ func _on_stroke(dots: Array[int]) -> void:
 
 
 func _generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> DeductionPuzzle:
-	return SlitherlinkGenerator.generate(tier, puzzle_seed, cancel_check)
+	return SlitherlinkGenerator.generate(tier, puzzle_seed, cancel_check, _generator_version == 1)
 
 
 func _get_prefetch_generator() -> Callable:

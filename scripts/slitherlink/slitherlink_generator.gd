@@ -3,6 +3,7 @@ extends RefCounted
 
 
 const BLANKS := [4, 9, 22, 40]
+const TARGET_BREAKS := [2, 3, 5, 7]
 const FALLBACK := [
 	[3, 3, -1, 3, -1, 2, -1, 3, 3, 3, 2, 2, 1, 0, -1, 3],
 	[3, 2, 1, 0, -1, -1, 1, -1, 3, 3, 2, 1, 1, -1, -1, -1, -1, 3, 2, 2, 3, -1, 2, 3, -1],
@@ -29,7 +30,8 @@ const FALLBACK := [
 ]
 
 
-static func generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable()) -> SlitherlinkLogic:
+static func generate(tier: int, puzzle_seed: int, cancel_check: Callable = Callable(),
+		legacy := false) -> SlitherlinkLogic:
 	if tier < 0 or tier >= SlitherlinkLogic.SIZES.size():
 		return null
 	var rng := RandomNumberGenerator.new()
@@ -37,6 +39,10 @@ static func generate(tier: int, puzzle_seed: int, cancel_check: Callable = Calla
 	var model := SlitherlinkLogic.new(tier)
 	var min_loop := 4 * model.size + (0 if tier <= 1 else (4 if tier == 2 else 8))
 	var attempts := 32 if tier <= 1 else 24
+	if not legacy and tier <= 1:
+		attempts = 72
+	var pacing := SolvePacing.new(24 if tier <= 1 else 5)
+	var best: SlitherlinkLogic
 	for _attempt in attempts:
 		if cancel_check.is_valid() and cancel_check.call():
 			return null
@@ -101,9 +107,20 @@ static func generate(tier: int, puzzle_seed: int, cancel_check: Callable = Calla
 					else:
 						model.clues[cell] = clue
 		if tier <= 1 or removed >= BLANKS[tier] / 2:
-			return model
+			if legacy:
+				return model
+			var length := model.solution.count(SlitherlinkLogic.LINE)
+			var decisions := model.reasoning_breaks()
+			var target: int = TARGET_BREAKS[tier]
+			if pacing.improves(SolvePacing.penalty(length, decisions, target, ceili(length / 4.0))):
+				best = model
+				model = SlitherlinkLogic.new(tier)
+			if pacing.finished():
+				break
 	if cancel_check.is_valid() and cancel_check.call():
 		return null
+	if best:
+		return best
 	# The playtest layouts also pass through the uniqueness check.
 	return SlitherlinkLogic.from_puzzle({"clues": FALLBACK[tier]}, tier)
 

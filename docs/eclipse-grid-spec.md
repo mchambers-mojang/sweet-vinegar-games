@@ -36,7 +36,7 @@ Size is the difficulty selection:
   - Rank 2: two local rules must be combined or a relation propagates one additional edge.
   - Rank 3: a relation chain or row/column interaction propagates through three or more cells.
   - Rank 4: a non-branching global quota/chain interaction spans multiple rows and columns.
-- Easy puzzles use Rank 1 only; Medium require at least one Rank 2 step; Hard require at least one Rank 3 step; Expert require at least one Rank 4 step. No rank may use speculative placement or guessing.
+- New boards require at least two steps above Rank 1. The minimum peak rank is 2 for Easy and Medium, 3 for Hard and 4 for Expert. No rank may use speculative placement or guessing.
 - Tap cycles `Empty → Sun → Moon → Empty`.
 - A thin, translucent ring marks each immutable starting piece.
 - Free assistance highlights broken balance, runs, and relation clues. Strict assistance rejects or penalizes incorrect entries consistently with other strict puzzle Games.
@@ -47,14 +47,16 @@ Size is the difficulty selection:
 
 `EclipseGridGenerator.generate(size, seed, cancel_check)` returns givens, adjacency clues, solution, seed, and solver analysis, or `{}`.
 
+`C2` favors 2, 4, 8 and 12 non-direct steps respectively, spread throughout the solve. On 4×4 it starts with more relations so several can interact after clue minimization. Original `C` codes retain the first qualifying board at exactly Rank 1, 2, 3 or 4 respectively.
+
 Generation must:
 
 - build a complete board satisfying balance and no-three rules;
 - select both fixed-cell and `=`/`≠` clues;
 - minimize clues while preserving exactly one solution;
 - require no blind guessing in `EclipseGridSolver`;
-- validate the size label's required maximum reasoning rank;
-- reproduce identical data for the same size and seed.
+- validate the size's required reasoning profile;
+- reproduce identical data for the same size, generator version and seed.
 
 The human solver must return structured steps with a reason, affected cells, result, and reasoning rank. Its technique vocabulary should cover quota completion, pair/sandwich prevention, relation propagation, intersecting row/column constraints, and chained deductions. Exact algorithms and clue distributions remain implementation choices.
 

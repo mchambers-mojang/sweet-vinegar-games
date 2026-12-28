@@ -393,12 +393,9 @@ func status_text() -> String:
 	return "Drag dot to dot. Tap an edge: line, X, clear."
 
 
-## Only install a solution after proving it is the sole nonempty loop.
-## Generation allows no splits: every edge must follow by deduction.
-func prove(max_splits := 0) -> bool:
-	var start: Array[int] = []
-	start.resize(edges.size())
-	var state := start.duplicate()
+func _initial_deductions() -> Array[int]:
+	var state: Array[int] = []
+	state.resize(edges.size())
 	# The two outside edges at a corner are either both in or both out.
 	var corners := [0, size, dots.size() - size - 1, dots.size() - 1]
 	var cells := [0, size - 1, clues.size() - size, clues.size() - 1]
@@ -407,6 +404,15 @@ func prove(max_splits := 0) -> bool:
 		if clue == 1 or clue == 3:
 			for edge in dots[corners[i]]:
 				state[edge] = LINE if clue == 3 else CROSS
+	return state
+
+
+## Only install a solution after proving it is the sole nonempty loop.
+## Generation allows no splits: every edge must follow by deduction.
+func prove(max_splits := 0) -> bool:
+	var start: Array[int] = []
+	start.resize(edges.size())
+	var state := _initial_deductions()
 	var pending := [state]
 	var answer: Array[int] = []
 	while not pending.is_empty():
@@ -438,7 +444,18 @@ func prove(max_splits := 0) -> bool:
 	return true
 
 
-func _deduce(state: Array[int]) -> int:
+## Count a corner or loop breakthrough only when basic clue and dot rules
+## have stalled, and only once until another line has been drawn.
+func reasoning_breaks() -> PackedInt32Array:
+	var positions := PackedInt32Array()
+	_deduce(_initial_deductions(), positions)
+	# Crosses applied after the loop is complete are not gameplay.
+	if not positions.is_empty() and positions[-1] == solution.count(LINE):
+		positions.remove_at(positions.size() - 1)
+	return positions
+
+
+func _deduce(state: Array[int], positions: Variant = null) -> int:
 	var cell_count := sides.size()
 	var total := cell_count + dots.size()
 	var resolved := PackedByteArray()
@@ -488,17 +505,18 @@ func _deduce(state: Array[int]) -> int:
 				choice = candidate
 		if changed:
 			continue
+		var lines_before := state.count(LINE) if positions != null else 0
 		var corner_result := _deduce_corners(state, resolved)
 		if corner_result < 0:
 			return _CONTRADICTION
-		if corner_result > 0:
-			changed = true
-			continue
-		var loop_result := _deduce_loops(state)
-		if loop_result < 0:
-			return _CONTRADICTION
-		if loop_result > 0:
-			changed = true
+		changed = corner_result > 0
+		if not changed:
+			var loop_result := _deduce_loops(state)
+			if loop_result < 0:
+				return _CONTRADICTION
+			changed = loop_result > 0
+		if changed and positions != null and (positions.is_empty() or positions[-1] != lines_before):
+			positions.append(lines_before)
 	return choice
 
 

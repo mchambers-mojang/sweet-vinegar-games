@@ -45,6 +45,19 @@ func test_seeded_loops_are_distinct_and_rebuilt_from_json_clues_alone() -> void:
 	assert_null(SlitherlinkLogic.from_puzzle({"clues": STARTER}, SlitherlinkLogic.SIZES.size()))
 
 
+func test_hard_loop_needs_new_deductions_after_direct_propagation_stalls() -> void:
+	var old := SlitherlinkGenerator.generate(2, 7, Callable(), true)
+	assert_true(old.reasoning_breaks().is_empty())
+	var current := SlitherlinkGenerator.generate(2, 7)
+	var decisions := current.reasoning_breaks()
+	var lines := current.solution.count(SlitherlinkLogic.LINE)
+	assert_gte(decisions.size(), 4)
+	assert_gte(decisions[-1] * 3, lines * 2)
+	assert_lt(decisions[-1], lines, "Crosses after completing the loop don't count")
+	for i in range(1, decisions.size()):
+		assert_gt(decisions[i], decisions[i - 1])
+
+
 func test_invalid_ambiguous_empty_and_disconnected_loops_are_rejected() -> void:
 	assert_null(SlitherlinkLogic.from_puzzle({"clues": STARTER}, 1))
 	assert_null(SlitherlinkLogic.from_puzzle({"clues": "3313"}, 0))

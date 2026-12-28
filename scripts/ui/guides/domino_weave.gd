@@ -102,12 +102,8 @@ func _on_domino_selection() -> void:
 	update_action_button()
 	if not _host.is_completed and _host.step_index < _host.steps.size():
 		var board := _host.active_board as DominoWeaveBoard
-		var step := _host.steps[_host.step_index]
 		if board and board.blocked_cell >= 0:
-			if bool(step["needs_vertical"]) and not board.vertical:
-				_host.show_nudge("No horizontal room there — tap Rotate (or tap 3|3 again) to turn it vertical.")
-			else:
-				_host.show_nudge("No room there — try the highlighted squares.")
+			_host.show_nudge("No room there — try the highlighted squares.")
 	_host.redraw_cue()
 
 

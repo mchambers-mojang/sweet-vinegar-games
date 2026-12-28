@@ -1,7 +1,6 @@
 extends GameScreen
 
 const Logic := preload("res://scripts/domino_weave/domino_weave_logic.gd")
-const BASE_BUDGET_MS := 600
 
 var logic: DominoWeaveLogic
 var is_paused := false
@@ -68,24 +67,25 @@ func start_new_game(count: int, preset_seed := -1) -> void:
 	_refresh()
 
 	var attempts := 1 if _practice_code else 3
+	_generator_version = _launch_version(count)
+	var legacy := _generator_version == 1
 	_generator.animate_label(self, status, "Weaving tiles")
 	_generator.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), count), preset_seed,
 		func(cancelled: Callable, first_seed: int) -> Dictionary:
-			return _build(cancelled, count, first_seed, attempts),
+			return _build(cancelled, count, first_seed, attempts, legacy),
 		_on_generated,
 		func(data: Variant) -> bool: return data is Dictionary and data.get("model") is DominoWeaveLogic
 	)
 
 
-static func _build(cancelled: Callable, count: int, first_seed: int, attempts := 3) -> Dictionary:
-	# Candidate placements grow with both the tray and the number of board edges.
-	var budget := BASE_BUDGET_MS * count * count / (Logic.MIN_TILES * Logic.MIN_TILES)
+static func _build(cancelled: Callable, count: int, first_seed: int, attempts := 3,
+		legacy := false) -> Dictionary:
+	# The generator bounds its search by attempts. A wall-clock cutoff could
+	# discard a proven board while grading it or make a shared code unplayable.
 	for retry in attempts:
 		if cancelled.call():
 			break
-		var deadline := Time.get_ticks_msec() + budget
-		var stop := func() -> bool: return cancelled.call() or Time.get_ticks_msec() >= deadline
-		var result := DominoWeaveGenerator.new().generate(count, first_seed + retry, stop)
+		var result := DominoWeaveGenerator.new().generate(count, first_seed + retry, cancelled, legacy)
 		if result != null:
 			return {"model": result, "seed": first_seed + retry}
 	return {}
@@ -116,6 +116,7 @@ func _deserialize_state(data: Dictionary) -> void:
 
 func _serialize_state() -> Dictionary:
 	var data := logic.serialize()
+	data["generator_version"] = _generator_version
 	data.merge({"random_seed": random_seed, "elapsed_time": elapsed_time, "replay_id": replay_id})
 	return data
 
@@ -235,10 +236,10 @@ func _refresh() -> void:
 			message += " Right-click or R to rotate."
 		%Layout.set_status(message)
 	elif board.blocked_cell >= 0:
-		%Layout.set_status("No room here. Rotate or try another spot.", "text_error")
+		%Layout.set_status("No room here. Try another spot.", "text_error")
 	elif slot >= 0 and not placed:
 		var axis := "Vertical" if board.vertical else "Horizontal"
-		%Layout.set_status("%s. Tap to place. Tap the tile to rotate." % axis)
+		%Layout.set_status("%s in tray. Tap to place or tap tile to rotate." % axis)
 	elif logic.has_conflict:
 		%Layout.set_status("Check the clues marked !  Flip or move a tile.", "text_error")
 	elif slot >= 0:

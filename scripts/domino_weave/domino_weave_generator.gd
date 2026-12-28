@@ -20,10 +20,12 @@ var _clues: Array[Clue] = []
 var _steps: Array[Dictionary] = []
 
 
-func generate(count: int, puzzle_seed: int, cancel := Callable()) -> DominoWeaveLogic:
+func generate(count: int, puzzle_seed: int, cancel := Callable(), legacy := false) -> DominoWeaveLogic:
 	assert(count >= DominoWeaveLogic.MIN_TILES and count <= DominoWeaveLogic.MAX_TILES)
 	_rng.seed = puzzle_seed
 	_cancel = cancel
+	var best: DominoWeaveLogic
+	var pacing := SolvePacing.new(3)
 	for attempt in ATTEMPTS:
 		if _stopped():
 			break
@@ -40,9 +42,16 @@ func generate(count: int, puzzle_seed: int, cancel := Callable()) -> DominoWeave
 		_partition()
 		if _stopped() or _linked_squares() < count or not _relax() or not _challenging():
 			continue
-		if _solver.count_solutions(_clues) == 1 and _solver.solutions[0] == _answer and not _stopped():
+		if _solver.count_solutions(_clues) != 1 or _solver.solutions[0] != _answer or _stopped():
+			continue
+		if legacy:
 			return DominoWeaveLogic.new(_board, _tray, _clues, _steps)
-	return null
+		var decisions := SolvePacing.ranked_positions(_steps, Solver.RANK_SQUARE)
+		if pacing.improves(SolvePacing.penalty(count, decisions, ceili(count / 2.0), 3)):
+			best = DominoWeaveLogic.new(_board, _tray, _clues, _steps)
+		if pacing.finished():
+			break
+	return null if _stopped() else best
 
 
 func _deducible() -> bool:

@@ -36,7 +36,7 @@ Barriers block edges, not cells. Every cell remains traversable and must be cove
   - Rank 2: two local path constraints or one simple bottleneck force a move.
   - Rank 3: remaining-region connectivity or cut analysis across multiple cells forces a move.
   - Rank 4: a non-branching chain combines checkpoint order, barriers, and global connectivity.
-- Easy puzzles use Rank 1 only; Medium require at least one Rank 2 step; Hard require at least one Rank 3 step; Expert require at least one Rank 4 step. No rank may use speculative path branching or guessing.
+- New Easy and Medium puzzles peak at Rank 2, Hard at Rank 3 and Expert at Rank 4. No rank may use speculative path branching or guessing.
 - Drag forward from checkpoint `1` to build the path.
 - Drag backward over the current path to truncate it to that cell.
 - Reject a gesture that revisits a cell, crosses a barrier, moves diagonally, or enters a checkpoint out of order.
@@ -47,13 +47,15 @@ Barriers block edges, not cells. Every cell remains traversable and must be cove
 
 `NumberPathGenerator.generate(tier, seed, cancel_check)` returns dimensions, checkpoints, barriers, unique solution path, seed, and solver analysis, or `{}`.
 
+`C2` requires at least two decisions above Rank 1 and prefers 3, 5, 8 and 12 respectively, with short runs of forced moves between them and at the end. Original `C` codes keep the first qualifying path, including forced-only Easy. Practice never substitutes a fallback seed.
+
 A generator may begin with a Hamiltonian path and derive clues, but accepted output must independently prove:
 
 - exactly one full path satisfies all rules;
 - checkpoint order and barriers are internally consistent;
 - `NumberPathSolver` reaches the solution through supported human deductions without blind guessing;
 - the solver reaches the named tier's required maximum reasoning rank;
-- the same tier and seed reproduce identical puzzle data.
+- the same tier, generator version and seed reproduce identical puzzle data.
 
 Human steps must include a reason, affected cells/edges, result, and reasoning rank. Techniques should include forced endpoint/degree moves, checkpoint frontier constraints, dead-end prevention, remaining-region connectivity, bottleneck/cut analysis, and barrier propagation. The exact solver and generator algorithms are flexible.
 

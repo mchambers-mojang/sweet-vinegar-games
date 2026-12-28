@@ -6,31 +6,43 @@ enum Pattern { HALF_TURN, QUARTER_TURN, MIRROR, SCATTER }
 
 ## Only accept puzzles with a complete, guess-free proof, including after
 ## removing redundant numbers. A fixed attempt cap keeps generation bounded.
-static func generate(grid_size: int, puzzle_seed: int, cancelled := Callable()) -> AkariPuzzle:
+static func generate(grid_size: int, puzzle_seed: int, cancelled := Callable(), legacy := false) -> AkariPuzzle:
 	assert(grid_size in AkariPuzzle.SIZES)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = puzzle_seed
 	if grid_size > 9:
-		return _large(grid_size, rng, cancelled)
+		return _large(grid_size, rng, cancelled, legacy)
 
-	# Keep the original shuffle, wall pairs, trimming order and fallback for released codes.
-	for attempt in 40:
+	var best: AkariPuzzle
+	var pacing := SolvePacing.new(8)
+	for attempt in (40 if legacy else 96):
 		if cancelled.is_valid() and cancelled.call():
 			return null
 		var puzzle := _candidate(grid_size, rng, cancelled)
-		if puzzle != null:
+		if puzzle == null:
+			continue
+		if legacy:
 			return puzzle
+		if pacing.improves(_reasoning_profile(puzzle).penalty):
+			best = puzzle
+		if pacing.finished():
+			break
+	if cancelled.is_valid() and cancelled.call():
+		return null
+	if best != null:
+		return best
 	# Vetted first-attempt seeds; this path still verifies the proof.
 	rng.seed = {5: 0, 7: 10, 9: 5}[grid_size]
 	return _candidate(grid_size, rng, cancelled)
 
 
-static func _large(n: int, rng: RandomNumberGenerator, cancelled: Callable) -> AkariPuzzle:
+static func _large(n: int, rng: RandomNumberGenerator, cancelled: Callable, legacy: bool) -> AkariPuzzle:
 	# Choose a style once so easier-to-generate shapes don't dominate the rotation.
 	var pattern := rng.randi_range(0, Pattern.size() - 1)
 	var prefer_beams := rng.randi_range(0, 1) == 1
 	var best: AkariPuzzle
 	var best_score := -1
+	var best_penalty := 0
 	var proved := 0
 	for attempt in 128:
 		if cancelled.is_valid() and cancelled.call():
@@ -38,10 +50,13 @@ static func _large(n: int, rng: RandomNumberGenerator, cancelled: Callable) -> A
 		var puzzle := _candidate(n, rng, cancelled, pattern)
 		if puzzle == null:
 			continue
-		var score := _reasoning_score(puzzle, prefer_beams)
-		if score > best_score:
+		var profile := _reasoning_profile(puzzle, prefer_beams)
+		var score: int = profile.variety
+		var penalty: int = 0 if legacy else profile.penalty
+		if best == null or penalty < best_penalty or (penalty == best_penalty and score > best_score):
 			best = puzzle
 			best_score = score
+			best_penalty = penalty
 		proved += 1
 		if proved == 3:
 			break
@@ -67,19 +82,31 @@ static func _large(n: int, rng: RandomNumberGenerator, cancelled: Callable) -> A
 	return null
 
 
-## Favor either a distant sole light source or a wall that only becomes
-## forced after other deductions, while rewarding a mix of both.
-static func _reasoning_score(puzzle: AkariPuzzle, prefer_beams: bool) -> int:
+## Count a distant sole light source or a wall forced by earlier exclusions.
+## Keep the original per-bulb variety score as a tiebreaker on large boards.
+static func _reasoning_profile(puzzle: AkariPuzzle, prefer_beams := false) -> Dictionary:
+	var steps := puzzle.solve_steps()
+	var decisions := PackedInt32Array()
 	var beams := 0
 	var walls := 0
-	for step in puzzle.solve_steps():
+	for i in steps.size():
+		var step := steps[i]
 		if step.clue == AkariPuzzle.OPEN:
-			var distance := absi(step.cell - step.source)
-			if distance > 1 and distance != puzzle.size:
-				beams += 1
+			var offset := absi(step.cell - step.source)
+			if offset <= 1 or offset == puzzle.size:
+				continue
+			beams += 1
 		elif step.clue < puzzle.sources[step.source].size():
 			walls += 1
-	return mini(beams, walls) + (beams if prefer_beams else walls)
+		else:
+			continue
+		# The solver places all bulbs forced by one wall together.
+		if i == 0 or steps[i - 1].source != step.source:
+			decisions.append(i)
+	return {
+		"variety": mini(beams, walls) + (beams if prefer_beams else walls),
+		"penalty": SolvePacing.penalty(steps.size(), decisions, puzzle.size / 2, puzzle.size / 2),
+	}
 
 
 static func _shuffled(count: int, rng: RandomNumberGenerator) -> Array:

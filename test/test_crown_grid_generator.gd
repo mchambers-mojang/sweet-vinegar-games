@@ -119,8 +119,10 @@ func test_regions_one_crown_per_region() -> void:
 func test_generate_easy_deterministic() -> void:
 	var result1 := CrownGridGenerator.generate(CrownGridGenerator.TIER_EASY, 42)
 	var result2 := CrownGridGenerator.generate(CrownGridGenerator.TIER_EASY, 42)
+	assert_false(result1.is_empty())
+	assert_false(result2.is_empty())
 	if result1.is_empty() or result2.is_empty():
-		return  # Generation failed — skip
+		return
 	assert_eq(result1["size"], result2["size"])
 	assert_eq(Array(result1["regions"]), Array(result2["regions"]))
 	assert_eq(result1["solution"], result2["solution"])
@@ -139,8 +141,38 @@ func test_generate_medium_correct_size() -> void:
 	if result.is_empty():
 		return
 	assert_eq(result["size"], 7)
-	assert_eq(result["rank"], CrownGridSolver.RANK_COMBINED,
-			"TIER_MEDIUM seed 2 must produce a Rank-2 (RANK_COMBINED) puzzle")
+	assert_between(result["rank"], CrownGridSolver.RANK_COMBINED, CrownGridSolver.RANK_LOCKED)
+
+
+func test_grading_groups_eliminations_and_counts_the_final_run() -> void:
+	# Two original Hard boards with no one- or two-cell regions. The first
+	# has several opening eliminations but no further decision after that.
+	var opening := CrownGridGenerator.generate(2, 3, Callable(), 2)
+	var spread := CrownGridGenerator.generate(2, 5, Callable(), 2)
+	var a := CrownGridSolver.analyze_difficulty_detailed(8, opening.regions)
+	var b := CrownGridSolver.analyze_difficulty_detailed(8, spread.regions)
+	assert_eq(a.rank, b.rank)
+	assert_eq(Array(a.phases), [0])
+	assert_eq(a.final_run, 8)
+	assert_eq(Array(b.phases), [0, 1, 4])
+	assert_eq(b.final_run, 4)
+
+
+func test_whole_solve_selection_improves_front_loaded_boards() -> void:
+	for sample in [[0, 1, 2], [2, 3, 2], [3, 8, 3], [4, 5, 4]]:
+		var tier: int = sample[0]
+		var puzzle_seed: int = sample[1]
+		var old := CrownGridGenerator.generate(tier, puzzle_seed, Callable(), 2)
+		var current := CrownGridGenerator.generate(tier, puzzle_seed)
+		assert_false(current.is_empty())
+		if current.is_empty():
+			continue
+		var before := CrownGridSolver.analyze_difficulty_detailed(old.size, old.regions)
+		var after := CrownGridSolver.analyze_difficulty_detailed(current.size, current.regions)
+		var label := "Tier %d, seed %d" % [tier, puzzle_seed]
+		assert_gte(after.phases.size(), sample[2], label)
+		assert_lte(after.final_run, 4, label)
+		assert_lt(after.final_run, before.final_run, label)
 
 
 func test_generate_returns_empty_on_cancellation() -> void:
@@ -315,16 +347,15 @@ func test_generate_expert_9x9_deterministic() -> void:
 
 func test_generate_all_tiers_succeed_and_match_spec() -> void:
 	var tier_specs := [
-		[CrownGridGenerator.TIER_EASY, 6, CrownGridSolver.RANK_SINGLE],
-		[CrownGridGenerator.TIER_MEDIUM, 7, CrownGridSolver.RANK_COMBINED],
-		[CrownGridGenerator.TIER_HARD, 8, CrownGridSolver.RANK_LOCKED],
-		[CrownGridGenerator.TIER_EXPERT, 9, CrownGridSolver.RANK_CHAIN],
-		[CrownGridGenerator.TIER_MASTER, 10, CrownGridSolver.RANK_CHAIN],
+		[CrownGridGenerator.TIER_EASY, 6, CrownGridSolver.RANK_COMBINED, CrownGridSolver.RANK_COMBINED],
+		[CrownGridGenerator.TIER_MEDIUM, 7, CrownGridSolver.RANK_COMBINED, CrownGridSolver.RANK_LOCKED],
+		[CrownGridGenerator.TIER_HARD, 8, CrownGridSolver.RANK_LOCKED, CrownGridSolver.RANK_CHAIN],
+		[CrownGridGenerator.TIER_EXPERT, 9, CrownGridSolver.RANK_CHAIN, CrownGridSolver.RANK_CHAIN],
+		[CrownGridGenerator.TIER_MASTER, 10, CrownGridSolver.RANK_CHAIN, CrownGridSolver.RANK_CHAIN],
 	]
 	for spec in tier_specs:
 		var tier: int = spec[0]
 		var expected_size: int = spec[1]
-		var expected_rank: int = spec[2]
 		for s in [1, 2, 3]:
 			var res := CrownGridGenerator.generate(tier, s)
 			assert_false(res.is_empty(),
@@ -333,14 +364,13 @@ func test_generate_all_tiers_succeed_and_match_spec() -> void:
 				continue
 			assert_eq(res["size"], expected_size,
 					"Size mismatch for tier %d seed %d" % [tier, s])
-			assert_eq(res["rank"], expected_rank,
+			assert_between(res["rank"], spec[2], spec[3],
 					"Rank mismatch for tier %d seed %d" % [tier, s])
-			var singles := 0
+			var analysis := CrownGridSolver.analyze_difficulty_detailed(expected_size, res.regions)
+			assert_eq(analysis.rank, res.rank)
+			assert_gte(analysis.phases.size(), 2, "Opening alone cannot solve tier %d seed %d" % [tier, s])
 			for region in expected_size:
-				if res.regions.count(region) == 1:
-					singles += 1
-			assert_lte(singles, 1 if tier < CrownGridGenerator.TIER_HARD else 0,
-					"Too many free crowns on tier %d seed %d" % [tier, s])
+				assert_gte(res.regions.count(region), 2, "Free crown on tier %d seed %d" % [tier, s])
 			assert_true(_verify_connectivity(expected_size, res["regions"]),
 					"Regions must be connected for tier %d seed %d" % [tier, s])
 			assert_true(CrownGridSolver.validate_solution(expected_size, res["regions"], res["solution"]),
@@ -348,11 +378,6 @@ func test_generate_all_tiers_succeed_and_match_spec() -> void:
 			assert_eq(CrownGridSolver.count_solutions(expected_size, res["regions"]), 1,
 					"Solution must be unique for tier %d seed %d" % [tier, s])
 			if tier == CrownGridGenerator.TIER_MASTER:
-				var regions: PackedInt32Array = res.regions
-				for region in expected_size:
-					assert_gte(regions.count(region), 2)
-				var analysis := CrownGridSolver.analyze_difficulty_detailed(expected_size, regions)
-				assert_eq(analysis.rank, CrownGridSolver.RANK_CHAIN)
 				assert_gte(analysis.chains, 2)
 				assert_lt(analysis.first_chain_at, 5)
 

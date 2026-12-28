@@ -62,6 +62,7 @@ func _init(
 var elapsed_time: float = 0.0
 var random_seed: int = 0
 var replay_id: String = ""
+var _generator_version := 1
 
 var _practice_code: PuzzleCode
 var _practice_origin := ""
@@ -112,6 +113,12 @@ func _deserialize_state(_data: Dictionary) -> void:
 ## (e.g. params.option_value for difficulty or grid size) and call begin_session().
 func launch(_params: LaunchParams) -> void:
 	pass
+
+
+func _launch_version(option: int, rules := 0) -> int:
+	if _practice_code:
+		return _practice_code.generator_version
+	return PuzzleCode.current_version(_get_game_id(), option, rules)
 
 
 func launch_practice(code: PuzzleCode, origin: String, replay_position: Dictionary = {}) -> void:
@@ -559,6 +566,7 @@ func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
 	var game_id := _get_game_id()
 
 	if is_resuming:
+		_generator_version = _practice_code.generator_version if _practice_code else saved_data.get("generator_version", 1)
 		random_seed = int(saved_data.get("random_seed", 0))
 		elapsed_time = saved_data.get("elapsed_time", 0.0)
 		replay_id = str(saved_data.get("replay_id", ""))
@@ -587,8 +595,11 @@ func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
 		return
 
 	if not resumed_replay:
+		var initial := _get_initial_state()
+		if _generator_version > 1:
+			initial["generator_version"] = _generator_version
 		replay_id = _recorder.start_session(
-				game_id, random_seed, _get_initial_state(), _get_settings_snapshot())
+				game_id, random_seed, initial, _get_settings_snapshot())
 
 	if not is_resuming:
 		_increment_stats()

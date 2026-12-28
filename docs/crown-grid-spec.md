@@ -38,7 +38,7 @@ The mechanic is inspired by region-based crown puzzles, but the name, presentati
     - Rank 2: a placement requires combining two constraint types.
     - Rank 3: a locked candidate set or region-line interaction propagates across multiple units.
     - Rank 4: a non-branching chain of three or more dependent eliminations is required.
-  - Easy puzzles use Rank 1 only; Medium require at least one Rank 2 step; Hard require at least one Rank 3 step; Expert require at least one Rank 4 step. No rank may encode trial placement, speculative branching, or guessing.
+  - New Classic boards require a peak rank of 2 on Easy, 2–3 on Medium, 3–4 on Hard and 4 on Expert and Master. No rank may encode trial placement, speculative branching, or guessing.
   - Master requires at least two Rank 4 deductions, the first before the solver places five Crowns. Every region has at least two squares. Shuffle region numbers before grading so Inspect does not reveal the solution row.
 - Tapping a cell cycles `Empty → Excluded → Crown → Empty`. In Double Crown, right-clicking toggles a Crown directly.
 - Swiping from an empty cell paints Excluded marks; starting on an Excluded mark erases instead. A swipe starting on a Crown still paints empty cells. Neither action changes Crowns.
@@ -51,7 +51,11 @@ The mechanic is inspired by region-based crown puzzles, but the name, presentati
 
 The selected rule set determines the generator and board size. On an 8×8 Double Crown board, only two placements meet all row, column and non-touching constraints before considering regions. Easy varies the region boundaries to select one of them.
 
-New layouts use generator version 2. Classic shuffles region IDs before grading and allows at most one single-square region on Easy and Medium and none on Hard, Expert or Master, including after uniqueness repair and difficulty refinement.
+Classic version 3 (`C3`) shuffles region IDs before grading and forbids single-square regions on every tier, including after uniqueness repair and boundary refinement. A completed solve must have at least two **reasoning phases**. A phase is a point where the solver has no single available and needs a higher-ranked deduction. Multiple eliminations before the same crown count once. The final run counts placements after the last such deduction, including the crown it unlocked. Classic hints carry forward exclusions from applied hints that are still marked, including after Resume. Player notes alone are not proof.
+
+The generator prefers at least two phases through Hard, three on Expert and four on Master. It favors runs of at most four placements, especially at the end, and penalizes more than two two-square regions. It stops at the first board meeting all preferences or takes the best verified board within ten qualifying candidates and the overall attempt limit. These are preferences, not grounds to return an unverified puzzle. The solver's path is a consistent measure of pacing, not a guarantee that every player will solve the same way.
+
+Classic `C` and `C2` codes retain the original technique limits and first qualifying board, including singles-only Easy. Double Crown still uses `D2` for new puzzles and `D` for the original generator.
 
 Double Crown must offer a legal pair omitting each individual square in every region. Two possible pairs aren't enough if both require the same crown. The generator widens the planted paths before filling the grid, then grows smaller territories by moving non-crown boundary squares, favoring moves that shorten shared borders. Each transfer must preserve connectivity and a complete deduction trace.
 

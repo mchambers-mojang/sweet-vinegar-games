@@ -82,6 +82,10 @@ class UndoRedoResult:
 # Initialisation
 # ---------------------------------------------------------------------------
 
+static func generator_version_for(rules: int) -> int:
+	return DoubleCrownGenerator.GENERATOR_VERSION if rules == RULE_DOUBLE else CrownGridGenerator.GENERATOR_VERSION
+
+
 func init_new_game(p_size: int, p_regions: PackedInt32Array, p_solution: Array[int],
 		p_auto_mark: bool = false, p_assistance: int = ASSISTANCE_FREE, p_rule_set := RULE_CLASSIC) -> void:
 	rule_set = p_rule_set
@@ -327,18 +331,23 @@ func _classic_hint() -> CrownGridSolver.SolveStep:
 				if solution.size() == size and int(solution[r]) == c:
 					crowns_by_row[r] = c
 
-	# Loop to skip past exclusion deductions that are already fully applied.
-	# skipped_excluded accumulates cells from no-op exclusion steps and is passed
-	# to the solver so it advances its candidate view, preventing infinite loops.
-	var skipped_excluded: Dictionary = {}
+	# Carry forward proven exclusions just as the generator does. Only use
+	# hints still applied to the board, not undone steps or player guesses.
+	var proven := {}
+	for entry in _undo_stack.get_undo_entries():
+		if entry.action != "hint_exclude" or solution.size() != size:
+			continue
+		for cell: Vector2i in entry.changed:
+			if get_cell(cell.x, cell.y) == CELL_EXCLUDED and solution[cell.y] != cell.x:
+				proven[cell] = true
 	while true:
-		var step := CrownGridSolver.find_next_step(size, regions, crowns_by_row, skipped_excluded)
+		var step := CrownGridSolver.find_next_step(size, regions, crowns_by_row, proven)
 		if step == null or step.result == CELL_CROWN:
 			return step
 		for cell in step.affected_cells:
 			if get_cell(cell.x, cell.y) == CELL_EMPTY:
 				return step
-			skipped_excluded[cell] = true
+			proven[cell] = true
 	return null
 
 

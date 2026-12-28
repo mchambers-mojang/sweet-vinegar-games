@@ -208,6 +208,11 @@ func _load_replay(replay: Dictionary) -> void:
 			recorded_seed = int(recorded_seed)
 		var snapshot := _adapter.practice_state(_visual)
 		snapshot["random_seed"] = recorded_seed
+		# A replay's position contains the moves, not the generation metadata.
+		var version: Variant = _initial_state.get("generator_version", 1)
+		if version is float and version == floorf(version) and version >= 1 and version <= ReplaySystem.MAX_JSON_INT:
+			version = int(version)
+		snapshot["generator_version"] = version
 		_practice_code = PuzzleCode.from_state(game_mode, snapshot)
 	practice_button.visible = _practice_code != null
 	_update_ui()

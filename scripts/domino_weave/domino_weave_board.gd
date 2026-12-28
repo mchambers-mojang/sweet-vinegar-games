@@ -255,8 +255,8 @@ func _tile_at(pos: Vector2) -> int:
 	return -1
 
 
-func _ordered(pair: Vector2i) -> Vector2i:
-	return Vector2i(pair.y, pair.x) if reversed else pair
+func _ordered(pair: Vector2i, swap_ends := false) -> Vector2i:
+	return Vector2i(pair.y, pair.x) if reversed != swap_ends else pair
 
 
 func _fit_at(cell: int, upright: bool, prefer_before := false) -> Vector2i:
@@ -290,7 +290,7 @@ func _rotated_pair(pivot := -1) -> Vector2i:
 	var turned := _fit_at(pivot, not vertical, (pivot == last) != vertical)
 	if turned == Logic.IN_TRAY:
 		turned = _fit_at(last if pivot == first else first, not vertical)
-	return Vector2i(turned.y, turned.x) if reversed != vertical else turned
+	return _ordered(turned, vertical)
 
 
 func turn(pivot := -1) -> void:
@@ -400,13 +400,36 @@ func _track(pos: Vector2) -> void:
 
 
 func _target_pair(pos: Vector2, cell: int) -> Vector2i:
-	if cell < 0:
-		return Logic.IN_TRAY
 	# Only a stroke starting on an empty square specifies both ends.
 	if _tracking and _swipe_start >= 0 and _dragged and cell != _swipe_start:
 		var stroke := Vector2i(_swipe_start, cell)
 		return _ordered(stroke) if logic.fits(selected, stroke) else Logic.IN_TRAY
 	if logic.placements[selected] != Logic.IN_TRAY and _swipe_start < 0 and not is_dragging_tile():
+		return Logic.IN_TRAY
+	var pair := _aligned_pair(pos, cell)
+	if pair != Logic.IN_TRAY:
+		return _ordered(pair)
+
+	# Turn around the pointer, not the held center: grabbing one end can
+	# put the center outside the board even when that end is over a gap.
+	var anchor := _pointer if is_dragging_tile() else pos
+	var pivot := _cell_at(anchor)
+	if pivot < 0:
+		return Logic.IN_TRAY
+	var grip := _grip.y if vertical else _grip.x
+	if is_dragging_tile() and absf(grip) > 0.12:
+		var grabbed_last := grip > 0
+		pair = _fit_at(pivot, not vertical, grabbed_last != vertical)
+		# Turn the other way if needed to keep the grabbed face under the pointer.
+		return _ordered(pair, grabbed_last != (pair.y == pivot))
+	var rect := cell_rect(pivot)
+	var delta := (anchor - rect.get_center()) / rect.size
+	var offset := delta.x if vertical else delta.y
+	return _ordered(_fit_at(pivot, not vertical, offset < -0.1), vertical)
+
+
+func _aligned_pair(pos: Vector2, cell: int) -> Vector2i:
+	if cell < 0:
 		return Logic.IN_TRAY
 	var rect := cell_rect(cell)
 	var delta := (pos - rect.get_center()) / rect.size
@@ -417,7 +440,7 @@ func _target_pair(pos: Vector2, cell: int) -> Vector2i:
 	if is_dragging_tile() and pair != Logic.IN_TRAY:
 		if (pair.x == cell and offset < -0.12) or (pair.y == cell and offset > 0.12):
 			return Logic.IN_TRAY
-	return _ordered(pair)
+	return pair
 
 
 func _preview_at(pos: Vector2) -> void:

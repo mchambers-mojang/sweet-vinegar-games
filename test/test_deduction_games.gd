@@ -154,6 +154,12 @@ func test_resume_with_redo_timed_win_and_scrub(game = use_parameters(GAMES)) -> 
 	var replay := _replays.get_replay_by_id(resumed.replay_id)
 	assert_eq(ReplayUI.details(replay), "Challenge")
 	var initial := player.get_initial_state(replay)
+	if game == "slitherlink":
+		assert_eq(resumed.puzzle_code().text(), "SLITHERLINK-1C2-0")
+		var viewer := preload("res://scenes/replay_viewer.tscn").instantiate()
+		add_child_autofree(viewer)
+		viewer._load_replay(JSON.parse_string(JSON.stringify(replay)))
+		assert_eq(viewer._practice_code.text(), "SLITHERLINK-1C2-0")
 	player.reset_to_state(initial, visual)
 	for frame in replay.frames:
 		player.apply_frame(frame, visual, true)
@@ -170,8 +176,20 @@ func test_resume_with_redo_timed_win_and_scrub(game = use_parameters(GAMES)) -> 
 	assert_eq(visual.puzzle.values, first)
 
 
+func test_unsupported_generator_cannot_be_resumed_as_a_different_puzzle() -> void:
+	var adapter := SlitherlinkSaveAdapter.new(_saves)
+	var save := SlitherlinkGenerator.generate(0, 42).serialize()
+	save.merge({"random_seed": 42, "elapsed_time": 15.0, "generator_version": 2})
+	adapter.save(save)
+	assert_true(adapter.can_resume())
+	for invalid in [0, 3, "2"]:
+		save.generator_version = invalid
+		adapter.save(save)
+		assert_false(adapter.can_resume())
+
+
 func test_resume_without_recording_keeps_prior_undo_and_rejects_invalid_history() -> void:
-	var model := SlitherlinkGenerator.generate(0, 42)
+	var model := SlitherlinkGenerator.generate(0, 42, Callable(), true)
 	model.move(0, SlitherlinkLogic.CROSS)
 	var save := model.serialize()
 	save.merge({"random_seed": 42, "elapsed_time": 15.0, "replay_id": "missing"})
@@ -179,6 +197,7 @@ func test_resume_without_recording_keeps_prior_undo_and_rejects_invalid_history(
 	adapter.save(save)
 	var screen := _screen(GameRegistry.get_entry("slitherlink"))
 	screen._try_auto_resume()
+	assert_eq(screen.puzzle_code().text(), "SLITHERLINK-0C-42")
 	screen.get_node("%UndoButton").pressed.emit()
 	var replay := _replays.finish_session("abandoned", 0, screen.elapsed_time)
 	assert_eq(ReplayUI.details(replay), "Starter")

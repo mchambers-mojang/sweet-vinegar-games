@@ -9,7 +9,7 @@ extends RefCounted
 ##   3. Minimize checkpoints while the puzzle stays solvable at exactly the
 ##      tier's required reasoning rank (sound deductions also prove uniqueness).
 ##   4. Confirm the solver reaches the solution using exactly that rank.
-##   5. Return the puzzle data or {} on failure/cancellation.
+##   5. Favor paths with repeated decisions and short forced runs.
 
 ## Tier → board size
 const TIER_SIZES := {
@@ -37,13 +37,14 @@ const TIER_BARRIER_COUNT := {
 
 ## Tier → the exact maximum solver reasoning rank the puzzle must require
 const TIER_REQUIRED_RANK := {
-	NumberPathLogic.TIER_EASY: NumberPathSolver.RANK_FORCED,
+	NumberPathLogic.TIER_EASY: NumberPathSolver.RANK_LOCAL,
 	NumberPathLogic.TIER_MEDIUM: NumberPathSolver.RANK_LOCAL,
 	NumberPathLogic.TIER_HARD: NumberPathSolver.RANK_REGION,
 	NumberPathLogic.TIER_EXPERT: NumberPathSolver.RANK_GLOBAL,
 }
 
 const MAX_GENERATION_ATTEMPTS := 50
+const TARGET_BRANCHES := [3, 5, 8, 12]
 
 ## Depth cap for the forced-only look-ahead the solver uses to grade Rank-4
 ## deductions (only Expert requires Rank 4). A real human resolves a Rank-4
@@ -58,26 +59,45 @@ const RANK4_ROLLOUT_DEPTH := 4
 ## cancel_check: Callable() -> bool  (return true to abort)
 ## Returns {width, height, tier, seed, checkpoints, barriers, solution_path,
 ##          solver_steps, solver_max_rank} or {} on failure/cancellation.
-static func generate(tier: int, seed: int, cancel_check: Callable = Callable()) -> Dictionary:
-	var size: int = TIER_SIZES.get(tier, 5)
+static func generate(tier: int, seed: int, cancel_check: Callable = Callable(), legacy := false) -> Dictionary:
+	if not TIER_SIZES.has(tier):
+		push_error("Number Path: invalid tier %d" % tier)
+		return {}
+	var size: int = TIER_SIZES[tier]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
+	var required_rank: int = TIER_REQUIRED_RANK[tier]
+	if legacy and tier == NumberPathLogic.TIER_EASY:
+		required_rank = NumberPathSolver.RANK_FORCED
+	var best := {}
+	# Reaching the exact global rank can take many more attempts per proof.
+	var pacing := SolvePacing.new(3 if tier == NumberPathLogic.TIER_EXPERT else 5)
 
 	for attempt in range(MAX_GENERATION_ATTEMPTS):
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
 
 		var attempt_seed := int(rng.randi())
-		var result := _try_generate(size, tier, attempt_seed, cancel_check)
-		if not result.is_empty():
-			result["seed"] = seed
-			result["tier"] = tier
+		var result := _try_generate(size, tier, attempt_seed, required_rank, cancel_check)
+		if result.is_empty():
+			continue
+		result["seed"] = seed
+		result["tier"] = tier
+		if legacy:
 			return result
+		var steps: Array = result.solver_steps
+		var forks := SolvePacing.ranked_positions(steps, NumberPathSolver.RANK_FORCED)
+		if forks.size() < 2:
+			continue
+		if pacing.improves(SolvePacing.penalty(steps.size(), forks, TARGET_BRANCHES[tier], size + 4)):
+			best = result
+		if pacing.finished():
+			break
+	return {} if cancel_check.is_valid() and cancel_check.call() else best
 
-	return {}
 
-
-static func _try_generate(size: int, tier: int, attempt_seed: int, cancel_check: Callable) -> Dictionary:
+static func _try_generate(size: int, tier: int, attempt_seed: int, required_rank: int,
+		cancel_check: Callable) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = attempt_seed
 
@@ -99,7 +119,6 @@ static func _try_generate(size: int, tier: int, attempt_seed: int, cancel_check:
 	# Step 3: Begin with the complete path as checkpoints, then remove clues
 	# while preserving the unique human solution. Randomly selecting only the
 	# target clue count almost never describes a unique Hamiltonian path.
-	var required_rank: int = TIER_REQUIRED_RANK.get(tier, NumberPathSolver.RANK_FORCED)
 	var target_count: int = TIER_CHECKPOINT_COUNT.get(tier, 4)
 	var checkpoints := _minimize_checkpoints(
 			size, path, barriers, target_count, required_rank, rng, cancel_check)

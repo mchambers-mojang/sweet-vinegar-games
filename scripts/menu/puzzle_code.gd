@@ -10,6 +10,17 @@ var fallback: bool
 var generator_version := 1
 
 
+static func current_version(game_id: String, choice: int, mode := 0) -> int:
+	match game_id:
+		"crown_grid":
+			return CrownGridLogic.generator_version_for(mode)
+		"parcel_post":
+			return ParcelPostGenerator.GENERATOR_VERSION if choice == ParcelPostGenerator.CHALLENGE else 1
+		"akari", "domino_weave", "eclipse_grid", "number_path", "slitherlink":
+			return 2
+	return 1
+
+
 static func supports(game: GameEntry) -> bool:
 	return _supports_practice(game) and GameRegistry.is_visible_in_hub(game)
 
@@ -44,8 +55,8 @@ static func from_state(game_id: String, data: Dictionary) -> PuzzleCode:
 		value = data.fallback_seed
 	if not value is int or not choice is int or not mode is int:
 		return null
-	var version: Variant = data.get("generator_version", 1) if game_id in ["crown_grid", "parcel_post"] else 1
-	if not version is int or version not in [1, 2]:
+	var version: Variant = data.get("generator_version", 1)
+	if not version is int:
 		return null
 	return _make(game, choice, mode, value, use_fallback, version)
 
@@ -74,8 +85,8 @@ static func parse(text: String) -> PuzzleCode:
 		var choice := token.left(digits).to_int()
 		var suffix := token.substr(digits)
 		var version := 1
-		if (game.id == "crown_grid" and suffix in ["C2", "D2"]) or (game.id == "parcel_post" and suffix == "C2"):
-			version = 2
+		if suffix in ["C2", "C3", "D2"]:
+			version = suffix.right(1).to_int()
 			suffix = suffix.left(1)
 		var mode := 0
 		if game.id == "pipes" and suffix == "S":
@@ -99,13 +110,10 @@ static func example(game: GameEntry, params: LaunchParams) -> PuzzleCode:
 		return null
 	if game.id == "nonograms":
 		return _make(game, params.option_value, NonogramsPicture.CODE_RULE, 0)
-	if game.id == "crown_grid":
-		return _make(game, params.option_value, params.rule_set, 1403, false, CrownGridGenerator.GENERATOR_VERSION)
-	if game.id == "parcel_post":
-		return _make(game, params.option_value, 0, 42, false, ParcelPostGenerator.GENERATOR_VERSION)
 	if game.id == "crosslights" and params.option_value == CrosslightsLogic.DETOURS:
 		return _make(game, params.option_value, 1, 1403)
-	return _make(game, params.option_value, params.rule_set, 1403)
+	return _make(game, params.option_value, params.rule_set, 42 if game.id == "parcel_post" else 1403,
+			false, current_version(game.id, params.option_value, params.rule_set))
 
 
 static func _prefix(game: GameEntry) -> String:
@@ -116,7 +124,7 @@ static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallb
 		version := 1) -> PuzzleCode:
 	if value < 0:
 		return null
-	if game.id == "parcel_post" and version == 2 and choice != ParcelPostGenerator.CHALLENGE:
+	if version < 1 or version > current_version(game.id, choice, mode):
 		return null
 	if use_fallback and (game.id not in ["islands", "tents", "calcudoku"] or mode != 0 or value > 7):
 		return null
@@ -166,11 +174,9 @@ static func _make(game: GameEntry, choice: int, mode: int, value: int, use_fallb
 func _option_token() -> String:
 	if fallback:
 		return "%dF" % option
-	if entry.id in ["crown_grid", "parcel_post"]:
-		var suffix := "D" if rules == CrownGridLogic.RULE_DOUBLE else "C"
+	if rules == 0 or entry.id == "crown_grid":
+		var suffix := "C" if rules == 0 else "D"
 		return str(option) + suffix + (str(generator_version) if generator_version > 1 else "")
-	if rules == 0:
-		return "%dC" % option
 	if entry.id == "sudoku":
 		return "%dV%d" % [option, rules]
 	if entry.id == "pipes" and rules == PipesPuzzle.RULE_SPLIT:

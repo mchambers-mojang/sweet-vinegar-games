@@ -60,9 +60,10 @@ func test_valid_save_accepted() -> void:
 
 func test_unknown_generation_cannot_be_relabelled_as_an_older_board() -> void:
 	var saved := _valid_save()
-	saved.generator_version = 2
-	assert_true(adapter._can_resume_from(saved))
-	for invalid in ["2", 0, 3]:
+	for supported in [1, 2, 3]:
+		saved.generator_version = supported
+		assert_true(adapter._can_resume_from(saved))
+	for invalid in ["2", 0, 4]:
 		saved.generator_version = invalid
 		assert_false(adapter._can_resume_from(saved))
 

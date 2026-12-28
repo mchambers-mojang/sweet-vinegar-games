@@ -19,13 +19,13 @@ const NEQ   := EclipseGridSolver.NEQ
 ## frequently; allow more attempts so generation succeeds reliably.
 const MAX_ATTEMPTS := 30
 const MAX_ATTEMPTS_EXPERT := 100
+const TARGET_DECISIONS := {4: 2, 6: 4, 8: 8, 10: 12}
 
 
-## Required maximum solver rank for each size.
-## Size 4 → rank 1, size 6 → rank 2, size 8 → rank 3, size 10 → rank 4.
-static func required_rank(size: int) -> int:
+## Minimum peak rank. Original C codes used this as an exact rank.
+static func required_rank(size: int, legacy := false) -> int:
 	match size:
-		4:  return 1
+		4:  return 1 if legacy else 2
 		6:  return 2
 		8:  return 3
 		_:  return 4
@@ -35,15 +35,23 @@ static func required_rank(size: int) -> int:
 ##
 ## [param cancel_check] callable → bool; return true to abort generation.
 ## Returns a non-empty Dictionary on success, or {} on failure/cancellation.
-static func generate(size: int, seed: int, cancel_check: Callable = Callable()) -> Dictionary:
+static func generate(size: int, seed: int, cancel_check: Callable = Callable(), legacy := false) -> Dictionary:
+	if not TARGET_DECISIONS.has(size):
+		push_error("Eclipse Grid: invalid size %d" % size)
+		return {}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
+	var minimum := required_rank(size, legacy)
+	var ceiling := minimum if legacy else EclipseGridSolver.RANK_4
+	var best := {}
+	var pacing := SolvePacing.new(10 if size <= 6 else 4)
 
 	# Precompute valid rows once for this size.
 	var valid_rows: Array[Array] = _get_valid_rows(size)
 	var valid_masks: Array[int] = EclipseGridSolver._valid_line_masks(size)
 
-	for _attempt in (MAX_ATTEMPTS_EXPERT if size >= 10 else MAX_ATTEMPTS):
+	var attempts := MAX_ATTEMPTS if legacy and size < 10 else MAX_ATTEMPTS_EXPERT
+	for _attempt in attempts:
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
 
@@ -55,7 +63,7 @@ static func generate(size: int, seed: int, cancel_check: Callable = Callable()) 
 		# Step 2: Select relation clues.
 		var h_relations: Dictionary = {}
 		var v_relations: Dictionary = {}
-		_add_relation_clues(size, solution, h_relations, v_relations, rng)
+		_add_relation_clues(size, solution, h_relations, v_relations, rng, legacy)
 
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
@@ -63,7 +71,7 @@ static func generate(size: int, seed: int, cancel_check: Callable = Callable()) 
 		# Step 3: Minimize clues using human-solver as oracle (fast).
 		var givens: Array[int] = _minimize_givens(
 				size, solution, h_relations, v_relations, rng,
-				required_rank(size), cancel_check, valid_masks)
+				ceiling, cancel_check, valid_masks)
 		if givens.is_empty():
 			continue
 
@@ -83,11 +91,7 @@ static func generate(size: int, seed: int, cancel_check: Callable = Callable()) 
 				size, givens, h_relations, v_relations, cancel_check, valid_masks)
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
-		# Enforce exact difficulty tier: also require that the human solver can
-		# uniquely complete the puzzle (analysis.is_unique) — this ensures hints
-		# and auto-complete always work correctly and that the puzzle is not merely
-		# unique by exhaustive search but also human-logic-solvable.
-		if not analysis.is_unique or analysis.max_rank != required_rank(size):
+		if not analysis.is_unique or analysis.max_rank < minimum or analysis.max_rank > ceiling:
 			continue
 
 		# Step 5: Prove uniqueness exhaustively after applying the already
@@ -100,7 +104,7 @@ static func generate(size: int, seed: int, cancel_check: Callable = Callable()) 
 		if not unique:
 			continue
 
-		return {
+		var result := {
 			"size": size,
 			"seed": seed,
 			"givens": givens,
@@ -110,8 +114,18 @@ static func generate(size: int, seed: int, cancel_check: Callable = Callable()) 
 			"analysis": analysis,
 			"max_rank": analysis.max_rank,
 		}
-
-	return {}
+		if legacy:
+			return result
+		var decisions := SolvePacing.ranked_positions(analysis.steps, EclipseGridSolver.RANK_1)
+		if decisions.size() < 2:
+			continue
+		var target: int = TARGET_DECISIONS[size]
+		var run_limit := maxi(4, analysis.steps.size() / 4)
+		if pacing.improves(SolvePacing.penalty(analysis.steps.size(), decisions, target, run_limit)):
+			best = result
+		if pacing.finished():
+			break
+	return {} if cancel_check.is_valid() and cancel_check.call() else best
 
 
 # ---------------------------------------------------------------------------
@@ -242,7 +256,8 @@ static func _add_relation_clues(
 		solution: Array[int],
 		h_relations: Dictionary,
 		v_relations: Dictionary,
-		rng: RandomNumberGenerator) -> void:
+		rng: RandomNumberGenerator,
+		legacy := false) -> void:
 	var all_h: Array[Vector2i] = []
 	var all_v: Array[Vector2i] = []
 	for r in size:
@@ -259,6 +274,10 @@ static func _add_relation_clues(
 	# making them repeatedly re-analyse dozens of clues that will be discarded.
 	var min_density := 0.02 if size >= 10 else 0.08
 	var max_density := 0.02 if size >= 10 else 0.15
+	if size == 4 and not legacy:
+		# Give the minimizer enough relations to retain interacting clues.
+		min_density = 0.25
+		max_density = 0.42
 	var num_h := rng.randi_range(
 			maxi(1, int(all_h.size() * min_density)),
 			maxi(1, int(all_h.size() * max_density)))

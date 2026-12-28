@@ -103,6 +103,14 @@ func restore_if_resumable() -> Dictionary:
 	var data := _load_raw()
 	if data.is_empty() or not _can_resume_from(data):
 		return {}
+	if data.has("generator_version"):
+		var version: Variant = data.generator_version
+		var choice: Variant = data.get("tier", data.get("size", 0))
+		var rules: Variant = data.get("rule_set", 0)
+		if not version is int or version < 1 or not choice is int or not rules is int \
+				or version > PuzzleCode.current_version(_get_game_id(), choice, rules):
+			push_warning("%s: invalid generator version" % _get_game_id())
+			return {}
 	return data
 
 

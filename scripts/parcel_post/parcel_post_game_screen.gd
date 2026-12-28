@@ -6,7 +6,6 @@ var logic: ParcelPostLogic
 var is_paused := false
 var _generation_seed := 0
 var _generator := AsyncPuzzleGenerator.new()
-var _generator_version := ParcelPostGenerator.GENERATOR_VERSION
 var _notice := ""
 
 @onready var board: ParcelPostBoard = %ParcelPostBoard
@@ -76,7 +75,7 @@ func launch(params: LaunchParams) -> void:
 func start_new_game(tier: int, preset_seed := -1) -> void:
 	_suppress_auto_resume = true
 	_generator.cancel()
-	_generator_version = _practice_code.generator_version if _practice_code else ParcelPostGenerator.GENERATOR_VERSION
+	_generator_version = _launch_version(tier)
 	if preset_seed == 0 or tier != ParcelPostGenerator.CHALLENGE or _generator_version == 1:
 		_generator_version = 1
 		var puzzle_seed := preset_seed if preset_seed >= 0 else PuzzlePrefetchCache.create_seed()
@@ -108,7 +107,6 @@ func _on_generated(model: ParcelPostLogic, puzzle_seed: int) -> void:
 func resume_game(data: Dictionary) -> void:
 	_suppress_auto_resume = true
 	_generator.cancel()
-	_generator_version = data.get("generator_version", 1)
 	logic = ParcelPostLogic.from_state(data)
 	if not logic:
 		board.setup(null)

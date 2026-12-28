@@ -145,14 +145,14 @@ func test_generate_unique_solution() -> void:
 
 # --- Reasoning profile ---
 
-func test_easy_puzzle_solver_max_rank_is_rank_forced() -> void:
-	# Regression: Easy puzzles must be solvable using only Rank-1 (RANK_FORCED)
-	# deductions — not Rank 2/3/4. The generator must reject over-complex puzzles.
-	var result := _generate_required(NumberPathLogic.TIER_EASY, 17)
-	if not result.is_empty():
-		var max_rank: int = result.get("solver_max_rank", -1)
-		assert_eq(max_rank, NumberPathSolver.RANK_FORCED,
-				"Easy tier must require exactly Rank 1 (RANK_FORCED)")
+func test_easy_paths_need_repeated_local_decisions_instead_of_only_forced_moves() -> void:
+	var legacy := NumberPathGenerator.generate(NumberPathLogic.TIER_EASY, 1, Callable(), true)
+	assert_eq(legacy.solver_max_rank, NumberPathSolver.RANK_FORCED)
+	var result := _generate_required(NumberPathLogic.TIER_EASY, 1)
+	assert_eq(result.solver_max_rank, NumberPathSolver.RANK_LOCAL)
+	var decisions := SolvePacing.ranked_positions(result.solver_steps, NumberPathSolver.RANK_FORCED)
+	assert_gte(decisions.size(), 3)
+	assert_gte(decisions[-1], 16, "The final third still needs a local deduction")
 
 
 func test_medium_puzzle_solver_max_rank_is_rank_local() -> void:

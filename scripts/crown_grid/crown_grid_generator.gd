@@ -3,7 +3,7 @@ extends RefCounted
 
 ## Deterministic generator for Crown Grid puzzles.
 ##
-## generate(tier, seed, cancel_check) → Dictionary or {} on failure.
+## generate(tier, seed, cancel_check, version) → Dictionary or {} on failure.
 ##
 ## Returned dict:
 ##   size: int
@@ -24,7 +24,7 @@ const TIER_MEDIUM := 1
 const TIER_HARD := 2
 const TIER_EXPERT := 3
 const TIER_MASTER := 4
-const GENERATOR_VERSION := 2
+const GENERATOR_VERSION := 3
 
 const TIER_SIZES := {
 	TIER_EASY: 6,
@@ -34,21 +34,20 @@ const TIER_SIZES := {
 	TIER_MASTER: 10,
 }
 
-# Required minimum rank per tier.
+# C3 allows a stronger technique on Medium and Hard when it sustains the solve.
 const TIER_MIN_RANK := {
-	TIER_EASY: CrownGridSolver.RANK_SINGLE,
+	TIER_EASY: CrownGridSolver.RANK_COMBINED,
 	TIER_MEDIUM: CrownGridSolver.RANK_COMBINED,
 	TIER_HARD: CrownGridSolver.RANK_LOCKED,
 	TIER_EXPERT: CrownGridSolver.RANK_CHAIN,  # must require at least one rank-4 step
 	TIER_MASTER: CrownGridSolver.RANK_CHAIN,
 }
 
-# Max rank allowed per tier
 const TIER_MAX_RANK := {
-	TIER_EASY: CrownGridSolver.RANK_SINGLE,
-	TIER_MEDIUM: CrownGridSolver.RANK_COMBINED,
-	TIER_HARD: CrownGridSolver.RANK_LOCKED,
-	TIER_EXPERT: CrownGridSolver.RANK_CHAIN,  # chain steps are valid on 9×9
+	TIER_EASY: CrownGridSolver.RANK_COMBINED,
+	TIER_MEDIUM: CrownGridSolver.RANK_LOCKED,
+	TIER_HARD: CrownGridSolver.RANK_CHAIN,
+	TIER_EXPERT: CrownGridSolver.RANK_CHAIN,
 	TIER_MASTER: CrownGridSolver.RANK_CHAIN,
 }
 
@@ -57,16 +56,27 @@ const MAX_MASTER_ATTEMPTS := 750
 const MAX_REGION_ATTEMPTS := 50
 const MAX_REFINE_STEPS := 25
 const MAX_MOVES_PER_REFINE_STEP := 14
+const TARGET_PHASES := [2, 2, 2, 3, 4]
+const MAX_GRADED_BOARDS := 10
+const TARGET_RUN := 4
 
 
 ## Generate a puzzle for the given tier and seed.
 ## cancel_check: Callable() -> bool, return true to abort.
 ## Returns {} on cancellation or exhaustion.
 static func generate(tier: int, seed: int, cancel_check: Callable = Callable(),
-		legacy := false) -> Dictionary:
-	var size: int = TIER_SIZES.get(tier, 6)
-	var min_rank: int = TIER_MIN_RANK.get(tier, CrownGridSolver.RANK_SINGLE)
-	var max_rank: int = TIER_MAX_RANK.get(tier, CrownGridSolver.RANK_CHAIN)
+		version := GENERATOR_VERSION) -> Dictionary:
+	if not TIER_SIZES.has(tier) or version < 1 or version > GENERATOR_VERSION:
+		push_error("Crown Grid: invalid tier %d or generator version %d" % [tier, version])
+		return {}
+	var size: int = TIER_SIZES[tier]
+	var grade_whole_solve := version >= 3
+	var min_rank: int = TIER_MIN_RANK[tier]
+	var max_rank: int = TIER_MAX_RANK[tier]
+	if not grade_whole_solve:
+		if tier == TIER_EASY:
+			min_rank = CrownGridSolver.RANK_SINGLE
+		max_rank = min_rank
 	var rng := RandomNumberGenerator.new()
 	# Incorporate tier into the RNG seed so each tier explores a distinct board
 	# space for the same user-visible seed.  TIER_EASY (0) is unchanged; each
@@ -74,9 +84,15 @@ static func generate(tier: int, seed: int, cancel_check: Callable = Callable(),
 	rng.seed = int(seed) + int(tier) * 4294967296
 
 	var pref_min_reg := 1 if min_rank <= CrownGridSolver.RANK_SINGLE else 2
-	var max_singles := size if legacy else (1 if tier < TIER_HARD else 0)
+	var max_singles := 0
+	if version == 1:
+		max_singles = size
+	elif version == 2 and tier < TIER_HARD:
+		max_singles = 1
 
 	var attempts := MAX_MASTER_ATTEMPTS if tier == TIER_MASTER else MAX_OUTER_ATTEMPTS
+	var best := {}
+	var pacing := SolvePacing.new(MAX_GRADED_BOARDS)
 	for _attempt in range(attempts):
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
@@ -101,32 +117,48 @@ static func generate(tier: int, seed: int, cancel_check: Callable = Callable(),
 			continue
 
 		# 4. Analyze difficulty and refine region boundaries toward [min_rank, max_rank]
-		if not legacy or tier == TIER_MASTER:
+		if version >= 2 or tier == TIER_MASTER:
 			_shuffle_region_ids(size, regions, rng)
 		var info := CrownGridSolver.analyze_difficulty_detailed(size, regions, max_rank, cancel_check)
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
 
-		var cur_rank: int = int(info["rank"])
-		if _meets_difficulty(size, info, min_rank, max_rank):
-			var verified := _finalize_puzzle(size, regions, crown_cols, seed, cur_rank, cancel_check)
-			if not verified.is_empty():
-				return verified
+		if not _meets_difficulty(size, info, min_rank, max_rank):
+			var refined := _refine_to_rank(
+					size, regions, crown_cols, rng, info, min_rank, max_rank, max_singles, cancel_check)
 			if cancel_check.is_valid() and cancel_check.call():
 				return {}
+			if refined.is_empty():
+				continue
+			regions = refined.regions
+			info = refined.info
+		# No opening, however intricate, should solve the whole puzzle.
+		if grade_whole_solve and info.phases.size() < 2:
 			continue
 
-		var refined := _refine_to_rank(
-				size, regions, crown_cols, rng, info, min_rank, max_rank, max_singles, cancel_check)
+		# C and C2 stop at the first qualifying board. C3 compares whole
+		# solves, with a fixed work limit so a code never races a clock.
+		var verified := _finalize_puzzle(size, regions, crown_cols, seed, info.rank, cancel_check)
 		if cancel_check.is_valid() and cancel_check.call():
 			return {}
-		if not refined.is_empty():
-			var verified := _finalize_puzzle(
-					size, refined["regions"], crown_cols, seed, int(refined["rank"]), cancel_check)
-			if not verified.is_empty():
-				return verified
+		if verified.is_empty():
+			continue
+		if not grade_whole_solve:
+			return verified
+		if pacing.improves(_pace_penalty(tier, regions, info)):
+			best = verified
+		if pacing.finished():
+			break
+	return {} if cancel_check.is_valid() and cancel_check.call() else best
 
-	return {}
+
+static func _pace_penalty(tier: int, regions: PackedInt32Array, info: Dictionary) -> int:
+	var size: int = TIER_SIZES[tier]
+	var pairs := 0
+	for r in size:
+		if regions.count(r) == 2:
+			pairs += 1
+	return SolvePacing.penalty(size, info.phases, TARGET_PHASES[tier], TARGET_RUN) + maxi(0, pairs - 2)
 
 
 ## Region numbers are visible in Inspect. Don't disclose the planted row.
@@ -272,7 +304,7 @@ static func _repair_to_unique(
 
 
 ## Hill-climb region boundaries while preserving uniqueness until solver rank
-## falls within [min_rank, max_rank].  Returns {"regions", "rank"} or {}.
+## falls within [min_rank, max_rank]. Return the grading trace for the final layout.
 static func _refine_to_rank(
 		size: int,
 		initial_regions: PackedInt32Array,
@@ -371,7 +403,7 @@ static func _refine_to_rank(
 				return {}
 			var nrk: int = int(ninfo["rank"])
 			if _meets_difficulty(size, ninfo, min_rank, max_rank):
-				return {"regions": regions, "rank": nrk}
+				return {"regions": regions, "info": ninfo}
 
 			var accept := false
 			if cur_rank == CrownGridSolver.RANK_NONE:
