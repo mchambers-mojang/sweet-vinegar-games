@@ -18,6 +18,10 @@ var _font := MenuStyle.bold()
 var _drag_start := 0
 var _last := -1
 var _bag_label: Label
+var _motion := BoardMotion.new(self)
+var _van_at := -1
+var _van_from := Vector2.ZERO
+var _via := Vector2.ZERO
 
 
 func bind_bag(label: Label) -> void:
@@ -27,7 +31,9 @@ func bind_bag(label: Label) -> void:
 
 
 func setup(model: ParcelPostLogic) -> void:
+	_motion.clear()
 	logic = model
+	_van_at = logic.at if logic else -1
 	hint = -1
 	blocked = -1
 	_drag_start = 0
@@ -40,6 +46,17 @@ func setup(model: ParcelPostLogic) -> void:
 
 
 func refresh() -> void:
+	if logic and logic.at != _van_at:
+		if _van_at in logic.neighbors[logic.at]:
+			# Retain at most the previous street, even if several turns arrived
+			# in one frame. Starting off that segment would cut through a block.
+			var corner := _position_of(_van_at)
+			_van_from = _van_position().clamp(_via.min(corner), _via.max(corner))
+			_via = corner
+			_motion.play(0.075 if _motion.progress() < 1.0 else 0.11)
+		else:
+			_motion.clear()
+		_van_at = logic.at
 	if logic and mouse_filter != MOUSE_FILTER_IGNORE:
 		var contents := _bag_description()
 		if _bag_label:
@@ -53,6 +70,25 @@ func refresh() -> void:
 		accessibility_name = "Van at row %d, column %d. %s. %s" % [
 				logic.at / n + 1, logic.at % n + 1, contents, ", ".join(exits)]
 	queue_redraw()
+
+
+func _position_of(i: int) -> Vector2:
+	return Vector2(i % logic.size, i / logic.size)
+
+
+func _van_position() -> Vector2:
+	var destination := _position_of(_van_at)
+	var t := _motion.progress()
+	if t >= 1.0:
+		return destination
+	if _van_from.distance_squared_to(destination) < 1.0:
+		# Undo or drag reversal: turn back without visiting the old target.
+		return _van_from.lerp(destination, BoardMotion.ease_out(t))
+	var lead := _van_from.distance_to(_via)
+	var distance := (1.0 + lead) * BoardMotion.ease_out(t)
+	if distance < lead:
+		return _van_from.move_toward(_via, distance)
+	return _via.lerp(destination, distance - lead)
 
 
 func _stop_name(i: int) -> String:
@@ -96,7 +132,7 @@ func direction(i: int) -> String:
 func cell_rect(i: int) -> Rect2:
 	var grid := grid_rect()
 	var side := grid.size.x / (logic.size + 0.18)
-	var pos := Vector2(i % logic.size, i / logic.size) + Vector2.ONE * 0.09
+	var pos := _position_of(i) + Vector2.ONE * 0.09
 	return Rect2(grid.position + pos * side, Vector2.ONE * side)
 
 
@@ -196,8 +232,9 @@ func _draw() -> void:
 		draw_polyline(head, INK, side * 0.076, true)
 		draw_polyline(head, Color("fff2bf"), side * 0.045, true)
 	for i in logic.size * logic.size:
-		if not logic.neighbors[i].is_empty():
+		if i != logic.at and not logic.neighbors[i].is_empty():
 			_draw_stop(i, cell_rect(i).get_center(), side)
+	_draw_stop(logic.at, cell_rect(logic.at).get_center(), side)
 
 
 # The illustrated map uses a 100-unit block; keep text in actual viewport
@@ -248,6 +285,10 @@ func _draw_stop(i: int, center: Vector2, side: float) -> void:
 	var color: Color = COLORS[ParcelPostLogic.LETTERS.find(letter)] if item != "." else GOLD
 	var plate := AppTheme.get_color("background") if AppTheme.palette.is_custom() else INK
 	var cue := AppTheme.custom_color("text_secondary", GOLD)
+	if i == logic.at and _motion.progress() < 1.0:
+		draw_circle(center, side * 0.18, plate, true, -1, true)
+		draw_arc(center, side * 0.15, 0, TAU, 24, cue, side * 0.04, true)
+		center += (_van_position() - _position_of(i)) * side
 	draw_set_transform(center, 0, Vector2.ONE * side / 100.0)
 	if i == logic.at:
 		draw_circle(Vector2.ZERO, 39, INK, true, -1, true)

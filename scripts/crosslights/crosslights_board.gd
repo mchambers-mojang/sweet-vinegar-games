@@ -11,6 +11,13 @@ const GUTTER := 0.73
 var logic: CrosslightsLogic
 var _font := MenuStyle.bold()
 var _keyboard := false
+var _motion := BoardMotion.new(self)
+var _values: Array[int] = []
+var _mirror_starts := PackedVector2Array()
+var _rays: Array[PackedVector2Array] = []
+var _exits: Array[int] = []
+var _pulse_from := PackedFloat32Array()
+var _new_links := PackedByteArray()
 
 
 func _init() -> void:
@@ -26,9 +33,18 @@ func _ready() -> void:
 
 
 func setup(model: DeductionPuzzle) -> void:
+	_motion.clear()
+	_values.clear()
+	_rays.clear()
+	_exits.clear()
 	logic = model as CrosslightsLogic
 	_keyboard = false
 	if logic:
+		_values = logic.values.duplicate()
+		_mirror_starts.resize(_values.size())
+		_pulse_from.resize(logic.beam_count)
+		_new_links.resize(logic.beam_count)
+		_cache_rays(-1)
 		_font.variation_embolden = 0.95 if logic.tier >= CrosslightsLogic.EXPERT else 0.7
 		_setup_tiles(logic.side, logic.side, Color("16334f"))
 	else:
@@ -37,8 +53,72 @@ func setup(model: DeductionPuzzle) -> void:
 
 
 func refresh(highlight_index := -1, hint_reason := "") -> void:
+	if logic and _values != logic.values:
+		_sync_mirrors()
 	_describe()
 	super(highlight_index, hint_reason)
+
+
+func _sync_mirrors() -> void:
+	var changed := -1
+	for i in _values.size():
+		if _values[i] == logic.values[i]:
+			continue
+		if changed >= 0:
+			# A reset or checkpoint revert replaces the board as a unit.
+			_motion.clear()
+			changed = -1
+			break
+		changed = i
+	if changed >= 0:
+		var pose := _mirror_pose(changed)
+		var target := logic.values[changed]
+		if pose.y <= 0.0 and target != CrosslightsLogic.EMPTY:
+			pose = Vector2(_angle(target) - 0.24, 0.32)
+		_mirror_starts[changed] = pose
+		_motion.play(0.075 if target == CrosslightsLogic.EMPTY else 0.11, changed)
+	_values = logic.values.duplicate()
+	_cache_rays(changed)
+
+
+static func _angle(shape: int) -> float:
+	return -PI / 4.0 if shape == CrosslightsLogic.SLASH else PI / 4.0
+
+
+# Angle and scale, sampled before retargeting even on a second tap mid-turn.
+func _mirror_pose(index: int) -> Vector2:
+	var t := _motion.progress(index)
+	var start := _mirror_starts[index]
+	if _values[index] == CrosslightsLogic.EMPTY:
+		return Vector2(start.x, start.y * (1.0 - t * t))
+	return Vector2(lerpf(start.x, _angle(_values[index]), BoardMotion.ease_out(t)),
+			lerpf(start.y, 1.0, BoardMotion.settle(t)))
+
+
+# Cache in cell units so a redraw, resize or keyboard move never retraces rays.
+func _cache_rays(changed: int) -> void:
+	for i in logic.beam_count:
+		var bends: Array[Vector2i] = []
+		var path: Array[int] = []
+		var exit := logic.trace(logic.ports[i], logic.values, bends, path)
+		var points := PackedVector2Array([_edge_point(logic.ports[i])])
+		for bend in bends:
+			points.append(Vector2(bend) + Vector2.ONE * 0.5)
+		if exit == CrosslightsLogic.BLOCKED:
+			points[-1] += points[-1].direction_to(points[-2]) * 0.45
+		else:
+			points.append(_edge_point(exit))
+		if i == _rays.size():
+			_rays.append(points)
+			_exits.append(exit)
+			continue
+		var step := path.find(changed)
+		if changed >= 0 and step >= 0:
+			_pulse_from[i] = step + 0.5 + GUTTER * 0.5
+			_new_links[i] = int(exit == logic.ends[i] and _exits[i] != exit)
+			_motion.play(0.19, -1 - i)
+		_rays[i] = points
+		_exits[i] = exit
 
 
 func _describe() -> void:
@@ -51,7 +131,7 @@ func _describe() -> void:
 			"wall" if cell in logic.walls else shapes[logic.values[cell]]]
 	var routes := PackedStringArray()
 	for i in logic.beam_count:
-		var exit := logic.trace(logic.ports[i], logic.values)
+		var exit := _exits[i]
 		var result := "Linked."
 		if exit == CrosslightsLogic.BLOCKED:
 			result = "Blocked by a wall."
@@ -88,10 +168,12 @@ func cell_rect(index: int) -> Rect2:
 
 func edge_center(edge: int) -> Vector2:
 	var tiles := tiles_rect()
-	var unit := tiles.size.x / logic.side
+	return tiles.position + _edge_point(edge) * (tiles.size.x / logic.side)
+
+
+func _edge_point(edge: int) -> Vector2:
 	var direction := logic.STEPS[edge / logic.side]
-	return tiles.position + (Vector2(logic.edge_position(edge)) + Vector2.ONE * 0.5
-			+ Vector2(direction) * (0.5 - GUTTER * 0.5)) * unit
+	return Vector2(logic.edge_position(edge)) + Vector2.ONE * 0.5 + Vector2(direction) * (0.5 - GUTTER * 0.5)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -164,29 +246,26 @@ func _draw() -> void:
 			continue
 		draw_circle(center, unit * 0.055, Color(primary, 0.26), true, -1.0, true)
 		draw_circle(center, unit * 0.036, INK, true, -1.0, true)
-	var exits: Array[int] = []
+	var to_board := Transform2D(0.0, Vector2.ONE * unit, 0.0, tiles.position)
 	for i in logic.beam_count:
-		var bends: Array[Vector2i] = []
-		var exit := logic.trace(logic.ports[i], logic.values, bends)
-		exits.append(exit)
-		var points := PackedVector2Array([edge_center(logic.ports[i])])
-		for bend in bends:
-			points.append(tiles.position + (Vector2(bend) + Vector2.ONE * 0.5) * unit)
-		if exit == CrosslightsLogic.BLOCKED:
-			points[-1] += points[-1].direction_to(points[-2]) * unit * 0.45
-		else:
-			points.append(edge_center(exit))
+		var exit := _exits[i]
+		var points := to_board * _rays[i]
 		_draw_beam(points, unit, i, exit in logic.ports)
+		var pulse := _motion.progress(-1 - i)
+		if pulse < 1.0:
+			_draw_pulse(points, unit, i, pulse)
 		if exit == CrosslightsLogic.BLOCKED:
 			draw_circle(points[-1], unit * 0.092, BEAMS[i], true, -1.0, true)
 			draw_circle(points[-1], unit * 0.05, Color.WHITE, true, -1.0, true)
-	for i in logic.values.size():
-		if logic.values[i] != CrosslightsLogic.EMPTY:
-			_draw_mirror(cell_rect(i).get_center(), unit, logic.values[i], primary)
+	for i in _values.size():
+		if _values[i] != CrosslightsLogic.EMPTY or _motion.progress(i) < 1.0:
+			var pose := _mirror_pose(i)
+			if pose.y > 0.01:
+				_draw_mirror(cell_rect(i).get_center(), unit * pose.y, pose.x, primary)
 	var badge_size := unit * 1.08 if logic.tier >= CrosslightsLogic.EXPERT else unit
 	for i in logic.beam_count:
 		_draw_source(i, badge_size)
-		_draw_receiver(i, badge_size, exits.find(logic.ends[i]), error)
+		_draw_receiver(i, badge_size, _exits.find(logic.ends[i]), error)
 	if highlight >= 0:
 		var rect := cell_rect(highlight).grow(-unit * 0.035)
 		var outline := Color.WHITE if ThemePalette.is_dark_color(secondary) else INK
@@ -232,8 +311,31 @@ func _draw_beam(points: PackedVector2Array, unit: float, i: int, opposed: bool) 
 					unit * DASH_LENGTHS[i], true, true)
 
 
-func _draw_mirror(center: Vector2, unit: float, shape: int, trim: Color) -> void:
-	var angle := -PI / 4.0 if shape == CrosslightsLogic.SLASH else PI / 4.0
+func _draw_pulse(points: PackedVector2Array, unit: float, beam: int, t: float) -> void:
+	var length := 0.0
+	for j in points.size() - 1:
+		length += points[j].distance_to(points[j + 1])
+	var start := _pulse_from[beam] * unit
+	var head := lerpf(start, length, minf(1.0, t / 0.74))
+	var tail := maxf(start, head - unit * 1.45)
+	var distance := 0.0
+	var alpha := clampf((1.0 - t) * 4.0, 0.0, 1.0)
+	for j in points.size() - 1:
+		var segment := points[j].distance_to(points[j + 1])
+		if distance + segment > tail and distance < head:
+			var dir := points[j].direction_to(points[j + 1])
+			var a := points[j] + dir * maxf(0.0, tail - distance)
+			var b := points[j] + dir * minf(segment, head - distance)
+			draw_line(a, b, Color(BEAMS[beam], 0.38 * alpha), unit * 0.24, true)
+			draw_line(a, b, Color(Color.WHITE, alpha), unit * 0.085, true)
+		distance += segment
+	if _new_links[beam] and t > 0.64:
+		var arrival := (t - 0.64) / 0.36
+		draw_arc(points[-1], unit * (0.34 + 0.19 * arrival), 0, TAU, 32,
+				Color(BEAMS[beam], 1.0 - arrival), unit * 0.06, true)
+
+
+func _draw_mirror(center: Vector2, unit: float, angle: float, trim: Color) -> void:
 	draw_set_transform(center, angle, Vector2.ONE * unit)
 	var frame := PackedVector2Array([Vector2(-0.49, -0.066), Vector2(-0.44, -0.12),
 			Vector2(0.44, -0.12), Vector2(0.49, -0.066), Vector2(0.49, 0.066),

@@ -78,6 +78,47 @@ func _game_screen(scene: PackedScene) -> GameScreen:
 	return screen
 
 
+func test_rapid_mirror_cycles_retarget_from_the_visible_pose_without_delaying_moves() -> void:
+	var screen := _screen()
+	screen.start_new_game(0, 0)
+	await wait_until(screen._is_initialized, 5.0)
+	var board := screen.board as CrosslightsBoard
+	var was_reduced := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
+	board.keyboard_link = 7
+	board._cycle(false)
+	board._motion._tweens[7].custom_step(0.04)
+	var placing := board._mirror_pose(7)
+	assert_between(placing.y, 0.01, 0.99)
+	board._cycle(false)
+	assert_eq(board.logic.values[7], CrosslightsLogic.BACKSLASH)
+	assert_true(board._mirror_pose(7).is_equal_approx(placing))
+	assert_eq(board._exits[0], board.logic.ends[0])
+	assert_lt(board._motion.progress(-1), 1.0, "The connected beam pulses immediately")
+	board._motion._tweens[7].custom_step(0.025)
+	var turning := board._mirror_pose(7)
+	assert_gt(turning.x, placing.x)
+	board._cycle(false)
+	assert_eq(board.logic.values[7], CrosslightsLogic.EMPTY)
+	assert_true(board._mirror_pose(7).is_equal_approx(turning))
+	assert_ne(board._exits[0], board.logic.ends[0])
+	assert_eq(CrosslightsSaveAdapter.new().restore_if_resumable().cursor, 3)
+	assert_eq(_replays._active_replay.frames.size(), 3)
+	board._motion._tweens[7].custom_step(0.035)
+	var shrinking := board._mirror_pose(7)
+	assert_lt(shrinking.y, turning.y)
+	screen.get_node("%UndoButton").pressed.emit()
+	assert_true(board._mirror_pose(7).is_equal_approx(shrinking))
+	PlatformSettings.reduce_motion = true
+	PlatformSettings.settings_changed.emit()
+	assert_true(board._motion._tweens.is_empty())
+	assert_true(board._mirror_pose(7).is_equal_approx(Vector2(PI / 4, 1)))
+	board._cycle(false)
+	assert_eq(board._mirror_pose(7).y, 0.0)
+	PlatformSettings.reduce_motion = was_reduced
+	PlatformSettings.settings_changed.emit()
+
+
 func test_back_and_a_harbor_detour_keep_the_whole_crosslights_replay() -> void:
 	var first := _screen()
 	first.start_new_game(0, 0)
@@ -615,6 +656,8 @@ func test_saved_preview_redo_win_achievements_and_replay_seek() -> void:
 		assert_true(player.should_include_frame(frame))
 		player.apply_frame(frame, visual, true)
 	assert_eq(visual.logic.values, resumed.logic.values)
+	assert_true(visual._motion._tweens.is_empty())
+	assert_eq(visual._exits, visual.logic.ends)
 	assert_true(visual.logic.solved())
 	player.reset_to_state(initial, visual)
 	assert_eq(visual.logic.mirrors_left(), 4)

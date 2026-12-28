@@ -10,6 +10,7 @@ const Clue := DominoWeaveSolver.Clue
 const WIDTH := DominoWeaveSolver.WIDTH
 const BOARD_RATIO := 1.28
 const TRAY_PITCH := 0.5
+const LIFT_TRACK := -1
 # Each group of three bits is one row on a horizontal domino.
 const PIP_PATTERNS := [0b000_000_000, 0b000_010_000, 0b100_000_001, 0b100_010_001,
 		0b101_000_101, 0b101_010_101, 0b111_000_111]
@@ -37,8 +38,12 @@ var _dragged := false
 var _repeat := false
 var _bold := MenuStyle.bold()
 var _colors: Array[Color] = []
-var _lift_progress := 0.0
-var _lift_tween: Tween
+var _motion := BoardMotion.new(self)
+var _placements: Array[Vector2i] = []
+var _offsets: Array[Vector4] = []
+var _lift_progress: float:
+	get:
+		return lerpf(0.15, 1.0, BoardMotion.ease_out(_motion.progress(LIFT_TRACK))) if selected >= 0 else 0.0
 
 
 func _init() -> void:
@@ -59,7 +64,6 @@ func _notification(what: int) -> void:
 		select_tile()
 	elif what == NOTIFICATION_EXIT_TREE:
 		_stop_tracking()
-		_clear_tweens()
 		if PlatformSettings.settings_changed.is_connected(_sync_settings):
 			PlatformSettings.settings_changed.disconnect(_sync_settings)
 	elif what == NOTIFICATION_ENTER_TREE and is_node_ready():
@@ -121,44 +125,21 @@ func _sync_felt_uniforms() -> void:
 
 
 func _sync_settings() -> void:
-	if PlatformSettings.reduce_motion or mouse_filter == MOUSE_FILTER_IGNORE:
-		_clear_tweens()
-		_lift_progress = 1.0 if selected >= 0 else 0.0
 	_sync_felt_uniforms()
 	queue_redraw()
 
 
-func _can_animate() -> bool:
-	return not PlatformSettings.reduce_motion \
-			and mouse_filter != MOUSE_FILTER_IGNORE \
-			and is_inside_tree()
-
-
-func _clear_tweens() -> void:
-	if is_instance_valid(_lift_tween):
-		_lift_tween.kill()
-	_lift_tween = null
-
-
-func _set_lift_progress(value: float) -> void:
-	_lift_progress = value
-	queue_redraw()
-
-
-func _finish_lift_tween() -> void:
-	_lift_tween = null
-	_lift_progress = 1.0 if selected >= 0 else 0.0
-	queue_redraw()
-
-
 func setup(model: DominoWeaveLogic) -> void:
-	_clear_tweens()
+	_motion.clear()
+	_placements.clear()
 	logic = model
 	_colors.clear()
 	if not logic:
 		_tray.hide()
 		select_tile()
 		return
+	_placements = logic.placements.duplicate()
+	_offsets.resize(_placements.size())
 	_setup_tiles(WIDTH, DominoWeaveSolver.rows(logic.pieces.size()), Color("162a2a"))
 	_sync_felt_uniforms()
 	# Adjacent regions always differ in color; borders also carry the shape.
@@ -174,6 +155,10 @@ func setup(model: DominoWeaveLogic) -> void:
 
 
 func select_tile(slot := -1, marked_cell := -1) -> void:
+	if selected >= 0 and selected < _placements.size() and _placements[selected] == Logic.IN_TRAY:
+		_motion.stop(selected)
+	if logic and _placements != logic.placements:
+		_sync_placements()
 	var prev_selected := selected
 	_stop_tracking()
 	selected = slot
@@ -182,21 +167,44 @@ func select_tile(slot := -1, marked_cell := -1) -> void:
 	preview_pair = Logic.IN_TRAY
 	blocked_cell = -1
 	_pointer = Vector2(-1, -1)
-	_clear_tweens()
-	if selected >= 0:
-		if _can_animate() and selected != prev_selected:
-			_lift_progress = 0.15
-			_lift_tween = create_tween()
-			_lift_tween.set_trans(Tween.TRANS_CUBIC)
-			_lift_tween.set_ease(Tween.EASE_OUT)
-			_lift_tween.tween_method(_set_lift_progress, 0.15, 1.0, 0.13)
-			_lift_tween.tween_callback(_finish_lift_tween)
-		else:
-			_lift_progress = 1.0
-	else:
-		_lift_progress = 0.0
+	if selected < 0:
+		_motion.stop(LIFT_TRACK)
+	elif selected != prev_selected:
+		_motion.play(0.13, LIFT_TRACK)
 	queue_redraw()
 	selection_changed.emit()
+
+
+# Relative to the committed pose: x/y in cells, angle in radians, scale delta.
+func _tile_offset(slot: int) -> Vector4:
+	return _offsets[slot] * (1.0 - BoardMotion.settle(_motion.progress(slot)))
+
+
+func _animate_tile(slot: int, offset: Vector4) -> void:
+	offset.z = wrapf(offset.z, -PI, PI)
+	_offsets[slot] = offset
+	_motion.play(0.12, slot)
+
+
+static func _cell_position(index: int) -> Vector2:
+	return Vector2(index % WIDTH, index / WIDTH)
+
+
+func _sync_placements() -> void:
+	for slot in _placements.size():
+		var before := _placements[slot]
+		var after := logic.placements[slot]
+		if before == after:
+			continue
+		_placements[slot] = after
+		var offset := Vector4(0.0, -0.14, -0.05, -0.08)
+		if before != Logic.IN_TRAY and after != Logic.IN_TRAY:
+			var old_axis := _cell_position(before.y) - _cell_position(before.x)
+			var new_axis := _cell_position(after.y) - _cell_position(after.x)
+			var delta := _cell_position(before.x) - _cell_position(after.x) + (old_axis - new_axis) * 0.5
+			if delta.length_squared() <= 1.0:
+				offset = Vector4(delta.x, delta.y, new_axis.angle_to(old_axis), 0) + _tile_offset(slot)
+		_animate_tile(slot, offset)
 
 
 func _set_orientation(pair: Vector2i) -> void:
@@ -218,7 +226,7 @@ func grid_rect() -> Rect2:
 func cell_rect(index: int) -> Rect2:
 	var grid := grid_rect()
 	var side := grid.size.x / WIDTH
-	return Rect2(grid.position + Vector2(index % WIDTH, index / WIDTH) * side, Vector2.ONE * side)
+	return Rect2(grid.position + _cell_position(index) * side, Vector2.ONE * side)
 
 
 func tray_rect(slot: int) -> Rect2:
@@ -304,6 +312,8 @@ func turn(pivot := -1) -> void:
 	vertical = not vertical
 	if is_dragging_tile():
 		_grip = Vector2(-_grip.y, _grip.x)
+	else:
+		_animate_tile(selected, _tile_offset(selected) - Vector4(0, 0, PI * 0.5, 0))
 	_preview_at(_pointer)
 	selection_changed.emit()
 	queue_redraw()
@@ -317,6 +327,8 @@ func flip() -> void:
 		placement_requested.emit(selected, Vector2i(pair.y, pair.x))
 	else:
 		reversed = not reversed
+		if not is_dragging_tile():
+			_animate_tile(selected, _tile_offset(selected) - Vector4(0, 0, PI, 0))
 		_preview_at(_pointer)
 		queue_redraw()
 		selection_changed.emit()
@@ -710,9 +722,9 @@ func _draw() -> void:
 			continue
 		if pair == Logic.IN_TRAY:
 			_draw_tile(dock.get_center(), dock.size.y * TRAY_PITCH, _ordered(tile) if active else tile,
-					active and vertical, active, false, _lift_progress if active else 0.0, false)
+					active and vertical, active, false, _lift_progress if active else 0.0, false, slot)
 		elif not active or preview_pair == Logic.IN_TRAY:
-			_draw_placed(pair, tile, active, _lift_progress if active else 0.0)
+			_draw_placed(pair, tile, active, _lift_progress if active else 0.0, slot)
 	var side := cell_rect(0).size.x
 	if preview_pair != Logic.IN_TRAY:
 		var preview_rect := _pair_rect(preview_pair).grow(-1)
@@ -913,15 +925,21 @@ func _draw_badge(index: int, pal: Dictionary) -> void:
 			tag.size.x, font_size, ink)
 
 
-func _draw_placed(pair: Vector2i, tile: Vector2i, active: bool, elevated := 0.0) -> void:
+func _draw_placed(pair: Vector2i, tile: Vector2i, active: bool, elevated := 0.0, slot := -1) -> void:
 	if pair.x > pair.y:
 		tile = Vector2i(tile.y, tile.x)
 	_draw_tile(_pair_rect(pair).get_center(), cell_rect(0).size.x, tile,
-			absi(pair.x - pair.y) == WIDTH, active, false, elevated, false)
+			absi(pair.x - pair.y) == WIDTH, active, false, elevated, false, slot)
 
 
 func _draw_tile(center: Vector2, pitch: float, tile: Vector2i, upright: bool, active: bool,
-		blocked := false, elevated := 0.0, floating := false) -> void:
+		blocked := false, elevated := 0.0, floating := false, slot := -1) -> void:
+	var moving := slot >= 0 and _motion.progress(slot) < 1.0
+	if moving:
+		var offset := _tile_offset(slot)
+		draw_set_transform(center + Vector2(offset.x, offset.y) * pitch, offset.z)
+		center = Vector2.ZERO
+		pitch *= 1.0 + offset.w
 	var pal := _palette()
 	var scale := 1.045 if floating else 1.0
 	var draw_pitch := pitch * scale
@@ -1045,6 +1063,8 @@ func _draw_tile(center: Vector2, pitch: float, tile: Vector2i, upright: bool, ac
 	# 5. Recessed engraved pips on both halves.
 	_draw_pips(draw_center - axis * draw_pitch * 0.5, side, tile.x, upright, ink, sheen)
 	_draw_pips(draw_center + axis * draw_pitch * 0.5, side, tile.y, upright, ink, sheen)
+	if moving:
+		draw_set_transform(Vector2.ZERO)
 
 
 func _draw_pips(center: Vector2, side: float, value: int, upright: bool,

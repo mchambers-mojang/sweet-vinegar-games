@@ -159,6 +159,8 @@ For each release:
 
 `glass_puzzle.tscn` and `scripts/ui/puzzle_layout.gd` share the header, progress strip, and action deck. In Neon and custom themes, gameplay uses the palette's primary color for controls and secondary color for hints. The illustrated menus keep their quieter styling. `GlassBoard` frames the game-specific surfaces and uses the same `grid_rect()` for drawing, touch input, and replay previews.
 
+Crosslights, Domino Weave, Harbor and Parcel Post use `BoardMotion` for short, independent transitions. Commit the move first; hit testing, saves, Undo and accessibility read the new state immediately. Sample the current pose before replacing a track with the same key. Tracks stop when the board hides or leaves the tree, and are skipped in previews and with Reduce Motion. Resting boards need no animation polling.
+
 For a game-specific cue, `AppTheme.custom_color(role, fallback)` preserves the original color in built-in themes and uses the custom hue with the fallback's opacity otherwise. Use `text_primary` for clues, `text_secondary` for moves and hints, and `text_error` for conflicts. Pass the same role to `%Layout.set_status(message, role)` so the message follows theme changes; omit it for ordinary instructions. Keep non-color cues such as stripes, symbols and double rings, and preserve distinct region and piece colors.
 
 Blockudoku uses `blockudoku_glass.gdshader` for the Pinpoints board, Tube pieces, and three independent tray controls. Adjacent occupied cells with the same saved color share an outline. A valid drop preview is translucent in the shader input only, so it stays separate from matching pieces and never enters saves or replays.
