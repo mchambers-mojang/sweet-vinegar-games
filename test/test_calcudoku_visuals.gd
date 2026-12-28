@@ -48,6 +48,32 @@ func _make_board(model: CalcudokuLogic = null, board_size := Vector2(360, 440)) 
 	return board
 
 
+func test_notes_fan_back_out_on_undo_and_never_linger_after_reduce_motion() -> void:
+	var model := _sample_model()
+	var board := _make_board(model)
+	var mask := model.notes[12]
+	assert_true(model.set_value(12, 3).changed)
+	board.refresh(12)
+	assert_eq(model.notes[12], 0)
+	assert_eq(board._fold.poses[12].mask, mask)
+	board._fold._tweens[12].custom_step(0.08)
+	var mid := board._fold.poses[12].amount
+	assert_between(mid, 0.01, 0.99)
+	assert_true(model.undo().changed)
+	board.refresh(12)
+	assert_eq(model.notes[12], mask)
+	assert_eq(board._fold.poses[12].amount, mid)
+	board._fold._tweens[12].custom_step(0.04)
+	assert_lt(board._fold.poses[12].amount, mid)
+	PlatformSettings.reduce_motion = true
+	PlatformSettings.settings_changed.emit()
+	assert_true(board._fold.poses.is_empty())
+	assert_true(model.redo().changed)
+	board.refresh(12)
+	assert_true(board._fold.poses.is_empty())
+	assert_eq(model.values[12], 3)
+
+
 func _apply_theme_case(theme_name: String) -> void:
 	match theme_name:
 		"custom":

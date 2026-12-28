@@ -128,6 +128,9 @@ func _swap_to_previous_scene() -> void:
 
 
 func _queue_fade_in(expected_gen: int) -> void:
+	if _preview:
+		# Give the incoming containers both layout frames with their final insets.
+		SafeAreaManager.apply_to_scene_root(get_tree().current_scene)
 	# Wait two frames so the incoming/restored scene fully renders behind the overlay.
 	# The generation check ensures a cancel_transition() between here and the
 	# callback does not start a stale fade-in over a newer transition.
@@ -164,14 +167,8 @@ func _fade_in() -> void:
 		# Reveal the destination only as the two boards line up.
 		_tween.tween_property(_overlay, "color:a", 0.0, duration * 0.45).set_delay(duration * 0.55)
 		var board := get_tree().current_scene.get("board") as Control
-		if board and board.is_visible_in_tree():
-			var bounds := board.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, board.size)
-			var side := minf(bounds.size.x, bounds.size.y)
-			if _preview.get_child_count() > 0:
-				var miniature := _preview.get_child(0) as Control
-				if miniature and miniature.size.x > 0:
-					side *= _preview.size.x / miniature.size.x
-			_fly_to(bounds.get_center(), side, duration * 0.75)
+		if board and board.is_visible_in_tree() and _preview.get_child_count():
+			_land_preview(board, duration * 0.75)
 		_tween.parallel().tween_property(_preview, "modulate:a", 0.0, duration * 0.25).set_delay(duration * 0.75)
 	else:
 		_tween.tween_property(_overlay, "color:a", 0.0, duration)
@@ -229,6 +226,32 @@ func _lift_preview(preview: Control, duration: float) -> void:
 	var view := _overlay.size
 	_fly_to(center.lerp(view * 0.5, 0.54), minf(view.x, view.y) * 0.52, duration)
 	_tween.parallel().tween_property(preview, "rotation", 0.0, duration)
+
+
+func _land_preview(board: Control, duration: float) -> void:
+	var miniature := _preview.get_child(0) as Control
+	if not miniature or not miniature.has_method("grid_rect") or not board.has_method("grid_rect"):
+		return
+	var start_size := miniature.size
+	var start: Rect2 = miniature.get_global_transform_with_canvas() * miniature.grid_rect()
+	if not start.has_area():
+		return
+	# A tray may reflow as the miniature grows. A keypad may only exist in play.
+	# Match the grid itself, not the frame or the surrounding controls.
+	_tween.parallel().tween_method(func(t: float) -> void:
+		var target: Rect2 = board.get_global_transform_with_canvas() * board.grid_rect()
+		if not target.has_area():
+			return
+		miniature.size = start_size.lerp(board.size, t)
+		var grid: Rect2 = miniature.grid_rect()
+		var center := start.get_center().lerp(target.get_center(), t)
+		_preview.size = miniature.size + miniature.position * 2.0
+		_preview.pivot_offset = _preview.size * 0.5
+		_preview.scale = start.size.lerp(target.size, t) / grid.size
+		_preview.position = center - _preview.pivot_offset \
+				- (grid.get_center() - miniature.size * 0.5) * _preview.scale
+		_preview.self_modulate.a = 1.0 - t
+	, 0.0, 1.0, duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 
 func _fly_to(center: Vector2, side: float, duration: float) -> void:

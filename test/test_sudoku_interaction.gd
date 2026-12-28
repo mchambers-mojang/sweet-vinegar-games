@@ -502,6 +502,8 @@ func test_sudoku_game_screen_delegates_input_to_interaction() -> void:
 
 	var orig_input_mode = GameRulesRegistry.get_rule("sudoku", "input_mode")
 	var orig_error_mode = GameRulesRegistry.get_rule("sudoku", "error_mode")
+	var reduced := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
 	GameRulesRegistry.set_rule("sudoku", "input_mode", "cell_first")
 	GameRulesRegistry.set_rule("sudoku", "error_mode", "free")
 
@@ -536,14 +538,29 @@ func test_sudoku_game_screen_delegates_input_to_interaction() -> void:
 	assert_eq(sudoku.logic.current_grid[2], 4)
 	assert_eq(sudoku.board.cells[2].value, 4)
 	assert_eq(sudoku.get_node("%ProgressMeter").value, 31.0)
+	var cell: SudokuCell = sudoku.board.cells[2]
+	cell._fold._tweens[0].custom_step(0.065)
+	var mid: float = cell._fold.poses[0].amount
+	assert_between(mid, 0.01, 0.99)
+	sudoku._on_undo_pressed()
+	assert_eq(cell.pencil_marks, [4])
+	assert_eq(cell.value, 0)
+	assert_eq(cell._fold.poses[0].amount, mid)
+	cell._fold._tweens[0].custom_step(0.05)
+	assert_lt(cell._fold.poses[0].amount, mid)
+	sudoku._on_redo_pressed()
+	assert_eq(cell.value, 4)
+	assert_true(cell.pencil_marks.is_empty())
 
 	sudoku._on_erase_pressed()
+	assert_true(cell._fold.poses.is_empty())
 	assert_eq(sudoku.logic.current_grid[2], 0)
 	assert_eq(sudoku.board.cells[2].value, 0)
 	assert_eq(sudoku.get_node("%ProgressMeter").value, 30.0)
 
 	GameRulesRegistry.set_rule("sudoku", "input_mode", orig_input_mode)
 	GameRulesRegistry.set_rule("sudoku", "error_mode", orig_error_mode)
+	PlatformSettings.reduce_motion = reduced
 
 
 func test_apply_hint_fits_the_full_action_row_on_a_short_phone() -> void:

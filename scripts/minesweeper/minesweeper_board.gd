@@ -43,7 +43,7 @@ var _pulse := 0.0
 var _tween: Tween
 var _transition_progress := 1.0
 var _transition_tween: Tween
-var _recent_reveals := PackedInt32Array()
+var _reveal_delays: Dictionary[int, float] = {}
 var _recent_flags := PackedInt32Array()
 var _prev_cells := PackedByteArray()
 var _revealed_mask := PackedInt32Array()
@@ -62,6 +62,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	super._ready()
+	hidden.connect(_kill_tweens)
 	set_process(false)
 	set_process_input(false)
 	_connect_settings()
@@ -132,10 +133,6 @@ func _sync_settings() -> void:
 		_dismiss_lens()
 	if PlatformSettings.reduce_motion or mouse_filter == MOUSE_FILTER_IGNORE:
 		_kill_tweens()
-		_pulse = 0.0
-		_transition_progress = 1.0
-		_recent_reveals = PackedInt32Array()
-		_recent_flags = PackedInt32Array()
 	_sync_shader_uniforms()
 	queue_redraw()
 
@@ -171,6 +168,11 @@ func _kill_tweens() -> void:
 	if _transition_tween:
 		_transition_tween.kill()
 		_transition_tween = null
+	_pulse = 0.0
+	_transition_progress = 1.0
+	_reveal_delays.clear()
+	_recent_flags.clear()
+	queue_redraw()
 
 
 func setup(model: MinesweeperLogic) -> void:
@@ -179,10 +181,6 @@ func setup(model: MinesweeperLogic) -> void:
 	logic = model
 	_hint_target = -1
 	_hint_clues = PackedInt32Array()
-	_recent_reveals = PackedInt32Array()
-	_recent_flags = PackedInt32Array()
-	_pulse = 0.0
-	_transition_progress = 1.0
 	if logic != null:
 		_prev_cells = logic.cells.duplicate()
 		_setup_tiles(logic.puzzle.size, logic.puzzle.size, Color("14243e"))
@@ -215,27 +213,29 @@ func refresh(index := -1, animate := true) -> void:
 		_cancel_press()
 	_kill_tweens()
 	_highlight = index
-	_pulse = 0.0
-	_transition_progress = 1.0
-	_recent_reveals = PackedInt32Array()
-	_recent_flags = PackedInt32Array()
-
+	var allow_motion := animate and is_visible_in_tree() \
+			and not PlatformSettings.reduce_motion and mouse_filter != MOUSE_FILTER_IGNORE
 	if logic != null:
-		if _prev_cells.size() == logic.cells.size():
+		if allow_motion and _prev_cells.size() == logic.cells.size():
+			var n := logic.puzzle.size
+			var origin := Vector2(index % n, index / n)
+			var reach := 5.0
 			for i in logic.cells.size():
 				var was := _prev_cells[i]
 				var now := logic.cells[i]
 				if was != now:
 					if now == MinesweeperLogic.REVEALED:
-						_recent_reveals.append(i)
+						var distance := origin.distance_to(Vector2(i % n, i / n)) if index >= 0 else 0.0
+						_reveal_delays[i] = distance
+						reach = maxf(reach, distance)
 					elif now == MinesweeperLogic.FLAGGED:
 						_recent_flags.append(i)
+			# One clock for the entire flood, regardless of how far it spreads.
+			for i in _reveal_delays:
+				_reveal_delays[i] *= 0.56 / reach
 		_prev_cells = logic.cells.duplicate()
 		_sync_revealed_mask()
 
-	var allow_motion := animate and is_inside_tree() \
-			and not PlatformSettings.reduce_motion \
-			and mouse_filter != MOUSE_FILTER_IGNORE
 	if allow_motion:
 		if index >= 0:
 			_tween = create_tween()
@@ -243,23 +243,26 @@ func refresh(index := -1, animate := true) -> void:
 				_pulse = v
 				queue_redraw()
 			, 1.0, 0.0, 0.38).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		if not _recent_reveals.is_empty() or not _recent_flags.is_empty():
+		if not _reveal_delays.is_empty() or not _recent_flags.is_empty():
 			_transition_progress = 0.0
 			_transition_tween = create_tween()
 			_transition_tween.tween_method(func(v: float) -> void:
 				_transition_progress = v
 				queue_redraw()
-			, 0.0, 1.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			, 0.0, 1.0, 0.22)
 			_transition_tween.tween_callback(func() -> void:
-				_recent_reveals = PackedInt32Array()
-				_recent_flags = PackedInt32Array()
+				_reveal_delays.clear()
+				_recent_flags.clear()
 				_transition_progress = 1.0
 				_transition_tween = null
 			)
-	else:
-		_recent_reveals = PackedInt32Array()
-		_recent_flags = PackedInt32Array()
 	queue_redraw()
+
+
+func _reveal_progress(index: int) -> float:
+	if not _reveal_delays.has(index):
+		return 1.0
+	return smoothstep(0.0, 0.44, _transition_progress - _reveal_delays[index])
 
 
 func cell_rect(index: int) -> Rect2:
@@ -568,28 +571,29 @@ func _draw() -> void:
 
 		if st == MinesweeperLogic.REVEALED or (logic.is_failed and is_mine and st != MinesweeperLogic.FLAGGED):
 			var surface := rev_fill
+			var reveal := _reveal_progress(i)
 			if i == logic.exploded_index:
 				surface = error_col.lerp(rev_fill, 0.42)
 				draw_rect(inner, Color(error_col, 0.28), true)
 				draw_rect(inner, error_col, false, maxf(1.5, side * 0.045))
-			elif _transition_progress < 1.0 and _recent_reveals.has(i):
-				var fade := 1.0 - _transition_progress
-				var press_rect := inner.grow(-side * 0.04 * _transition_progress)
-				draw_rect(press_rect, Color(hid_fill, fade * 0.48), true)
-				draw_rect(press_rect, Color(pal["bevel_lo"], fade * 0.40), false, maxf(1.0, side * 0.03))
+			elif reveal < 1.0:
+				var press_rect := inner.grow(-side * 0.13 * reveal)
+				press_rect.position.y += side * 0.09 * reveal
+				surface = hid_fill.lerp(rev_fill, reveal)
+				_draw_raised_tile(press_rect, side, pal, 1.0 - reveal)
 
 			if is_mine:
 				_draw_mine(center, side, i == logic.exploded_index, surface, pal)
 			else:
 				var num := logic.puzzle.counts[i]
 				if num > 0:
-					var pop := lerpf(0.88, 1.0, _transition_progress) if (_transition_progress < 1.0 and _recent_reveals.has(i)) else 1.0
+					var pop := lerpf(0.88, 1.0, reveal)
 					_draw_number(i, rect, num, surface, error_col, pop)
 		else:
 			_draw_raised_tile(inner, side, pal)
 
 			if st == MinesweeperLogic.FLAGGED:
-				var flag_scale := lerpf(0.86, 1.0, _transition_progress) if (_transition_progress < 1.0 and _recent_flags.has(i)) else 1.0
+				var flag_scale := lerpf(0.86, 1.0, BoardMotion.ease_out(_transition_progress)) if _recent_flags.has(i) else 1.0
 				_draw_flag(center, side * flag_scale, pal)
 				if logic.is_failed and not is_mine:
 					_draw_wrong_flag_slash(center, side, error_col, hid_fill)
@@ -626,16 +630,17 @@ func _draw() -> void:
 			draw_line(start, start + Vector2.RIGHT * width * progress, fill, 5.0)
 
 
-func _draw_raised_tile(inner: Rect2, side: float, pal: Dictionary) -> void:
-	var shadow_off := Vector2(maxf(1.0, side * 0.042), maxf(1.2, side * 0.052))
+func _draw_raised_tile(inner: Rect2, side: float, pal: Dictionary, lift := 1.0) -> void:
+	var shadow_off := Vector2(maxf(1.0, side * 0.042), maxf(1.2, side * 0.052)) * lift
 	var shadow_rect := Rect2(inner.position + shadow_off, inner.size)
-	draw_rect(shadow_rect, pal["hidden_shadow"], true)
+	var shadow: Color = pal["hidden_shadow"]
+	draw_rect(shadow_rect, Color(shadow, shadow.a * lift), true)
 
 	# Sculpted outer tile slab.
-	draw_rect(inner, pal["hidden_face"], true)
+	draw_rect(inner, Color(pal["hidden_face"], lift), true)
 
 	# Crisp mitered 3D bevels (top + left lit specular; bottom + right deep carved shade).
-	var bw := clampf(side * 0.095, 1.8, 4.2)
+	var bw := clampf(side * 0.095, 1.8, 4.2) * maxf(lift, 0.15)
 	var tl := inner.position
 	var tr := Vector2(inner.end.x, inner.position.y)
 	var bl := Vector2(inner.position.x, inner.end.y)
@@ -647,6 +652,8 @@ func _draw_raised_tile(inner: Rect2, side: float, pal: Dictionary) -> void:
 
 	var hi: Color = pal["bevel_hi"]
 	var lo: Color = pal["bevel_lo"]
+	hi.a *= lift
+	lo.a *= lift
 	draw_colored_polygon(PackedVector2Array([tl, tr, itr, itl]), hi)
 	draw_colored_polygon(PackedVector2Array([tl, itl, ibl, bl]), Color(hi, hi.a * 0.76))
 	draw_colored_polygon(PackedVector2Array([bl, ibl, ibr, br]), lo)
@@ -655,12 +662,13 @@ func _draw_raised_tile(inner: Rect2, side: float, pal: Dictionary) -> void:
 	# Quiet lifted ceramic/slate center plateau + delicate hairline specular glint.
 	var plateau := Rect2(itl, ibr - itl)
 	if plateau.size.x > 2.0 and plateau.size.y > 2.0:
-		draw_rect(plateau, pal["hidden_cap"], true)
+		var cap: Color = pal["hidden_cap"]
+		draw_rect(plateau, Color(cap, cap.a * lift), true)
 		var glint_a := Color(hi.r, hi.g, hi.b, hi.a * 0.55)
 		draw_line(itl + Vector2(0.5, 0.5), itr + Vector2(-0.5, 0.5), glint_a, 1.0, true)
 
 	# Outer crisp stone chamfer outline so adjacent tiles read distinctly in monochrome.
-	draw_rect(inner, Color(pal["hidden_edge"], 0.72), false, maxf(1.0, side * 0.024))
+	draw_rect(inner, Color(pal["hidden_edge"], 0.72 * lift), false, maxf(1.0, side * 0.024))
 
 
 func _draw_number(index: int, rect: Rect2, num: int, surface: Color, error_col: Color, scale_factor := 1.0) -> void:

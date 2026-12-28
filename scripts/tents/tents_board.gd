@@ -21,6 +21,7 @@ var _pulse: float = 0.0
 var _tween: Tween
 var _focus_cell := Vector2i.ZERO
 var _meadow_redraw_accum: float = 0.0
+var _motion := BoardMotion.new(self)
 
 var _grass_mask := PackedInt32Array()
 var _tent_mask := PackedInt32Array()
@@ -126,7 +127,7 @@ func _process(delta: float) -> void:
 		_tray.queue_redraw()
 
 
-func _sync_meadow_state() -> void:
+func _sync_meadow_state(animate := false) -> void:
 	if logic == null:
 		return
 	var n := logic.puzzle.size
@@ -146,9 +147,16 @@ func _sync_meadow_state() -> void:
 			var cell := Vector2i(i % n, i / n)
 			if _drag_cells.has(cell):
 				shown_state = preview_target
+		var grass := not is_tree and shown_state == TentsLogic.GRASS
+		var tent := not is_tree and state == TentsLogic.TENT
+		if _grass_mask[i] != int(grass) or _tent_mask[i] != int(tent):
+			if animate and (grass or tent):
+				_motion.play(0.19 if tent else 0.13, i)
+			else:
+				_motion.stop(i)
 		_tree_mask[i] = 1 if is_tree else 0
-		_grass_mask[i] = 1 if (not is_tree and shown_state == TentsLogic.GRASS) else 0
-		_tent_mask[i] = 1 if (not is_tree and state == TentsLogic.TENT) else 0
+		_grass_mask[i] = int(grass)
+		_tent_mask[i] = int(tent)
 	for k in 9:
 		if k < n:
 			_row_met_mask[k] = 1 if (logic.row_met[k] != 0 and logic.row_over[k] == 0) else 0
@@ -165,6 +173,7 @@ func _sync_meadow_state() -> void:
 
 
 func setup(model: TentsLogic) -> void:
+	_motion.clear()
 	_cancel_drag()
 	if _tween:
 		_tween.kill()
@@ -199,7 +208,7 @@ func refresh(highlight_index: int = -1) -> void:
 		else:
 			_tween = create_tween()
 			_tween.tween_method(_set_pulse, 1.0, 0.0, 0.65)
-	_sync_meadow_state()
+	_sync_meadow_state(true)
 	_sync_meadow_animation()
 	queue_redraw()
 
@@ -347,7 +356,8 @@ func _gui_input(event: InputEvent) -> void:
 		if released:
 			var path := _drag_cells.duplicate()
 			var start_state := _drag_start_state
-			_cancel_drag()
+			# Retain the painted mask until the move commits so the tufts don't restart.
+			_cancel_drag(false)
 			var n := logic.puzzle.size
 			if path.size() == 1:
 				var c0: Vector2i = path[0]
@@ -357,6 +367,7 @@ func _gui_input(event: InputEvent) -> void:
 				for c in path:
 					indices.append(c.y * n + c.x)
 				grass_swiped.emit(indices, TentsLogic.swipe_grass_target(start_state))
+			_sync_meadow_state()
 		accept_event()
 
 
@@ -367,17 +378,18 @@ func _extend_drag(cell: Vector2i) -> void:
 		if not _drag_cells.has(step):
 			_drag_cells.append(step)
 	_last_drag_cell = cell
-	_sync_meadow_state()
+	_sync_meadow_state(true)
 	queue_redraw()
 
 
-func _cancel_drag() -> void:
+func _cancel_drag(restore := true) -> void:
 	if _drag_cells.is_empty():
 		return
 	_drag_cells.clear()
 	_drag_pointer = -1
 	DragEffect.unsuppress()
-	_sync_meadow_state()
+	if restore:
+		_sync_meadow_state()
 	queue_redraw()
 
 
@@ -572,11 +584,11 @@ func _draw() -> void:
 		if is_tree:
 			_draw_tree(center, side, col, row, pal)
 		elif is_preview_cell:
-			_draw_swipe_preview(center, side, preview_target, pal)
+			_draw_swipe_preview(center, side, preview_target, pal, _motion.progress(i))
 		elif state == TentsLogic.GRASS:
-			_draw_grass_tuft(center, side, pal["grass_ink"], pal["grass_outline"])
+			_draw_grass_tuft(center, side, pal["grass_ink"], pal["grass_outline"], _motion.progress(i))
 		elif state == TentsLogic.TENT:
-			_draw_tent(center, side, pal)
+			_draw_tent(center, side, pal, _motion.progress(i))
 			if logic.touching_conflicts[i] != 0 or logic.orphan_conflicts[i] != 0:
 				_draw_tent_conflict(tile, side, pal["err"])
 
@@ -755,7 +767,7 @@ func _draw_tree(center: Vector2, side: float, col: int, row: int, pal: Dictionar
 		draw_polyline(closed, outline, stroke, true)
 
 
-func _draw_tent(center: Vector2, side: float, pal: Dictionary) -> void:
+func _draw_tent(center: Vector2, side: float, pal: Dictionary, t: float) -> void:
 	var outline: Color = pal["tent_outline"]
 	var fill: Color = pal["tent_fill"]
 	var hi: Color = pal["tent_hi"]
@@ -763,7 +775,7 @@ func _draw_tent(center: Vector2, side: float, pal: Dictionary) -> void:
 	var lantern_col: Color = pal["tent_lantern"]
 	var halo_col: Color = pal["tent_halo"]
 	var stroke := maxf(1.5, side * 0.044)
-	var glow_scale := 0.72 if AppTheme.uses_glow() else 1.0
+	var glow_scale := (0.72 if AppTheme.uses_glow() else 1.0) * smoothstep(0.22, 0.83, t)
 
 	# Warm campfire / lantern ambient halo grounded beneath the tent.
 	var halo_pos := center + Vector2(0.0, side * 0.16)
@@ -779,10 +791,12 @@ func _draw_tent(center: Vector2, side: float, pal: Dictionary) -> void:
 	)
 
 	# Taut guy-lines anchored to tiny timber stakes on either side.
-	var peg_l := center + Vector2(-side * 0.41, side * 0.29)
-	var peg_r := center + Vector2(side * 0.41, side * 0.29)
-	var eave_l := center + Vector2(-side * 0.22, side * 0.05)
-	var eave_r := center + Vector2(side * 0.22, side * 0.05)
+	var ground := center + Vector2.DOWN * side * 0.29
+	var height := lerpf(0.22, 1.0, BoardMotion.settle(clampf((t - 0.16) / 0.84, 0.0, 1.0)))
+	var peg_l := ground + Vector2(-0.41, -0.16 * (1.0 - smoothstep(0.0, 0.23, t))) * side
+	var peg_r := ground + Vector2(0.41, -0.16 * (1.0 - smoothstep(0.05, 0.28, t))) * side
+	var eave_l := ground + Vector2(-0.22, -0.24 * height) * side
+	var eave_r := ground + Vector2(0.22, -0.24 * height) * side
 	var guy_col := Color(outline, 0.65)
 	draw_line(eave_l, peg_l, guy_col, maxf(1.0, side * 0.024), true)
 	draw_line(eave_r, peg_r, guy_col, maxf(1.0, side * 0.024), true)
@@ -790,6 +804,8 @@ func _draw_tent(center: Vector2, side: float, pal: Dictionary) -> void:
 	draw_circle(peg_r, maxf(1.4, side * 0.032), outline, true, -1.0, true)
 
 	# Crossed wooden ridge poles peeking above the apex.
+	if t < 1.0:
+		draw_set_transform(Vector2(0, ground.y * (1.0 - height)), 0, Vector2(1, height))
 	draw_line(center + Vector2(-side * 0.075, -side * 0.37), center + Vector2(side * 0.06, -side * 0.21), outline, stroke * 1.05, true)
 	draw_line(center + Vector2(side * 0.075, -side * 0.37), center + Vector2(-side * 0.06, -side * 0.21), outline, stroke * 1.05, true)
 
@@ -827,11 +843,16 @@ func _draw_tent(center: Vector2, side: float, pal: Dictionary) -> void:
 
 	# Crisp doorway edge flaps framing the glowing interior.
 	draw_polyline(PackedVector2Array([door_l, door_top, door_r]), outline, maxf(1.1, stroke * 0.75), true)
+	if t < 1.0:
+		draw_set_transform(Vector2.ZERO)
 
 
-func _draw_grass_tuft(center: Vector2, side: float, color: Color, backing: Color) -> void:
+func _draw_grass_tuft(center: Vector2, side: float, color: Color, backing: Color, t: float) -> void:
 	var stroke := maxf(1.5, side * 0.044)
 	var base_y := center.y + side * 0.17
+	if t < 1.0:
+		var height := lerpf(0.26, 1.0, BoardMotion.settle(t))
+		draw_set_transform(Vector2(0, base_y * (1.0 - height)), 0, Vector2(1, height))
 	var blades: Array = [
 		PackedVector2Array([
 			Vector2(center.x - side * 0.02, base_y),
@@ -867,14 +888,16 @@ func _draw_grass_tuft(center: Vector2, side: float, color: Color, backing: Color
 	for pts: PackedVector2Array in blades:
 		draw_polyline(pts, color, stroke, true)
 	draw_line(base_l, base_r, Color(color, 0.85), stroke * 0.82, true)
+	if t < 1.0:
+		draw_set_transform(Vector2.ZERO)
 
 
-func _draw_swipe_preview(center: Vector2, side: float, target: int, pal: Dictionary) -> void:
+func _draw_swipe_preview(center: Vector2, side: float, target: int, pal: Dictionary, t: float) -> void:
 	var radius := side * 0.30
 	var ink: Color = pal["grass_ink"]
 	var backing: Color = pal["grass_outline"]
 	if target == TentsLogic.GRASS:
-		_draw_grass_tuft(center, side, ink, backing)
+		_draw_grass_tuft(center, side, ink, backing, t)
 		draw_circle(center, radius, Color(backing, 0.55), false, maxf(2.4, side * 0.072), true)
 		draw_circle(center, radius, ink, false, maxf(1.5, side * 0.045), true)
 	else:

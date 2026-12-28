@@ -745,9 +745,7 @@ func _sync_move_display(result: SudokuLogic.UndoRedoResult) -> void:
 	if cell_index < 0 or cell_index >= board.cells.size():
 		return
 	var cell := board.cells[cell_index]
-	cell.value = logic.current_grid[cell_index]
-	cell.is_error = false
-	cell.set_pencil_marks(logic.pencil_marks[cell_index])
+	cell.restore_move(logic.current_grid[cell_index], logic.pencil_marks[cell_index])
 	cell.cell_color = logic.colors[cell_index]
 	cell.queue_redraw()
 
