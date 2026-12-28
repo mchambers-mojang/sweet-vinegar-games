@@ -102,7 +102,7 @@ func _draw() -> void:
 			_draw_in_progress_badge()
 	else:
 		_draw_resume()
-	if has_focus():
+	if has_focus(true):
 		var ring := StyleBoxFlat.new()
 		ring.draw_center = false
 		ring.set_corner_radius_all(roundi(size.y * 0.12))

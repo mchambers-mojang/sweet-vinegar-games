@@ -161,6 +161,43 @@ func test_hub_initializes_game_order_in_existing_settings() -> void:
 	assert_eq(PlatformSettings.get_section_value("display", "show_timer"), false)
 
 
+func test_hub_cards_only_draw_visible_focus(saved = use_parameters([false, true])) -> void:
+	if DisplayServer.get_name() == "headless":
+		pending("Focus ring comparison requires GPU rendering")
+		return
+	var low_processor_mode := OS.low_processor_usage_mode
+	OS.low_processor_usage_mode = false
+	var hub := _portrait_hub("aquarium" if saved else "", _unfinished_aquarium() if saved else {})
+	var viewport := hub.get_viewport() as SubViewport
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var card: Button = hub.resume_button if saved else hub.game_buttons_container.get_child(0)
+	await wait_process_frames(4)
+	viewport.gui_release_focus()
+	await wait_process_frames(2)
+	await RenderingServer.frame_post_draw
+	var bounds := Rect2i(card.get_global_rect())
+	# Exclude the saved-board preview's animated shaders on the right.
+	bounds.size.x /= 2
+	var unfocused := viewport.get_texture().get_image().get_region(bounds)
+
+	# Pointer input and automatic initial focus keep keyboard focus hidden.
+	card.grab_focus(true)
+	assert_true(card.has_focus())
+	assert_false(card.has_focus(true))
+	await wait_process_frames(2)
+	await RenderingServer.frame_post_draw
+	var hidden := viewport.get_texture().get_image().get_region(bounds)
+	assert_true(hidden.get_data() == unfocused.get_data(), "Hidden focus must not highlight a Hub card")
+
+	card.grab_focus()
+	assert_true(card.has_focus(true))
+	await wait_process_frames(2)
+	await RenderingServer.frame_post_draw
+	var focused := viewport.get_texture().get_image().get_region(bounds)
+	assert_true(focused.get_data() != unfocused.get_data(), "Keyboard focus must retain its visible ring")
+	OS.low_processor_usage_mode = low_processor_mode
+
+
 func test_hub_prepends_only_unseen_games_and_remembers_them_across_updates() -> void:
 	PlatformSettings.set_section_value("hub", "game_order",
 			["blockudoku", "retired", "carom", "blockudoku", 42, "shikaku"])
