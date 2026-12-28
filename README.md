@@ -2,12 +2,6 @@
 
 A multi-game collection built with Godot 4.6, published on iOS, Android, and Windows.
 
-## Release v1.0.60
-
-- Improve Eclipse Grid relation clue readability and draw order.
-- Improve Number Path neon checkpoint visibility.
-- Fix Crown Grid puzzle generation for 9x9 grids and Medium/Hard difficulties.
-
 ## Games
 
 Classic Crown Grid, Akari, Domino Weave, Eclipse Grid, Number Path and Slitherlink now favor puzzles that keep asking you to combine clues as you play, rather than giving away the rest of the board after one tricky move. Even the smallest Number Path and Eclipse Grid puzzles require more than one such decision. Older puzzle codes still open their original boards.
