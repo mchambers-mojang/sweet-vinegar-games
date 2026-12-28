@@ -23,6 +23,8 @@ var _broken_v_rel_keys: Dictionary = {}  ## {Vector2i: true} for broken vertical
 
 ## Invisible accessibility buttons — one per cell, rebuilt on setup().
 var _cell_buttons: Array[Button] = []
+var _motion := BoardMotion.new(self)
+var _starts := PackedVector2Array()
 
 const EMPTY := EclipseGridSolver.EMPTY
 const PLUS  := EclipseGridSolver.PLUS
@@ -81,6 +83,8 @@ func _apply_glass_theme() -> void:
 
 
 func setup(sz: int, gv: Array[int], cr: Array[int], hr: Dictionary, vr: Dictionary) -> void:
+	_motion.clear()
+	_starts.resize(cr.size())
 	grid_size = sz
 	if sz > 0:
 		_setup_tiles(sz, sz, Color("2e1d36"))
@@ -98,9 +102,25 @@ func setup(sz: int, gv: Array[int], cr: Array[int], hr: Dictionary, vr: Dictiona
 
 
 func update_cells(cr: Array[int]) -> void:
+	for i in cells.size():
+		if cells[i] != cr[i]:
+			_starts[i] = _coin_pose(i)
+			_motion.play(0.08 if cr[i] == EMPTY else 0.135, i)
 	cells = cr.duplicate()
 	_update_cell_button_texts()
 	queue_redraw()
+
+
+# Signed width selects the visible face, including when a tap interrupts a flip.
+func _coin_pose(index: int) -> Vector2:
+	var start := _starts[index]
+	var t := _motion.progress(index)
+	if cells[index] == EMPTY:
+		return start * (1.0 - t * t)
+	var end := Vector2(1.0 if cells[index] == PLUS else -1.0, 1.0)
+	if start.x * end.x < 0.0:
+		return start.lerp(end, smoothstep(0.0, 1.0, t))
+	return start.lerp(end, BoardMotion.settle(t))
 
 
 func update_errors(errs: Array[int]) -> void:
@@ -358,12 +378,33 @@ func _draw() -> void:
 		if is_given:
 			_draw_given_mount(center, cs, pal)
 
-		if cells[i] == PLUS:
+		if _motion.progress(i) < 1.0:
+			_draw_turning_coin(i, center, cs, pal)
+		elif cells[i] == PLUS:
 			_draw_sun_medallion(center, cs, pal)
 		elif cells[i] == MINUS:
 			_draw_moon_medallion(center, cs, pal)
 
 	_draw_relations(origin, cs, pal)
+
+
+func _draw_turning_coin(index: int, center: Vector2, cs: float, pal: Dictionary) -> void:
+	var pose := _coin_pose(index)
+	if pose.y < 0.02:
+		return
+	var lift := sin(_motion.progress(index) * PI)
+	var width := maxf(absf(pose.x), 0.085 * pose.y)
+	draw_set_transform(center + Vector2.DOWN * cs * 0.22, 0, Vector2(pose.y, 0.24))
+	draw_circle(Vector2.ZERO, cs * (0.19 + 0.10 * lift), pal["drop_shadow"], true, -1, true)
+	draw_set_transform(center - Vector2.DOWN * cs * lift * 0.09, 0, Vector2(width, pose.y))
+	if pose.x >= 0:
+		_draw_sun_medallion(Vector2.ZERO, cs, pal)
+	else:
+		_draw_moon_medallion(Vector2.ZERO, cs, pal)
+	var angle := lerpf(PI, TAU, _motion.progress(index))
+	draw_arc(Vector2.ZERO, cs * 0.35, angle - 0.42, angle + 0.42, 12,
+			Color(Color.WHITE, lift), cs * 0.042, true)
+	draw_set_transform(Vector2.ZERO)
 
 
 func _draw_error_cell(rect: Rect2, cs: float, pal: Dictionary) -> void:

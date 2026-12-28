@@ -147,6 +147,33 @@ func test_all_five_themes_sync_uniforms_wcag_contrast_and_render_all_tiers() -> 
 			await wait_process_frames(1)
 
 
+func test_stroke_trail_retracts_and_win_gleam_visits_every_edge_once() -> void:
+	var model := _sample_model()
+	var board := _make_board(model)
+	var grid := board.grid_rect()
+	var step := grid.size.x / (model.size + 1)
+	var start := board._dot_position(0, grid, step)
+	board.stroke_requested.connect(func(_path: Array[int]) -> void: pass)
+	board._gui_input(GutInputFactory.mouse_left_button_down(start))
+	board._extend_stroke(board._dot_position(2, grid, step))
+	assert_eq(board._gleam, [1, 2])
+	board._extend_stroke(board._dot_position(1, grid, step))
+	assert_true(board._motion._tweens.is_empty())
+	assert_eq(board._stroke_dots, [0, 1])
+	board._cancel_stroke()
+	model.values = model.solution.duplicate()
+	board.refresh()
+	board.play_solution()
+	assert_eq(board._gleam.front(), board._gleam.back())
+	var seen := {}
+	for i in board._gleam.size() - 1:
+		var edge := model.edge_between(board._gleam[i], board._gleam[i + 1])
+		assert_eq(model.values[edge], SlitherlinkLogic.LINE)
+		assert_false(seen.has(edge))
+		seen[edge] = true
+	assert_eq(seen.size(), model.solution.count(SlitherlinkLogic.LINE))
+
+
 func test_reduce_motion_skips_and_cancels_hint_pulse_tween() -> void:
 	var model := _sample_model(0)
 	var board := _make_board(model)

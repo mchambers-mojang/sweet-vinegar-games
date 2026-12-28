@@ -258,12 +258,12 @@ func _apply_board_from_logic() -> void:
 	board.setup(logic.size, logic.regions, logic.rule_set, logic.auto_mark)
 	board.visible = true
 	%Title.text = _puzzle_name() + "  ·  " + DeductionPuzzle.mode_name(MENU.leaderboard_modes, _tier)
-	_refresh_board()
+	_refresh_board(false)
 	# _save_current_state() is not called here — begin_session() / callers handle it.
 
 
-func _refresh_board() -> void:
-	board.set_cells(logic.cells)
+func _refresh_board(animate := true) -> void:
+	board.set_cells(logic.cells, animate)
 	if logic.rule_set == CrownGridLogic.RULE_CLASSIC:
 		board.set_violations(logic.get_violations())
 	%Progress.text = "%d / %d crowns" % [logic.cells.count(CrownGridLogic.CELL_CROWN), logic.size * logic.quota]

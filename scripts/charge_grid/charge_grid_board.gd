@@ -24,6 +24,8 @@ var _last_cell := -1
 var _dragged := false
 var _bold := MenuStyle.bold()
 var _arrival := -1
+var _departure := -1
+var _transfer := 1.0
 var _pulse := 0.0
 var _tween: Tween
 var _visual_fills: Dictionary = {}
@@ -39,6 +41,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	super._ready()
+	hidden.connect(_stop_motion)
 	if not PlatformSettings.settings_changed.is_connected(_sync_settings):
 		PlatformSettings.settings_changed.connect(_sync_settings)
 	_sync_settings()
@@ -82,9 +85,14 @@ func _apply_glass_theme() -> void:
 
 func _sync_settings() -> void:
 	if PlatformSettings.reduce_motion:
-		_clear_tweens()
-		_snap_fills()
+		_stop_motion()
 	_sync_shader_uniforms()
+	queue_redraw()
+
+
+func _stop_motion() -> void:
+	_clear_tweens()
+	_snap_fills()
 	queue_redraw()
 
 
@@ -118,6 +126,7 @@ func _clear_tweens() -> void:
 		_tween.kill()
 		_tween = null
 	_pulse = 0.0
+	_transfer = 1.0
 	if _fill_tween != null:
 		_fill_tween.kill()
 		_fill_tween = null
@@ -154,11 +163,12 @@ func setup(model: ChargeGridLogic) -> void:
 	refresh()
 
 
-func refresh(arrived := -1) -> void:
+func refresh(arrived := -1, source := -1) -> void:
 	clear_selection()
 	_clear_tweens()
 	_sync_pcb_state()
 	_arrival = arrived
+	_departure = source
 	if logic == null:
 		accessibility_description = ""
 		queue_redraw()
@@ -167,14 +177,16 @@ func refresh(arrived := -1) -> void:
 	accessibility_description = "Battery A: %s. Battery B: %s." % [
 			_battery_description(0), _battery_description(logic.values.size() - 1)]
 	var allow_motion := not PlatformSettings.reduce_motion \
-			and mouse_filter != MOUSE_FILTER_IGNORE and is_inside_tree()
+			and mouse_filter != MOUSE_FILTER_IGNORE and is_visible_in_tree()
 
 	if arrived >= 0 and allow_motion:
+		_transfer = 0.0 if source >= 0 else 1.0
 		_tween = create_tween()
-		_tween.tween_method(func(amount: float) -> void:
-			_pulse = amount
+		_tween.tween_method(func(t: float) -> void:
+			_transfer = minf(1.0, t * 2.0) if source >= 0 else 1.0
+			_pulse = sin(PI * t) if source >= 0 else (1.0 - t) * (1.0 - t)
 			queue_redraw()
-		, 1.0, 0.0, 0.23).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		, 0.0, 1.0, 0.23)
 		_tween.tween_callback(func() -> void:
 			_tween = null
 		)
@@ -244,7 +256,7 @@ func _notification(what: int) -> void:
 		clear_selection()
 	elif what == NOTIFICATION_EXIT_TREE:
 		_stop_tracking()
-		_clear_tweens()
+		_stop_motion()
 
 
 func _stop_tracking() -> void:
@@ -522,6 +534,18 @@ func _draw() -> void:
 			_draw_battery_terminal(cell, rect.grow(side * 0.04), side, pal)
 		else:
 			_draw_chip_node(cell, rect, pal)
+
+	if _transfer < 1.0:
+		var start := cell_rect(_departure).get_center()
+		var end := cell_rect(_arrival).get_center()
+		# Stop at the contact, leaving the updated digit legible throughout.
+		var head := start.lerp(end, _transfer * 0.64)
+		var tail := start.lerp(end, maxf(0.0, _transfer * 0.64 - 0.32))
+		var color: Color = pal["accent"]
+		draw_line(tail, head, Color(color, 0.55), side * 0.12, true)
+		draw_line(tail, head, ICE, side * 0.045, true)
+		draw_circle(head, side * 0.10, color, true, -1, true)
+		draw_circle(head, side * 0.055, ICE, true, -1, true)
 
 	# 3. Active move preview arrow.
 	if target >= 0:

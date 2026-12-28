@@ -91,13 +91,13 @@ func build_launch_params(option_val: int) -> LaunchParams:
 	return p
 
 
-func resume_game(data: Dictionary) -> void:
+func resume_game(data: Dictionary, preview: Control = null) -> void:
 	# A cold launch from the Hub bypasses GameMenu._on_menu_ready().
 	if not game_rules.is_empty():
 		GameRulesRegistry.register_rules(game_id, game_rules)
 	SceneTransition.navigate(game_scene_path, func(game_scene: Node) -> void:
 		game_scene.resume_game(data)
-	)
+	, preview)
 
 
 # --- Abandon stats ---

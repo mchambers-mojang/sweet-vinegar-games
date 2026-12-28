@@ -122,6 +122,38 @@ func test_all_five_themes_sync_shader_uniforms_and_wcag_contrast() -> void:
 			assert_gte(ratio, 4.5, "%s %s contrast %.2f < 4.5" % [theme_name, pair[0], ratio])
 
 
+func test_bridge_grows_from_touched_shore_and_reverses_a_split_in_place() -> void:
+	var model := _sample_model()
+	var board := _make_board(model)
+	var route := model.solution.find(2)
+	assert_gte(route, 0)
+	var pair := model.routes[route]
+	board.move_requested.connect(func(i: int, value: int) -> void:
+		assert_true(model.move(i, value))
+		board.refresh()
+	)
+	board._island(pair.y)
+	board._island(pair.x)
+	board._motion._tweens[route].custom_step(0.04)
+	var span := board._span_pose(route)
+	assert_between(span.x, 0.01, 0.99)
+	assert_eq(span.y, 1.0)
+	board._cycle(route)
+	assert_eq(board._span_pose(route), span)
+	board._motion._tweens[route].custom_step(0.05)
+	var split := board._span_pose(route)
+	assert_between(split.z, 0.01, 0.99)
+	board._cycle(route)
+	assert_eq(model.values[route], 0)
+	assert_eq(board._span_pose(route), split)
+	board._motion._tweens[route].custom_step(0.2)
+	assert_eq(board._span_pose(route), Vector3(1, 1, 0))
+	model.values = model.solution.duplicate()
+	board.refresh()
+	board.play_solution()
+	assert_false(board._hops.has(-1), "The win wave reaches every island")
+
+
 func test_reduce_motion_halts_idle_animation_and_freezes_water() -> void:
 	var model := _sample_model()
 	var board := _make_board(model)

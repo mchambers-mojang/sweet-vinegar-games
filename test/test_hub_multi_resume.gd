@@ -33,9 +33,11 @@ var _orig_custom_index: int
 
 class _SpyMenuConfig extends MenuConfig:
 	var resumed_payloads: Array[Dictionary] = []
+	var resume_preview: Control
 
-	func resume_game(data: Dictionary) -> void:
+	func resume_game(data: Dictionary, preview: Control = null) -> void:
 		resumed_payloads.append(data.duplicate(true))
+		resume_preview = preview
 
 
 func before_each() -> void:
@@ -258,6 +260,31 @@ func test_hub_with_one_paused_game_shows_hero_and_gallery_badge_only() -> void:
 	assert_false((hub._game_buttons["bridges"] as GameCard).in_progress)
 
 
+func test_cancelled_resume_returns_the_same_miniature_to_the_hub() -> void:
+	GameSaveManager.save_game("bridges", _make_bridges(), true)
+	var hub := _spawn_hub()
+	await wait_process_frames(3)
+	var old_motion := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
+	SceneTransition.cancel_transition()
+	var preview: Control = hub.resume_button._preview
+	var initial := preview.get_transform()
+	hub.resume_button.pressed.emit()
+	assert_same(SceneTransition._preview, preview)
+	SceneTransition._tween.custom_step(0.075)
+	assert_lt(preview.rotation, initial.get_rotation())
+	assert_gt(preview.scale.x, initial.get_scale().x)
+	SceneTransition.cancel_transition()
+	assert_same(preview.get_parent(), hub.resume_button)
+	assert_true(preview.get_transform().is_equal_approx(initial))
+	assert_false(SceneTransition.is_transitioning)
+	PlatformSettings.reduce_motion = true
+	hub.resume_button.pressed.emit()
+	assert_null(SceneTransition._preview)
+	SceneTransition.cancel_transition()
+	PlatformSettings.reduce_motion = old_motion
+
+
 func test_new_puzzles_join_a_custom_hub_without_displacing_resume_or_restoring_hidden_games() -> void:
 	var old_order := GameRegistry.default_hub_order()
 	old_order.erase("crosslights")
@@ -444,6 +471,7 @@ func test_hub_drawer_resume_launches_chosen_secondary_game() -> void:
 	orig_entry.menu_config = orig_cfg
 
 	assert_eq(spy_cfg.resumed_payloads.size(), 1, "Tapping secondary row Resume must call entry.menu_config.resume_game")
+	assert_not_null(spy_cfg.resume_preview)
 	assert_eq(int(spy_cfg.resumed_payloads[0].get("tier", -1)), 1)
 	assert_almost_eq(float(spy_cfg.resumed_payloads[0].get("elapsed_time", 0.0)), 212.0, 0.01)
 

@@ -20,6 +20,9 @@ var _stroke_edges: Array[int] = []
 var _touch_stroke := false
 var _last_point := Vector2.ZERO
 var _tap_edge := -1
+var _motion := BoardMotion.new(self)
+var _gleam: Array[int] = []
+var _trail_edge := -1
 
 
 func _init() -> void:
@@ -117,6 +120,9 @@ func _sync_chart_uniforms() -> void:
 
 
 func setup(model: DeductionPuzzle) -> void:
+	_motion.clear()
+	_gleam.clear()
+	_trail_edge = -1
 	_kill_hint_tween()
 	_hint_pulse = 0.0
 	_tray.visible = model != null
@@ -129,6 +135,9 @@ func setup(model: DeductionPuzzle) -> void:
 
 func refresh(highlight_index := -1, hint_reason := "") -> void:
 	_cancel_stroke()
+	if _trail_edge >= 0 and logic.values[_trail_edge] != SlitherlinkLogic.LINE:
+		_motion.clear()
+		_trail_edge = -1
 	_kill_hint_tween()
 	_hint_pulse = 0.0
 	super(highlight_index, hint_reason)
@@ -233,7 +242,10 @@ func _extend_stroke(point: Vector2) -> void:
 		if not _stroke_edges.is_empty() and edge == _stroke_edges.back():
 			_stroke_edges.pop_back()
 			_stroke_dots.pop_back()
+			_motion.clear()
+			_trail_edge = -1
 		elif not _stroke_edges.has(edge):
+			_trail(edge, _stroke_dots.back(), dot)
 			_stroke_edges.append(edge)
 			_stroke_dots.append(dot)
 		queue_redraw()
@@ -246,7 +258,52 @@ func _cycle(index: int, cross := false) -> void:
 		value = SlitherlinkLogic.EMPTY if value == SlitherlinkLogic.CROSS else SlitherlinkLogic.CROSS
 	else:
 		value = SlitherlinkLogic.CROSS if value == SlitherlinkLogic.LINE else value + 1
+	if value == SlitherlinkLogic.LINE:
+		var edge := logic.edges[index]
+		_trail(index, edge.x, edge.y)
 	move_requested.emit(index, value)
+
+
+func _trail(index: int, a: int, b: int) -> void:
+	_trail_edge = index
+	_gleam = [a, b]
+	_motion.play(0.105)
+
+
+func play_solution() -> void:
+	var first := logic.values.find(SlitherlinkLogic.LINE)
+	if first < 0:
+		return
+	# Each dot on a solved loop has exactly one way out besides the incoming edge.
+	var edge := _trail_edge if _trail_edge >= 0 else first
+	var dot := _gleam[0] if _trail_edge >= 0 else logic.edges[first].x
+	_trail_edge = -1
+	_gleam = [dot]
+	for i in logic.values.count(SlitherlinkLogic.LINE):
+		var pair := logic.edges[edge]
+		dot = pair.y if dot == pair.x else pair.x
+		_gleam.append(dot)
+		for next in logic.dots[dot]:
+			if next != edge and logic.values[next] == SlitherlinkLogic.LINE:
+				edge = next
+				break
+	_motion.play(0.46)
+
+
+func _draw_gleam(grid: Rect2, step: float, pal: Dictionary) -> void:
+	var length := _gleam.size() - 1
+	var tail := maxf(0.65, length * 0.16)
+	var head := _motion.progress() * (length + tail)
+	for i in range(maxi(0, floori(head - tail)), mini(length, ceili(head))):
+		var a := _dot_position(_gleam[i], grid, step)
+		var b := _dot_position(_gleam[i + 1], grid, step)
+		var start := a.lerp(b, maxf(0.0, head - tail - i))
+		var end := a.lerp(b, minf(1.0, head - i))
+		draw_line(start, end, Color(pal["accent"], 0.62), step * 0.19, true)
+		draw_line(start, end, Color.WHITE, maxf(1.5, step * 0.065), true)
+		if i == floori(head):
+			draw_circle(end, step * 0.125, pal["accent"], true, -1, true)
+			draw_circle(end, step * 0.074, Color.WHITE, true, -1, true)
 
 
 func _dot_position(dot: int, grid: Rect2, step: float) -> Vector2:
@@ -425,6 +482,8 @@ func _draw() -> void:
 			var energized := logic.is_completed or i == highlight \
 					or dot_degrees[edge.x] >= 2 or dot_degrees[edge.y] >= 2
 			_draw_ribbon_edge(i, _dot_position(edge.x, grid, step), _dot_position(edge.y, grid, step), step, energized, pal)
+	if _motion.progress() < 1.0 and (_trail_edge < 0 or preview[_trail_edge] == SlitherlinkLogic.LINE):
+		_draw_gleam(grid, step, pal)
 
 	# Pass 4: Sculpted machined metallic pinheads capping every grid dot.
 	for dot in logic.dots.size():

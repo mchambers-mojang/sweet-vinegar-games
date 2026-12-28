@@ -31,17 +31,21 @@ func play(duration: float, key := 0) -> void:
 	_tweens[key] = tween
 	_progress[key] = 0.0
 	tween.tween_method(_advance.bind(key), 0.0, 1.0, duration)
+	# The interpolated value can round to 1.0 a frame before the tween ends.
+	tween.finished.connect(_finish.bind(key))
 	_board.queue_redraw()
 
 
 func _advance(value: float, key: int) -> void:
-	if value >= 1.0:
-		_progress.erase(key)
-		_tweens.erase(key)
-		if _tweens.is_empty():
-			PlatformSettings.settings_changed.disconnect(_settings_changed)
-	else:
-		_progress[key] = value
+	_progress[key] = value
+	_board.queue_redraw()
+
+
+func _finish(key: int) -> void:
+	_progress.erase(key)
+	_tweens.erase(key)
+	if _tweens.is_empty():
+		PlatformSettings.settings_changed.disconnect(_settings_changed)
 	_board.queue_redraw()
 
 
@@ -53,7 +57,7 @@ func _settings_changed() -> void:
 func stop(key: int) -> void:
 	if _tweens.has(key):
 		_tweens[key].kill()
-		_advance(1.0, key)
+		_finish(key)
 
 
 func clear() -> void:

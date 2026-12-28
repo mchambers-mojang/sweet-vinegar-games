@@ -6,6 +6,7 @@
 [ext_resource type="Texture2D" path="res://assets/icons/undo.svg" id="4"]
 [ext_resource type="Texture2D" path="res://assets/icons/redo.svg" id="5"]
 [ext_resource type="Texture2D" path="res://assets/icons/hint.svg" id="6"]
+[ext_resource type="Script" path="res://scripts/ui/puzzle_meter.gd" id="7"]
 
 [sub_resource type="ButtonGroup" id="Tools"]
 resource_local_to_scene = true
@@ -98,6 +99,7 @@ theme_override_fonts/font = SubResource("Bold")
 
 [node name="ProgressMeter" type="ProgressBar" parent="MarginContainer/Layout/Header/ProgressPanel/Counts"]
 unique_name_in_owner = true
+script = ExtResource("7")
 visible = false
 layout_mode = 2
 custom_minimum_size = Vector2(0, 6)

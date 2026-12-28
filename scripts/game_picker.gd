@@ -214,7 +214,12 @@ func _ensure_resume_drawer() -> void:
 
 func _resume_game(entry: GameEntry, data: Dictionary) -> void:
 	if entry and entry.menu_config and _game_buttons[entry.id].visible:
-		entry.menu_config.resume_game(data)
+		var preview: Control
+		if resume_button and resume_button.entry == entry:
+			preview = resume_button._preview
+		elif resume_drawer:
+			preview = resume_drawer.get_row(entry.id).get("preview")
+		entry.menu_config.resume_game(data, preview)
 
 
 func _on_drawer_quit_requested(entry: GameEntry, data: Dictionary) -> void:
