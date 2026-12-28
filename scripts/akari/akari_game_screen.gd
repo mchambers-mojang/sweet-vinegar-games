@@ -59,12 +59,14 @@ func start_new_game(grid_size: int, forced_seed: int = -1) -> void:
 	_suppress_auto_resume = true
 	_generator.cancel()
 	var n := grid_size if grid_size in AkariPuzzle.SIZES else 5
+	_generator_version = _launch_version(n)
+	var legacy := _generator_version == 1
 	logic = null
 	_refresh_controls()
 	_generator.animate_label(self, status)
 	_generator.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), n), forced_seed,
 		func(cancelled: Callable, puzzle_seed: int) -> AkariPuzzle:
-			return AkariGenerator.generate(n, puzzle_seed, cancelled),
+			return AkariGenerator.generate(n, puzzle_seed, cancelled, legacy),
 		_on_generated,
 		func(puzzle: Variant) -> bool: return puzzle is AkariPuzzle and puzzle.size == n
 	)
@@ -93,6 +95,7 @@ func _deserialize_state(data: Dictionary) -> void:
 
 func _serialize_state() -> Dictionary:
 	var data := logic.serialize()
+	data["generator_version"] = _generator_version
 	data["random_seed"] = random_seed
 	data["elapsed_time"] = elapsed_time
 	data["replay_id"] = replay_id

@@ -52,6 +52,7 @@ func _is_completed() -> bool:
 
 func _serialize_state() -> Dictionary:
 	var data: Dictionary = logic.serialize()
+	data["generator_version"] = _generator_version
 	data["elapsed_time"] = elapsed_time
 	data["replay_id"] = replay_id
 	return data
@@ -161,6 +162,7 @@ func launch_new_game(sz_param: int, forced_seed: int = -1) -> void:
 	# _on_generation_complete().
 	_suppress_auto_resume = true
 	_async_gen.cancel()
+	_generator_version = _launch_version(grid_size)
 	logic = EclipseGridLogic.new()
 	_pending_data = {}
 	_update_button_states()
@@ -179,6 +181,7 @@ func launch_new_game(sz_param: int, forced_seed: int = -1) -> void:
 
 func start_new_game(sz: int) -> void:
 	grid_size = sz
+	_generator_version = _launch_version(sz)
 	begin_session()
 
 
@@ -193,7 +196,7 @@ func resume_game(data: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 
 func _generate_puzzle(sz: int, gen_seed: int, is_cancelled: Callable) -> Dictionary:
-	return EclipseGridGenerator.generate(sz, gen_seed, is_cancelled)
+	return EclipseGridGenerator.generate(sz, gen_seed, is_cancelled, _generator_version == 1)
 
 
 func _on_generation_complete(result: Dictionary, gen_seed: int) -> void:

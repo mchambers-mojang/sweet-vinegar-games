@@ -92,6 +92,7 @@ func start_new_game(tier: int, preset_seed := -1) -> void:
 	_refresh()
 
 	%Layout.set_status("Generating puzzle", "")
+	_generator_version = _launch_version(tier)
 	_generator.animate_label(self, status, "Generating puzzle")
 	_generator.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), tier), preset_seed,
 		func(cancel_check: Callable, puzzle_seed: int) -> DeductionPuzzle:
@@ -129,6 +130,8 @@ func _deserialize_state(data: Dictionary) -> void:
 
 func _serialize_state() -> Dictionary:
 	var data := logic.serialize()
+	if _generator_version > 1:
+		data["generator_version"] = _generator_version
 	data.merge({"random_seed": random_seed, "elapsed_time": elapsed_time, "replay_id": replay_id})
 	return data
 

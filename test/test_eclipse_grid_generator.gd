@@ -174,8 +174,10 @@ func _assert_valid_result(result: Dictionary, expected_size: int) -> void:
 	assert_not_null(analysis, "generate() must return its solver analysis")
 	if analysis != null:
 		assert_true(analysis.is_unique, "Returned analysis must prove human-solvability")
-		assert_eq(analysis.max_rank, EclipseGridGenerator.required_rank(expected_size),
-			"Returned analysis must match the requested size tier")
+		assert_gte(analysis.max_rank, EclipseGridGenerator.required_rank(expected_size),
+			"Returned analysis must meet the requested size's minimum rank")
+		var decisions := SolvePacing.ranked_positions(analysis.steps, EclipseGridSolver.RANK_1)
+		assert_gte(decisions.size(), 2, "One hard cell must not unlock the entire board")
 
 	var givens: Array[int] = []
 	givens.assign(givens_arr)
@@ -204,26 +206,22 @@ func _assert_valid_result(result: Dictionary, expected_size: int) -> void:
 # Difficulty rank enforcement (regression for unenforced max_rank)
 # ---------------------------------------------------------------------------
 
-func test_size_4_puzzle_max_rank_1() -> void:
-	## 4×4 is labelled "Easy" — the generated puzzle must require exactly Rank-1 techniques.
-	for seed in [1, 7, 42, 100]:
-		var result: Dictionary = EclipseGridGenerator.generate(4, seed)
-		if result.is_empty():
-			continue
-		var max_rank: int = result.get("max_rank", 0)
-		assert_eq(max_rank, EclipseGridSolver.RANK_1,
-			"4×4 puzzle (seed %d) must be exactly Rank 1; got %d" % [seed, max_rank])
+func test_original_codes_keep_exact_rank_on_smaller_boards() -> void:
+	for size in [4, 6]:
+		for puzzle_seed in [1, 7, 42, 100]:
+			var result := EclipseGridGenerator.generate(size, puzzle_seed, Callable(), true)
+			if not result.is_empty():
+				assert_eq(result.max_rank, EclipseGridSolver.RANK_1 if size == 4 else EclipseGridSolver.RANK_2)
 
 
-func test_size_6_puzzle_max_rank_2() -> void:
-	## 6×6 is labelled "Medium" — the generated puzzle must require exactly Rank-2 techniques.
-	for seed in [1, 7, 42, 100]:
-		var result: Dictionary = EclipseGridGenerator.generate(6, seed)
-		if result.is_empty():
-			continue
-		var max_rank: int = result.get("max_rank", 0)
-		assert_eq(max_rank, EclipseGridSolver.RANK_2,
-			"6×6 puzzle (seed %d) must be exactly Rank 2; got %d" % [seed, max_rank])
+func test_hard_board_does_not_collapse_after_one_early_cell() -> void:
+	var original := EclipseGridGenerator.generate(8, 9, Callable(), true)
+	var current := EclipseGridGenerator.generate(8, 9)
+	var before := SolvePacing.ranked_positions(original.analysis.steps, EclipseGridSolver.RANK_1)
+	var after := SolvePacing.ranked_positions(current.analysis.steps, EclipseGridSolver.RANK_1)
+	assert_eq(Array(before), [4])
+	assert_gte(after.size(), 4)
+	assert_gte(after[-1] * 2, current.analysis.steps.size())
 
 
 # ---------------------------------------------------------------------------

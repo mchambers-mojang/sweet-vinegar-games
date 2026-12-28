@@ -10,6 +10,8 @@ A multi-game collection built with Godot 4.6, published on iOS, Android, and Win
 
 ## Games
 
+Classic Crown Grid, Akari, Domino Weave, Eclipse Grid, Number Path and Slitherlink now favor puzzles that keep asking you to combine clues as you play, rather than giving away the rest of the board after one tricky move. Even the smallest Number Path and Eclipse Grid puzzles require more than one such decision. Older puzzle codes still open their original boards.
+
 ### Sudoku
 Classic number puzzle with pencil marks, cell coloring, difficulty tiers, error modes, and undo/redo. The selected square has a solid fill, matching digits have an outline, and double-tapping a cell highlights its row, column and box when enabled. The six Notes colors stay consistent across themes.
 In the Sudoku menu, choose a board, a chess rule and any extra rules. **How to Play** explains your selections first, then the other options. During a puzzle, tap **?** for just the active rules and controls.
@@ -51,12 +53,14 @@ Choose **Classic** for one crown per row, column and outlined region, or **Doubl
 
 Crowns cannot touch, even diagonally. Tap to cycle through a mark, a crown and an empty square. Swipe from an empty square to mark a path or from a mark to erase. In Double Crown, right-click to toggle a crown directly. Both variants share one save slot but have separate best times and leaderboards.
 
-New Double Crown regions never give away a crown on their own. On Medium and Hard, look beyond individual regions: two neighboring rows need space for four separated crowns, and a group of regions can reserve entire rows or columns. Classic Hard, Expert and Master have no single-square regions. Older saved puzzles and codes keep their original layouts.
+New Classic boards have no single-square regions, even on Easy. After the opening, you'll need to combine clues again rather than just fill the remaining squares. Larger boards favor more of these decisions throughout the solve. Try `CROWNGRID-2C3-3` on Hard or `CROWNGRID-4C3-5` on Master. Older saved puzzles and codes keep their original layouts.
+
+New Double Crown regions never give away a crown on their own. On Medium and Hard, look beyond individual regions: two neighboring rows need space for four separated crowns, and a group of regions can reserve entire rows or columns.
 
 ### Domino Weave
 Choose 8, 9, 10, 11 or 12 dominoes and fit them across colored regions. Match pip totals, strict inequalities, equal faces or all-different faces. When two tiles fit, follow what each would force in the neighboring regions. One choice may leave another tile with nowhere to go. Larger trays require more of these deductions. Every generated board has one physical solution and a sequence of forced moves.
 
-Drag either end to its square, or select a tile and tap the board or swipe across two squares. Tap the selected tile again, use Rotate (R), or right-click while dragging to turn it 90 degrees. Flip swaps its ends; Return puts it back in the tray.
+Drag either end to its square, or select a tile and tap the board. If the tile won't fit as held, the preview turns it to fit the gap. Swipe across two squares to specify both ends exactly. Tap the selected tile again, use Rotate (R), or right-click while dragging to turn it 90 degrees. Flip swaps its ends; Return puts it back in the tray.
 
 ### Islands
 Carve one connected, pool-free ocean around every numbered island so each island contains exactly that many squares and no two islands touch edge-to-edge. Choose Quick (5×5), Classic (7×7), or Challenge (9×9).

@@ -22,14 +22,13 @@ func _can_resume_from(data: Dictionary) -> bool:
 	if bool(data.get("is_completed", false)):
 		return false
 
-	var version: Variant = data.get("generator_version", 1)
-	if not version is int or version not in [1, CrownGridGenerator.GENERATOR_VERSION]:
-		push_warning("CrownGridSaveAdapter: invalid generator version")
-		return false
-
 	var rules: Variant = data.get("rule_set", CrownGridLogic.RULE_CLASSIC)
 	if typeof(rules) != TYPE_INT or rules not in [CrownGridLogic.RULE_CLASSIC, CrownGridLogic.RULE_DOUBLE]:
 		push_warning("CrownGridSaveAdapter: corrupted save — invalid rule set")
+		return false
+	var version: Variant = data.get("generator_version", 1)
+	if not version is int or version < 1 or version > CrownGridLogic.generator_version_for(rules):
+		push_warning("CrownGridSaveAdapter: invalid generator version")
 		return false
 	var is_double: bool = rules == CrownGridLogic.RULE_DOUBLE
 	var tier_sizes := DoubleCrownGenerator.TIER_SIZES if is_double else CrownGridGenerator.TIER_SIZES

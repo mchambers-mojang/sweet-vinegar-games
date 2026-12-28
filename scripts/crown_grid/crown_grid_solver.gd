@@ -121,7 +121,6 @@ static func count_solutions(size: int, regions: PackedInt32Array, fixed_crowns: 
 			return -1
 		return count_state[0]
 
-	_ensure_pop9()
 	var reg_row_mask := PackedInt32Array()
 	reg_row_mask.resize(size * size)
 	reg_row_mask.fill(0)
@@ -215,7 +214,6 @@ static func find_alternate_solution(
 	if size <= 0 or size > 30 or regions.size() != size * size or planted_sol.size() != size:
 		return []
 
-	_ensure_pop9()
 	var reg_row_mask := PackedInt32Array()
 	reg_row_mask.resize(size * size)
 	reg_row_mask.fill(0)
@@ -327,6 +325,8 @@ static func analyze_difficulty(size: int, regions: PackedInt32Array, cancel_chec
 ##   rank: int (max rank needed, or RANK_NONE if stuck or cancelled)
 ##   chains: int (rank-4 deductions in a completed solve)
 ##   first_chain_at: int (crowns already placed at the first chain, or size if none)
+##   phases: crown counts at which the solver needed more than a single
+##   final_run: placements after the last such deduction, including the crown it unlocked
 ##   stuck_cands: Dictionary[Vector2i -> bool] (remaining candidates if stalled)
 ##   excess_cands: Dictionary[Vector2i -> bool] (candidates at first step with rank > target_max_rank)
 static func analyze_difficulty_detailed(
@@ -343,6 +343,8 @@ static func analyze_difficulty_detailed(
 	var excess_cands: Dictionary = {}
 	var chains := 0
 	var first_chain_at := size
+	var placed := 0
+	var phases := PackedInt32Array()
 
 	for _iter in range(size * size * 4):
 		if cancel_check.is_valid() and cancel_check.call():
@@ -353,15 +355,21 @@ static func analyze_difficulty_detailed(
 			return {"rank": RANK_NONE, "stuck_cands": stuck, "excess_cands": excess_cands}
 		if step.rank > target_max_rank and excess_cands.is_empty():
 			excess_cands = _compute_candidates(size, regions, crowns_by_row, excluded)
+		# Several eliminations that unlock the same crown are one breakthrough.
+		if step.rank > RANK_SINGLE and (phases.is_empty() or phases[-1] != placed):
+			phases.append(placed)
 		if step.rank == RANK_CHAIN:
 			if chains == 0:
-				first_chain_at = size - crowns_by_row.count(-1)
+				first_chain_at = placed
 			chains += 1
 		max_rank = maxi(max_rank, step.rank)
 		_apply_step(size, regions, crowns_by_row, excluded, step)
+		if step.result == CELL_CROWN:
+			placed += step.affected_cells.size()
 		if _is_solved(size, crowns_by_row):
 			return {
 				"rank": max_rank, "chains": chains, "first_chain_at": first_chain_at,
+				"phases": phases, "final_run": size if phases.is_empty() else size - phases[-1],
 				"stuck_cands": {}, "excess_cands": excess_cands,
 			}
 	return {
@@ -516,7 +524,6 @@ static func _try_rank2_combined(size: int, regions: PackedInt32Array, cands: Dic
 static func _try_rank3_locked(size: int, regions: PackedInt32Array, cands: Dictionary, cancel_check: Callable = Callable()) -> SolveStep:
 	if size <= 0 or size > 30:
 		return null
-	_ensure_pop9()
 
 	var reg_row_m: Array[int] = []
 	var reg_col_m: Array[int] = []
@@ -1022,25 +1029,21 @@ static func _clone_cands(cands: Dictionary) -> Dictionary:
 # Bitmask helpers & MRV backtracking (uniqueness / alternate solution)
 # ---------------------------------------------------------------------------
 
-static var _pop9: PackedInt32Array = PackedInt32Array()
+static var _bit_counts := _build_bit_counts()
 
 
-static func _ensure_pop9() -> void:
-	if _pop9.size() == 512:
-		return
-	_pop9.resize(512)
-	for i in range(512):
-		var x := i
-		var c := 0
-		while x != 0:
-			x &= (x - 1)
-			c += 1
-		_pop9[i] = c
+static func _build_bit_counts() -> PackedByteArray:
+	# All ten columns fit in the lookup, including Master. Build once before
+	# menu workers or hints can observe a partially initialized table.
+	var counts := PackedByteArray([0])
+	for i in range(1, 1 << 10):
+		counts.append(counts[i >> 1] + (i & 1))
+	return counts
 
 
 static func _popcount(x: int) -> int:
-	if x >= 0 and x < 512:
-		return _pop9[x]
+	if x >= 0 and x < _bit_counts.size():
+		return _bit_counts[x]
 	var c := 0
 	var v := x
 	while v != 0:
@@ -1119,7 +1122,11 @@ static func _count_bt_mrv(
 			var rbase := reg * size
 			for r in range(size):
 				if (used_rows & (1 << r)) == 0:
-					cnt += _popcount(mask_stack[off + r] & reg_row_mask[rbase + r])
+					var available := mask_stack[off + r] & reg_row_mask[rbase + r]
+					if available:
+						cnt += _popcount(available)
+						if cnt >= best_cnt:
+							break
 			if cnt == 0:
 				return
 			if cnt < best_cnt:
@@ -1255,7 +1262,11 @@ static func _find_alt_bt_mrv(
 			var rbase := reg * size
 			for r in range(size):
 				if (used_rows & (1 << r)) == 0:
-					cnt += _popcount(mask_stack[off + r] & reg_row_mask[rbase + r])
+					var available := mask_stack[off + r] & reg_row_mask[rbase + r]
+					if available:
+						cnt += _popcount(available)
+						if cnt >= best_cnt:
+							break
 			if cnt == 0:
 				return false
 			if cnt < best_cnt:

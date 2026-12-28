@@ -23,6 +23,8 @@ func test_codes_round_trip_game_settings_without_using_the_current_menu() -> voi
 		["shikaku", {"width": 12, "mode": 2, "random_seed": 42}, "SHIKAKU-12P-42"],
 		["shikaku", {"width": 15, "mode": 2, "random_seed": 42}, "SHIKAKU-15P-42"],
 		["crown_grid", {"tier": 2, "rule_set": 1, "random_seed": 73}, "CROWNGRID-2D-73"],
+		["crown_grid", {"tier": 1, "generator_version": 2, "random_seed": 0}, "CROWNGRID-1C2-0"],
+		["crown_grid", {"tier": 4, "generator_version": 3, "random_seed": 5}, "CROWNGRID-4C3-5"],
 		["sudoku", {"difficulty": 0, "rule_set": 4, "random_seed": 15}, "SUDOKU-0V4-15"],
 		["sudoku", {"difficulty": 1, "rule_set": 25, "random_seed": 8}, "SUDOKU-1V25-8"],
 		["sudoku", {"difficulty": 1, "generation_difficulty": 2, "rule_set": 3, "random_seed": 99}, "SUDOKU-2V3-99"],
@@ -45,7 +47,8 @@ func test_codes_round_trip_game_settings_without_using_the_current_menu() -> voi
 
 func test_reject_incomplete_codes_unsupported_combinations_and_hidden_games() -> void:
 	for text in ["", "42", "PIPES-42", "PIPES-4-42", "PIPES-4C-", "PIPES-4C--1",
-			"CROWNGRID-2D3-73", "CROWNGRID-3D2-73", "PIPES-4C2-42",
+			"CROWNGRID-2D3-73", "CROWNGRID-3D2-73", "CROWNGRID-4C4-42", "PARCELPOST-2C3-42", "PIPES-4C2-42",
+			"SLITHERLINK-0D2-42", "ECLIPSEGRID-4C3-42", "NUMBERPATH-0C1-42", "AKARI-5C3-42",
 			"PIPES-4C-12.0", "PIPES-4C-9223372036854775808", "PIPES-5C-42", "PIPES-4D-42",
 			"AKARI-7W-42", "PIPES-6F-2", "TENTS-5F-8", "CROWNGRID-3D-42", "SUDOKU-1V4-1",
 			"SUDOKU-4V3-1", "SUDOKU-0V5-1", "PIPES-5S-42", "PIPES-6V2-42",
@@ -53,6 +56,8 @@ func test_reject_incomplete_codes_unsupported_combinations_and_hidden_games() ->
 			"NONOGRAMS-6P-1", "CAROM-0C-42", "BLOCKUDOKU-0C-42", "MISSING-1C-42"]:
 		assert_null(PuzzleCode.parse(text), text)
 	assert_null(PuzzleCode.from_state("pipes", {"size": 4}))
+	assert_null(PuzzleCode.from_state("crown_grid", {"tier": 2, "rule_set": 1, "generator_version": 3, "random_seed": 73}))
+	assert_null(PuzzleCode.from_state("domino_weave", {"size": 8, "generator_version": 3, "random_seed": 42}))
 
 
 func test_fallback_codes_open_the_exact_saved_layout_not_the_primary_generator() -> void:

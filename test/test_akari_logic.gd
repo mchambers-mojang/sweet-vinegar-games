@@ -90,6 +90,24 @@ func test_seeded_generation_produces_distinct_complete_proofs_at_every_size() ->
 	assert_null(AkariGenerator.generate(9, 42, func() -> bool: return true))
 
 
+func test_quick_board_keeps_distinct_clues_relevant_through_the_second_half() -> void:
+	var puzzle := AkariGenerator.generate(5, 20)
+	var steps := puzzle.solve_steps()
+	var sources := {}
+	for i in steps.size():
+		var step := steps[i]
+		if step.clue == O:
+			var distance := absi(step.cell - step.source)
+			if distance <= 1 or distance == puzzle.size:
+				continue
+		elif step.clue == puzzle.sources[step.source].size():
+			continue
+		if not sources.has(step.source):
+			sources[step.source] = i
+	assert_gte(sources.size(), 2)
+	assert_gte(sources.values().max(), steps.size() / 2)
+
+
 func test_large_boards_vary_wall_shapes_and_chain_wall_and_beam_deductions() -> void:
 	for n: int in [11, 13]:
 		var densities := {}

@@ -59,6 +59,7 @@ func _is_completed() -> bool:
 
 func _serialize_state() -> Dictionary:
 	var data := logic.serialize()
+	data["generator_version"] = _generator_version
 	data["elapsed_time"] = elapsed_time
 	data["replay_id"] = replay_id
 	return data
@@ -114,10 +115,14 @@ func start_new_game(
 	_set_spinner_visible(true)
 	var key := PuzzlePrefetchCache.make_key(_get_game_id(), tier) if forced_budget_msec < 0 else ""
 	var primary_budget := GENERATION_BUDGET_MSEC if forced_budget_msec < 0 else forced_budget_msec
-	var allow_fallback := _practice_code == null
+	var practice := _practice_code != null
+	_generator_version = _launch_version(tier)
+	var legacy := _generator_version == 1
 	_async_gen.start_puzzle(key, forced_seed,
 		func(is_cancelled: Callable, seed_val: int) -> Dictionary:
-			return generate_puzzle_for_tier(tier, seed_val, primary_budget, is_cancelled, allow_fallback),
+			if practice:
+				return NumberPathGenerator.generate(tier, seed_val, is_cancelled, legacy)
+			return generate_puzzle_for_tier(tier, seed_val, primary_budget, is_cancelled),
 		_on_generation_done,
 		func(data: Variant) -> bool: return data is Dictionary and data.has("width")
 	)
@@ -139,11 +144,10 @@ static func generate_puzzle_for_tier(
 		tier_val: int,
 		seed_val: int,
 		primary_budget: int,
-		is_cancelled: Callable,
-		allow_fallback := true) -> Dictionary:
+		is_cancelled: Callable) -> Dictionary:
 	var used_seed := seed_val
 	var result := _generate_with_budget(tier_val, used_seed, primary_budget, is_cancelled)
-	if allow_fallback and result.is_empty() and not is_cancelled.call() \
+	if result.is_empty() and not is_cancelled.call() \
 			and used_seed != FALLBACK_GENERATION_SEED:
 		used_seed = FALLBACK_GENERATION_SEED
 		result = _generate_with_budget(tier_val, used_seed, GENERATION_BUDGET_MSEC, is_cancelled)

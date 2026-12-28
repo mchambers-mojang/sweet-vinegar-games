@@ -8,7 +8,6 @@ const MENU: MenuConfig = preload("res://assets/menu/crown_grid_menu.tres")
 # Launch params
 var _tier: int = CrownGridGenerator.TIER_EASY
 var _tier_size: int = 6
-var _generator_version := CrownGridGenerator.GENERATOR_VERSION
 var _is_paused: bool = false
 
 # Logic
@@ -110,7 +109,7 @@ func start_new_game(tier: int, rule_set := CrownGridLogic.RULE_CLASSIC, forced_s
 	_suppress_auto_resume = true  # prevent deferred auto-resume while generating
 	logic.rule_set = rule_set
 	_tier = tier
-	_generator_version = _practice_code.generator_version if _practice_code else CrownGridGenerator.GENERATOR_VERSION
+	_generator_version = _launch_version(tier, rule_set)
 	var sizes := DoubleCrownGenerator.TIER_SIZES if rule_set == CrownGridLogic.RULE_DOUBLE else CrownGridGenerator.TIER_SIZES
 	if not sizes.has(tier) or rule_set not in [CrownGridLogic.RULE_CLASSIC, CrownGridLogic.RULE_DOUBLE]:
 		push_warning("Crown Grid: invalid rule set %d or tier %d" % [rule_set, tier])
@@ -127,7 +126,6 @@ func launch(params: LaunchParams) -> void:
 func resume_game(data: Dictionary) -> void:
 	_async_gen.cancel()
 	logic.rule_set = int(data.get("rule_set", CrownGridLogic.RULE_CLASSIC))
-	_generator_version = int(data.get("generator_version", 1))
 	_tier = int(data.get("tier", CrownGridGenerator.TIER_EASY))
 	_tier_size = int(data.get("size", 6))
 	begin_session(data)
@@ -152,7 +150,6 @@ func _get_resume_crash_params(_saved_data: Dictionary) -> Dictionary:
 func _get_initial_state() -> Dictionary:
 	return {
 		"tier": _tier,
-		"generator_version": _generator_version,
 		"rule_set": logic.rule_set,
 		"size": logic.size,
 		"regions": Array(logic.regions),
@@ -203,12 +200,12 @@ func _start_generation(forced_seed: int = -1) -> void:
 		board.visible = false
 	_update_button_states()
 
-	var legacy := _generator_version == 1
+	var version := _generator_version
 	_async_gen.start_puzzle(PuzzlePrefetchCache.make_key(_get_game_id(), tier, rule_set), forced_seed,
 		func(is_cancelled: Callable, gen_seed: int) -> Dictionary:
 			if is_double:
-				return DoubleCrownGenerator.generate(tier, gen_seed, is_cancelled, legacy)
-			return CrownGridGenerator.generate(tier, gen_seed, is_cancelled, legacy),
+				return DoubleCrownGenerator.generate(tier, gen_seed, is_cancelled, version == 1)
+			return CrownGridGenerator.generate(tier, gen_seed, is_cancelled, version),
 		_on_generation_done,
 		func(puzzle: Variant) -> bool: return puzzle is Dictionary and puzzle.get("size") == _tier_size
 	)

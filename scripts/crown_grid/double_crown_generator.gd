@@ -5,6 +5,7 @@ extends RefCounted
 ## each path until neither crown is forced. Keep only deduction-solvable boards.
 
 const TIER_SIZES := {0: 8, 1: 9, 2: 10}
+const GENERATOR_VERSION := 2
 const MAX_ATTEMPTS := 1536
 const LEGACY_ATTEMPTS := 96
 const EXTRA_SHAPE_ATTEMPTS := 96

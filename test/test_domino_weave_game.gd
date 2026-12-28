@@ -131,8 +131,65 @@ func test_tray_drop_places_a_whole_tile_without_tracing_a_path() -> void:
 	_drag(board, board.tray_rect(2).get_center(), [board.cell_rect(3).get_center(), target])
 	assert_eq(board.logic.placements[2], Vector2i(1, 2))
 	assert_true(screen.rotate_button.disabled, "Neither end has a free vertical neighbor")
-	_drag(board, board.cell_rect(1).get_center(), [board.cell_rect(9).get_center()])
+	_drag(board, board.cell_rect(1).get_center(), [board.cell_rect(7).get_center()])
 	assert_eq(board.logic.placements[2], Vector2i(1, 2), "Invalid drops leave the tile in place")
+	assert_eq(board.logic.history.undo_size(), 1)
+
+
+func test_drag_turns_into_a_vertical_gap_and_keeps_the_grabbed_face_under_the_pointer() -> void:
+	var screen = await _open()
+	var board: DominoWeaveBoard = screen.board
+	var tray := board.tray_rect(2)
+	var end := Vector2.RIGHT * tray.size.x * 0.22
+	var target := board.cell_rect(9).get_center()
+	_drag(board, tray.get_center() + end, [target])
+	assert_eq(board.logic.placements[2], Vector2i(4, 9))
+	assert_eq(board.logic.history.undo_size(), 1)
+	screen._on_undo()
+	assert_eq(board.logic.placements[2], DominoWeaveLogic.IN_TRAY)
+	_drag(board, tray.get_center() - end, [target])
+	assert_eq(board.logic.placements[2], Vector2i(9, 14))
+	_drag(board, board.cell_rect(9).get_center(), [board.cell_rect(2).get_center()])
+	assert_eq(board.logic.placements[2], Vector2i(2, 1))
+	screen._on_undo()
+	assert_eq(board.logic.placements[2], Vector2i(9, 14))
+
+
+func test_tap_turns_only_when_blocked_and_never_overlaps_or_redirects_a_swipe() -> void:
+	var screen = await _open()
+	var board: DominoWeaveBoard = screen.board
+	_click(board, board.tray_rect(1).get_center())
+	_click(board, board.cell_rect(11).get_center())
+	assert_eq(board.logic.placements[1], Vector2i(11, 12), "Both axes fit; keep horizontal")
+	_click(board, board.tray_rect(2).get_center())
+	_drag(board, board.cell_rect(10).get_center(), [board.cell_rect(11).get_center()])
+	assert_eq(board.logic.placements[2], DominoWeaveLogic.IN_TRAY, "An explicit swipe fixes both ends")
+	_click(board, board.cell_rect(10).get_center())
+	assert_eq(board.logic.placements[2], Vector2i(10, 15), "A neighbor blocks horizontal placement")
+	_drag(board, board.tray_rect(3).get_center(), [board.cell_rect(10).get_center()])
+	assert_eq(board.logic.placements[3], DominoWeaveLogic.IN_TRAY)
+	assert_eq(board.logic.history.undo_size(), 2)
+
+
+func test_touch_drop_can_turn_counterclockwise_to_keep_the_grabbed_end_in_place() -> void:
+	var screen = await _open()
+	var board: DominoWeaveBoard = screen.board
+	# Block the square above 9 so the grabbed right face must become the top face.
+	assert_true(board.logic.apply_placement(1, Vector2i(3, 4)))
+	var tray := board.tray_rect(2)
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.position = board.global_position + tray.get_center() + Vector2.RIGHT * tray.size.x * 0.22
+	board.get_viewport().push_input(touch, true)
+	var drag := InputEventScreenDrag.new()
+	drag.position = board.global_position + board.cell_rect(9).get_center()
+	board.get_viewport().push_input(drag, true)
+	assert_eq(board.preview_pair, Vector2i(14, 9))
+	assert_eq(board.logic.placements[2], DominoWeaveLogic.IN_TRAY)
+	touch.position = drag.position
+	touch.pressed = false
+	board.get_viewport().push_input(touch, true)
+	assert_eq(board.logic.placements[2], Vector2i(14, 9))
 	assert_eq(board.logic.history.undo_size(), 1)
 
 
@@ -222,8 +279,15 @@ func test_keyboard_rotation_updates_the_drop_while_dragging() -> void:
 	var motion := GutInputFactory.mouse_motion(board.global_position + board.cell_rect(9).get_center())
 	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
 	viewport.push_input(motion, true)
-	assert_eq(board.preview_pair, DominoWeaveLogic.IN_TRAY, "No horizontal space")
+	assert_eq(board.preview_pair, Vector2i(9, 14), "No horizontal space; preview a turn")
+	assert_false(board.vertical, "A temporary fit must not rotate the tray tile")
+	motion.position = board.global_position + board.cell_rect(11).get_center()
+	viewport.push_input(motion, true)
+	assert_eq(board.preview_pair, Vector2i(11, 12), "Restore the held orientation where it fits")
 	await _press_r(viewport)
+	assert_eq(board.preview_pair, Vector2i(11, 16))
+	motion.position = board.global_position + board.cell_rect(9).get_center()
+	viewport.push_input(motion, true)
 	assert_eq(board.preview_pair, Vector2i(9, 14))
 	assert_eq(board.logic.placed_count, 0)
 	viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)

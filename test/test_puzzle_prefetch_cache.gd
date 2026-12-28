@@ -445,6 +445,22 @@ func test_charge_grid_screen_async_miss_prefetch_hit_forced_seed_bypass_and_win_
 # Flagship async games: Akari, Crown Grid (Classic + Double), Eclipse, Number Path
 # ---------------------------------------------------------------------------
 
+func _check_graded_code(screen: GameScreen) -> void:
+	var saved := screen._save_adapter.restore_if_resumable()
+	var code := PuzzleCode.from_state(screen._get_game_id(), saved)
+	assert_not_null(code)
+	if not code:
+		return
+	assert_eq(code.generator_version, 2, code.entry.id)
+	var params := code.entry.menu_config.build_launch_params(code.option)
+	assert_eq(PuzzleCode.example(code.entry, params).generator_version, code.generator_version)
+	var practice := _mount_screen(code.entry.menu_config.game_scene_path)
+	practice.launch_practice(PuzzleCode.parse(code.text()), Scenes.GAME_PICKER)
+	await wait_until(practice._is_initialized, 5.0)
+	assert_eq(practice._get_initial_state(), screen._get_initial_state(), code.text())
+	assert_eq(PuzzleCode.from_state(code.entry.id, practice._serialize_state()).text(), code.text())
+
+
 func test_akari_crown_eclipse_and_number_path_consume_prefetch_and_bypass_forced_seed() -> void:
 	# --- Akari ---
 	var akari := _mount_screen(Scenes.AKARI_GAME)
@@ -463,6 +479,7 @@ func test_akari_crown_eclipse_and_number_path_consume_prefetch_and_bypass_forced
 	assert_true(akari._is_initialized(), "Akari cache hit must initialize immediately")
 	assert_eq(akari.random_seed, akari_seed)
 	assert_false(PuzzlePrefetchCache.has_ready(akari_key))
+	await _check_graded_code(akari)
 
 	# --- Crown Grid (Classic & Double keyed separately) ---
 	var crown := _mount_screen(Scenes.CROWN_GRID_GAME)
@@ -508,6 +525,7 @@ func test_akari_crown_eclipse_and_number_path_consume_prefetch_and_bypass_forced
 	assert_false(eclipse._async_gen.is_running())
 	assert_eq(eclipse.random_seed, eclipse_seed)
 	assert_false(PuzzlePrefetchCache.has_ready(eclipse_key))
+	await _check_graded_code(eclipse)
 
 	# --- Number Path ---
 	var np := _mount_screen(Scenes.NUMBER_PATH_GAME)
@@ -528,6 +546,7 @@ func test_akari_crown_eclipse_and_number_path_consume_prefetch_and_bypass_forced
 	assert_false(np._async_gen.is_running())
 	assert_eq(np.random_seed, np_seed)
 	assert_false(PuzzlePrefetchCache.has_ready(np_key))
+	await _check_graded_code(np)
 
 
 # ---------------------------------------------------------------------------
@@ -706,6 +725,8 @@ func test_deduction_games_prefetch_forced_seed_bypass_and_win_warm() -> void:
 		assert_eq(screen.random_seed, cached_seed)
 		assert_same(screen.logic, cached_puzzle)
 		assert_false(PuzzlePrefetchCache.has_ready(key))
+		if game_id == "slitherlink":
+			await _check_graded_code(screen)
 
 		for i in screen.logic.values.size():
 			if screen.logic.values[i] != screen.logic.solution[i]:
@@ -817,6 +838,7 @@ func test_domino_weave_and_shikaku_prefetch_mode_keys_forced_seed_and_win_warm()
 	assert_eq(dw.random_seed, dw_seed)
 	assert_same(dw.logic, dw_built["model"])
 	assert_false(PuzzlePrefetchCache.has_ready(dw_key))
+	await _check_graded_code(dw)
 
 	for step: Dictionary in dw.logic.steps:
 		dw._on_placement(step["slot"], step["cells"])

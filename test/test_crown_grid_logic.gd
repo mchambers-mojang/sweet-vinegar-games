@@ -429,6 +429,30 @@ func test_hint_ignores_wrong_free_mode_crown() -> void:
 			"Hint must be a Crown placement (naked single at row 3)")
 
 
+func test_classic_hints_remember_proven_exclusions_after_a_crown_and_resume() -> void:
+	# The opening deductions force two crowns in a row. Forgetting the
+	# first exclusions after placing one invents a second reasoning phase.
+	var regions := PackedInt32Array([
+		0, 0, 0, 1, 1, 3,
+		0, 0, 0, 3, 3, 3,
+		0, 5, 0, 3, 3, 3,
+		0, 5, 5, 3, 3, 3,
+		5, 5, 2, 2, 3, 3,
+		4, 4, 2, 2, 2, 2,
+	])
+	logic.init_new_game(6, regions, [4, 2, 5, 1, 3, 0], true)
+	for i in regions.size():
+		var step := logic.use_hint()
+		assert_true(step.applied)
+		if step.new_state == CrownGridLogic.CELL_CROWN:
+			break
+	assert_eq(logic.cells.count(CrownGridLogic.CELL_CROWN), 1)
+	var resumed := CrownGridLogic.new()
+	resumed.init_from_save(logic.serialize())
+	assert_eq(resumed.use_hint().new_state, CrownGridLogic.CELL_CROWN)
+	assert_eq(resumed.use_hint().new_state, CrownGridLogic.CELL_EXCLUDED)
+
+
 # ---------------------------------------------------------------------------
 # Fix 2: exclusion hints that change nothing must not increment hints_used
 # ---------------------------------------------------------------------------

@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1")
 title = "Domino Weave"
-body = "Cover the colored squares with all the dominoes. Tiles can cross borders.\n\nEach region counts dots. A blank is 0. Match the total, or use fewer (<) or more (>). With = all ends match; with ≠ all differ.\n\nDrag to place. Tap a selected tile to rotate. Flip swaps ends."
+body = "Cover the colored squares with all the dominoes. Tiles can cross borders.\n\nEach region counts dots. A blank is 0. Match the total, or use fewer (<) or more (>). With = all ends match; with ≠ all differ.\n\nDrag to place. Tiles turn to fit if blocked. Tap a selected tile to rotate. Flip swaps ends."

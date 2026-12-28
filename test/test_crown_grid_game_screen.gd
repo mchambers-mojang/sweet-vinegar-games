@@ -336,7 +336,11 @@ func test_practice_reproduces_the_saved_generation_after_resume(mode = use_param
 	resumed.resume_game(saved)
 	var token := "C" if mode == CrownGridLogic.RULE_CLASSIC else "D"
 	var text := resumed.puzzle_code().text()
-	assert_eq(text, "CROWNGRID-2%s2-73" % token)
+	assert_eq(text, "CROWNGRID-2C3-73" if mode == CrownGridLogic.RULE_CLASSIC else "CROWNGRID-2D2-73")
+	var entry := GameRegistry.get_entry("crown_grid")
+	var params := entry.menu_config.build_launch_params(2)
+	params.rule_set = mode
+	assert_eq(PuzzleCode.example(entry, params).generator_version, saved.generator_version)
 	var practice := _mount_screen(MockRecorder.new())
 	practice.launch_practice(PuzzleCode.parse(text), Scenes.GAME_PICKER)
 	await wait_until(practice._is_initialized, 5.0)
@@ -354,6 +358,25 @@ func test_practice_reproduces_the_saved_generation_after_resume(mode = use_param
 	assert_eq(resumed.puzzle_code().text(), original)
 	assert_eq(resumed.logic.regions, legacy.logic.regions)
 	assert_eq(PuzzleCode.from_state("crown_grid", resumed._serialize_state()).text(), original)
+
+
+func test_classic_c2_practice_and_resume_keep_the_original_board() -> void:
+	var game := _mount_screen(MockRecorder.new())
+	game.launch_practice(PuzzleCode.parse("CROWNGRID-2C2-3"), Scenes.GAME_PICKER)
+	await wait_until(game._is_initialized, 5.0)
+	assert_true(game._is_initialized())
+	if not game._is_initialized():
+		return
+	var saved := game._serialize_state()
+	var layout := ""
+	for region in saved.regions:
+		layout += str(region)
+	assert_eq(layout, "5555522233551224333311243333174463337770666070006660000066600000")
+	assert_true(CrownGridSaveAdapter.new()._can_resume_from(saved))
+	var resumed := _mount_screen(MockRecorder.new())
+	resumed.resume_game(saved)
+	assert_eq(resumed.puzzle_code().text(), "CROWNGRID-2C2-3")
+	assert_eq(resumed.logic.regions, game.logic.regions)
 
 
 func test_double_auto_marks_follow_crowns_and_replay_with_manual_swipes_and_hints() -> void:

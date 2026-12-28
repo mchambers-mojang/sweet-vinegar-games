@@ -92,6 +92,14 @@ func test_every_size_generates_repeatable_unique_boards_solved_by_hints() -> voi
 			assert_eq(logic.move(0, DominoWeaveLogic.IN_TRAY), -1)
 
 
+func test_weave_keeps_interacting_tiles_in_the_last_few_placements() -> void:
+	var generator := DominoWeaveGenerator.new()
+	var old := generator.generate(8, 4, Callable(), true)
+	var current := generator.generate(8, 4)
+	assert_true(old.steps.slice(4).all(func(step): return step.rank == Solver.RANK_SQUARE))
+	assert_true(current.steps.slice(5).any(func(step): return step.rank > Solver.RANK_SQUARE))
+
+
 func test_move_rejects_wrap_overlap_and_off_board_then_hint_fixes_orientation() -> void:
 	var logic := DominoWeaveGenerator.new().generate(8, 42)
 	var step := logic.steps[0]
