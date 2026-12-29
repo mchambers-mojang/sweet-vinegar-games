@@ -59,6 +59,24 @@ func test_taps_ignore_clues_and_emulated_mouse_events() -> void:
 	assert_eq(tapped, [0, 48])
 
 
+func _assert_valid_swim_lane(model: AquariumLogic, tank: int, lane: Vector4) -> void:
+	if lane.z == 0.0:
+		return
+	var left := int(lane.x)
+	var row := int(lane.y)
+	var width := int(lane.z)
+	var species := int(lane.w)
+	assert_gte(width, 1)
+	assert_between(left, 0, model.size - 1)
+	assert_between(left + width, 1, model.size)
+	assert_between(row, 0, model.size - 1)
+	for col in range(left, left + width):
+		assert_eq(model.tanks[row * model.size + col], tank, "Swim lane must stay inside one tank pocket")
+	assert_between(species, 0, AquariumBoard.SCHOOL_SPECIES)
+	if species == AquariumBoard.SCHOOL_SPECIES:
+		assert_gte(width, 2, "Schools require at least a 2-cell lane")
+
+
 func test_swimming_lanes_stay_in_one_pocket_and_reset_with_the_puzzle() -> void:
 	var board := AquariumBoard.new()
 	add_child_autofree(board)
@@ -66,18 +84,75 @@ func test_swimming_lanes_stay_in_one_pocket_and_reset_with_the_puzzle() -> void:
 	model.setup(AquariumGenerator.generate(5, 42))
 	board.setup(model)
 	var tank := model.tanks[0]
-	var reef: PackedVector3Array = board._surface.get_shader_parameter("reef_lanes")
-	var schools: PackedVector3Array = board._surface.get_shader_parameter("school_lanes")
-	assert_eq(reef[tank], Vector3(0, 1, 1), "The two bottom pockets are separated by glass")
-	assert_eq(schools[tank], Vector3(0, 0, 4), "Only the top is continuous")
+	var lanes_a: PackedVector4Array = board._surface.get_shader_parameter("swim_lanes_a")
+	var lanes_b: PackedVector4Array = board._surface.get_shader_parameter("swim_lanes_b")
+	assert_eq(lanes_a[tank].y, 1.0)
+	assert_eq(lanes_a[tank].z, 1.0, "The two bottom pockets are separated by glass")
+	assert_lt(int(lanes_a[tank].w), AquariumBoard.SCHOOL_SPECIES)
+	assert_eq(Vector3(lanes_b[tank].x, lanes_b[tank].y, lanes_b[tank].z), Vector3(0, 0, 4), "Only the top is continuous")
+	for t in model.levels.size():
+		_assert_valid_swim_lane(model, t, lanes_a[t])
+		_assert_valid_swim_lane(model, t, lanes_b[t])
+	for t in range(model.levels.size(), lanes_a.size()):
+		assert_eq(lanes_a[t], Vector4.ZERO)
+		assert_eq(lanes_b[t], Vector4.ZERO)
 
+	# Re-running setup on the same board keeps the same fish layout for resume/replay.
+	var first_a := lanes_a.duplicate()
+	var first_b := lanes_b.duplicate()
+	board.setup(model)
+	assert_eq(board._surface.get_shader_parameter("swim_lanes_a"), first_a)
+	assert_eq(board._surface.get_shader_parameter("swim_lanes_b"), first_b)
+
+	model.setup(AquariumGenerator.generate(7, 12))
+	board.setup(model)
 	model.setup(AquariumGenerator.generate(5, 12))
 	board.setup(model)
-	reef = board._surface.get_shader_parameter("reef_lanes")
-	schools = board._surface.get_shader_parameter("school_lanes")
-	assert_eq(schools[tank], Vector3.ZERO, "The old school must not cross the new tank walls")
-	assert_eq(reef[1], Vector3(1, 4, 4))
-	assert_eq(schools[1], Vector3(2, 3, 3))
+	lanes_a = board._surface.get_shader_parameter("swim_lanes_a")
+	lanes_b = board._surface.get_shader_parameter("swim_lanes_b")
+	for t in model.levels.size():
+		_assert_valid_swim_lane(model, t, lanes_a[t])
+		_assert_valid_swim_lane(model, t, lanes_b[t])
+	for t in range(model.levels.size(), lanes_a.size()):
+		assert_eq(lanes_a[t], Vector4.ZERO, "Old lanes from larger puzzles must clear on setup")
+		assert_eq(lanes_b[t], Vector4.ZERO, "Old lanes from larger puzzles must clear on setup")
+
+
+func test_swimming_lanes_randomize_school_and_reef_layer_order() -> void:
+	var board := AquariumBoard.new()
+	add_child_autofree(board)
+	var model := AquariumLogic.new()
+	var reef_below_school := 0
+	var school_below_reef := 0
+	var two_reefs := 0
+	var non_default_species := 0
+	for puzzle_seed in range(1, 7):
+		model.setup(AquariumGenerator.generate(7, puzzle_seed))
+		board.setup(model)
+		var lanes_a: PackedVector4Array = board._surface.get_shader_parameter("swim_lanes_a")
+		var lanes_b: PackedVector4Array = board._surface.get_shader_parameter("swim_lanes_b")
+		for t in model.levels.size():
+			var a := lanes_a[t]
+			var b := lanes_b[t]
+			_assert_valid_swim_lane(model, t, a)
+			_assert_valid_swim_lane(model, t, b)
+			if a.z > 0.0 and b.z > 0.0:
+				assert_gt(a.y, b.y, "Lane A is below Lane B")
+				var a_school := int(a.w) == AquariumBoard.SCHOOL_SPECIES
+				var b_school := int(b.w) == AquariumBoard.SCHOOL_SPECIES
+				if not a_school and b_school:
+					reef_below_school += 1
+				elif a_school and not b_school:
+					school_below_reef += 1
+				elif not a_school and not b_school:
+					assert_ne(int(a.w), int(b.w), "Two reef fish in one tank should use different species")
+					two_reefs += 1
+			if a.z > 0.0 and int(a.w) < AquariumBoard.SCHOOL_SPECIES and int(a.w) != t % AquariumBoard.REEF_SPECIES_COUNT:
+				non_default_species += 1
+	assert_gt(reef_below_school, 0, "Should still produce single reef fish below a school")
+	assert_gt(school_below_reef, 0, "Should also produce a school below a single reef fish")
+	assert_gt(two_reefs, 0, "Should also produce tanks with two different reef fish")
+	assert_gt(non_default_species, 0, "Reef fish species should not always follow tank % 6")
 
 
 func test_lap_leaves_the_tank_level_exact_and_stops_on_another_tap() -> void:

@@ -1,8 +1,9 @@
 uniform sampler2D fish_atlas : source_color, filter_linear, repeat_disable;
 uniform vec4 fish_tint : source_color = vec4(1.0);
-// Left edge, row and contiguous width in cells. Zero width means no lane.
-uniform vec3 reef_lanes[20];
-uniform vec3 school_lanes[20];
+// Left edge, row, contiguous width in cells, and species (0-5 reef fish, 6 minnow school).
+// Zero width means no lane.
+uniform vec4 swim_lanes_a[20];
+uniform vec4 swim_lanes_b[20];
 
 vec3 swim_lane(vec3 water_color, vec2 p, vec3 lane, int species, int tank, float time, float pixel) {
 	bool school = species == 6;
@@ -75,6 +76,8 @@ vec3 swim_lane(vec3 water_color, vec2 p, vec3 lane, int species, int tank, float
 }
 
 vec3 aquarium_fish(vec3 water_color, vec2 p, int tank, float time, float pixel) {
-	vec3 color = swim_lane(water_color, p, school_lanes[tank], 6, tank, time + 2.5, pixel);
-	return swim_lane(color, p, reef_lanes[tank], tank % 6, tank, time, pixel);
+	vec4 a = swim_lanes_a[tank];
+	vec4 b = swim_lanes_b[tank];
+	vec3 color = swim_lane(water_color, p, b.xyz, int(round(b.w)), tank, time + 2.5, pixel);
+	return swim_lane(color, p, a.xyz, int(round(a.w)), tank, time, pixel);
 }
