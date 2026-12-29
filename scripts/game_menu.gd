@@ -21,6 +21,7 @@ const GameCard := preload("res://scripts/menu/game_card.gd")
 # Cached save adapter — set in _ready() via _get_save_adapter().
 # null for games that have not yet migrated to the adapter contract.
 var _save_adapter: GameSaveAdapter = null
+var _resume_preview: Panel
 var _choices: MenuChoices
 var _accent: Color
 var _prefetch_key: String = ""
@@ -171,7 +172,7 @@ func _start_game() -> void:
 ## Legacy: override to load scene and resume.
 func _resume_game(data: Dictionary) -> void:
 	if config:
-		config.resume_game(data)
+		config.resume_game(data, _resume_preview)
 
 
 func _saved_game() -> Dictionary:
@@ -298,10 +299,10 @@ func _open_puzzle_code() -> void:
 
 
 func _show_save(saved: Dictionary) -> void:
-	var preview := GameCard.add_preview(%Preview, GameRegistry.get_entry(_get_game_id()), saved)
-	%Preview.visible = preview != null
-	if preview:
-		preview.scale = Vector2.ONE * (%Preview.custom_minimum_size.x / GameCard.PREVIEW_SIZE)
+	_resume_preview = GameCard.add_preview(%Preview, GameRegistry.get_entry(_get_game_id()), saved)
+	%Preview.visible = _resume_preview != null
+	if _resume_preview:
+		_resume_preview.scale = Vector2.ONE * (%Preview.custom_minimum_size.x / GameCard.PREVIEW_SIZE)
 	_update_details(saved)
 	PlatformSettings.settings_changed.connect(_update_details.bind(saved))
 

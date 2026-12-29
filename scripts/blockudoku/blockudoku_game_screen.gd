@@ -4,6 +4,8 @@ extends GameScreen
 
 
 const BLOCKS_PER_SET := 3
+const DEAL_TIME := 0.18
+const DEAL_STAGGER := 0.045
 const ROTATE_TAP_DISTANCE_THRESHOLD := 12.0
 const COMBO_PULSE_BASE_SCALE := 1.02
 const COMBO_PULSE_SCALE_PER_COMBO := 0.002
@@ -38,6 +40,7 @@ var _rng := RandomNumberGenerator.new()
 
 # Block tray piece display nodes
 var _tray_panels: Array[Control] = []
+var _deals: Array[BoardMotion] = []
 
 
 # --- GameScreen overrides ---
@@ -117,6 +120,7 @@ func _on_game_screen_ready() -> void:
 		panel.gui_input.connect(_on_slot_input.bind(panel, i))
 		block_tray.add_child(panel)
 		_tray_panels.append(panel)
+		_deals.append(BoardMotion.new(panel))
 
 
 func start_new_game() -> void:
@@ -186,6 +190,7 @@ func _get_settings_snapshot() -> Dictionary:
 
 
 func _setup_game(saved_data: Dictionary) -> void:
+	_stop_deal()
 	var rotation_mode: bool = GameRulesRegistry.get_rule("blockudoku", "rotation_mode")
 	logic = BlockudokuLogic.new(rotation_mode)
 	_update_status()
@@ -232,14 +237,23 @@ func _deal_new_blocks() -> void:
 	for i in new_shapes.size():
 		new_shapes[i] = BlockudokuShapes.normalize(new_shapes[i])
 	logic.deal_blocks(new_shapes)
-	_refresh_tray()
+	_refresh_tray(true)
 
 
-func _refresh_tray() -> void:
+func _stop_deal() -> void:
+	for motion in _deals:
+		motion.clear()
+
+
+func _refresh_tray(deal := false) -> void:
 	for i in _tray_panels.size():
 		var panel := _tray_panels[i]
 		var used := i >= logic.available_blocks.size() or logic.available_blocks[i].is_empty()
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if used else Control.MOUSE_FILTER_STOP
+		if deal and not used:
+			_deals[i].play(DEAL_TIME + i * DEAL_STAGGER)
+		elif used:
+			_deals[i].clear()
 		panel.queue_redraw()
 
 
@@ -251,7 +265,13 @@ func _draw_slot(panel: Control, index: int) -> void:
 	var color := BlockudokuBoard.tile_color(BlockudokuShapes.get_shape_color(shape))
 	var available := (panel.size - Vector2.ONE * 10.0) / bounds
 	var side := minf(32.0, minf(available.x, available.y))
-	var offset := (panel.size - bounds * side) * 0.5
+	# Only move the drawing. The whole slot accepts a grab from frame one.
+	var progress := _deals[index].progress()
+	var delay := index * DEAL_STAGGER
+	var t := clampf((progress * (DEAL_TIME + delay) - delay) / DEAL_TIME, 0.0, 1.0)
+	var lift := 1.0 - BoardMotion.settle(t)
+	side *= 1.0 - 0.52 * lift
+	var offset := (panel.size - bounds * side) * 0.5 + Vector2.DOWN * panel.size.y * 0.20 * lift
 	var tiles := PackedColorArray()
 	tiles.resize(BlockudokuBoard.GRID_SIZE * BlockudokuBoard.GRID_SIZE)
 	tiles.fill(Color.TRANSPARENT)
@@ -267,7 +287,7 @@ func _draw_slot(panel: Control, index: int) -> void:
 
 
 func _on_slot_input(event: InputEvent, panel: Control, index: int) -> void:
-	if not _should_tick_timer() or board.is_clear_animating or event.device == InputEvent.DEVICE_ID_EMULATION:
+	if not _should_tick_timer() or event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 	if event is InputEventMouseButton and event.button_index != MOUSE_BUTTON_LEFT:
 		return
@@ -288,7 +308,11 @@ func _on_slot_input(event: InputEvent, panel: Control, index: int) -> void:
 
 func _start_drag(index: int, screen_pos: Vector2) -> void:
 	if board.is_clear_animating:
-		return
+		# A newly dealt set is playable even if the previous set's clear is fading.
+		if logic.blocks_placed_this_set != 0:
+			return
+		board.finish_clear_animation()
+	_deals[index].clear()
 	_dragging = true
 	_drag_block_index = index
 	_drag_shape = logic.available_blocks[index].duplicate(true)
@@ -718,6 +742,7 @@ func _on_undo_pressed() -> void:
 	var result := logic.undo()
 	if not result.success:
 		return
+	_stop_deal()
 	_sound.play_erase()
 	if not result.board_visual.is_empty():
 		board.set_state(result.board_visual)
@@ -735,6 +760,7 @@ func _on_redo_pressed() -> void:
 	var result := logic.redo()
 	if not result.success:
 		return
+	_stop_deal()
 	_sound.play_cue(&"stone")
 	if not result.board_visual.is_empty():
 		board.set_state(result.board_visual)

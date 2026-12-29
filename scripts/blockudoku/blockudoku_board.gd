@@ -297,6 +297,13 @@ func shatter_cells(cells: Array[Vector2i], delays: Array[float] = []) -> TileSha
 	return effect
 
 
+func finish_clear_animation() -> void:
+	if is_clear_animating:
+		_cancel_clear()
+		queue_redraw()
+		clear_animation_finished.emit()
+
+
 func _cancel_clear() -> void:
 	if _clear_anim_tween and _clear_anim_tween.is_running():
 		_clear_anim_tween.kill()

@@ -285,6 +285,44 @@ func test_cancelled_resume_returns_the_same_miniature_to_the_hub() -> void:
 	PlatformSettings.reduce_motion = old_motion
 
 
+func test_continue_lands_on_the_playable_grid_not_the_tray_or_keypad(id = use_parameters(["domino_weave", "calcudoku"])) -> void:
+	var data: Dictionary
+	if id == "domino_weave":
+		data = DominoWeaveGenerator.new().generate(8, 42).serialize()
+	else:
+		var puzzle := CalcudokuGenerator.generate(4, 42)
+		var model := CalcudokuLogic.new()
+		model.setup(4, puzzle.cages, puzzle.solution)
+		data = model.serialize()
+	data.merge({"elapsed_time": 14.0, "random_seed": 42})
+	GameSaveManager.save_game(id, data, true)
+	var menu := load(GameRegistry.get_entry(id).menu_scene_path).instantiate() as GameMenu
+	get_tree().root.add_child(menu)
+	await wait_process_frames(3)
+	var miniature = menu.get_node("%Preview").get_child(0).get_child(0)
+	var previous := get_tree().current_scene
+	var stack := SceneTransition._nav_stack.duplicate()
+	var reduced := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
+	SceneTransition.cancel_transition()
+	SceneTransition._nav_stack.clear()
+	get_tree().current_scene = menu
+	menu.get_node("%ContinueButton").pressed.emit()
+	assert_same(SceneTransition._preview, miniature.get_parent())
+	await SceneTransition.transition_completed
+	# The finished preview remains available until the end of this frame.
+	var landed: Rect2 = miniature.get_global_transform_with_canvas() * miniature.grid_rect()
+	var game = get_tree().current_scene
+	await wait_process_frames(2)
+	var live: Rect2 = game.board.get_global_transform_with_canvas() * game.board.grid_rect()
+	assert_true(landed.is_equal_approx(live), "%s: %s vs %s" % [id, landed, live])
+	assert_false(is_instance_valid(miniature))
+	get_tree().current_scene = previous
+	game.queue_free()
+	SceneTransition._nav_stack = stack
+	PlatformSettings.reduce_motion = reduced
+
+
 func test_new_puzzles_join_a_custom_hub_without_displacing_resume_or_restoring_hidden_games() -> void:
 	var old_order := GameRegistry.default_hub_order()
 	old_order.erase("crosslights")

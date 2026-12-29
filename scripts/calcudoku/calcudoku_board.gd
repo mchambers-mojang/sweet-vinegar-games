@@ -13,6 +13,7 @@ signal selection_changed(index: int)
 
 const GLASS_SHADER := preload("res://scripts/calcudoku/calcudoku_glass.gdshader")
 const ERASE_ICON := preload("res://assets/icons/sudoku_erase.svg")
+const PencilFold := preload("res://scripts/ui/pencil_fold.gd")
 const ACCENT := Color("73f0d1")
 
 const LIGHT_CAGE_TINTS: Array[Color] = [
@@ -43,6 +44,9 @@ var _pulse: float = 0.0
 var _tween: Tween
 var _bold: FontVariation = MenuStyle.bold()
 var _resolved_cage_colors: PackedInt32Array = PackedInt32Array()
+var _fold := PencilFold.new(self)
+var _values := PackedInt32Array()
+var _notes := PackedInt32Array()
 
 
 func _init() -> void:
@@ -97,11 +101,14 @@ func _apply_glass_theme() -> void:
 
 
 func setup(model: CalcudokuLogic) -> void:
+	_fold.clear()
 	logic = model
 	_highlight = -1
 	_stop_pulse()
 	_tray.visible = logic != null
 	if logic != null:
+		_values = logic.values.duplicate()
+		_notes = logic.notes.duplicate()
 		_resolved_cage_colors = _resolve_cage_colors(logic)
 		_setup_tiles(1, 1, Color("14243d"))
 		if mouse_filter != MOUSE_FILTER_IGNORE:
@@ -128,6 +135,12 @@ func set_notes_mode(enabled: bool) -> void:
 
 func refresh(highlight_index := -1) -> void:
 	_stop_pulse()
+	if logic:
+		for i in logic.values.size():
+			if _values[i] != logic.values[i] or _notes[i] != logic.notes[i]:
+				_fold.change(i, _values[i], _notes[i], logic.values[i], logic.notes[i])
+				_values[i] = logic.values[i]
+				_notes[i] = logic.notes[i]
 	_highlight = highlight_index
 	if highlight_index >= 0 and mouse_filter != MOUSE_FILTER_IGNORE and logic != null \
 			and highlight_index < logic.total_cells():
@@ -859,15 +872,23 @@ func _draw() -> void:
 		var c := i % n
 		var rect := Rect2(grid.position + Vector2(c, r) * side, Vector2.ONE * side)
 		var val := logic.values[i]
-		if val > 0:
+		var pose: PencilFold.Pose = _fold.poses.get(i)
+		var center := rect.position + Vector2(0.5, 0.60 if clue_cells.has(i) else 0.52) * side
+		if pose or logic.notes[i] != 0:
+			center = _draw_notes(rect, pose.mask if pose else logic.notes[i], cell_bgs[i], clue_cells.has(i),
+					float(clue_bottoms.get(i, 0.0)), center, pose)
+		if val > 0 or pose:
 			var ci := logic.cell_to_cage[i]
 			var is_dup := logic.cell_duplicate[i]
 			var is_cage_err := logic.cage_state[ci] == CalcudokuLogic.CAGE_ERROR
 			var col := _digit_color(is_dup, is_cage_err, cell_bgs[i])
-			var y_center := rect.position.y + side * (0.60 if clue_cells.has(i) else 0.52)
-			var baseline := y_center + (_bold.get_ascent(digit_px) - _bold.get_descent(digit_px)) * 0.5
-			draw_string(_bold, Vector2(rect.position.x, baseline), str(val),
-					HORIZONTAL_ALIGNMENT_CENTER, side, digit_px, col)
+			var pixels := digit_px
+			if pose:
+				pixels = roundi(digit_px * pose.digit_scale())
+				col.a *= pose.digit_alpha()
+			var baseline := center.y + (_bold.get_ascent(pixels) - _bold.get_descent(pixels)) * 0.5
+			draw_string(_bold, Vector2(center.x - side * 0.5, baseline), str(pose.digit if pose else val),
+					HORIZONTAL_ALIGNMENT_CENTER, side, pixels, col)
 			if is_dup:
 				var badge_r := clampf(side * 0.105, 5.0, 8.5)
 				# Place duplicate badge at bottom-right on clue cells so it never collides with the recessed pill.
@@ -885,8 +906,6 @@ func _draw() -> void:
 				var bang_y := badge_c.y + (_bold.get_ascent(bang_px) - _bold.get_descent(bang_px)) * 0.5
 				draw_string(_bold, Vector2(badge_c.x - badge_r, bang_y), "!",
 						HORIZONTAL_ALIGNMENT_CENTER, badge_r * 2.0, bang_px, err_fg)
-		elif logic.notes[i] != 0:
-			_draw_notes(rect, logic.notes[i], cell_bgs[i], clue_cells.has(i), float(clue_bottoms.get(i, 0.0)))
 
 	# 7. Clean tactile bottom keypad (1..N + Erase).
 	if interactive:
@@ -967,7 +986,9 @@ func _draw_clue_badge(layout: Dictionary, state: int, cell_bg: Color, border_col
 			draw_string(_bold, Vector2(icon_x, baseline), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, px, text_col)
 
 
-func _draw_notes(rect: Rect2, mask: int, bg: Color, has_clue: bool, clue_bottom_rel: float = 0.0) -> void:
+func _draw_notes(rect: Rect2, mask: int, bg: Color, has_clue: bool, clue_bottom_rel: float,
+		destination: Vector2, pose: PencilFold.Pose) -> Vector2:
+	var digit_center := destination
 	var n := logic.grid_size
 	var cols := 2 if n <= 4 else 3
 	var rows := 2 if n <= 6 else 3
@@ -976,6 +997,8 @@ func _draw_notes(rect: Rect2, mask: int, bg: Color, has_clue: bool, clue_bottom_
 	var cell_h := area.size.y / float(rows)
 	var px := clampi(roundi(minf(cell_w * 0.84, cell_h * 0.86)), 8, 16)
 	var col := _note_color(bg)
+	if pose:
+		col.a *= pose.note_alpha()
 	for d in range(1, n + 1):
 		if (mask & (1 << (d - 1))) == 0:
 			continue
@@ -984,9 +1007,17 @@ func _draw_notes(rect: Rect2, mask: int, bg: Color, has_clue: bool, clue_bottom_
 		var sr := slot / cols
 		var x := area.position.x + sc * cell_w
 		var cy := area.position.y + (sr + 0.5) * cell_h
+		if pose:
+			var center := pose.note_position(Vector2(x + cell_w * 0.5, cy), destination)
+			if d == pose.digit:
+				digit_center = center
+				continue
+			x = center.x - cell_w * 0.5
+			cy = center.y
 		var baseline := cy + (_bold.get_ascent(px) - _bold.get_descent(px)) * 0.5
 		draw_string(_bold, Vector2(x, baseline), str(d),
 				HORIZONTAL_ALIGNMENT_CENTER, cell_w, px, col)
+	return digit_center
 
 
 func _draw_keypad() -> void:

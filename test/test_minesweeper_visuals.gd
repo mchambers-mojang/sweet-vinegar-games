@@ -213,6 +213,24 @@ func test_all_five_themes_sync_uniforms_wcag_contrast_and_render_all_sizes() -> 
 			await wait_process_frames(1)
 
 
+func test_flood_sinks_outward_without_delaying_the_reveal_or_undo() -> void:
+	var model := _sample_model(9, 101)
+	var board := _make_board(model)
+	var origin := model.puzzle.start_index
+	var revealed: PackedInt32Array = model.reveal(origin).changed_indices
+	board.refresh(origin)
+	assert_gt(revealed.size(), 1)
+	var far := revealed[-1]
+	assert_eq(model.cells[far], MinesweeperLogic.REVEALED)
+	board._transition_tween.custom_step(0.055)
+	assert_gt(board._reveal_progress(origin), board._reveal_progress(far))
+	assert_true(model.undo().changed)
+	board.refresh(origin)
+	assert_eq(model.cells[far], MinesweeperLogic.HIDDEN)
+	assert_eq(board._reveal_progress(far), 1.0)
+	assert_null(board._transition_tween)
+
+
 func test_reduce_motion_skips_and_cancels_transition_tweens() -> void:
 	var model := _sample_model(6, 42)
 	var board := _make_board(model)

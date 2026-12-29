@@ -185,6 +185,10 @@ func test_menu_launch_tent_taps_grass_swipe_right_click_and_emulation_guard() ->
 	var d_move := InputEventMouseMotion.new()
 	d_move.position = _cell_center(board, c_b)
 	board._gui_input(d_move)
+	assert_eq(logic.cells[c_b], TentsLogic.EMPTY, "The spring starts in preview, before commit")
+	board._motion._tweens[c_b].custom_step(0.04)
+	var growth := board._motion.progress(c_b)
+	assert_between(growth, 0.01, 0.99)
 	var d_up := InputEventMouseButton.new()
 	d_up.button_index = MOUSE_BUTTON_LEFT
 	d_up.pressed = false
@@ -192,6 +196,7 @@ func test_menu_launch_tent_taps_grass_swipe_right_click_and_emulation_guard() ->
 	board._gui_input(d_up)
 	assert_eq(logic.cells[c_a], TentsLogic.GRASS)
 	assert_eq(logic.cells[c_b], TentsLogic.GRASS)
+	assert_eq(board._motion.progress(c_b), growth, "Releasing must not restart the swipe")
 
 	# Drag starting from Grass erases Grass cleanly!
 	board._gui_input(d_down)
@@ -207,6 +212,8 @@ func test_menu_launch_tent_taps_grass_swipe_right_click_and_emulation_guard() ->
 	rclick.position = pos_a
 	board._gui_input(rclick)
 	assert_eq(logic.cells[c_a], TentsLogic.TENT)
+	assert_lt(board._motion.progress(c_a), 1.0)
+	assert_eq(board._motion.progress(c_b), 1.0, "Erasing clears the old tuft")
 
 	# Emulated mouse event must be ignored.
 	var emu := InputEventMouseButton.new()

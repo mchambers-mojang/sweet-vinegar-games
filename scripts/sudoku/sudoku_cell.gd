@@ -39,6 +39,8 @@ var dots: Array[int] = [0, 0, 0, 0]
 const PAINT := [Color.TRANSPARENT, Color("ff7487"), Color("ffa047"), Color("ffe455"),
 		Color("50da95"), Color("63baff"), Color("c993ff")]
 static var _digit_font := MenuStyle.bold()
+const PencilFold := preload("res://scripts/ui/pencil_fold.gd")
+var _fold: PencilFold
 var _digit_scale := 1.0
 var _bounce_tween: Tween
 var _flash_tween: Tween
@@ -72,17 +74,46 @@ func setup(cell_index: int, spec: SudokuGridSpec) -> void:
 
 
 func set_value(val: int, given: bool = false) -> void:
+	_transition_notes(val, [], not given)
 	value = val
 	is_given = given
 	is_error = false
 	if val != 0:
 		pencil_marks.clear()
-	if not given:
+	if not given and not PlatformSettings.reduce_motion and not (_fold and _fold.poses.has(0)):
 		_play_bounce()
 	queue_redraw()
 
 
+func restore_move(val: int, marks: Array) -> void:
+	_transition_notes(val, marks, true)
+	value = val
+	is_error = false
+	pencil_marks.assign(marks)
+	pencil_marks.sort()
+	queue_redraw()
+
+
+func _transition_notes(val: int, marks: Array, animate: bool) -> void:
+	if not animate or not ((val and not pencil_marks.is_empty()) or (value and not marks.is_empty())) \
+			or get_mouse_filter_with_override() == MOUSE_FILTER_IGNORE:
+		if _fold:
+			_fold.clear()
+		return
+	if _bounce_tween:
+		_bounce_tween.kill()
+		_digit_scale = 1.0
+	if not _fold:
+		_fold = PencilFold.new(self)
+	var mask := 0
+	for mark in (pencil_marks if val else marks):
+		mask |= 1 << (int(mark) - 1)
+	_fold.change(0, value, mask if val else 0, val, 0 if val else mask)
+
+
 func set_pencil_mark(val: int, active: bool) -> void:
+	if _fold:
+		_fold.clear()
 	if active and val not in pencil_marks:
 		pencil_marks.append(val)
 		pencil_marks.sort()
@@ -92,6 +123,8 @@ func set_pencil_mark(val: int, active: bool) -> void:
 
 
 func set_pencil_marks(marks: Array) -> void:
+	if _fold:
+		_fold.clear()
 	pencil_marks.clear()
 	for mark in marks:
 		pencil_marks.append(int(mark))
@@ -100,6 +133,8 @@ func set_pencil_marks(marks: Array) -> void:
 
 
 func toggle_pencil_mark(val: int) -> void:
+	if _fold:
+		_fold.clear()
 	if val in pencil_marks:
 		pencil_marks.erase(val)
 	else:
@@ -111,6 +146,8 @@ func toggle_pencil_mark(val: int) -> void:
 func clear_cell() -> void:
 	if is_given:
 		return
+	if _fold:
+		_fold.clear()
 	value = 0
 	is_error = false
 	pencil_marks.clear()
@@ -267,7 +304,13 @@ func _draw() -> void:
 		_draw_cage(ink)
 	var on_clue := thermo_in != Vector2.ZERO or thermo_out != Vector2.ZERO \
 			or (show_diagonals and (row == col or row + col == grid_size - 1))
-	if value:
+	var pose: PencilFold.Pose = _fold.poses.get(0) if _fold else null
+	var center := size * 0.5
+	if cage_anchor_sum:
+		center += size * Vector2(0.055, 0.09)
+	if pose or (not value and not pencil_marks.is_empty()):
+		center = _draw_notes(ink, bg, on_clue, center, pose)
+	if value or pose:
 		if cell_color == Color.TRANSPARENT and not is_error and _select_alpha < 0.5 and not is_multi_selected:
 			var digit := AppTheme.get_color("text_given" if is_given else "text_placed")
 			if ThemePalette.contrast_ratio(digit, bg) >= 4.5:
@@ -276,14 +319,13 @@ func _draw() -> void:
 				var stronger := digit.clamp().lerp(ink, 0.45)
 				if ThemePalette.contrast_ratio(stronger, bg) >= 4.5:
 					ink = stronger
-		var center := size * 0.5
-		if cage_anchor_sum:
-			center += size * Vector2(0.055, 0.09)
 		var factor := 0.54 if cage_anchor_sum else 0.63
 		var outline := maxi(2, roundi(size.y * 0.055)) if on_clue else 0
-		_draw_digit(str(value), center, roundi(size.y * factor * _digit_scale), ink, bg, outline)
-	elif not pencil_marks.is_empty():
-		_draw_notes(ink, bg, on_clue)
+		if pose:
+			factor *= pose.digit_scale()
+			ink.a *= pose.digit_alpha()
+			bg.a *= pose.digit_alpha()
+		_draw_digit(str(pose.digit if pose else value), center, roundi(size.y * factor * _digit_scale), ink, bg, outline)
 
 
 func _draw_face() -> Color:
@@ -353,13 +395,19 @@ func _draw_digit(text: String, center: Vector2, pixels: int, ink: Color, bg: Col
 	draw_string(_digit_font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, ink)
 
 
-func _draw_notes(ink: Color, bg: Color, on_clue: bool) -> void:
+func _draw_notes(ink: Color, bg: Color, on_clue: bool, destination: Vector2, pose: PencilFold.Pose) -> Vector2:
+	var digit_center := destination
 	var rows := ceili(sym_count / 3.0)
 	var painted := cell_color != Color.TRANSPARENT
 	var inset := size.x * (0.14 if cage_edges.has(true) or painted else 0.115)
 	var slot := (size - Vector2.ONE * 2 * inset) / Vector2(3, rows)
 	var pixels := roundi(minf(slot.x, slot.y) * (1.25 if painted else 1.15))
-	for mark in pencil_marks:
+	if pose:
+		ink.a *= pose.note_alpha()
+		bg.a *= pose.note_alpha()
+	for mark in range(1, sym_count + 1):
+		if not (pose.mask & (1 << (mark - 1)) if pose else mark in pencil_marks):
+			continue
 		var center := Vector2.ONE * inset + slot * (Vector2((mark - 1) % 3, (mark - 1) / 3) + Vector2.ONE * 0.5)
 		var font_size := pixels
 		# Only the first row shares space with the sum; keep 4-9 in their usual places.
@@ -377,7 +425,13 @@ func _draw_notes(ink: Color, bg: Color, on_clue: bool) -> void:
 			center.y += slot.y * 0.14
 		elif mark == 8 and dots[SIDE_BOTTOM]:
 			center.y -= slot.y * 0.14
+		if pose:
+			center = pose.note_position(center, destination)
+			if mark == pose.digit:
+				digit_center = center
+				continue
 		_draw_digit(str(mark), center, font_size, ink, bg, roundi(size.y * 0.05) if on_clue else 0)
+	return digit_center
 
 
 func _sum_tag_rect() -> Rect2:

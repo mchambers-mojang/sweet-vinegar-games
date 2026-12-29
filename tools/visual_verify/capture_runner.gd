@@ -609,7 +609,7 @@ func _setup_number_path_scenario(container: Control, opts: Dictionary) -> Dictio
 
 	screen.timer_label.text = "1:24"
 	board.setup(width, height, checkpoints, barriers)
-	board.set_path(path)
+	board.set_path(path, false)
 	screen.show_progress(tier_text, path.size())
 	board.queue_redraw()
 

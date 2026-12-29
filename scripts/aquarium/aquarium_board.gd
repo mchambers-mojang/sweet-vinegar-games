@@ -24,6 +24,7 @@ var _glass := ColorRect.new()
 var _overlay := Control.new()
 var _surface := ShaderMaterial.new()
 var _levels := PackedFloat32Array()
+var _laps := PackedFloat32Array()
 var _tweens: Array[Tween] = []
 
 
@@ -44,19 +45,32 @@ func _init() -> void:
 func _ready() -> void:
 	AppTheme.bind_theme_changed(self, _apply_theme)
 	PlatformSettings.settings_changed.connect(_apply_theme)
+	hidden.connect(_settle_water)
+	tree_exiting.connect(_settle_water)
+	_apply_theme()
 
 
 func _apply_theme() -> void:
 	_surface.set_shader_parameter("neon", AppTheme.is_neon)
 	_surface.set_shader_parameter("bubbles", PlatformSettings.particle_effects_enabled)
+	_surface.set_shader_parameter("still", PlatformSettings.reduce_motion)
+	if PlatformSettings.reduce_motion:
+		_settle_water()
 	queue_redraw()
 	_overlay.queue_redraw()
 
 
+func _settle_water() -> void:
+	for i in _tweens.size():
+		if _tweens[i]:
+			_tweens[i].kill()
+			_tweens[i] = null
+			_set_surface(logic.levels[i], i)
+			_set_lap(0.0, i)
+
+
 func setup(model: AquariumLogic) -> void:
-	for tween in _tweens:
-		if tween:
-			tween.kill()
+	_settle_water()
 	logic = model
 	highlight_tank = -1
 	_tweens.clear()
@@ -66,6 +80,9 @@ func setup(model: AquariumLogic) -> void:
 	# Match the fixed uniform capacities in aquarium_tanks.gdshader.
 	ids.resize(121)
 	_levels.resize(TINTS.size())
+	_laps.resize(TINTS.size())
+	_laps.fill(0.0)
+	_surface.set_shader_parameter("laps", _laps)
 	_surface.set_shader_parameter("side", logic.size)
 	_surface.set_shader_parameter("tank_ids", ids)
 	_surface.set_shader_parameter("levels", _levels)
@@ -86,15 +103,27 @@ func _layout_grid() -> void:
 func update_level(tank: int, animate: bool = true) -> void:
 	if _tweens[tank]:
 		_tweens[tank].kill()
+		_tweens[tank] = null
+	_set_lap(0.0, tank)
 	var target := float(logic.levels[tank])
-	if animate and is_inside_tree():
+	if animate and is_visible_in_tree() and not PlatformSettings.reduce_motion:
 		var duration := minf(0.45, 0.2 + 0.08 * absf(target - _levels[tank]))
 		var tween := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		tween.tween_method(_set_surface.bind(tank), _levels[tank], target, duration)
+		tween.tween_method(_set_lap.bind(tank), 0.0, 1.0, 0.34).set_trans(Tween.TRANS_LINEAR)
+		tween.finished.connect(func() -> void:
+			_set_lap(0.0, tank)
+			_tweens[tank] = null
+		)
 		_tweens[tank] = tween
 	else:
 		_set_surface(target, tank)
 	queue_redraw()
+
+
+func _set_lap(phase: float, tank: int) -> void:
+	_laps[tank] = phase
+	_surface.set_shader_parameter("laps", _laps)
 
 
 func _set_surface(level: float, tank: int) -> void:

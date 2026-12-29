@@ -234,7 +234,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 		logic.init_new_game(size, size, _tier, random_seed, data)
 
 	board.setup(logic.grid_width, logic.grid_height, logic.checkpoints, logic.barriers)
-	board.set_path(logic.current_path)
+	board.set_path(logic.current_path, false)
 	_update_button_states()
 
 

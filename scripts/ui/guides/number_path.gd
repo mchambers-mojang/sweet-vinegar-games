@@ -38,7 +38,7 @@ func build() -> void:
 	var board := NumberPathBoard.new()
 	_host.mount_board(board, model)
 	board.setup(5, 5, checkpoints, barriers)
-	board.set_path(model.current_path)
+	board.set_path(model.current_path, false)
 	board.path_drag_started.connect(_on_number_path_drag_started)
 	board.path_cell_entered.connect(_on_number_path_cell_entered)
 

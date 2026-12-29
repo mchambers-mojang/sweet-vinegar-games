@@ -158,6 +158,22 @@ func test_barrier_geometry_has_3d_extrusion_and_stays_inside_grid_bounds() -> vo
 		assert_true(grid.encloses(base_rect), "Barrier footprint must stay strictly inside grid bounds")
 
 
+func test_checkpoint_ring_reverses_midway_and_restores_without_a_fresh_animation() -> void:
+	var board := _make_board()
+	board.set_path([Vector2i.ZERO, Vector2i.RIGHT], false)
+	board.extend_path(Vector2i(2, 0))
+	board._rings._tweens[2].custom_step(0.04)
+	var closing := board._ring_fraction(2)
+	assert_between(closing, 0.01, 0.99)
+	board.truncate_path(2)
+	assert_eq(board._ring_fraction(2), closing)
+	board._rings._tweens[2].custom_step(0.04)
+	assert_lt(board._ring_fraction(2), closing)
+	board.set_path([Vector2i.ZERO, Vector2i.RIGHT, Vector2i(2, 0)], false)
+	assert_eq(board._ring_fraction(2), 1.0)
+	assert_true(board._rings._tweens.is_empty())
+
+
 func test_active_head_pulse_only_processes_during_drag_and_respects_reduce_motion() -> void:
 	var board := _make_board()
 	assert_false(board.is_processing(), "Static board with path must have zero idle redraws")

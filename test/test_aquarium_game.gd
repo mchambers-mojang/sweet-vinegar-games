@@ -59,6 +59,30 @@ func test_taps_ignore_clues_and_emulated_mouse_events() -> void:
 	assert_eq(tapped, [0, 48])
 
 
+func test_lap_leaves_the_tank_level_exact_and_stops_on_another_tap() -> void:
+	var old_motion := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
+	var model := AquariumLogic.new()
+	model.setup(AquariumGenerator.generate(5, 42))
+	var board := AquariumBoard.new()
+	add_child_autofree(board)
+	board.setup(model)
+	var tank := model.tap(0)
+	board.update_level(tank)
+	var first := board._tweens[tank]
+	first.custom_step(0.50)
+	assert_gt(board._laps[tank], 0.0)
+	assert_eq(board._levels[tank], float(model.levels[tank]))
+	model.tap(0)
+	board.update_level(tank)
+	assert_false(first.is_valid())
+	assert_eq(board._laps[tank], 0.0)
+	board.hide()
+	assert_eq(board._levels[tank], float(model.levels[tank]))
+	assert_null(board._tweens[tank])
+	PlatformSettings.reduce_motion = old_motion
+
+
 func test_replay_seek_interrupts_filling_and_shows_the_recorded_waterline() -> void:
 	var playback := AquariumReplayAdapter.new()
 	var initial := AquariumGenerator.generate(5, 12)

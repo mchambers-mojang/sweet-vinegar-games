@@ -17,6 +17,7 @@ const SIDE_KEYS := [KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT]
 var notes_mode := false
 var sightline_text := ""
 var _view_clue := -1
+var _sweep := BoardMotion.new(self)
 var _view_key := KEY_NONE
 var _view_touch := false
 var _view_states: Array[SkyscrapersLogic.Visibility] = []
@@ -227,6 +228,7 @@ func _show_sightline(index: int, key := KEY_NONE, touch := false) -> void:
 	_view_key = key
 	_view_touch = touch
 	_view_states = _city.sightline(index)
+	_sweep.play(0.30)
 	var seen := PackedStringArray()
 	var blocked := PackedStringArray()
 	for i in _city.n:
@@ -250,6 +252,7 @@ func _clear_sightline() -> void:
 	if _view_clue < 0:
 		return
 	_view_clue = -1
+	_sweep.clear()
 	_view_key = KEY_NONE
 	_view_states.clear()
 	sightline_text = ""
@@ -328,6 +331,12 @@ func _draw_sightline(city: Rect2, side: float) -> void:
 	var border := MenuStyle.panel(Color.TRANSPARENT, roundi(side * 0.12), accent)
 	border.set_border_width_all(maxi(2, roundi(side * 0.05)))
 	draw_style_box(border, lane)
+	var t := _sweep.progress()
+	if t < 1.0:
+		var beam := start.lerp(last + direction * side * 0.5, t)
+		var wing := direction.orthogonal() * side * 0.43
+		draw_line(beam - wing, beam + wing, Color(accent, 0.42), side * 0.085, true)
+		draw_line(beam - wing, beam + wing, accent, side * 0.025, true)
 	var unit := _clue_unit()
 	# Bracket the clue outside the existing check or conflict circle.
 	var offset := direction.orthogonal() * unit
@@ -515,7 +524,13 @@ func _draw_cell(index: int, rect: Rect2) -> void:
 		return
 
 	var progress := float(_rise_progress.get(index, 1.0))
-	_draw_tower(rect, height, repeated, locked, error_color, base_colors.shadow, progress)
+	var exposure := 0.0
+	if _view_clue >= 0:
+		var offset := _city.lines[_view_clue].find(index)
+		if offset >= 0 and _view_states[offset] != SkyscrapersLogic.Visibility.UNKNOWN:
+			var light := smoothstep(0.0, 1.0, _sweep.progress() * _city.n - offset)
+			exposure = light if _view_states[offset] == SkyscrapersLogic.Visibility.VISIBLE else -light
+	_draw_tower(rect, height, repeated, locked, error_color, base_colors.shadow, progress, exposure)
 
 	if locked:
 		_draw_lock_medallion(rect.position + Vector2(0.165, 0.165) * side, side)
@@ -530,7 +545,8 @@ func _draw_tower(
 		locked: bool,
 		error_color: Color,
 		shadow_color: Color,
-		progress: float) -> void:
+		progress: float,
+		exposure: float) -> void:
 	var side := rect.size.x
 	var geom := _tower_geometry(rect, height, _city.n, progress)
 	var norm: float = geom.norm
@@ -554,6 +570,10 @@ func _draw_tower(
 	var roof_tint := raw_tone.clamp()
 	if not repeated:
 		roof_tint = roof_tint.darkened(lerpf(0.06, 0.0, norm)).lightened(lerpf(0.0, 0.10, norm))
+		if exposure > 0:
+			roof_tint = roof_tint.lerp(Color("ffedb0"), exposure * 0.55)
+		elif exposure < 0:
+			roof_tint = roof_tint.lerp(Color("182239"), -exposure * 0.78)
 	# Reserve extra SDR headroom when ACES tonemapping + 0.7 content_tint are active under uses_glow().
 	var min_roof_contrast := 8.2 if AppTheme.uses_glow() else 5.8
 	var readable := _ensure_readable_surface(roof_tint, min_roof_contrast)
@@ -562,6 +582,7 @@ func _draw_tower(
 
 	var wall_anchor := Color("2b0816") if repeated else Color("141936")
 	var wall_color := raw_tone.clamp().lerp(wall_anchor, lerpf(0.58, 0.48, norm))
+	wall_color = wall_color.darkened(maxf(0.0, -exposure) * 0.55)
 	var east_color := wall_color.darkened(0.32)
 	var outline_alpha := 0.88 if _is_light_tray() else 0.78
 	var outline_color := Color(wall_color.darkened(0.56), outline_alpha)

@@ -120,6 +120,29 @@ func test_all_five_palettes_sync_uniforms_and_meet_wcag_contrast() -> void:
 		await wait_process_frames(1)
 
 
+func test_current_forks_and_crosses_a_wrap_port_in_route_order_then_stops_on_undo() -> void:
+	# 0 feeds a fork at 1. One arm turns north at 2 to wrap to 14; the other bends at 5.
+	var masks := PackedByteArray()
+	masks.resize(16)
+	masks[0] = PipesPuzzle.EAST
+	masks[1] = PipesPuzzle.WEST | PipesPuzzle.SOUTH | PipesPuzzle.EAST
+	masks[2] = PipesPuzzle.WEST | PipesPuzzle.NORTH
+	masks[14] = PipesPuzzle.SOUTH
+	masks[5] = PipesPuzzle.NORTH | PipesPuzzle.EAST
+	masks[6] = PipesPuzzle.WEST
+	var start := masks.duplicate()
+	start[1] = PipesPuzzle.rotate_mask(masks[1], 3)
+	var model := PipesLogic.new(PipesPuzzle.new(4, 0, masks, start, PipesPuzzle.RULE_TORUS))
+	var board := _make_board(model)
+	model.rotate(1)
+	board.animate_tile(1, 1)
+	assert_eq(board._shimmer_tiles, {1: 1, 2: 2, 5: 2, 14: 3, 6: 3})
+	model.undo()
+	board.animate_tile(1, -1)
+	assert_true(board._shimmer_tiles.is_empty())
+	assert_null(board._shimmer_tween)
+
+
 func test_one_shot_shimmer_targets_only_newly_energized_tiles_and_respects_reduce_motion() -> void:
 	# Build a deterministic 4x4 puzzle and pick a non-source tile whose 1-click CCW rotation disconnects it.
 	var sol := PipesGenerator._build_fallback_tree(4, 5)

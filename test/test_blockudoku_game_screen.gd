@@ -45,6 +45,30 @@ func _open(size: Vector2i, offset: int, rotate: bool) -> void:
 	await wait_process_frames(3)
 
 
+func test_grab_interrupts_only_the_selected_piece_during_a_new_deal() -> void:
+	var old_motion := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
+	await _open(Vector2i(390, 844), 1, false)
+	for x in 9:
+		screen.board.place_block([Vector2i.ZERO], x, 0)
+	screen.board.check_and_clear()
+	screen._deal_new_blocks()
+	var third: Control = screen.block_tray.get_child(2)
+	var dealing: BoardMotion = screen._deals[2]
+	assert_true(screen.board.is_clear_animating)
+	assert_lt(dealing.progress(), 1.0)
+	viewport.push_input(GutInputFactory.mouse_left_button_down(third.get_global_rect().get_center()), true)
+	assert_true(screen._dragging)
+	assert_false(screen.board.is_clear_animating)
+	assert_eq(screen._drag_shape, screen.logic.available_blocks[2])
+	assert_eq(dealing.progress(), 1.0)
+	assert_lt(screen._deals[0].progress(), 1.0)
+	screen._finish_interaction()
+	screen._on_pause()
+	assert_eq(screen._deals[0].progress(), 1.0)
+	PlatformSettings.reduce_motion = old_motion
+
+
 func test_portrait_drop_keeps_other_slots_in_place_through_undo_and_redo() -> void:
 	await _open(Vector2i(390, 844), 1, false)
 	var tray: HBoxContainer = screen.block_tray

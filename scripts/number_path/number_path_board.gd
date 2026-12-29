@@ -16,6 +16,9 @@ var barriers: Array[Dictionary] = []      # [{r, c, dir}]
 
 ## The current path cells (display only — set from outside via set_path).
 var _path: Array[Vector2i] = []
+var _rings := BoardMotion.new(self)
+var _ring_starts: Dictionary[int, float] = {}
+var _visited: Dictionary[int, bool] = {}
 
 ## Drag state
 var _dragging: bool = false
@@ -204,6 +207,9 @@ func get_checkpoint_radius() -> float:
 
 
 func setup(w: int, h: int, cps: Array[Dictionary], bs: Array[Dictionary]) -> void:
+	_rings.clear()
+	_ring_starts.clear()
+	_visited.clear()
 	grid_width = w
 	grid_height = h
 	if w > 0 and h > 0:
@@ -220,9 +226,10 @@ func setup(w: int, h: int, cps: Array[Dictionary], bs: Array[Dictionary]) -> voi
 	queue_redraw()
 
 
-func set_path(path: Array[Vector2i]) -> void:
+func set_path(path: Array[Vector2i], animate := true) -> void:
 	var prev_size := _path.size()
 	_path = path.duplicate()
+	_sync_rings(animate)
 	if _dragging and _path.size() != prev_size and not PlatformSettings.reduce_motion and mouse_filter != MOUSE_FILTER_IGNORE:
 		_step_ripple = 1.0
 	_sync_motion_state()
@@ -230,6 +237,7 @@ func set_path(path: Array[Vector2i]) -> void:
 
 func extend_path(cell: Vector2i) -> void:
 	_path.append(cell)
+	_sync_rings(true)
 	if _dragging and not PlatformSettings.reduce_motion and mouse_filter != MOUSE_FILTER_IGNORE:
 		_step_ripple = 1.0
 	_sync_motion_state()
@@ -238,7 +246,26 @@ func extend_path(cell: Vector2i) -> void:
 func truncate_path(length: int) -> void:
 	while _path.size() > length:
 		_path.pop_back()
+	_sync_rings(true)
 	_sync_motion_state()
+
+
+func _sync_rings(animate: bool) -> void:
+	if not animate:
+		_rings.clear()
+	for cp in checkpoints:
+		var number := int(cp.get("n", 0))
+		var visited := _path.has(Vector2i(cp.get("x", 0), cp.get("y", 0)))
+		if visited != _visited.get(number, false):
+			_ring_starts[number] = _ring_fraction(number)
+			_visited[number] = visited
+			if animate:
+				_rings.play(0.18, number)
+
+
+func _ring_fraction(number: int) -> float:
+	var target := 1.0 if _visited.get(number, false) else 0.0
+	return lerpf(_ring_starts.get(number, 0.0), target, BoardMotion.ease_out(_rings.progress(number)))
 
 
 func flash_contradiction(cells: Array[Vector2i]) -> void:
@@ -851,11 +878,7 @@ func _draw_checkpoints(
 		var cn := int(cp.get("n", 0))
 		var center := origin + Vector2((cx + 0.5) * cell_size, (cy + 0.5) * cell_size)
 
-		var visited := false
-		for cell in _path:
-			if cell.x == cx and cell.y == cy:
-				visited = true
-				break
+		var visited: bool = _visited.get(cn, false)
 
 		var colors := resolve_checkpoint_colors(visited, neon_mode, is_dark, style, palette_colors)
 		var fill_color: Color = colors["fill"]
@@ -889,6 +912,13 @@ func _draw_checkpoints(
 
 		# 5. Primary sculpted metallic bezel ring + upper-left specular metallic sheen arc.
 		draw_arc(center, radius, 0.0, TAU, 36, ring_color, ring_width, true)
+		if _rings.progress(cn) < 1.0:
+			var fraction := _ring_fraction(cn)
+			var reach := radius + ring_width * 0.55
+			var angle := -PI * 0.5 + TAU * fraction
+			var gold := AppTheme.custom_color("text_secondary", Color("ffdc81"))
+			draw_arc(center, reach, -PI * 0.5, angle, 48, gold, maxf(2.0, ring_width), true)
+			draw_circle(center + Vector2.from_angle(angle) * reach, cell_size * 0.053, Color.WHITE, true, -1, true)
 		var sheen_col := Color(1.0, 1.0, 1.0, 0.55 if not is_dark else 0.42)
 		draw_arc(center, radius + ring_width * 0.22, PI * 1.08, PI * 1.56, 16, sheen_col, maxf(1.0, ring_width * 0.38), true)
 

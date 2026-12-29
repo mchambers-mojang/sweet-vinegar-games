@@ -5,6 +5,8 @@ uniform int side;
 uniform int tank_ids[121];
 uniform vec4 tints[20] : source_color;
 uniform float levels[20];
+uniform float laps[20];
+uniform bool still;
 uniform bool neon;
 uniform bool bubbles;
 
@@ -38,7 +40,7 @@ void fragment() {
 	int tank = region_at(cell);
 	float pixel = fwidth(p.x);
 	float edge = glass_edge(cell, tank, local);
-	float time = TIME + float(tank) * 2.39;
+	float time = (still ? 0.0 : TIME) + float(tank) * 2.39;
 	vec3 tint = tints[tank].rgb;
 	float light = 0.93 + 0.075 * cos(p.x * 1.4 + p.y * 1.65 + float(tank));
 	vec3 glass = tint * light;
@@ -52,6 +54,11 @@ void fragment() {
 	// The surface travels uninterrupted through every column of this tank.
 	float height = p.y - levels[tank] - 0.18;
 	float crest = 0.047 * sin(p.x * 3.3 + time * 1.8) + 0.021 * sin(p.x * 7.3 - time * 1.4);
+	// Only the meniscus laps against the walls. The tank keeps one level.
+	float lap = laps[tank];
+	float wall = 1.0 - smoothstep(0.09, 0.48, edge);
+	float wake = sin(lap * 3.14159) * (1.0 - lap);
+	crest += (0.07 + 0.10 * wall) * wake * sin(p.x * 3.8 - lap * 10.0);
 	float depth = height - crest + 0.04 * (1.0 - smoothstep(0.08, 0.19, edge));
 	float rear = height + 0.036 + 0.048 * cos(p.x * 4.5 - time * 1.24);
 	float inside = smoothstep(0.093 - pixel, 0.093, edge);
@@ -61,6 +68,7 @@ void fragment() {
 		liquid *= (neon ? 0.79 : 1.0) * (0.78 + 0.22 * smoothstep(0.09, 0.17, edge));
 		float foam = 1.0 - smoothstep(0.018, 0.018 + pixel, abs(depth));
 		liquid = mix(liquid, vec3(0.79, 1.0, 1.0), foam);
+		liquid += vec3(0.44, 0.61, 0.67) * wake * wall * (1.0 - smoothstep(0.0, 0.20, depth));
 		fill = mix(fill, liquid, smoothstep(-pixel, pixel, depth));
 	}
 	vec3 color = mix(glass, fill, inside);
