@@ -5,6 +5,7 @@ extends GutTest
 ## offline-safe sync / stale-response version tracking.
 
 const PlayerIdentityScript := preload("res://scripts/autoload/player_identity.gd")
+const NamePrompt := preload("res://scripts/name_prompt_screen.gd")
 const _TEST_SAVE_PATH := "user://test_player_identity.cfg"
 const _TEST_DEVICE_ID_PATH := "user://test_player_device_id.txt"
 
@@ -78,6 +79,59 @@ func test_regenerates_uuid_when_device_id_file_is_blank() -> void:
 # ============================================================
 # complete_setup() normalization, persistence & reload fidelity
 # ============================================================
+
+func test_first_launch_saves_submission_separately_from_visibility(submit = use_parameters([true, false])) -> void:
+	var identity := _make_identity()
+	var prompt := load(Scenes.NAME_PROMPT).instantiate() as NamePrompt
+	prompt._identity = identity
+	add_child_autofree(prompt)
+	assert_true(prompt.data_toggle.button_pressed)
+	assert_true(prompt.visible_toggle.button_pressed)
+	prompt.data_toggle.button_pressed = submit
+	prompt.visible_toggle.button_pressed = not submit
+	prompt.name_field.text = "   "
+	prompt.name_field.text_submitted.emit(prompt.name_field.text)
+	assert_false(identity.is_setup_complete)
+	assert_true(_sent_requests.is_empty())
+
+	prompt.name_field.text = "  Robin  "
+	prompt.name_field.text_changed.emit(prompt.name_field.text)
+	assert_false(prompt.continue_button.disabled)
+	if submit:
+		prompt.continue_button.pressed.emit()
+	else:
+		prompt.name_field.text_submitted.emit(prompt.name_field.text)
+	SceneTransition.cancel_transition()
+	assert_eq(identity.can_submit_scores(), submit)
+	assert_eq(_sent_requests.size(), 1)
+	assert_eq(_sent_requests[0].body, {
+		"device_id": identity.device_id, "display_name": "Robin", "visible": not submit,
+	})
+	identity._on_sync_completed(HTTPRequest.RESULT_SUCCESS, 200, [], PackedByteArray())
+	assert_eq(_sent_requests.size(), 1, "Finishing setup must not queue another profile sync")
+	var reloaded := _make_identity()
+	assert_true(reloaded.is_setup_complete)
+	assert_eq(reloaded.leaderboard_visible, not submit)
+	assert_eq(reloaded.can_submit_scores(), submit)
+
+
+func test_first_launch_privacy_choices_fit_and_scroll_on_short_phones() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(390, 844)
+	add_child_autofree(viewport)
+	var prompt := load(Scenes.NAME_PROMPT).instantiate() as NamePrompt
+	viewport.add_child(prompt)
+	await wait_process_frames(4)
+	assert_false(prompt.scroll.get_v_scroll_bar().visible)
+	viewport.size = Vector2i(320, 480)
+	await wait_process_frames(4)
+	assert_lte(prompt.columns.size.x, prompt.scroll.size.x)
+	for control in [prompt.name_field, prompt.data_toggle, prompt.visible_toggle, prompt.get_node("%ProfileNote")]:
+		prompt.scroll.ensure_control_visible(control)
+		await wait_process_frames(2)
+		assert_true(prompt.scroll.get_global_rect().encloses(control.get_global_rect()))
+		assert_true(viewport.get_visible_rect().encloses(prompt.continue_button.get_global_rect()))
+
 
 func test_complete_setup_strips_whitespace_truncates_and_persists() -> void:
 	var identity := _make_identity()

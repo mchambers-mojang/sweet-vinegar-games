@@ -74,12 +74,11 @@ func _ready() -> void:
 
 
 ## Called by the name prompt screen to finalise first-boot setup.
-func complete_setup(new_display_name: String, visible: bool) -> void:
+func complete_setup(new_display_name: String, visible: bool, submit_scores := leaderboard_data_enabled) -> void:
 	display_name = new_display_name.strip_edges().substr(0, MAX_DISPLAY_NAME_LENGTH)
 	leaderboard_visible = visible
+	leaderboard_data_enabled = submit_scores
 	is_setup_complete = true
-	_pending_sync = true
-	_save()
 	sync_profile()
 
 

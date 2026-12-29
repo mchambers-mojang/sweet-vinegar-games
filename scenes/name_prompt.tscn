@@ -1,84 +1,154 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene format=3]
 
-[ext_resource type="Script" path="res://scripts/name_prompt_screen.gd" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/components/collection_page.tscn" id="1"]
+[ext_resource type="Script" path="res://scripts/name_prompt_screen.gd" id="2"]
+[ext_resource type="Texture2D" path="res://assets/icons/red_cap.png" id="3"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_bg"]
-bg_color = Color(1, 1, 1, 1)
+[node name="NamePromptScreen" instance=ExtResource("1")]
+script = ExtResource("2")
 
-[node name="NamePromptScreen" type="PanelContainer"]
+[node name="MarginContainer" parent="." index="1"]
+max_width = 480
+
+[node name="TopBar" parent="MarginContainer/Stack" index="0"]
+visible = false
+
+[node name="Body" parent="MarginContainer/Stack/Scroll" index="0"]
+size_flags_vertical = 3
+
+[node name="Columns" parent="MarginContainer/Stack/Scroll/Body" index="0"]
+size_flags_vertical = 4
+
+[node name="Form" type="VBoxContainer" parent="MarginContainer/Stack/Scroll/Body/Columns"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 20
+
+[node name="Intro" type="VBoxContainer" parent="MarginContainer/Stack/Scroll/Body/Columns/Form"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Logo" type="Panel" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Intro"]
+unique_name_in_owner = true
+clip_children = 1
+custom_minimum_size = Vector2(80, 80)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+
+[node name="Bottle" type="TextureRect" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Intro/Logo"]
+layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_bg")
-script = ExtResource("1")
+mouse_filter = 2
+texture = ExtResource("3")
+expand_mode = 1
 
-[node name="MarginContainer" type="MarginContainer" parent="."]
-theme_override_constants/margin_left = 40
-theme_override_constants/margin_top = 60
-theme_override_constants/margin_right = 40
-theme_override_constants/margin_bottom = 60
-
-[node name="VBoxContainer" type="VBoxContainer" parent="MarginContainer"]
-layout_mode = 2
-theme_override_constants/separation = 20
-
-[node name="TopSpacer" type="Control" parent="MarginContainer/VBoxContainer"]
-layout_mode = 2
-size_flags_vertical = 3
-
-[node name="TitleLabel" type="Label" parent="MarginContainer/VBoxContainer"]
-layout_mode = 2
-text = "Welcome to Sweet Vinegar Games"
-theme_override_font_sizes/font_size = 26
-horizontal_alignment = 1
-autowrap_mode = 3
-
-[node name="BodyLabel" type="Label" parent="MarginContainer/VBoxContainer"]
-layout_mode = 2
-text = "Choose a name for the leaderboards. Your scores will be shared with other players so they can see how you compare."
-theme_override_font_sizes/font_size = 16
-horizontal_alignment = 1
-autowrap_mode = 3
-
-[node name="NameField" type="LineEdit" parent="MarginContainer/VBoxContainer"]
+[node name="Welcome" type="Label" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Intro"]
 unique_name_in_owner = true
 layout_mode = 2
+text = "Welcome to"
+horizontal_alignment = 1
+
+[node name="Brand" type="Label" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Intro"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 25
+text = "Sweet Vinegar Games"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Name" type="VBoxContainer" parent="MarginContainer/Stack/Scroll/Body/Columns/Form"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="NameHeading" type="Label" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Name"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "DISPLAY NAME"
+
+[node name="NameField" type="LineEdit" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Name"]
+unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 48)
-placeholder_text = "Your display name (max 20 chars)"
-alignment = 1
-
-[node name="VisibilityRow" type="HBoxContainer" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
-alignment = 1
+accessibility_name = "Display name"
+clear_button_enabled = true
 
-[node name="VisibilityLabel" type="Label" parent="MarginContainer/VBoxContainer/VisibilityRow"]
+[node name="Privacy" type="VBoxContainer" parent="MarginContainer/Stack/Scroll/Body/Columns/Form"]
 layout_mode = 2
-size_flags_horizontal = 3
-text = "Show my scores on leaderboards"
-theme_override_font_sizes/font_size = 16
-vertical_alignment = 1
+theme_override_constants/separation = 10
 
-[node name="VisibleToggle" type="CheckButton" parent="MarginContainer/VBoxContainer/VisibilityRow"]
+[node name="PrivacyHeading" type="Label" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Privacy"]
 unique_name_in_owner = true
 layout_mode = 2
-button_pressed = true
+theme_override_font_sizes/font_size = 12
+text = "LEADERBOARDS"
 
-[node name="VisibilityNote" type="Label" parent="MarginContainer/VBoxContainer"]
+[node name="Card" type="PanelContainer" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Privacy"]
 layout_mode = 2
-text = "This controls public visibility only — it doesn't affect data collection."
-theme_override_font_sizes/font_size = 13
-horizontal_alignment = 1
+mouse_filter = 1
+
+[node name="Inset" type="MarginContainer" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Privacy/Card"]
+layout_mode = 2
+theme_override_constants/margin_left = 15
+theme_override_constants/margin_top = 4
+theme_override_constants/margin_right = 15
+theme_override_constants/margin_bottom = 14
+
+[node name="Options" type="VBoxContainer" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Privacy/Card/Inset"]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="DataToggle" type="CheckButton" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Privacy/Card/Inset/Options"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+text = "Submit scores to server"
 autowrap_mode = 3
 
-[node name="BottomSpacer" type="Control" parent="MarginContainer/VBoxContainer"]
-layout_mode = 2
-size_flags_vertical = 3
-
-[node name="ContinueButton" type="Button" parent="MarginContainer/VBoxContainer"]
+[node name="DataNote" type="Label" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Privacy/Card/Inset/Options"]
 unique_name_in_owner = true
 layout_mode = 2
-custom_minimum_size = Vector2(0, 56)
+theme_override_font_sizes/font_size = 14
+text = "Send scores and times for ranked games."
+autowrap_mode = 3
+
+[node name="Divider" type="HSeparator" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Privacy/Card/Inset/Options"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="VisibleToggle" type="CheckButton" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Privacy/Card/Inset/Options"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+text = "Show on leaderboards"
+autowrap_mode = 3
+
+[node name="VisibilityNote" type="Label" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Privacy/Card/Inset/Options"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "Let others see your name and scores."
+autowrap_mode = 3
+
+[node name="ProfileNote" type="Label" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Privacy"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "Even with score uploads off, the server receives your display name, device ID and visibility setting. You can change these choices in Settings."
+autowrap_mode = 3
+
+[node name="Actions" type="MarginContainer" parent="MarginContainer/Stack"]
+layout_mode = 2
+theme_override_constants/margin_bottom = 14
+theme_override_constants/margin_right = 6
+
+[node name="ContinueButton" type="Button" parent="MarginContainer/Stack/Actions"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 54)
 text = "Continue"
 disabled = true
