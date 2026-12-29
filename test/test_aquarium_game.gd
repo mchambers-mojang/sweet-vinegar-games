@@ -59,6 +59,27 @@ func test_taps_ignore_clues_and_emulated_mouse_events() -> void:
 	assert_eq(tapped, [0, 48])
 
 
+func test_swimming_lanes_stay_in_one_pocket_and_reset_with_the_puzzle() -> void:
+	var board := AquariumBoard.new()
+	add_child_autofree(board)
+	var model := AquariumLogic.new()
+	model.setup(AquariumGenerator.generate(5, 42))
+	board.setup(model)
+	var tank := model.tanks[0]
+	var reef: PackedVector3Array = board._surface.get_shader_parameter("reef_lanes")
+	var schools: PackedVector3Array = board._surface.get_shader_parameter("school_lanes")
+	assert_eq(reef[tank], Vector3(0, 1, 1), "The two bottom pockets are separated by glass")
+	assert_eq(schools[tank], Vector3(0, 0, 4), "Only the top is continuous")
+
+	model.setup(AquariumGenerator.generate(5, 12))
+	board.setup(model)
+	reef = board._surface.get_shader_parameter("reef_lanes")
+	schools = board._surface.get_shader_parameter("school_lanes")
+	assert_eq(schools[tank], Vector3.ZERO, "The old school must not cross the new tank walls")
+	assert_eq(reef[1], Vector3(1, 4, 4))
+	assert_eq(schools[1], Vector3(2, 3, 3))
+
+
 func test_lap_leaves_the_tank_level_exact_and_stops_on_another_tap() -> void:
 	var old_motion := PlatformSettings.reduce_motion
 	PlatformSettings.reduce_motion = false

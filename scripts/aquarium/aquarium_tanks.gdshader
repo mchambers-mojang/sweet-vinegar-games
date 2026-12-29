@@ -9,7 +9,7 @@ uniform float laps[20];
 uniform vec4 impacts[20]; // Tap, signed strength (+ fill, - drain), left and right walls.
 uniform bool still;
 uniform bool neon;
-uniform bool bubbles;
+uniform bool particles;
 
 int region_at(ivec2 cell) {
 	if (cell.x < 0 || cell.y < 0 || cell.x >= side || cell.y >= side) {
@@ -20,6 +20,7 @@ int region_at(ivec2 cell) {
 
 #include "res://shaders/glass_edge.gdshaderinc"
 #include "res://shaders/organic_water.gdshaderinc"
+#include "res://scripts/aquarium/aquarium_fish.gdshaderinc"
 
 vec3 water(vec2 uv, float depth, float time) {
 	float rays = organic_water_rays(uv, time);
@@ -28,7 +29,7 @@ vec3 water(vec2 uv, float depth, float time) {
 	body += vec3(0.0, 0.14, 0.22) * exp(-28.0 * depth);
 	float caustic = organic_water_caustics(uv, time * 0.75, vec2(26.0, 47.0));
 	body += vec3(0.015, 0.085, 0.115) * caustic * smoothstep(0.20, 1.25, depth);
-	if (bubbles) {
+	if (particles) {
 		body += organic_water_bubbles(uv, time, 6.4, 0.24) * vec3(0.68, 0.97, 1.0) * smoothstep(0.06, 0.16, depth);
 	}
 	return body;
@@ -138,6 +139,9 @@ void fragment() {
 	if (depth > -pixel) {
 		vec3 liquid = water(UV, max(depth, 0.0), time);
 		liquid *= (neon ? 0.79 : 1.0) * (0.78 + 0.22 * smoothstep(0.09, 0.17, edge));
+		if (particles) {
+			liquid = aquarium_fish(liquid, p, tank, time, pixel);
+		}
 		float line = 0.018 + churn * 0.025;
 		float foam = 1.0 - smoothstep(line, line + pixel, abs(depth));
 		liquid = mix(liquid, vec3(0.79, 1.0, 1.0), foam);
@@ -145,7 +149,7 @@ void fragment() {
 		fill = mix(fill, liquid, smoothstep(-pixel, pixel, depth));
 	}
 	// A dry shelf between two pockets has no surface to throw spray from.
-	if (bubbles && lap > 0.0 && depth > -0.62 && depth < 0.50 && region_at(ivec2(cell.x, int(floor(surface)))) == tank) {
+	if (particles && lap > 0.0 && depth > -0.62 && depth < 0.50 && region_at(ivec2(cell.x, int(floor(surface)))) == tank) {
 		fill = spray(fill, vec2(p.x, depth), lap, impact, max(0.0, room + crest), pixel);
 	}
 	vec3 color = mix(glass, fill, inside);

@@ -4,6 +4,7 @@ extends Control
 signal cell_tapped(index: int)
 
 const TANK_SHADER := preload("res://scripts/aquarium/aquarium_tanks.gdshader")
+const FISH_ATLAS := preload("res://assets/aquarium/fish.svg")
 const TINTS: Array[Color] = [
 	Color("ffad76"), Color("73edb4"), Color("b29afe"),
 	Color("ffdf66"), Color("86c4ff"), Color("ff8fa6"),
@@ -32,6 +33,7 @@ var _tweens: Array[Tween] = []
 func _init() -> void:
 	_surface.shader = TANK_SHADER
 	_surface.set_shader_parameter("tints", PackedColorArray(TINTS))
+	_surface.set_shader_parameter("fish_atlas", FISH_ATLAS)
 	_glass.material = _surface
 	_glass.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_glass.hide()
@@ -53,7 +55,8 @@ func _ready() -> void:
 
 func _apply_theme() -> void:
 	_surface.set_shader_parameter("neon", AppTheme.is_neon)
-	_surface.set_shader_parameter("bubbles", PlatformSettings.particle_effects_enabled)
+	_surface.set_shader_parameter("fish_tint", MenuStyle.content_tint())
+	_surface.set_shader_parameter("particles", PlatformSettings.particle_effects_enabled)
 	_surface.set_shader_parameter("still", PlatformSettings.reduce_motion)
 	if PlatformSettings.reduce_motion:
 		_settle_water()
@@ -90,9 +93,35 @@ func setup(model: AquariumLogic) -> void:
 	_surface.set_shader_parameter("side", logic.size)
 	_surface.set_shader_parameter("tank_ids", ids)
 	_surface.set_shader_parameter("levels", _levels)
+	_setup_swim_lanes()
 	_layout_grid()
 	queue_redraw()
 	_overlay.queue_redraw()
+
+
+func _setup_swim_lanes() -> void:
+	var reef := PackedVector3Array()
+	var schools := PackedVector3Array()
+	reef.resize(TINTS.size())
+	schools.resize(TINTS.size())
+	var n := logic.size
+	# Scan bottom up. A shelf can split one row into separate swimming lanes.
+	for y in range(n - 1, -1, -1):
+		var x := 0
+		while x < n:
+			var tank := logic.tanks[y * n + x]
+			var left := x
+			while x < n and logic.tanks[y * n + x] == tank:
+				x += 1
+			var width := x - left
+			if reef[tank].z == 0 or reef[tank].y == y:
+				if width > reef[tank].z:
+					reef[tank] = Vector3(left, y, width)
+			elif width > schools[tank].z and (width >= 3 or (width == 2 and y == logic.tanks.find(tank) / n)):
+				# Reserve narrow inner shelves for the reef fish. Pairs fit along the top.
+				schools[tank] = Vector3(left, y, width)
+	_surface.set_shader_parameter("reef_lanes", reef)
+	_surface.set_shader_parameter("school_lanes", schools)
 
 
 func _layout_grid() -> void:
