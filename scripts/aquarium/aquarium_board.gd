@@ -25,6 +25,7 @@ var _overlay := Control.new()
 var _surface := ShaderMaterial.new()
 var _levels := PackedFloat32Array()
 var _laps := PackedFloat32Array()
+var _impacts := PackedVector4Array()
 var _tweens: Array[Tween] = []
 
 
@@ -82,6 +83,9 @@ func setup(model: AquariumLogic) -> void:
 	_levels.resize(TINTS.size())
 	_laps.resize(TINTS.size())
 	_laps.fill(0.0)
+	_impacts.resize(TINTS.size())
+	_impacts.fill(Vector4.ZERO)
+	_surface.set_shader_parameter("impacts", _impacts)
 	_surface.set_shader_parameter("laps", _laps)
 	_surface.set_shader_parameter("side", logic.size)
 	_surface.set_shader_parameter("tank_ids", ids)
@@ -100,17 +104,23 @@ func _layout_grid() -> void:
 		_overlay.queue_redraw()
 
 
-func update_level(tank: int, animate: bool = true) -> void:
+func update_level(tank: int, animate: bool = true, tapped_cell := -1) -> void:
 	if _tweens[tank]:
 		_tweens[tank].kill()
 		_tweens[tank] = null
 	_set_lap(0.0, tank)
 	var target := float(logic.levels[tank])
-	if animate and is_visible_in_tree() and not PlatformSettings.reduce_motion:
-		var duration := minf(0.45, 0.2 + 0.08 * absf(target - _levels[tank]))
+	var travel := _levels[tank] - target
+	if animate and is_visible_in_tree() and not PlatformSettings.reduce_motion and not is_zero_approx(travel):
+		_impacts[tank] = _splash_origin(tank, tapped_cell, travel)
+		_surface.set_shader_parameter("impacts", _impacts)
+		var duration := minf(0.45, 0.2 + 0.08 * absf(travel))
 		var tween := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		tween.tween_method(_set_surface.bind(tank), _levels[tank], target, duration)
-		tween.tween_method(_set_lap.bind(tank), 0.0, 1.0, 0.34).set_trans(Tween.TRANS_LINEAR)
+		# Break the surface during the rise, while even a full tank has headroom.
+		var delay := maxf(0.0, duration - 0.26) if travel > 0.0 else 0.0
+		tween.parallel().tween_method(_set_lap.bind(tank), 0.0, 1.0, 0.60) \
+				.set_delay(delay).set_trans(Tween.TRANS_LINEAR)
 		tween.finished.connect(func() -> void:
 			_set_lap(0.0, tank)
 			_tweens[tank] = null
@@ -119,6 +129,20 @@ func update_level(tank: int, animate: bool = true) -> void:
 	else:
 		_set_surface(target, tank)
 	queue_redraw()
+
+
+func _splash_origin(tank: int, cell: int, travel: float) -> Vector4:
+	var n := logic.size
+	var left := n
+	var right := 0
+	for i in logic.tanks.size():
+		if logic.tanks[i] == tank:
+			left = mini(left, i % n)
+			right = maxi(right, i % n + 1)
+	# One wave spans the whole tank, even where a shelf splits the visible surface.
+	var origin := cell % n + 0.5 if cell >= 0 else (left + right) * 0.5
+	var strength := minf(1.12, 0.78 + 0.22 * absf(travel))
+	return Vector4(origin, strength if travel > 0.0 else -0.72 * strength, left, right)
 
 
 func _set_lap(phase: float, tank: int) -> void:
