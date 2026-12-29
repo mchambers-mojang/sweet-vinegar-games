@@ -13,7 +13,9 @@ const FeedbackManagerScript := preload("res://scripts/autoload/feedback_manager.
 const Doubles := preload("res://test/test_game_screen.gd")
 const CHARGE_EASY: Array[int] = [-11, 5, 1, 0, 2, 4, 2, 5, 0, 1, 5, -14]
 
-const THEMATIC_CUES: Array[StringName] = [&"electric", &"wood", &"pop", &"stone", &"shatter"]
+const THEMATIC_CUES: Array[StringName] = [
+	&"electric", &"wood", &"pop", &"stone", &"shatter", &"pour", &"drain", &"mirror_place", &"mirror_turn",
+]
 const ACTION_MARKERS: Array[String] = [
 	"_sound.play_place(",
 	"_sound.play_pencil(",
@@ -22,7 +24,7 @@ const ACTION_MARKERS: Array[String] = [
 	"_sound.play_cue(&\"wood\")",
 	"_sound.play_cue(&\"pop\")",
 	"_sound.play_cue(&\"stone\")",
-	"_sound.play_cue(_get_place_cue())",
+	"_sound.play_cue(place_cue)",
 ]
 const ERROR_MARKERS: Array[String] = [
 	"_sound.play_error(",
@@ -239,6 +241,23 @@ func test_thematic_cues_respect_sound_enabled_and_sfx_volume() -> void:
 	PlatformSettings.sfx_volume = 0.0
 	PlatformSettings.settings_changed.emit()
 	assert_true(AudioServer.is_bus_mute(sfx_bus), "sfx_volume = 0 must mute SFX bus")
+
+
+func test_aquarium_pours_drains_and_prioritizes_an_overflow() -> void:
+	var sound := Doubles.MockSound.new()
+	var screen := preload("res://scenes/aquarium_game.tscn").instantiate()
+	_inject_mocks(screen, sound)
+	add_child_autofree(screen)
+	screen._save_adapter = null
+	var saved := AquariumGenerator.generate(5, 42)
+	saved.random_seed = 42
+	screen.resume_game(saved)
+	screen._on_cell_tapped(7)
+	assert_eq(sound.calls.back(), "play_cue:pour")
+	screen._on_cell_tapped(7)
+	assert_eq(sound.calls.back(), "play_cue:drain")
+	screen._on_cell_tapped(0)
+	assert_eq(sound.calls.back(), "play_error")
 
 
 func test_charge_grid_plays_electric_hint_and_dead_end_error_cues() -> void:

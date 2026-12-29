@@ -344,8 +344,7 @@ func _handle_win() -> void:
 			{"type": "completion", "size": n, "time": elapsed_time, "hints_used": logic.hints_used}, extra)
 	_log_game_over({"game": "harbor", "won": true, "size": n,
 			"elapsed_time": elapsed_time, "hints_used": logic.hints_used})
-	var grid := board.grid_rect()
-	play_board_win_celebration(board, grid.get_center(), best, HarborBoard.SEA, grid.size.x)
+	play_board_win_celebration(board.play_solution, best)
 	if not _practice_code:
 		var puzzle_seed := PuzzlePrefetchCache.create_seed()
 		PuzzlePrefetchCache.prefetch(PuzzlePrefetchCache.make_key("harbor", n), puzzle_seed,

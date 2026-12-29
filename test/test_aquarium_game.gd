@@ -119,6 +119,7 @@ func test_splash_spans_the_tank_and_reverses_from_the_visible_waterline() -> voi
 	rise.custom_step(0.22)
 	var impact := board._impacts[tank]
 	assert_eq(impact.x, 2.5)
+	assert_eq(board._tap_rows[tank], 0.5)
 	assert_eq(impact.z, 0.0)
 	assert_eq(impact.w, 4.0)
 	assert_gt(impact.y, 0.0)
@@ -154,6 +155,7 @@ func test_replay_seek_interrupts_filling_and_shows_the_recorded_waterline() -> v
 	var empty := board.logic.levels[tank]
 	var frame := {"input_event": {"type": "level_changed", "payload": {"tank": tank, "level": 0}}}
 	playback.apply_frame(frame, board)
+	assert_eq(board._tap_rows[tank], -1.0, "Replay levels do not invent a tap to startle fish")
 	var rise := board._tweens[tank]
 	rise.custom_step(0.1)
 	var levels: PackedFloat32Array = board._surface.get_shader_parameter("levels")

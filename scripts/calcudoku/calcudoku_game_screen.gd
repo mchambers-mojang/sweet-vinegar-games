@@ -341,8 +341,7 @@ func _handle_win() -> void:
 		"elapsed_time": elapsed_time,
 		"hints_used": logic.hints_used,
 	})
-	var grid := board.grid_rect()
-	play_board_win_celebration(board, grid.get_center(), best, CalcudokuBoard.ACCENT, grid.size.x * 0.65)
+	play_board_win_celebration(board.play_solution, best)
 	_warm_next_puzzle(n)
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
 

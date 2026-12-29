@@ -14,7 +14,6 @@ signal selection_changed(index: int)
 const GLASS_SHADER := preload("res://scripts/calcudoku/calcudoku_glass.gdshader")
 const ERASE_ICON := preload("res://assets/icons/sudoku_erase.svg")
 const PencilFold := preload("res://scripts/ui/pencil_fold.gd")
-const ACCENT := Color("73f0d1")
 
 const LIGHT_CAGE_TINTS: Array[Color] = [
 	Color("eaf2ff"),
@@ -761,6 +760,10 @@ func _draw() -> void:
 				var rim_col := Color(_ensure_contrast(sat_col, cell_bgs[idx], 4.5), 0.56 if AppTheme.uses_glow() else (0.72 if dark else 0.68))
 				var inset := cage_w * 0.72
 				var sw := clampf(side * 0.025, 1.3, 2.0)
+				var gleam := _finish_wave(float(ci) / maxi(1, logic.cage_state.size() - 1))
+				if gleam > 0.0:
+					sw += side * 0.047 * gleam
+					rim_col = rim_col.lerp(Color.WHITE if dark else Color("09544c"), gleam)
 				if r == 0 or logic.cell_to_cage[idx - n] != ci:
 					draw_line(Vector2(x0 + inset, y0 + inset), Vector2(x1 - inset, y0 + inset), rim_col, sw)
 				if r == n - 1 or logic.cell_to_cage[idx + n] != ci:

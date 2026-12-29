@@ -324,8 +324,7 @@ func _handle_win() -> void:
 	var best := record_timed_win("best_t%d" % tier, "completed_t%d" % tier,
 			result.merged({"type": "completion", "time": elapsed_time}), extra)
 	_log_game_over(result.merged({"game": "parcel_post", "won": true, "elapsed_time": elapsed_time}))
-	var grid := board.grid_rect()
-	play_board_win_celebration(board, grid.get_center(), best, ParcelPostBoard.GOLD, grid.size.x)
+	play_board_win_celebration(board.play_solution, best)
 	if not _practice_code:
 		var spec := ParcelPostGenerator.prefetch_spec(CONFIG.next_playable_tier(tier))
 		PuzzlePrefetchCache.prefetch(spec.key, spec.seed, spec.work)

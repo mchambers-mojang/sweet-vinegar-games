@@ -589,6 +589,11 @@ func _draw() -> void:
 			_draw_grass_tuft(center, side, pal["grass_ink"], pal["grass_outline"], _motion.progress(i))
 		elif state == TentsLogic.TENT:
 			_draw_tent(center, side, pal, _motion.progress(i))
+			var light := _finish_wave(float(col + row) / (2 * n - 2))
+			if light > 0.0:
+				var lantern := center + Vector2.DOWN * side * 0.14
+				draw_circle(lantern, side * 0.24, Color("ffb742", light * 0.36), true, -1.0, true)
+				draw_circle(lantern, side * 0.095 * light, Color("fff6ac"), true, -1.0, true)
 			if logic.touching_conflicts[i] != 0 or logic.orphan_conflicts[i] != 0:
 				_draw_tent_conflict(tile, side, pal["err"])
 

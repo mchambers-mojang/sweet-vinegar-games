@@ -292,16 +292,6 @@ func flash_hint(cell: Vector2i) -> void:
 	)
 
 
-func flash_all(_color: Color, _duration: float) -> void:
-	if PlatformSettings.reduce_motion or mouse_filter == MOUSE_FILTER_IGNORE:
-		return
-	var original_modulate := modulate
-	modulate = Color(1.16, 1.10, 0.88)
-	var t := create_tween()
-	t.tween_interval(_duration)
-	t.tween_callback(func() -> void: modulate = original_modulate)
-
-
 # --- Input ---
 
 func _gui_input(event: InputEvent) -> void:
@@ -656,6 +646,9 @@ func _draw_path(origin: Vector2, side: float, vis: Dictionary) -> void:
 	draw_polyline(points, core_col, maxf(1.8, width * 0.22), true)
 	draw_circle(p_start, maxf(0.9, width * 0.11), core_col, true, -1.0, true)
 	draw_circle(p_end, maxf(0.9, width * 0.11), core_col, true, -1.0, true)
+	if _finish_motion.progress() < 1.0:
+		var head := _finish_motion.progress() * 1.14
+		BoardMotion.trace_line(self, points, head - 0.14, head, Color.WHITE, side * 0.095)
 
 
 func _barrier_geometry(origin: Vector2, side: float, barrier: Dictionary) -> Dictionary:

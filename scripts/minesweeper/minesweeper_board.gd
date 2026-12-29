@@ -31,8 +31,6 @@ const LIGHT_NUMBERS := {
 	8: Color("1a2230"),
 }
 
-const WIN_ACCENT := Color("ffb852")
-
 var logic: MinesweeperLogic
 var tap_to_flag := false
 var _bold := MenuStyle.bold()
@@ -592,6 +590,10 @@ func _draw() -> void:
 		else:
 			_draw_raised_tile(inner, side, pal)
 
+			if is_mine:
+				var secured := _finish_wave(float(i % n + i / n) / (2 * n - 2))
+				if secured > 0.0:
+					_draw_corner_brackets(inner.grow(-side * 0.055), Color(Color.WHITE, secured), side * 0.065, side * 0.25)
 			if st == MinesweeperLogic.FLAGGED:
 				var flag_scale := lerpf(0.86, 1.0, BoardMotion.ease_out(_transition_progress)) if _recent_flags.has(i) else 1.0
 				_draw_flag(center, side * flag_scale, pal)

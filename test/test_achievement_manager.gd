@@ -65,6 +65,26 @@ func test_nonograms_unlock_is_saved_and_shows_a_toast_on_a_fresh_visit() -> void
 	assert_not_null(presenter._toast_layer)
 
 
+func test_result_medals_keep_platform_unlocks_and_do_not_consume_other_toasts() -> void:
+	var medals: Array[String] = []
+	var collect := func(award: Dictionary) -> void: medals.append(award.id)
+	watch_signals(achievements)
+	GameStatsManager.increment_counter("general", "games_played")
+	achievements.check_stats()
+	var presenter := achievements.get_node("UnlockPresenter") as UnlockPresenter
+	var first := presenter._active_toast
+	assert_not_null(first)
+	GameStatsManager.increment_counter("charge_grid", "games_won")
+	achievements.check_stats(collect)
+	achievements.check_stats(collect)
+	assert_eq(medals, ["charge_grid_first_win"])
+	assert_signal_emit_count(achievements, "platform_unlock_requested", 2)
+	assert_same(presenter._active_toast, first)
+	assert_true(presenter._toast_queue.is_empty())
+	achievements.track("blockudoku.clear_count", 3)
+	assert_eq(presenter._toast_queue.size(), 1)
+
+
 func test_sudoku_win_tracking_unlocks_difficulty_and_time_achievements() -> void:
 	GameStatsManager.increment_counter("general", "games_played")
 	GameStatsManager.increment_counter("general", "games_won")

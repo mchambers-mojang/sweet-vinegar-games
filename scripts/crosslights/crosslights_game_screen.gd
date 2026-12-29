@@ -21,8 +21,10 @@ func _get_prefetch_generator() -> Callable:
 	return Callable() if _practice_code else CrosslightsGenerator.generate_open.bind(_rule_set)
 
 
-func _get_place_cue() -> StringName:
-	return &"electric"
+func _get_place_cue(index: int) -> StringName:
+	if index >= 0 and index < logic.values.size() and logic.values[index] != CrosslightsLogic.EMPTY:
+		return &"mirror_turn"
+	return &"mirror_place"
 
 
 func _get_help_topic() -> String:

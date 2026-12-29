@@ -654,7 +654,8 @@ func _on_redo_pressed() -> void:
 func _handle_win() -> void:
 	_clear_hint_reason()
 	if _practice_code:
-		_play_win_celebration()
+		play_board_win_celebration(board.play_solution, false)
+		get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
 		return
 	var won := not logic.is_failed
 	var final_state := {
@@ -681,16 +682,15 @@ func _handle_win() -> void:
 			_stats.increment_counter("sudoku", "wins_under_180s")
 	else:
 		_stats.set_counter("general", "current_win_streak", 0)
-	_achievements.check_stats()
+	_achievements.check_stats(_collect_result_award)
 	if won:
 		_record_game_over_analytics_event(true)
 	else:
 		_log_game_over_analytics(false)
 		clear_save()
-	_play_win_celebration()
+	play_board_win_celebration(board.play_solution, previous_best < 0.0 or elapsed_time < previous_best)
+	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
 	_warm_next_puzzle()
-	if previous_best < 0.0 or elapsed_time < previous_best:
-		_show_new_best_indicator()
 
 
 func _warm_next_puzzle() -> void:
@@ -705,37 +705,6 @@ func _warm_next_puzzle() -> void:
 		func(is_cancelled: Callable) -> Dictionary:
 			return SudokuVariants.generate_for_mode(diff, rules, next_seed, is_cancelled)
 	)
-
-
-func _play_win_celebration() -> void:
-	_sound.play_win()
-	_haptic.vibrate_success()
-	# Neon win shockwave from board center
-	if AppTheme.is_neon:
-		var center_idx := board.cells.size() / 2
-		var center_rect := board.get_cell_rect(center_idx)
-		var center := center_rect.position + center_rect.size / 2.0
-		EffectFactory.neon_ring(board, center, AppTheme.get_color("text_primary"), center_rect.size.x * 8.0, 0.5, 1.2)
-		AppTheme.screen_shake(6.0, 0.2)
-	# Cascade reveal: flash each cell in sequence from top-left to bottom-right
-	var tween := create_tween()
-	var flash_color := AppTheme.get_color("text_primary").clamp() if AppTheme.is_neon else Color(1.0, 0.85, 0.4)
-	for i in board.cells.size():
-		var cell := board.cells[i]
-		tween.tween_callback(func() -> void:
-			cell.flash(flash_color, 0.25)
-		).set_delay(0.018)
-	# Show win dialog after cascade completes
-	tween.tween_callback(_show_win_dialog).set_delay(0.5)
-
-
-func _show_new_best_indicator() -> void:
-	var center_index := int(board.cells.size() / 2)
-	var center_rect := board.get_cell_rect(center_index)
-	var center := center_rect.position + center_rect.size / 2.0
-	var color := AppTheme.get_color("text_primary") if AppTheme.is_neon else Color(0.2, 0.75, 1.0)
-	ComboLabel.create(board, center, "NEW BEST!", color)
-	_haptic.vibrate_medium()
 
 
 func _sync_move_display(result: SudokuLogic.UndoRedoResult) -> void:
@@ -823,7 +792,7 @@ func _apply_interaction_result(res: SudokuInteraction.ActionResult) -> void:
 		cell.set_value(int(item["number"]))
 		cell.set_error(false)
 		cell.set_cell_color(Color.TRANSPARENT)
-		if bool(item.get("play_neon_burst", false)) and AppTheme.is_neon:
+		if not res.game_won and bool(item.get("play_neon_burst", false)) and AppTheme.is_neon:
 			var placed_cell_rect := board.get_cell_rect(idx)
 			var center := placed_cell_rect.position + placed_cell_rect.size / 2.0
 			EffectFactory.neon_burst(board, center, AppTheme.get_color("text_primary"), 10, 0.8)
@@ -938,7 +907,7 @@ func _sync_keypad() -> void:
 
 
 func _apply_unit_completion_effects(units: Array) -> void:
-	if units.is_empty():
+	if units.is_empty() or logic.is_completed:
 		return
 	var flash_indices: Dictionary = {}
 	for unit: Dictionary in units:

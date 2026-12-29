@@ -195,10 +195,8 @@ func test_active_head_pulse_only_processes_during_drag_and_respects_reduce_motio
 	assert_almost_eq(board._pulse_time, 0.0, 0.0001)
 	assert_almost_eq(board._step_ripple, 0.0, 0.0001)
 
-	# flash_all also respects reduce_motion.
-	var mod_before := board.modulate
-	board.flash_all(Color.GOLD, 0.2)
-	assert_eq(board.modulate, mod_before)
+	board.play_solution()
+	assert_eq(board._finish_motion.progress(), 1.0)
 
 	# Re-enabling motion resumes pulse while dragging; ending drag returns to zero idle redraws.
 	PlatformSettings.reduce_motion = false
@@ -237,9 +235,8 @@ func test_replay_preview_disables_input_never_processes_and_renders_cleanly() ->
 	assert_true(started.is_empty(), "Replay preview must ignore drag input")
 	assert_false(preview.is_processing())
 
-	var mod_before := preview.modulate
-	preview.flash_all(Color.GOLD, 0.1)
-	assert_eq(preview.modulate, mod_before, "Replay preview must skip flash_all modulation")
+	preview.play_solution()
+	assert_eq(preview._finish_motion.progress(), 1.0, "Replay preview must skip the path trace")
 
 	adapter.apply_frame({"input_event": {"type": "path_extended", "payload": {"x": 2, "y": 0}}}, preview)
 	assert_eq(preview._path.size(), 3)

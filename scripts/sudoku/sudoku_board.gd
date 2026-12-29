@@ -120,6 +120,7 @@ func _update_highlighting() -> void:
 
 
 func load_puzzle(puzzle: Array[int]) -> void:
+	_finish_motion.clear()
 	if cells.is_empty():
 		_create_cells()
 	for i in spec.cell_count:
@@ -137,6 +138,7 @@ func load_puzzle(puzzle: Array[int]) -> void:
 
 
 func load_state(current_grid: Array[int], puzzle: Array[int], pencil_marks: Dictionary, cell_colors: Dictionary) -> void:
+	_finish_motion.clear()
 	if cells.is_empty():
 		_create_cells()
 	for i in spec.cell_count:
@@ -246,6 +248,18 @@ func set_cages(cage_dicts: Array) -> void:
 		cell.cage_edges[SIDE_BOTTOM] = cell.row == n - 1 or cage_ids[i + n] != id
 		cell.cage_edges[SIDE_LEFT] = cell.col == 0 or cage_ids[i - 1] != id
 		cell.cage_edges[SIDE_RIGHT] = cell.col == n - 1 or cage_ids[i + 1] != id
+
+
+func _draw() -> void:
+	if _finish_motion.progress() >= 1.0:
+		return
+	var accent := AppTheme.custom_color("text_primary", Color("71eafa") if AppTheme.is_dark else Color("458889"))
+	for cell in cells:
+		var light := _finish_wave(float(cell.row + cell.col) / (2 * spec.size - 2))
+		if light > 0.0:
+			var frame := cell.get_rect().grow(-cell.size.x * 0.055)
+			draw_rect(frame, Color(accent, light * 0.24))
+			draw_rect(frame, Color(accent, light), false, maxf(1.5, cell.size.x * 0.048))
 
 
 func _layout_cells() -> void:

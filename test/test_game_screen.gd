@@ -97,10 +97,10 @@ class MockAnalytics:
 class MockAchievements:
 	var calls: Array = []
 
-	func track(event_key: String, value: int = 1) -> void:
+	func track(event_key: String, value: int = 1, _on_result := Callable()) -> void:
 		calls.append(["track", event_key, value])
 
-	func check_stats() -> void:
+	func check_stats(_on_result := Callable()) -> void:
 		calls.append(["check_stats"])
 
 
@@ -1254,15 +1254,15 @@ class OrderSpyAchievements:
 	func track(_event_key: String, _value: int = 1) -> void:
 		pass
 
-	func check_stats() -> void:
+	func check_stats(_on_result := Callable()) -> void:
 		observed_extra_on_check.append(stats_ref.get_counter("test_game", "wins_under_60s"))
 
 
 class MockCelebrationBoard extends Control:
-	var flash_calls: Array = []
+	var finishes := 0
 
-	func flash_all(color: Color, duration: float) -> void:
-		flash_calls.append({"color": color, "duration": duration})
+	func play_solution() -> void:
+		finishes += 1
 
 
 func test_toggle_pause_ui_pauses_and_resumes_with_crash_action() -> void:
@@ -1363,27 +1363,17 @@ func test_record_timed_win_increments_extra_counters_before_checking_achievement
 			"extra_counters must be incremented before _achievements.check_stats() runs")
 
 
-func test_play_board_win_celebration_new_best_spawns_label_and_flashes() -> void:
-	var prev_neon := AppTheme.is_neon
-	AppTheme.is_neon = false
+func test_play_board_win_celebration_keeps_new_best_off_the_board() -> void:
 	var board := MockCelebrationBoard.new()
 	add_child_autofree(board)
-
-	screen.play_board_win_celebration(board, Vector2(120, 120), true, Color(1.5, 1.2, 0.0), 200.0)
-	AppTheme.is_neon = prev_neon
-
+	screen.play_board_win_celebration(board.play_solution, true)
 	assert_eq(sound.calls, ["play_win"])
 	assert_eq(haptic.calls, ["vibrate_success", "vibrate_medium"])
-	assert_eq(board.flash_calls.size(), 1)
-	assert_eq(board.flash_calls[0]["color"], Color(1.2, 1.1, 0.8))
-	assert_almost_eq(float(board.flash_calls[0]["duration"]), 0.4, 0.001)
-
-	var combo_labels := board.get_children().filter(func(c: Node) -> bool: return c is ComboLabel)
-	assert_eq(combo_labels.size(), 1, "New best celebration must spawn one ComboLabel")
-	assert_eq((combo_labels[0] as Label).text, "NEW BEST!")
+	assert_eq(board.finishes, 1)
+	assert_eq(board.get_child_count(), 0)
 
 
-func test_new_best_uses_custom_primary_with_contrasting_outline() -> void:
+func test_results_show_best_and_medals_even_after_saving_a_replay() -> void:
 	var palette := AppTheme.palette
 	var original_mode := palette.get_mode()
 	var original_index := palette.active_custom_palette_index
@@ -1391,60 +1381,69 @@ func test_new_best_uses_custom_primary_with_contrasting_outline() -> void:
 	var index := palette.add_custom_palette("Bright", Color.WHITE, ink, Color.BLACK, Color.MAROON)
 	palette.active_custom_palette_index = index
 	AppTheme.set_theme_mode("custom")
+	var host := TestScreen.new(recorder, storage, crash, analytics, achievements, saves, stats, sound, haptic)
+	host._suppress_auto_resume = true
+	add_child_autofree(host)
 	var board := MockCelebrationBoard.new()
-	add_child_autofree(board)
-	screen.play_board_win_celebration(board, Vector2(80, 80), true, Color.CYAN, 160.0)
-	AppTheme.clear_screen_shake()
-	var label := board.get_child(0) as ComboLabel
-	assert_eq(label.get_theme_color("font_color"), ink)
-	assert_gt(ThemePalette.contrast_ratio(ink, label.get_theme_color("font_outline_color")), 4.5)
+	host.add_child(board)
+	host.play_board_win_celebration(board.play_solution, true)
+	host._collect_result_award(AchievementCatalog.DEFINITIONS.sudoku_no_errors)
+	var dialog := host.show_completion_dialog("Solved", "00:42", "", Callable())
+	dialog.custom_action.emit(&"bookmark")
+	var label := dialog.find_child("NewBest", true, false) as Label
+	assert_not_null(label)
+	assert_gt(ThemePalette.contrast_ratio(label.get_theme_color("font_color"), label.get_theme_stylebox("normal").bg_color), 4.5)
+	var labels := dialog.find_children("*", "Label", true, false).map(func(l: Label): return l.text)
+	assert_eq(labels.count(AchievementCatalog.DEFINITIONS.sudoku_no_errors.title), 1)
+	dialog.hide()
+	dialog.queue_free()
+	host.begin_session()
+	assert_false(host._result_best)
+	assert_true(host._result_awards.is_empty())
 	palette.remove_custom_palette(index)
 	palette.active_custom_palette_index = original_index
 	AppTheme.set_theme_mode(original_mode)
 
 
 func test_play_board_win_celebration_respects_non_best_and_vibrate_flag() -> void:
-	var prev_neon := AppTheme.is_neon
-	AppTheme.is_neon = false
 	var board := MockCelebrationBoard.new()
 	add_child_autofree(board)
-
-	# Non-best win: no ComboLabel, no medium vibration
-	screen.play_board_win_celebration(board, Vector2(80, 80), false, Color(0.0, 2.0, 1.5), 160.0)
+	screen.play_board_win_celebration(board.play_solution, false)
 	assert_eq(sound.calls, ["play_win"])
 	assert_eq(haptic.calls, ["vibrate_success"])
-	assert_eq(board.get_children().filter(func(c: Node) -> bool: return c is ComboLabel).size(), 0)
-	assert_eq(board.flash_calls.size(), 1)
+	assert_false(screen._result_best)
+	assert_eq(board.finishes, 1)
 
-	# New best with vibrate_new_best = false (Eclipse Grid behavior): ComboLabel spawned, no medium vibration
+	# Eclipse Grid still gets the badge but no extra vibration.
 	sound.calls.clear()
 	haptic.calls.clear()
-	board.flash_calls.clear()
-	screen.play_board_win_celebration(board, Vector2(80, 80), true, Color(0.0, 2.0, 1.5), 160.0, false)
-	AppTheme.is_neon = prev_neon
+	screen.play_board_win_celebration(board.play_solution, true, false)
 
 	assert_eq(sound.calls, ["play_win"])
 	assert_eq(haptic.calls, ["vibrate_success"],
 			"vibrate_new_best = false must skip vibrate_medium")
-	assert_eq(board.get_children().filter(func(c: Node) -> bool: return c is ComboLabel).size(), 1)
-	assert_eq(board.flash_calls.size(), 1)
+	assert_true(screen._result_best)
+	assert_eq(board.finishes, 2)
 
 
-func test_play_board_win_celebration_neon_spawns_shockwave() -> void:
-	var prev_neon := AppTheme.is_neon
-	var prev_shockwave := PlatformSettings.shockwave_enabled
-	AppTheme.is_neon = true
-	PlatformSettings.shockwave_enabled = true
-	var board := MockCelebrationBoard.new()
+func test_finish_sweep_respects_reduce_motion_and_does_not_restart_when_shown() -> void:
+	var reduced := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
+	var board := GlassBoard.new()
 	add_child_autofree(board)
-
-	screen.play_board_win_celebration(board, Vector2(100, 100), false, Color(1.5, 1.2, 0.0), 180.0)
-	AppTheme.clear_screen_shake()
-	AppTheme.is_neon = prev_neon
-	PlatformSettings.shockwave_enabled = prev_shockwave
-
-	var rings := board.get_children().filter(func(c: Node) -> bool: return c is NeonRing)
-	assert_eq(rings.size(), 1, "Neon mode celebration must spawn a NeonRing shockwave")
+	screen.play_board_win_celebration(board.play_solution, true)
+	board._finish_motion._tweens[0].custom_step(0.09)
+	assert_gt(board._finish_wave(0.0), board._finish_wave(1.0))
+	PlatformSettings.reduce_motion = true
+	PlatformSettings.settings_changed.emit()
+	assert_eq(board._finish_motion.progress(), 1.0)
+	PlatformSettings.reduce_motion = false
+	board.play_solution()
+	board.hide()
+	board.show()
+	assert_eq(board._finish_motion.progress(), 1.0)
+	PlatformSettings.reduce_motion = reduced
+	PlatformSettings.settings_changed.emit()
 
 
 # ---------------------------------------------------------------------------

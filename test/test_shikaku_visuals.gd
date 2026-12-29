@@ -187,7 +187,7 @@ func test_perimeter_trace_skips_restored_rectangles_and_cancels_on_erase() -> vo
 	assert_eq(board.placed_rects, [Rect2i(0, 0, 2, 2)])
 
 
-func test_reduce_motion_skips_and_cancels_gleam_and_win_flash() -> void:
+func test_reduce_motion_skips_and_cancels_gleam_and_solution_trace() -> void:
 	var board := _make_board()
 
 	# With motion enabled, placing a tile starts a short bounded gleam tween
@@ -209,10 +209,8 @@ func test_reduce_motion_skips_and_cancels_gleam_and_win_flash() -> void:
 	assert_null(board._gleam_tween)
 	assert_eq(board._gleam_index, -1)
 
-	# flash_all respects reduce_motion and leaves modulate untouched
-	var orig_mod := board.modulate
-	board.flash_all(Color.CYAN, 0.25)
-	assert_eq(board.modulate, orig_mod)
+	board.play_solution()
+	assert_eq(board._finish_motion.progress(), 1.0)
 
 
 func test_replay_preview_mounts_shader_ignores_input_and_skips_tweens() -> void:

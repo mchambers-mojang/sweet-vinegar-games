@@ -532,6 +532,12 @@ func _draw() -> void:
 		var rect := cell_rect(cell).grow(-side * inset)
 		if logic.initial[cell] < 0:
 			_draw_battery_terminal(cell, rect.grow(side * 0.04), side, pal)
+			var t := _finish_motion.progress()
+			if t < 1.0:
+				var contact := rect.grow(-side * 0.04)
+				var beam := contact.end.y - contact.size.y * t
+				for x in [contact.position.x, contact.end.x]:
+					draw_circle(Vector2(x, beam), side * 0.063, Color(ICE, sin(PI * t)), true, -1, true)
 		else:
 			_draw_chip_node(cell, rect, pal)
 

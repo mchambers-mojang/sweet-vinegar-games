@@ -40,8 +40,8 @@ class NoopService:
 	func unregister_state_provider(_cb: Callable) -> void: pass
 	func register_user_action(_action: String, _meta: Dictionary = {}) -> void: pass
 	func log_event(_name: String, _params: Dictionary = {}) -> void: pass
-	func track(_key: String, _val: int = 1) -> void: pass
-	func check_stats() -> void: pass
+	func track(_key: String, _val: int = 1, _on_result := Callable()) -> void: pass
+	func check_stats(_on_result := Callable()) -> void: pass
 	func save_game(_id: String, _data: Dictionary, _mark: bool = false) -> void: pass
 	func clear_save(_id: String) -> void: pass
 	func has_saved_game(_id: String) -> bool: return false
