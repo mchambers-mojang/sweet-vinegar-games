@@ -89,8 +89,51 @@ func test_toast_dismiss_button_receives_pointer_input_without_blocking_outside_u
 	point = close.get_global_rect().get_center()
 	viewport.push_input(GutInputFactory.mouse_motion(point), true)
 	viewport.push_input(GutInputFactory.mouse_left_button_down(point), true)
+	assert_false(toast.visible, "The X dismisses on press, not release")
 	viewport.push_input(GutInputFactory.mouse_left_button_up(point), true)
 	assert_signal_emit_count(toast, "dismissed", 1)
+
+
+func _window_pointer(point: Vector2, touch: bool, pressed: bool) -> void:
+	# Viewport.push_input skips the window's routing to exclusive dialogs.
+	var pixel := get_tree().root.get_final_transform() * point
+	if touch:
+		var finger := InputEventScreenTouch.new()
+		finger.position = pixel
+		finger.pressed = pressed
+		Input.parse_input_event(finger)
+	else:
+		Input.parse_input_event(GutInputFactory.new_mouse_button_event(pixel, pixel, pressed, MOUSE_BUTTON_LEFT))
+	Input.flush_buffered_events()
+
+
+func test_close_works_while_the_win_dialog_owns_input(touch = use_parameters([false, true])) -> void:
+	PlatformSettings.reduce_motion = true
+	presenter.present_unlock(_award())
+	presenter.present_unlock(_award("sudoku_10_wins"))
+	var first := presenter._active_toast
+	var dialog := GameDialog.new()
+	dialog.setup(self, "aquarium", "Puzzle solved!", "Play Again")
+	dialog.set_result("Quick puzzle solved")
+	dialog.present()
+	await wait_process_frames(4)
+	assert_same(get_tree().root.get_last_exclusive_window(), dialog)
+	watch_signals(first)
+	var point := first._close.get_global_rect().get_center()
+	_window_pointer(point, touch, true)
+	assert_false(first.visible, "The win dialog must not block the visible X")
+	assert_signal_emit_count(first, "dismissed", 1)
+	_window_pointer(point, touch, false)
+	await wait_process_frames(2)
+	assert_true(dialog.visible)
+	assert_eq(presenter._active_toast._definition.id, "sudoku_10_wins")
+	dialog.position = Vector2i(dialog.position.x, 0)
+	point = presenter._active_toast.get_global_rect().get_center()
+	_window_pointer(point, touch, true)
+	_window_pointer(point, touch, false)
+	assert_not_null(presenter._active_toast, "Tapping a dialog over the toast belongs to the dialog")
+	dialog.hide()
+	dialog.queue_free()
 
 
 func test_tapping_notification_body_dismisses_one_queued_unlock_at_a_time() -> void:
