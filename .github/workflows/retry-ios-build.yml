@@ -1,0 +1,47 @@
+name: Retry iOS Build
+
+on:
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Release workflow run ID to monitor and retry
+        required: true
+        type: string
+      max_attempts:
+        description: Maximum total attempts for the Release run (including attempt 1)
+        required: false
+        default: "10"
+        type: string
+
+permissions:
+  contents: read
+  actions: write
+  checks: read
+
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && format('retry-ios-build-{0}', inputs.run_id) || format('retry-ios-build-{0}', github.event.workflow_run.id) }}
+  cancel-in-progress: false
+
+jobs:
+  retry-ios:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'failure' ||
+      github.event.workflow_run.conclusion == 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Monitor and retry iOS runner acquisition failures
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_API_URL: ${{ github.api_url }}
+          RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.run_id || github.event.workflow_run.id }}
+          EVENT_RUN_ATTEMPT: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.run_attempt || '' }}
+          MAX_ATTEMPTS: ${{ github.event_name == 'workflow_dispatch' && inputs.max_attempts || '10' }}
+        run: python3 .github/scripts/retry_ios_build.py
