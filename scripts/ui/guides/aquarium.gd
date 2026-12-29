@@ -65,7 +65,7 @@ func _on_aquarium_tap(index: int) -> void:
 	var row := index / model.size
 	if tank == int(step["tank"]) and row == int(step["row"]):
 		if model.tap(index) >= 0:
-			board.update_level(tank, _host.animations_enabled())
+			board.update_level(tank, _host.animations_enabled(), index)
 			var grid := board.grid_rect()
 			var cs := grid.size.x / float(model.size)
 			var center := grid.position + Vector2((index % model.size) + 0.5, row + 0.5) * cs

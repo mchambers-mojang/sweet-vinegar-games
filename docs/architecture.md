@@ -171,7 +171,9 @@ Sudoku and Calcudoku share `pencil_fold.gd` to move candidates into a digit and 
 
 Pipes traces new branches through matched connections, including wrap ports. Shikaku and Islands use `BoardMotion.trace_line()` to follow the perimeter or shoreline. Skyscrapers lights only confirmed sightline results. Nonograms cancels stamps and line sweeps on retraction; Number Path reverses checkpoint rings from the visible angle. Blockudoku deals move only the tray artwork, not the input targets.
 
-Islands interpolates water levels between cell centers. Each edit retargets just the changed cells; the sand, foam and sea use one continuous contour, including on Undo. Aquarium's settling wave changes the meniscus, not the tank level. Akari retains the old rays only for the light retreat; cells lit by another source keep their current light.
+Islands interpolates water levels between cell centers. Each edit retargets just the changed cells; the sand, foam and sea use one continuous contour, including on Undo. Akari retains the old rays only for the light retreat; cells lit by another source keep their current light.
+
+Aquarium sends a low swell from the tapped column across the whole tank, including split waterlines. Undo, hints and replays use the tank center without saving visual state. The board finds contiguous swimming lanes once per puzzle: a reef fish in the widest bottom pocket and a pair or trio of silver minnows where an upper row has room. The tank shader clips fish to the animated water beneath the grid. The particle setting controls fish, spray and bubbles; Reduce Motion hides them and snaps to the target level.
 
 `puzzle_meter.gd` updates the progress bar value immediately and eases only the painted fill, including both Charge Grid batteries. Boards that implement `play_solution()` (Bridges and Slitherlink) trace the solved network instead of the generic Neon ring and shake, within the existing results delay.
 

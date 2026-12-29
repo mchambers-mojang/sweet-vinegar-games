@@ -164,7 +164,7 @@ func _increment_stats() -> void:
 func _on_cell_tapped(index: int) -> void:
 	if _can_play() and index >= 0 and index < logic.tanks.size():
 		var prev_level := logic.levels[logic.tanks[index]]
-		_after_move(logic.tap(index), prev_level)
+		_after_move(logic.tap(index), prev_level, index)
 
 
 func _on_undo() -> void:
@@ -197,13 +197,13 @@ func _on_hint() -> void:
 		_save_current_state()
 
 
-func _after_move(tank: int, prev_level := -1) -> void:
+func _after_move(tank: int, prev_level := -1, tapped_cell := -1) -> void:
 	if tank < 0:
 		return
 	start_timer()
 	board.highlight_tank = -1
 	_record_input("level_changed", {"tank": tank, "level": logic.levels[tank]})
-	board.update_level(tank)
+	board.update_level(tank, true, tapped_cell)
 	_refresh()
 	if logic.is_completed:
 		_handle_win()

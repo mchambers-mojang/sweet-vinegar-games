@@ -59,6 +59,27 @@ func test_taps_ignore_clues_and_emulated_mouse_events() -> void:
 	assert_eq(tapped, [0, 48])
 
 
+func test_swimming_lanes_stay_in_one_pocket_and_reset_with_the_puzzle() -> void:
+	var board := AquariumBoard.new()
+	add_child_autofree(board)
+	var model := AquariumLogic.new()
+	model.setup(AquariumGenerator.generate(5, 42))
+	board.setup(model)
+	var tank := model.tanks[0]
+	var reef: PackedVector3Array = board._surface.get_shader_parameter("reef_lanes")
+	var schools: PackedVector3Array = board._surface.get_shader_parameter("school_lanes")
+	assert_eq(reef[tank], Vector3(0, 1, 1), "The two bottom pockets are separated by glass")
+	assert_eq(schools[tank], Vector3(0, 0, 4), "Only the top is continuous")
+
+	model.setup(AquariumGenerator.generate(5, 12))
+	board.setup(model)
+	reef = board._surface.get_shader_parameter("reef_lanes")
+	schools = board._surface.get_shader_parameter("school_lanes")
+	assert_eq(schools[tank], Vector3.ZERO, "The old school must not cross the new tank walls")
+	assert_eq(reef[1], Vector3(1, 4, 4))
+	assert_eq(schools[1], Vector3(2, 3, 3))
+
+
 func test_lap_leaves_the_tank_level_exact_and_stops_on_another_tap() -> void:
 	var old_motion := PlatformSettings.reduce_motion
 	PlatformSettings.reduce_motion = false
@@ -83,6 +104,46 @@ func test_lap_leaves_the_tank_level_exact_and_stops_on_another_tap() -> void:
 	PlatformSettings.reduce_motion = old_motion
 
 
+func test_splash_spans_the_tank_and_reverses_from_the_visible_waterline() -> void:
+	var reduced := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
+	var model := AquariumLogic.new()
+	model.setup(AquariumGenerator.generate(5, 42))
+	var board := AquariumBoard.new()
+	add_child_autofree(board)
+	board.setup(model)
+	# This tank has a four-cell top with two separated pockets underneath.
+	var tank := model.tap(2)
+	board.update_level(tank, true, 2)
+	var rise := board._tweens[tank]
+	rise.custom_step(0.22)
+	var impact := board._impacts[tank]
+	assert_eq(impact.x, 2.5)
+	assert_eq(impact.z, 0.0)
+	assert_eq(impact.w, 4.0)
+	assert_gt(impact.y, 0.0)
+	assert_gt(board._laps[tank], 0.0, "Spray starts during the rise")
+	assert_gt(board._levels[tank], float(model.levels[tank]))
+	var height := board._levels[tank]
+	assert_eq(model.tap(0), tank)
+	board.update_level(tank, true, 0)
+	assert_false(rise.is_valid())
+	assert_eq(board._levels[tank], height, "Reversing starts at the visible surface")
+	assert_eq(board._impacts[tank].x, 0.5)
+	assert_eq(board._impacts[tank].w, impact.w)
+	assert_lt(board._impacts[tank].y, 0.0)
+	var drain := board._tweens[tank]
+	drain.custom_step(0.1)
+	assert_gt(board._laps[tank], 0.0)
+	PlatformSettings.reduce_motion = true
+	PlatformSettings.settings_changed.emit()
+	assert_false(drain.is_valid())
+	assert_eq(board._laps[tank], 0.0)
+	assert_eq(board._levels[tank], float(model.levels[tank]))
+	PlatformSettings.reduce_motion = reduced
+	PlatformSettings.settings_changed.emit()
+
+
 func test_replay_seek_interrupts_filling_and_shows_the_recorded_waterline() -> void:
 	var playback := AquariumReplayAdapter.new()
 	var initial := AquariumGenerator.generate(5, 12)
@@ -102,6 +163,7 @@ func test_replay_seek_interrupts_filling_and_shows_the_recorded_waterline() -> v
 	playback.apply_frame(frame, board, true)
 	assert_false(rise.is_valid())
 	assert_eq(board._surface.get_shader_parameter("levels")[tank], 1.0)
+	assert_eq(board._surface.get_shader_parameter("laps")[tank], 0.0)
 	playback.reset_to_state(initial, board)
 	assert_eq(board._surface.get_shader_parameter("levels")[tank], float(empty))
 

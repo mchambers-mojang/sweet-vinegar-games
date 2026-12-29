@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="128" height="448" viewBox="0 0 128 448">
+  <!-- Six reef fish and a silver minnow. Each 128 by 64 frame faces right. -->
+  <defs>
+    <linearGradient id="coral" x2="0" y2="1">
+      <stop stop-color="#ffe597"/><stop offset=".5" stop-color="#fe9277"/><stop offset="1" stop-color="#ed4463"/>
+    </linearGradient>
+    <linearGradient id="orange" x2="0" y2="1">
+      <stop stop-color="#fff298"/><stop offset=".5" stop-color="#ffab27"/><stop offset="1" stop-color="#ff5820"/>
+    </linearGradient>
+    <linearGradient id="teal" x2="0" y2="1">
+      <stop stop-color="#b3faff"/><stop offset=".5" stop-color="#4de1d6"/><stop offset="1" stop-color="#008bb7"/>
+    </linearGradient>
+    <linearGradient id="lilac" x2="0" y2="1">
+      <stop stop-color="#e3c6ff"/><stop offset=".5" stop-color="#bc92ff"/><stop offset="1" stop-color="#775ced"/>
+    </linearGradient>
+    <linearGradient id="gold" x2="0" y2="1">
+      <stop stop-color="#fffdb7"/><stop offset=".5" stop-color="#ffcf3a"/><stop offset="1" stop-color="#ff8330"/>
+    </linearGradient>
+    <linearGradient id="rose" x2="0" y2="1">
+      <stop stop-color="#ffbcbb"/><stop offset=".5" stop-color="#fb6687"/><stop offset="1" stop-color="#c03164"/>
+    </linearGradient>
+    <linearGradient id="silver" x2="0" y2="1">
+      <stop stop-color="#6fcce8"/><stop offset=".5" stop-color="#dcffff"/><stop offset="1" stop-color="#4ca7e0"/>
+    </linearGradient>
+    <g id="fish">
+      <path d="M42 32Q25 14 10 15Q20 32 10 49Q27 46 42 32M47 23Q52 4 76 8L82 20M54 40Q54 53 45 56L76 44"/>
+      <path d="M35 32C49 14 73 8 91 18Q102 24 105 32Q95 49 74 49Q51 48 35 32"/>
+    </g>
+    <path id="bands" d="M46 22Q51 32 46 40L54 44Q49 31 55 17ZM70 14Q61 31 70 49L80 49Q71 30 81 14Z"/>
+    <g id="spots">
+      <path d="M36 30Q66 36 89 26Q64 42 36 35Z"/>
+      <circle cx="53" cy="27" r="2"/><circle cx="61" cy="25" r="2"/><circle cx="69" cy="23" r="2"/>
+    </g>
+    <g id="detail">
+      <path fill="#fff3bb" opacity=".75" d="M70 34Q63 48 50 41Q58 32 70 34"/>
+      <path fill="#fff" opacity=".7" d="M39 28Q65 1 95 21Q66 7 39 28"/>
+      <circle fill="#fff8e5" cx="90" cy="28" r="5.5"/>
+      <circle fill="#0a2233" cx="91" cy="28" r="3.6"/>
+      <circle fill="#fff" cx="92" cy="26" r="1.2"/>
+    </g>
+  </defs>
+  <g>
+    <use xlink:href="#fish" fill="url(#coral)"/><use xlink:href="#spots" fill="#ffeec9"/><use xlink:href="#detail"/>
+  </g>
+  <g transform="translate(0 64)">
+    <use xlink:href="#fish" fill="url(#orange)"/><use xlink:href="#bands" fill="#fffbda"/><use xlink:href="#detail"/>
+  </g>
+  <g transform="translate(0 128)">
+    <use xlink:href="#fish" fill="url(#teal)"/><use xlink:href="#spots" fill="#fff59c"/><use xlink:href="#detail"/>
+  </g>
+  <g transform="translate(0 192)">
+    <use xlink:href="#fish" fill="url(#lilac)"/><use xlink:href="#bands" fill="#f8eaff"/><use xlink:href="#detail"/>
+  </g>
+  <g transform="translate(0 256)">
+    <use xlink:href="#fish" fill="url(#gold)"/><use xlink:href="#bands" fill="#283259"/><use xlink:href="#detail"/>
+  </g>
+  <g transform="translate(0 320)">
+    <use xlink:href="#fish" fill="url(#rose)"/><use xlink:href="#spots" fill="#ffe396"/><use xlink:href="#detail"/>
+  </g>
+  <g transform="translate(0 384)">
+    <path fill="#56cbe7" d="M40 32Q23 19 11 18L19 32L11 46Q22 45 40 32"/>
+    <path fill="url(#silver)" d="M33 32Q76 7 109 31Q83 52 33 32"/>
+    <path fill="#1498bb" d="M35 32Q70 32 89 28Q68 39 35 32"/>
+    <circle fill="#042438" cx="92" cy="30" r="3"/>
+  </g>
+</svg>
