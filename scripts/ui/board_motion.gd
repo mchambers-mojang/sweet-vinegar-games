@@ -72,3 +72,28 @@ static func ease_out(t: float) -> float:
 ## Small overshoot on contact, then a quick return to the exact resting pose.
 static func settle(t: float) -> float:
 	return 1.0 + (t - 1.0) * (t - 1.0) * (2.4 * t - 1.0)
+
+
+## Draw a moving interval of a polyline at constant speed, including corners.
+static func trace_line(canvas: CanvasItem, path: PackedVector2Array, tail: float, head: float,
+		color: Color, width: float) -> void:
+	if head <= 0.0 or tail >= 1.0:
+		return
+	var length := 0.0
+	for i in range(1, path.size()):
+		length += path[i - 1].distance_to(path[i])
+	var distance := 0.0
+	for i in range(1, path.size()):
+		var a := path[i - 1]
+		var b := path[i]
+		var segment := a.distance_to(b)
+		var start := maxf(0.0, tail * length - distance)
+		var end := minf(segment, head * length - distance)
+		if start < end:
+			var p := a.move_toward(b, start)
+			var q := a.move_toward(b, end)
+			canvas.draw_line(p, q, Color(color, 0.35), width * 2.0, true)
+			canvas.draw_line(p, q, color, width, true)
+			if end < segment:
+				canvas.draw_circle(q, width, Color.WHITE, true, -1, true)
+		distance += segment

@@ -65,6 +65,7 @@ func _ready() -> void:
 	if _surface.shader != ACRYLIC_SHADER:
 		_surface.shader = ACRYLIC_SHADER
 	add_to_group("debug_grid_source")
+	hidden.connect(_stop_gleam)
 	if not PlatformSettings.settings_changed.is_connected(_on_settings_changed):
 		PlatformSettings.settings_changed.connect(_on_settings_changed)
 	_sync_acrylic_uniforms()
@@ -454,21 +455,21 @@ func _update_drag_preview() -> void:
 		preview_changed.emit(preview.size)
 
 
-func add_rect(rect: Rect2i) -> void:
+func add_rect(rect: Rect2i, animate := true) -> void:
 	_corner = Vector2i(-1, -1)
 	placed_rects.append(rect)
 	rect_colors.append(PALETTE[_color_index % PALETTE.size()])
 	rect_is_wrong.append(false)
 	_color_index += 1
 	_stop_gleam()
-	if mouse_filter != MOUSE_FILTER_IGNORE \
+	if animate and mouse_filter != MOUSE_FILTER_IGNORE \
 			and not PlatformSettings.reduce_motion \
 			and is_inside_tree() \
 			and is_visible_in_tree():
 		_gleam_index = placed_rects.size() - 1
 		_gleam_progress = 1.0
 		_gleam_tween = create_tween()
-		_gleam_tween.tween_method(_set_gleam, 1.0, 0.0, 0.20)
+		_gleam_tween.tween_method(_set_gleam, 1.0, 0.0, 0.42 if mode == ShikakuLogic.RULE_SET_PERIMETERS else 0.20)
 		_gleam_tween.finished.connect(func() -> void:
 			_gleam_tween = null
 			_gleam_index = -1
@@ -609,7 +610,10 @@ func _draw() -> void:
 		var bounds := Rect2(origin + Vector2(rect.position) * side, Vector2(rect.size) * side)
 		var wrong := rect_is_wrong[i] if i < rect_is_wrong.size() else false
 		var gleam := _gleam_progress if i == _gleam_index else 0.0
-		_draw_block(bounds, side, rect_colors[i], wrong, gleam)
+		var seat := minf(1.0, (1.0 - gleam) * (3.0 if mode == ShikakuLogic.RULE_SET_PERIMETERS else 1.5))
+		_draw_block(bounds.grow(-side * 0.085 * (1.0 - BoardMotion.settle(seat))), side, rect_colors[i], wrong, 1.0 - seat)
+		if gleam > 0:
+			_draw_join(bounds, side, seat, gleam, wrong)
 	if placed_rects.size() > 1:
 		_draw_locked_seams(origin, side)
 	if _dragging and _drag_preview.size.x > 0 and _drag_preview.size.y > 0:
@@ -619,6 +623,26 @@ func _draw() -> void:
 		var ink := _ensure_contrast(AppTheme.get_color("text_secondary"), _substrate_sample_color())
 		draw_rect(cell, ink, false, 3.0)
 	_draw_anchors(origin, side)
+
+
+func _draw_join(bounds: Rect2, side: float, seat: float, gleam: float, wrong: bool) -> void:
+	var box := bounds.grow(-side * 0.085)
+	var corners := PackedVector2Array([box.position, Vector2(box.end.x, box.position.y),
+			box.end, Vector2(box.position.x, box.end.y), box.position])
+	var color := AppTheme.custom_color("text_error" if wrong else "text_secondary",
+			Color("ff908c") if wrong else Color("fff3bd"))
+	if seat < 1.0:
+		for i in 4:
+			var a := corners[i]
+			var b := corners[i + 1]
+			var reach := 0.5 * BoardMotion.ease_out(seat)
+			var ink := Color(color, 1.0 - seat * seat)
+			draw_line(a, a.lerp(b, reach), ink, side * 0.045, true)
+			draw_line(b, b.lerp(a, reach), ink, side * 0.045, true)
+			draw_circle(a, side * 0.075 * (1.0 - seat), ink, true, -1, true)
+	if mode == ShikakuLogic.RULE_SET_PERIMETERS:
+		var head := (1.0 - gleam) * 1.45 - 0.28
+		BoardMotion.trace_line(self, corners, head - 0.17, head, color, maxf(2, side * 0.065))
 
 
 func _draw_block(bounds: Rect2, side: float, color: Color, wrong: bool, gleam: float = 0.0) -> void:

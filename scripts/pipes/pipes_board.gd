@@ -19,7 +19,8 @@ var _pulse_tween: Tween
 var _focus_cell := Vector2i.ZERO
 
 var _prev_powered := PackedByteArray()
-var _shimmer_tiles: Dictionary = {}
+var _shimmer_tiles: Dictionary[int, int] = {}
+var _wave_depth := 0
 var _shimmer_progress := 0.0
 var _shimmer_tween: Tween
 
@@ -38,6 +39,8 @@ func _init() -> void:
 
 func _ready() -> void:
 	super._ready()
+	hidden.connect(_clear_animations)
+	tree_exiting.connect(_clear_animations)
 	focus_entered.connect(queue_redraw)
 	focus_exited.connect(queue_redraw)
 	if not PlatformSettings.settings_changed.is_connected(_sync_settings):
@@ -80,7 +83,6 @@ func _apply_glass_theme() -> void:
 func _sync_settings() -> void:
 	if PlatformSettings.reduce_motion:
 		_clear_animations()
-		_visual_angles.fill(0.0)
 	_sync_shader_uniforms()
 	queue_redraw()
 
@@ -145,6 +147,7 @@ func setup(model: PipesLogic) -> void:
 
 
 func _clear_animations() -> void:
+	_visual_angles.fill(0.0)
 	for tw: Tween in _tweens.values():
 		if tw != null:
 			tw.kill()
@@ -153,11 +156,39 @@ func _clear_animations() -> void:
 		_pulse_tween.kill()
 		_pulse_tween = null
 	_pulse = 0.0
+	_stop_current()
+	queue_redraw()
+
+
+func _stop_current() -> void:
 	if _shimmer_tween != null:
 		_shimmer_tween.kill()
 		_shimmer_tween = null
 	_shimmer_progress = 0.0
 	_shimmer_tiles.clear()
+	_wave_depth = 0
+
+
+func _route_current() -> void:
+	# Flood only the new branch, starting at its junctions with live wires.
+	var queue: Array[int] = []
+	for i in logic.powered.size():
+		if logic.powered[i] != 0 and _prev_powered[i] != 0:
+			queue.append(i)
+	var cursor := 0
+	while cursor < queue.size():
+		var cell := queue[cursor]
+		cursor += 1
+		for d in PipesPuzzle.DIRS:
+			if not (logic.masks[cell] & d):
+				continue
+			var nb := PipesPuzzle.neighbor_index(cell, d, logic.puzzle.size, logic.puzzle.is_torus())
+			if nb < 0 or _prev_powered[nb] or _shimmer_tiles.has(nb) \
+					or not (logic.masks[nb] & PipesPuzzle.opposite(d)):
+				continue
+			_wave_depth = int(_shimmer_tiles.get(cell, 0)) + 1
+			_shimmer_tiles[nb] = _wave_depth
+			queue.append(nb)
 
 
 func set_hint_highlight(index: int) -> void:
@@ -176,10 +207,11 @@ func animate_tile(index: int, steps: int = 0, animate := true) -> void:
 		_sync_shader_state()
 		queue_redraw()
 		return
-	var newly_powered: Dictionary = {}
-	for i in logic.powered.size():
-		if logic.powered[i] != 0 and (i >= _prev_powered.size() or _prev_powered[i] == 0):
-			newly_powered[i] = true
+	_stop_current()
+	var allow_motion := animate and not PlatformSettings.reduce_motion \
+			and mouse_filter != MOUSE_FILTER_IGNORE and is_visible_in_tree()
+	if allow_motion and logic.powered != _prev_powered:
+		_route_current()
 	_prev_powered = logic.powered.duplicate()
 	_sync_shader_state()
 
@@ -189,18 +221,11 @@ func animate_tile(index: int, steps: int = 0, animate := true) -> void:
 	_highlight = index
 	_pulse = 0.0
 
-	var allow_motion := animate and not PlatformSettings.reduce_motion \
-			and mouse_filter != MOUSE_FILTER_IGNORE and is_inside_tree()
 	if not allow_motion:
 		if _tweens.has(index) and _tweens[index] != null:
 			(_tweens[index] as Tween).kill()
 			_tweens.erase(index)
 		_visual_angles[index] = 0.0
-		if _shimmer_tween != null:
-			_shimmer_tween.kill()
-			_shimmer_tween = null
-		_shimmer_progress = 0.0
-		_shimmer_tiles.clear()
 		queue_redraw()
 		return
 
@@ -234,18 +259,17 @@ func animate_tile(index: int, steps: int = 0, animate := true) -> void:
 		_pulse_tween = null
 	)
 
-	if not newly_powered.is_empty():
-		if _shimmer_tween != null:
-			_shimmer_tween.kill()
-		_shimmer_tiles = newly_powered
+	if not _shimmer_tiles.is_empty():
 		_shimmer_progress = 1.0
 		_shimmer_tween = create_tween()
+		var duration := minf(SHIMMER_DURATION, 0.16 + 0.045 * _wave_depth)
 		_shimmer_tween.tween_method(func(v: float) -> void:
 			_shimmer_progress = v
 			queue_redraw()
-		, 1.0, 0.0, SHIMMER_DURATION).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		, 1.0, 0.0, duration)
 		_shimmer_tween.tween_callback(func() -> void:
 			_shimmer_tiles.clear()
+			_wave_depth = 0
 			_shimmer_progress = 0.0
 			_shimmer_tween = null
 			queue_redraw()
@@ -435,6 +459,7 @@ func _draw() -> void:
 	var pad := maxf(1.4, side * 0.044)
 	var is_torus := logic.puzzle.is_torus()
 	var split := logic.puzzle.is_split()
+	var wave := (1.0 - _shimmer_progress) * (_wave_depth + 1.0)
 
 	for i in logic.masks.size():
 		var pos := grid.position + Vector2(i % n, i / n) * side
@@ -454,8 +479,11 @@ func _draw() -> void:
 			source_label = "B" if source_b else "A"
 
 		var shimmer := 0.0
-		if _shimmer_progress > 0.0 and _shimmer_tiles.has(i):
-			shimmer = sin(_shimmer_progress * PI)
+		var filament := core_col
+		if _shimmer_tiles.has(i) and not conflict:
+			var phase := wave - _shimmer_tiles[i]
+			shimmer = maxf(0.0, 1.0 - absf(phase))
+			filament = sleeve_col.lerp(core_col, smoothstep(-0.45, 0.0, phase))
 
 		var bg := tile_bg
 		if is_locked:
@@ -469,8 +497,10 @@ func _draw() -> void:
 		_draw_conduit(
 			center, side, mask, angle, is_powered, conflict, is_source, glow, dark, shimmer,
 			bg, sleeve_col, sleeve_rim, unlit_sleeve, unlit_core, shadow_col,
-			power_b if powered_by_b else powered_col, core_col, error_col, source_col, source_label
+			power_b if powered_by_b else powered_col, filament, error_col, source_col, source_label
 		)
+		if _shimmer_progress > 0.0 and is_powered and not conflict:
+			_draw_current(i, center, side, angle, wave, power_b if powered_by_b else powered_col)
 
 		# Torus wrap-around portal ticks & chevrons along outer boundary conduits.
 		if is_torus:
@@ -514,6 +544,33 @@ func _draw() -> void:
 		var fc := Vector2i(clampi(_focus_cell.x, 0, n - 1), clampi(_focus_cell.y, 0, n - 1))
 		var focus_rect := cell_rect(fc.y * n + fc.x).grow(-pad * 0.7)
 		_draw_tile_ring(focus_rect, side, focus_col, tile_bg)
+
+
+func _draw_current(index: int, center: Vector2, side: float, angle: float, wave: float, color: Color) -> void:
+	var depth: int = _shimmer_tiles.get(index, 0)
+	for d in PipesPuzzle.DIRS:
+		if not (logic.masks[index] & d):
+			continue
+		var nb := PipesPuzzle.neighbor_index(index, d, logic.puzzle.size, logic.puzzle.is_torus())
+		if nb < 0 or not (logic.masks[nb] & PipesPuzzle.opposite(d)):
+			continue
+		var other: int = _shimmer_tiles.get(nb, 0)
+		if other == depth:
+			continue
+		# Each arm owns half the trip. Wrap ports never draw across the board.
+		var rim := center + _dir_vector(d).rotated(angle) * side * 0.5
+		var a := center if other > depth else rim
+		var b := rim if other > depth else center
+		var head := (wave - depth) * 2.0 + (1.0 if other < depth else 0.0)
+		var tail := head - 1.4
+		if head <= 0 or tail >= 1:
+			continue
+		var start := a.lerp(b, maxf(0, tail))
+		var end := a.lerp(b, minf(1, head))
+		draw_line(start, end, Color(color, 0.52), side * 0.24, true)
+		draw_line(start, end, Color.WHITE, side * 0.10, true)
+		if head <= 1:
+			draw_circle(end, side * 0.09, Color.WHITE, true, -1, true)
 
 
 func _draw_conduit(

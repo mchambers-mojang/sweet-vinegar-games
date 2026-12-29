@@ -26,6 +26,9 @@ var _highlight_index: int = -1
 var _hint_index: int = -1
 var _pulse: float = 0.0
 var _pulse_tween: Tween
+var _motion := BoardMotion.new(self)
+var _last_cells := PackedByteArray()
+var _last_lines := PackedByteArray()
 var _active_cell: Vector2i = Vector2i(-1, -1)
 
 # Clean picture reveal state (0.0 = gameplay board, 1.0 = framed pixel-art reveal)
@@ -93,6 +96,7 @@ func _notification(what: int) -> void:
 
 
 func setup(model: NonogramsLogic) -> void:
+	_motion.clear()
 	cancel_drag()
 	_kill_pulse()
 	reset_picture_reveal()
@@ -104,6 +108,8 @@ func setup(model: NonogramsLogic) -> void:
 		_tray.hide()
 		queue_redraw()
 		return
+	_last_cells = logic.cells.duplicate()
+	_last_lines = logic.row_satisfied + logic.col_satisfied
 	_setup_tiles(logic.size, logic.size, _board_tint())
 	_apply_glass_theme()
 	queue_redraw()
@@ -121,6 +127,7 @@ func start_picture_reveal(animate := true) -> void:
 	if logic == null or not logic.is_completed:
 		return
 	accessibility_name = logic.reveal_message()
+	_motion.clear()
 	cancel_drag()
 	clear_hint()
 	_kill_pulse()
@@ -155,6 +162,24 @@ func _kill_reveal_tween() -> void:
 
 
 func refresh(index: int = -1) -> void:
+	if logic:
+		for i in logic.cells.size():
+			if _last_cells[i] == logic.cells[i]:
+				continue
+			_last_cells[i] = logic.cells[i]
+			if logic.cells[i] == NonogramsLogic.FILLED:
+				_motion.play(0.13, i)
+			else:
+				_motion.stop(i)
+		var lines := logic.row_satisfied + logic.col_satisfied
+		for i in lines.size():
+			if _last_lines[i] == lines[i]:
+				continue
+			if lines[i]:
+				_motion.play(0.26, -1 - i)
+			else:
+				_motion.stop(-1 - i)
+		_last_lines = lines
 	_highlight_index = index
 	if index >= 0 and is_inside_tree():
 		_start_pulse(0.32)
@@ -528,6 +553,18 @@ func _draw() -> void:
 		_draw_reveal_frame_chrome(self, outer, active_grid, frame_alpha, logic.picture != null)
 
 	_draw_cells(active_cs, active_grid)
+	if clue_alpha > 0.0:
+		for i in 2 * n:
+			var t := _motion.progress(-1 - i)
+			if t >= 0.76:
+				continue
+			var along := Vector2.RIGHT if i < n else Vector2.DOWN
+			var across := Vector2.DOWN if i < n else Vector2.RIGHT
+			var end := play_grid.position + across * ((i % n) + 0.5) * cs
+			var head := t / 0.61
+			var path := PackedVector2Array([end + along * cs * n, end])
+			BoardMotion.trace_line(self, path, head - 0.22, head,
+					AppTheme.custom_color("text_secondary", Color("ffde87")), maxf(1.5, cs * 0.05))
 
 	var subdiv_alpha := clampf(1.0 - _reveal_progress * 2.0, 0.0, 1.0)
 	if n >= 10 and subdiv_alpha > 0.01:
@@ -631,7 +668,8 @@ func _draw_clue_strip(
 		if conflict:
 			_draw_conflict_badge(badge_center, badge_reserve * 0.38, ink)
 		else:
-			_draw_check_badge(badge_center, badge_reserve * 0.38, ink)
+			var t := _motion.progress(-1 - line_idx - (0 if is_row else logic.size))
+			_draw_check_badge(badge_center, badge_reserve * 0.38, ink, smoothstep(0.56, 1.0, t))
 
 	# Lay out clue numbers aligned toward the grid edge (right for rows, bottom for columns).
 	var count := clues.size()
@@ -711,14 +749,18 @@ func _draw_fitted_clue_text(
 			text, HORIZONTAL_ALIGNMENT_CENTER, max_width, font_size, color)
 
 
-func _draw_check_badge(center: Vector2, radius: float, color: Color) -> void:
+func _draw_check_badge(center: Vector2, radius: float, color: Color, t: float) -> void:
 	var r := maxf(3.0, radius)
 	var pts := PackedVector2Array([
 		center + Vector2(-r * 0.75, 0.0),
 		center + Vector2(-r * 0.15, r * 0.62),
 		center + Vector2(r * 0.85, -r * 0.65),
 	])
-	draw_polyline(pts, color, maxf(1.6, r * 0.36), true)
+	if t < 0.35:
+		draw_line(pts[0], pts[0].lerp(pts[1], t / 0.35), color, maxf(1.6, r * 0.36), true)
+	else:
+		pts[2] = pts[1].lerp(pts[2], (t - 0.35) / 0.65)
+		draw_polyline(pts, color, maxf(1.6, r * 0.36), true)
 
 
 func _draw_conflict_badge(center: Vector2, radius: float, color: Color) -> void:
@@ -756,6 +798,12 @@ func _draw_cells(cs: float, grid: Rect2) -> void:
 
 		if state == NonogramsLogic.FILLED:
 			var tile_rect := rect.grow(-inset)
+			var stamp := _motion.progress(i)
+			if stamp < 1.0:
+				var pressure := BoardMotion.settle(stamp)
+				tile_rect = tile_rect.grow(-cs * 0.16 * (1.0 - pressure))
+				tile_rect.position.y -= cs * 0.10 * (1.0 - pressure)
+				draw_rect(rect.grow(-inset * 0.5), Color(fill_color, 0.36 * (1.0 - stamp)), false, cs * 0.04)
 			var border_col := Color(fill_border, detail_alpha)
 			var box := MenuStyle.panel(fill_color, radius, border_col)
 			box.set_border_width_all(1 if detail_alpha > 0.05 else 0)

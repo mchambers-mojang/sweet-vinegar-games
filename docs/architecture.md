@@ -169,6 +169,10 @@ For each release:
 
 Sudoku and Calcudoku share `pencil_fold.gd` to move candidates into a digit and fan them back out on Undo. Tents & Trees animates the visible meadow masks so a grass swipe starts growing under the pointer and does not restart on release. Minesweeper staggers newly revealed tiles by distance from the tap within a single 220 ms transition, regardless of board size.
 
+Pipes traces new branches through matched connections, including wrap ports. Shikaku and Islands use `BoardMotion.trace_line()` to follow the perimeter or shoreline. Skyscrapers lights only confirmed sightline results. Nonograms cancels stamps and line sweeps on retraction; Number Path reverses checkpoint rings from the visible angle. Blockudoku deals move only the tray artwork, not the input targets.
+
+Islands interpolates water levels between cell centers. Each edit retargets just the changed cells; the sand, foam and sea use one continuous contour, including on Undo. Aquarium's settling wave changes the meniscus, not the tank level. Akari retains the old rays only for the light retreat; cells lit by another source keep their current light.
+
 `puzzle_meter.gd` updates the progress bar value immediately and eases only the painted fill, including both Charge Grid batteries. Boards that implement `play_solution()` (Bridges and Slitherlink) trace the solved network instead of the generic Neon ring and shake, within the existing results delay.
 
 For a game-specific cue, `AppTheme.custom_color(role, fallback)` preserves the original color in built-in themes and uses the custom hue with the fallback's opacity otherwise. Use `text_primary` for clues, `text_secondary` for moves and hints, and `text_error` for conflicts. Pass the same role to `%Layout.set_status(message, role)` so the message follows theme changes; omit it for ordinary instructions. Keep non-color cues such as stripes, symbols and double rings, and preserve distinct region and piece colors.

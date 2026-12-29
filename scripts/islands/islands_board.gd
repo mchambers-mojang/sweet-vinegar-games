@@ -17,9 +17,12 @@ var _hint_cell: int = -1
 var _pulse: float = 0.0
 var _tween: Tween
 var _sea_levels := PackedFloat32Array()
-var _sea_mask := PackedInt32Array()
+var _sea_targets := PackedByteArray()
 var _pool_flags := PackedInt32Array()
 var _cell_tweens: Array[Tween] = []
+var _coast_motion := BoardMotion.new(self)
+var _coasts: Dictionary[int, PackedVector2Array] = {}
+var _satisfied := PackedByteArray()
 
 # Pointer drag state
 var _drag_active: bool = false
@@ -33,7 +36,7 @@ var _drag_recorded: Array[Dictionary] = []
 func _init() -> void:
 	super(WATER_SHADER)
 	_sea_levels.resize(MAX_CELLS)
-	_sea_mask.resize(MAX_CELLS)
+	_sea_targets.resize(MAX_CELLS)
 	_pool_flags.resize(MAX_CELLS)
 	_cell_tweens.resize(MAX_CELLS)
 
@@ -41,6 +44,8 @@ func _init() -> void:
 func _ready() -> void:
 	super._ready()
 	hidden.connect(_abort_drag)
+	hidden.connect(_settle_water)
+	tree_exiting.connect(_settle_water)
 	PlatformSettings.settings_changed.connect(_sync_shader_settings)
 	_sync_shader_settings()
 
@@ -56,6 +61,8 @@ func _apply_glass_theme() -> void:
 
 
 func _sync_shader_settings() -> void:
+	if PlatformSettings.reduce_motion:
+		_settle_water()
 	_surface.set_shader_parameter("dark_mode", AppTheme.is_dark)
 	_surface.set_shader_parameter("bubbles", PlatformSettings.particle_effects_enabled)
 	_surface.set_shader_parameter("animate_water", not PlatformSettings.reduce_motion)
@@ -69,6 +76,8 @@ func _sync_shader_settings() -> void:
 func setup(model: IslandsLogic) -> void:
 	_abort_drag()
 	_kill_all_tweens()
+	_coast_motion.clear()
+	_coasts.clear()
 	logic = model
 	_hint_cell = -1
 	_pulse = 0.0
@@ -105,32 +114,49 @@ func _kill_all_tweens() -> void:
 			_cell_tweens[i] = null
 
 
+func _settle_water() -> void:
+	_kill_all_tweens()
+	_pulse = 0.0
+	_sync_water_state(false)
+	queue_redraw()
+
+
 func _sync_water_state(animate: bool) -> void:
 	if logic == null:
 		return
+	var allow_tween := animate and is_visible_in_tree() and not PlatformSettings.reduce_motion
+	if not allow_tween:
+		_coast_motion.clear()
+		_coasts.clear()
+	if _satisfied != logic.satisfied_clues:
+		if allow_tween and mouse_filter != MOUSE_FILTER_IGNORE and _satisfied.size() == logic.cells.size():
+			for i in logic.cells.size():
+				if _satisfied[i] == logic.satisfied_clues[i]:
+					continue
+				if logic.satisfied_clues[i]:
+					_coasts[i] = _shoreline(i)
+					_coast_motion.play(0.39, i)
+				else:
+					_coasts.erase(i)
+					_coast_motion.stop(i)
+		_satisfied = logic.satisfied_clues.duplicate()
 	var count := mini(logic.cells.size(), MAX_CELLS)
-	var allow_tween := animate and is_inside_tree() and not PlatformSettings.reduce_motion
-	for i in MAX_CELLS:
-		if i >= count:
-			_sea_mask[i] = 0
-			_pool_flags[i] = 0
-			_sea_levels[i] = 0.0
-			continue
+	for i in count:
 		var is_sea := 1 if logic.cells[i] == IslandsLogic.SEA else 0
-		var target := float(is_sea)
-		_sea_mask[i] = is_sea
 		_pool_flags[i] = 1 if logic.pool_conflicts[i] != 0 else 0
-		if absf(_sea_levels[i] - target) > 0.001:
-			if _cell_tweens[i]:
-				_cell_tweens[i].kill()
-				_cell_tweens[i] = null
-			if allow_tween:
-				var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-				tw.tween_method(_set_cell_sea_level.bind(i), _sea_levels[i], target, 0.22)
-				_cell_tweens[i] = tw
-			else:
-				_sea_levels[i] = target
-	_surface.set_shader_parameter("sea_mask", _sea_mask)
+		if allow_tween and _sea_targets[i] == is_sea:
+			continue
+		_sea_targets[i] = is_sea
+		if _cell_tweens[i]:
+			_cell_tweens[i].kill()
+			_cell_tweens[i] = null
+		if allow_tween and not is_equal_approx(_sea_levels[i], float(is_sea)):
+			var tw := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			tw.tween_method(_set_cell_sea_level.bind(i), _sea_levels[i], float(is_sea), 0.20)
+			tw.finished.connect(func() -> void: _cell_tweens[i] = null)
+			_cell_tweens[i] = tw
+		else:
+			_sea_levels[i] = float(is_sea)
 	_surface.set_shader_parameter("pool_flags", _pool_flags)
 	_surface.set_shader_parameter("sea_levels", _sea_levels)
 
@@ -138,6 +164,48 @@ func _sync_water_state(animate: bool) -> void:
 func _set_cell_sea_level(val: float, idx: int) -> void:
 	_sea_levels[idx] = val
 	_surface.set_shader_parameter("sea_levels", _sea_levels)
+
+
+func _land(cell: Vector2i) -> bool:
+	var n := logic.puzzle.size
+	return cell.x >= 0 and cell.y >= 0 and cell.x < n and cell.y < n \
+			and logic.cells[cell.y * n + cell.x] != IslandsLogic.SEA
+
+
+func _shoreline(clue: int) -> PackedVector2Array:
+	# Walk the exposed edges with land on the right. At a diagonal contact
+	# turn around our own square rather than jumping onto the other island.
+	var n := logic.puzzle.size
+	var cell := Vector2i(clue % n, clue / n)
+	while _land(cell + Vector2i.UP):
+		cell += Vector2i.UP
+	var first := cell
+	var step := Vector2i.RIGHT
+	var path := PackedVector2Array()
+	for edge in 4 * logic.puzzle.clues[clue]:
+		var inward := Vector2(-step.y, step.x)
+		# Sample the sand line just inside the exposed edge, in grid units.
+		path.append(Vector2(cell) + Vector2.ONE * 0.5 - inward * 0.445)
+		var left := Vector2i(step.y, -step.x)
+		var incoming := step
+		if not _land(cell + step):
+			step = -left
+		elif _land(cell + step + left):
+			cell += step + left
+			step = left
+		else:
+			cell += step
+		if step != incoming:
+			var next := Vector2(cell) + Vector2.ONE * 0.5 - Vector2(-step.y, step.x) * 0.445
+			var start := path[-1]
+			var bend := start + Vector2(incoming) * absf((next - start).dot(Vector2(incoming)))
+			for j in range(1, 6):
+				var t := j / 6.0
+				path.append(start.lerp(bend, t).lerp(bend.lerp(next, t), t))
+		if cell == first and step == Vector2i.RIGHT:
+			break
+	path.append(path[0])
+	return path
 
 
 func _set_pulse(val: float) -> void:
@@ -377,6 +445,12 @@ func _draw() -> void:
 	var pad := maxf(1.2, side * 0.032)
 	var font_size := maxi(10, roundi(side * 0.46))
 	var baseline := (_bold.get_ascent(font_size) - _bold.get_descent(font_size)) * 0.5
+	for clue in _coasts:
+		var t := _coast_motion.progress(clue)
+		if t < 0.92:
+			var path := Transform2D(0.0, Vector2.ONE * side, 0.0, grid.position) * _coasts[clue]
+			var head := (t - 0.15) * 1.62
+			BoardMotion.trace_line(self, path, head - 0.24, head, pal["ok"], maxf(1.8, side * 0.04))
 
 	for i in logic.cells.size():
 		var col := i % n
@@ -448,7 +522,9 @@ func _draw_clue_medallion(
 	if conflicted:
 		_draw_error_badge(tile, side, pal["err"])
 	elif satisfied:
-		_draw_check_badge(tile, side, pal["ok"], pal["clue_bg"])
+		var t := clampf((_coast_motion.progress(index) - 0.62) / 0.38, 0.0, 1.0)
+		if t > 0.0:
+			_draw_check_badge(tile, side, pal["ok"], pal["clue_bg"], BoardMotion.settle(t))
 
 
 func _draw_land_beacon(center: Vector2, side: float, core: Color, ring: Color) -> void:
@@ -459,9 +535,10 @@ func _draw_land_beacon(center: Vector2, side: float, core: Color, ring: Color) -
 	draw_circle(center, side * 0.048, ring, true, -1.0, true)
 
 
-func _draw_check_badge(tile: Rect2, side: float, color: Color, bg: Color) -> void:
+func _draw_check_badge(tile: Rect2, side: float, color: Color, bg: Color, scale_factor: float) -> void:
 	var center := tile.get_center()
 	var badge := center + Vector2(side * 0.275, side * 0.275)
+	side *= scale_factor
 	draw_circle(badge, side * 0.13, bg, true, -1.0, true)
 	draw_arc(badge, side * 0.13, 0.0, TAU, 20, color, maxf(1.2, side * 0.032), true)
 	var pts := PackedVector2Array([

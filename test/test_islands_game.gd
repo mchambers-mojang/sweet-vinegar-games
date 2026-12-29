@@ -52,6 +52,52 @@ func _cell_center(board: IslandsBoard, index: int) -> Vector2:
 	return board.cell_rect(index % n, index / n).get_center()
 
 
+func test_painting_neighbor_keeps_the_first_tide_running_and_undo_reverses_in_place() -> void:
+	var old_motion := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
+	var clues := PackedInt32Array()
+	clues.resize(25)
+	clues[6] = 3
+	var model := IslandsLogic.new(IslandsPuzzle.new(5, clues))
+	var board := IslandsBoard.new()
+	add_child_autofree(board)
+	board.setup(model)
+	model.toggle_cell(1, IslandsLogic.SEA)
+	board.refresh()
+	var tide := board._cell_tweens[1]
+	tide.custom_step(0.05)
+	var level := board._sea_levels[1]
+	assert_between(level, 0.01, 0.99)
+	model.toggle_cell(2, IslandsLogic.SEA)
+	board.refresh()
+	assert_same(board._cell_tweens[1], tide)
+	model.undo()
+	model.undo()
+	board.refresh()
+	assert_false(tide.is_valid())
+	assert_eq(board._sea_levels[1], level)
+	board._cell_tweens[1].custom_step(0.04)
+	assert_lt(board._sea_levels[1], level)
+	# Enclose an L-shaped island, then reopen it before the trace finishes.
+	var edits := []
+	for i in [1, 2, 5, 8, 10, 12, 16]:
+		edits.append({"index": i, "to": IslandsLogic.SEA})
+	model.apply_stroke(edits)
+	board.refresh()
+	var coast := board._coasts[6]
+	assert_eq(coast[0], coast[-1])
+	assert_lt(board._coast_motion.progress(6), 1.0)
+	model.undo()
+	board.refresh()
+	assert_false(board._coasts.has(6))
+	PlatformSettings.reduce_motion = true
+	PlatformSettings.settings_changed.emit()
+	assert_eq(board._sea_levels[1], 0.0)
+	assert_null(board._cell_tweens[1])
+	PlatformSettings.reduce_motion = old_motion
+	PlatformSettings.settings_changed.emit()
+
+
 func test_custom_light_and_dark_palettes_update_live_and_preserve_tool() -> void:
 	var palette := AppTheme.palette
 	var original_mode := palette.get_mode()

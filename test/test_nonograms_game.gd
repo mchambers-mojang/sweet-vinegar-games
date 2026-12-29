@@ -377,6 +377,27 @@ func _drag_screen(n: int, viewport_size := Vector2i(390, 844)) -> GameScreen:
 	return screen
 
 
+func test_stamps_and_completed_clue_sweep_cancel_on_one_stroke_undo() -> void:
+	var old_motion := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
+	var screen := await _drag_screen(5)
+	var board: NonogramsBoard = screen.board
+	var first := board.logic.solution.find(1)
+	var row := first / 5
+	screen._on_stroke_started(first, false)
+	for i in range(first + 1, (row + 1) * 5):
+		if board.logic.solution[i]:
+			screen._on_stroke_continued(i)
+	screen._on_stroke_ended()
+	assert_lt(board._motion.progress(first), 1.0)
+	assert_lt(board._motion.progress(-1 - row), 1.0)
+	screen._on_undo()
+	assert_eq(board.logic.cells[first], NonogramsLogic.EMPTY)
+	assert_eq(board._motion.progress(first), 1.0)
+	assert_eq(board._motion.progress(-1 - row), 1.0)
+	PlatformSettings.reduce_motion = old_motion
+
+
 func test_drag_paint_mouse_touch_right_click_emulation_and_single_stroke_undo() -> void:
 	var screen := await _drag_screen(5)
 	var board: NonogramsBoard = screen.board

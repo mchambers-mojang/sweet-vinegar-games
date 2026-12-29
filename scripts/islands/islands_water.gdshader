@@ -3,7 +3,6 @@ render_mode unshaded;
 
 uniform int side = 5;
 uniform float sea_levels[81];
-uniform int sea_mask[81];
 uniform int pool_flags[81];
 uniform bool neon = false;
 uniform bool dark_mode = false;
@@ -17,14 +16,24 @@ uniform vec4 error_color : source_color = vec4(0.90, 0.22, 0.34, 1.0);
 
 // Treat outside the chart as open ocean so islands along the border still get
 // natural rounded sandy beaches and lapping coastlines.
-int region_at(ivec2 cell) {
+float water_at(ivec2 cell) {
 	if (cell.x < 0 || cell.y < 0 || cell.x >= side || cell.y >= side) {
-		return 1;
+		return 1.0;
 	}
-	return sea_mask[cell.y * side + cell.x];
+	return sea_levels[cell.y * side + cell.x];
 }
 
-#include "res://shaders/glass_edge.gdshaderinc"
+// Interpolate between cell centers, not grid edges. Sand, foam and water
+// share one moving contour on both sides of every tile boundary.
+float coast_distance(vec2 p) {
+	vec2 uv = p - 0.5;
+	ivec2 base = ivec2(floor(uv));
+	vec2 f = smoothstep(vec2(0.0), vec2(1.0), fract(uv));
+	float top = mix(water_at(base), water_at(base + ivec2(1, 0)), f.x);
+	float bottom = mix(water_at(base + ivec2(0, 1)), water_at(base + ivec2(1, 1)), f.x);
+	return (0.5 - mix(top, bottom, f.y)) * 0.78;
+}
+
 #include "res://shaders/organic_water.gdshaderinc"
 
 vec3 render_ocean(vec2 uv, vec2 p, float shore_depth, float t, bool is_pool) {
@@ -64,8 +73,6 @@ vec3 render_ocean(vec2 uv, vec2 p, float shore_depth, float t, bool is_pool) {
 		foam_col = vec3(0.86, 0.99, 1.0);
 	}
 
-	// glass_edge samples the nearest half-cell. Fade to deep water before
-	// the neighbor lookup changes so no square patches outline the coast.
 	float shallow_mix = 0.62 * (1.0 - smoothstep(0.0, 0.5, shore_depth));
 	vec3 body = mix(deep_col, shallow_col, shallow_mix);
 	body += vec3(0.0, 0.040, 0.068) * rays;
@@ -191,68 +198,24 @@ void fragment() {
 	vec2 local = fract(p);
 	ivec2 cell = min(ivec2(floor(p)), ivec2(side - 1));
 	int idx = cell.y * side + cell.x;
-	int region = region_at(cell);
 	float pixel = max(fwidth(p.x), 0.002);
 	float t = animate_water ? TIME : 0.0;
 
 	bool is_pool = pool_flags[idx] != 0;
-	float sea_t = clamp(sea_levels[idx], 0.0, 1.0);
 	float coast_inset = 0.065;
-
-	vec3 color;
-	float is_water_pixel = 0.0;
-	float water_grid_strength = 0.11;
-
-	if (region == 1) {
-		// Sea square: smooth shore distance to any adjacent Island cell.
-		float shore = glass_edge(cell, 1, local, 0.14, 0.08) + coast_inset;
-		vec3 water_col = render_ocean(UV, p, shore, t, is_pool);
-		// Fade the grid near the beach so it doesn't double the foam highlight.
-		water_grid_strength = mix(water_grid_strength, 0.25, smoothstep(coast_inset, coast_inset + 0.08, shore));
-
-		// Soft warm drop-shadow cast by adjacent islands into the shallow water.
-		float cast_shadow = 1.0 - smoothstep(coast_inset, coast_inset + 0.12, shore);
-		water_col *= 1.0 - 0.16 * cast_shadow;
-
-		if (sea_t < 0.995) {
-			// Flooding transition: expanding water ripple from edges inward.
-			float dist_center = length(local - 0.5) * 1.42;
-			float reveal = smoothstep(sea_t * 1.18 - 0.14, sea_t * 1.18 + 0.04, 1.0 - dist_center);
-			vec3 old_land = render_island(p, 0.26, t);
-			float ring = 1.0 - smoothstep(0.0, 0.11, abs(reveal - 0.5));
-			color = mix(old_land, water_col, reveal);
-			color = mix(color, vec3(0.82, 0.98, 1.0), ring * (neon ? 0.18 : 0.26));
-			is_water_pixel = reveal;
-		} else {
-			color = water_col;
-			is_water_pixel = 1.0;
-		}
-	} else {
-		// Island square: smooth connected land contour with curved coastlines.
-		float land_edge = glass_edge(cell, 0, local, 0.28, 0.16);
-		float tide = 0.012 * sin(t * 2.0 + p.x * 3.2 - p.y * 2.6);
-		float land_mask = smoothstep(coast_inset - pixel, coast_inset + pixel, land_edge + tide * 0.35);
-
-		vec3 land_col = render_island(p, land_edge, t);
-		// Shallow turquoise surf around the curved corners outside the beach.
-		float outer_shore = max(0.0, coast_inset - land_edge);
-		vec3 corner_water = render_ocean(UV, p, outer_shore, t, false);
-		corner_water *= 0.88 + 0.12 * smoothstep(0.0, coast_inset, outer_shore);
-		vec3 base_land = mix(corner_water, land_col, land_mask);
-
-		if (sea_t > 0.005) {
-			// Draining transition: island rising smoothly out of the sea.
-			float dist_center = length(local - 0.5) * 1.42;
-			float reveal = smoothstep((1.0 - sea_t) * 1.18 - 0.14, (1.0 - sea_t) * 1.18 + 0.04, 1.0 - dist_center);
-			vec3 old_water = render_ocean(UV, p, 0.25, t, false);
-			float ring = 1.0 - smoothstep(0.0, 0.11, abs(reveal - 0.5));
-			color = mix(old_water, base_land, reveal);
-			color = mix(color, vec3(0.84, 0.98, 1.0), ring * (neon ? 0.18 : 0.26));
-			is_water_pixel = 1.0 - reveal * land_mask;
-		} else {
-			color = base_land;
-			is_water_pixel = 1.0 - land_mask;
-		}
+	float tide = 0.005 * sin(t * 2.0 + p.x * 3.2 - p.y * 2.6);
+	float land_edge = coast_distance(p) + tide;
+	float shore = coast_inset - land_edge;
+	float is_water_pixel = smoothstep(-pixel, pixel, shore);
+	float water_grid_strength = mix(0.11, 0.25, smoothstep(0.065, 0.145, shore));
+	vec3 color = vec3(0.0);
+	if (is_water_pixel < 1.0) {
+		color = render_island(p, land_edge, t);
+	}
+	if (is_water_pixel > 0.0) {
+		vec3 water = render_ocean(UV, p, max(shore, 0.0), t, is_pool);
+		water *= 0.84 + 0.16 * smoothstep(0.065, 0.185, shore);
+		color = mix(color, water, is_water_pixel);
 	}
 
 	// Crisp subtle survey grid lines so players can count exact island sizes at a glance.

@@ -209,7 +209,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 	random_seed = logic.random_seed
 	board.setup(grid_width, grid_height, logic.anchors, mode)
 	for rect in logic.placed_rects:
-		board.add_rect(rect)
+		board.add_rect(rect, false)
 	_refresh_error_display()
 	%Title.text = "Shikaku  ·  %d×%d" % [grid_width, grid_height]
 	_update_button_states()

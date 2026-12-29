@@ -181,6 +181,27 @@ func test_all_five_themes_preserve_wcag_contrast_and_render_all_board_sizes() ->
 			await wait_process_frames(1)
 
 
+func test_sightline_is_available_immediately_and_release_cancels_the_sweep() -> void:
+	PlatformSettings.reduce_motion = false
+	var city := SkyscrapersGenerator.generate(1, 42)
+	var board := _make_board(Vector2(360, 360))
+	board.setup(city)
+	var index := 0
+	while not city.clues[index]:
+		index += 1
+	board._show_sightline(index)
+	assert_eq(board._view_states, city.sightline(index))
+	assert_true(board._view_states.has(SkyscrapersLogic.Visibility.UNKNOWN))
+	assert_lt(board._sweep.progress(), 1.0)
+	board._clear_sightline()
+	assert_true(board._view_states.is_empty())
+	assert_eq(board._sweep.progress(), 1.0)
+	PlatformSettings.reduce_motion = true
+	board._show_sightline(index)
+	assert_eq(board._view_states, city.sightline(index))
+	assert_eq(board._sweep.progress(), 1.0)
+
+
 func test_reduce_motion_skips_rise_tweens_and_active_tweens_clean_up() -> void:
 	var game := SkyscrapersGenerator.generate(0, 7)
 	var board := _make_board(Vector2(420, 420))

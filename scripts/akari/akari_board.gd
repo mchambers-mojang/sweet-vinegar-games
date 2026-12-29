@@ -14,12 +14,34 @@ var _highlight := -1
 var _pulse := 0.0
 var _tween: Tween
 var _rays := PackedVector2Array()
+var _retract_length := 0.0
 var _bold := MenuStyle.bold()
 
 
 func _init() -> void:
 	super(preload("res://scripts/akari/golden_hour.gdshader"))
 	_rays.resize(MAX_SIDE * MAX_SIDE)
+	hidden.connect(_stop_light)
+	tree_exiting.connect(_stop_light)
+
+
+func _ready() -> void:
+	super()
+	PlatformSettings.settings_changed.connect(_sync_motion)
+
+
+func _sync_motion() -> void:
+	if PlatformSettings.reduce_motion:
+		_stop_light()
+
+
+func _stop_light() -> void:
+	if _tween:
+		_tween.kill()
+		_tween = null
+	_retract_length = 0.0
+	_highlight = -1
+	_set_pulse(0.0)
 
 
 func setup(model: AkariLogic) -> void:
@@ -31,13 +53,15 @@ func setup(model: AkariLogic) -> void:
 
 
 func refresh(index := -1) -> void:
-	if _tween:
-		_tween.kill()
-	_highlight = index
-	_set_pulse(0.0)
+	_stop_light()
 	if not logic:
 		return
 	var n := logic.puzzle.size
+	var animate := index >= 0 and is_visible_in_tree() and not PlatformSettings.reduce_motion
+	var removing := animate and _rays[index] == Vector2.ZERO and logic.cells[index] != AkariLogic.BULB
+	if removing:
+		_surface.set_shader_parameter("previous_rays", _rays.duplicate())
+		_retract_length = 0.75
 	for i in logic.cells.size():
 		if logic.puzzle.tiles[i] != AkariPuzzle.OPEN:
 			_rays[i] = -Vector2.ONE
@@ -53,17 +77,24 @@ func refresh(index := -1) -> void:
 				else:
 					rays.y = minf(rays.y, absi(source - i) / n)
 			_rays[i] = rays
+			if removing and minf(rays.x, rays.y) >= n and index in logic.puzzle.sources[i]:
+				var distance := absi(i % n - index % n) + absi(i / n - index / n)
+				_retract_length = maxf(_retract_length, distance + 0.75)
 	_surface.set_shader_parameter("rays", _rays)
-	if index >= 0 and is_inside_tree():
+	if animate:
+		_highlight = index
 		_surface.set_shader_parameter("source", Vector2(index % n, index / n))
+		_set_pulse(1.0)
 		_tween = create_tween()
-		_tween.tween_method(_set_pulse, 1.0, 0.0, 0.55)
+		_tween.tween_method(_set_pulse, 1.0, 0.0, 0.24 if removing else 0.55)
+		_tween.finished.connect(func() -> void: _tween = null)
 
 
 func _set_pulse(value: float) -> void:
 	_pulse = value
 	var placing := _highlight >= 0 and logic.cells[_highlight] == AkariLogic.BULB
 	_surface.set_shader_parameter("pulse", value if placing else 0.0)
+	_surface.set_shader_parameter("retract", _retract_length * value)
 	queue_redraw()
 
 

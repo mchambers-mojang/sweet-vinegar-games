@@ -5,6 +5,8 @@ uniform int side;
 // Nearest visible bulb along each axis, in squares. -1 is stone, 0 a bulb,
 // and a distance >= side means no light on that axis.
 uniform vec2 rays[169]; // AkariBoard.MAX_SIDE squared
+uniform vec2 previous_rays[169];
+uniform float retract;
 uniform vec2 source;
 uniform float pulse;
 uniform bool neon;
@@ -22,6 +24,19 @@ void fragment() {
 	ivec2 cell = min(ivec2(floor(p)), ivec2(side - 1));
 	vec2 rays_here = rays[cell.y * side + cell.x];
 	float nearest = min(rays_here.x, rays_here.y);
+	// Only squares losing their last light participate in the retreat.
+	float retreat = 0.0;
+	if (retract > 0.0 && nearest >= float(side)) {
+		vec2 prior = previous_rays[cell.y * side + cell.x];
+		if (min(prior.x, prior.y) < float(side)) {
+			rays_here = prior;
+			nearest = min(prior.x, prior.y);
+			retreat = length(p - source - 0.5) - retract;
+			if (retreat >= 0.0) {
+				nearest = float(side);
+			}
+		}
+	}
 	vec2 local = fract(p) - 0.5;
 	vec2 offset = abs(local);
 	float pixel = fwidth(p.x);
@@ -54,6 +69,9 @@ void fragment() {
 		}
 		float rim = 1.0 - smoothstep(0.002, 0.003 + pixel, abs(edge - 0.033));
 		color = mix(color, vec3(1.0, 0.96, 0.82), 0.55 * rim);
+		if (retreat < 0.0) {
+			color += vec3(0.34, 0.28, 0.15) * smoothstep(-0.32, 0.0, retreat);
+		}
 		// Sweep only along unobstructed rays of the newly placed bulb.
 		vec2 delta = abs(vec2(cell) - source);
 		if (pulse > 0.0 && ((delta.y == 0.0 && delta.x == rays_here.x) ||

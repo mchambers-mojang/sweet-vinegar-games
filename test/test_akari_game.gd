@@ -153,6 +153,33 @@ func test_beams_reach_the_last_cell_across_the_full_master_board() -> void:
 	assert_gt(rays[14].x, rays[168].x, "An unlit cell must be distinct from the longest beam")
 
 
+func test_bulb_removal_preserves_crossing_light_and_reverses_immediately() -> void:
+	var old_motion := PlatformSettings.reduce_motion
+	PlatformSettings.reduce_motion = false
+	var tiles := PackedInt32Array()
+	tiles.resize(25)
+	tiles.fill(AkariPuzzle.OPEN)
+	tiles[13] = AkariPuzzle.WALL
+	var model := AkariLogic.new(AkariPuzzle.new(5, tiles))
+	model.toggle(2)
+	model.toggle(10)
+	var board := AkariBoard.new()
+	add_child_autofree(board)
+	board.setup(model)
+	board.refresh(model.toggle(10))
+	board._tween.custom_step(0.08)
+	var prior: PackedVector2Array = board._surface.get_shader_parameter("previous_rays")
+	assert_gt(float(board._surface.get_shader_parameter("retract")), 0.0)
+	assert_eq(prior[11].x, 1.0)
+	assert_eq(board._rays[11].x, AkariBoard.UNLIT)
+	assert_eq(board._rays[12].y, 2.0)
+	assert_eq(prior[14].x, AkariBoard.UNLIT)
+	board.refresh(model.undo())
+	assert_eq(board._surface.get_shader_parameter("retract"), 0.0)
+	assert_eq(board._rays[12], Vector2(2, 2))
+	PlatformSettings.reduce_motion = old_motion
+
+
 func test_replay_light_crosses_marks_but_stops_at_walls_and_clears_on_seek() -> void:
 	var tiles := PackedInt32Array()
 	tiles.resize(25)

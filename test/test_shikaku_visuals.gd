@@ -169,6 +169,24 @@ func test_live_drag_preview_reports_overlap_and_exact_match_feedback() -> void:
 	assert_false(bool(overlap_state["valid_match"]))
 
 
+func test_perimeter_trace_skips_restored_rectangles_and_cancels_on_erase() -> void:
+	var board := ShikakuBoard.new()
+	board.size = Vector2(360, 360)
+	add_child_autofree(board)
+	board.setup(5, 5, {Vector2i.ZERO: 8, Vector2i(0, 2): 12}, ShikakuLogic.RULE_SET_PERIMETERS)
+	board.add_rect(Rect2i(0, 0, 2, 2), false)
+	assert_null(board._gleam_tween)
+	board.add_rect(Rect2i(0, 2, 5, 1))
+	var trace := board._gleam_tween
+	trace.custom_step(0.25)
+	assert_eq(board._gleam_index, 1)
+	assert_gt(board._gleam_progress, 0.0)
+	board.remove_rect(1)
+	assert_false(trace.is_valid())
+	assert_eq(board._gleam_index, -1)
+	assert_eq(board.placed_rects, [Rect2i(0, 0, 2, 2)])
+
+
 func test_reduce_motion_skips_and_cancels_gleam_and_win_flash() -> void:
 	var board := _make_board()
 
