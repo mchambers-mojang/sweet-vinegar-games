@@ -14,6 +14,7 @@ const SPARKLE: Array[Vector2] = [
 var _tier: String
 var _unlocked: bool
 var _revealed: bool
+var _inscription: Label
 var _reveal := 1.0:
 	set(value):
 		_reveal = value
@@ -33,6 +34,22 @@ func _init(award: Dictionary, large := false) -> void:
 
 func _ready() -> void:
 	PlatformSettings.settings_changed.connect(_sync_motion)
+
+
+## Leaderboard medals show the numeric rank in place of the star.
+func set_inscription(text: String) -> void:
+	if not _inscription:
+		_inscription = Label.new()
+		_inscription.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_inscription.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_inscription.add_theme_font_override("font", MenuStyle.bold())
+		_inscription.add_theme_font_size_override("font_size", 14)
+		_inscription.add_theme_color_override("font_color", Color("140e20"))
+		add_child(_inscription)
+		_inscription.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		_inscription.anchor_bottom = 43.0 / MEDAL_SIZE.y
+		queue_redraw()
+	_inscription.text = text
 
 
 func celebrate() -> void:
@@ -83,6 +100,9 @@ func _draw() -> void:
 		draw_circle(center, 16.6, metal, true, -1, true)
 		draw_arc(center, 15, PI * 0.1, PI * 0.9, 24, Color(shade, 0.5), 0.7, true)
 		draw_arc(center, 15, PI * 1.1, PI * 1.9, 24, Color(shine, 0.8), 0.7, true)
+		_sparkle(center + Vector2(-13, -14), 3.1, Color(shine, 0.9))
+		if _inscription:
+			return
 		var star := PackedVector2Array()
 		for i in 10:
 			star.append(center + Vector2.UP.rotated(i * TAU / 10) * (11 if i % 2 == 0 else 5.5))
@@ -90,7 +110,6 @@ func _draw() -> void:
 			draw_colored_polygon([center, star[i], star[(i + 1) % 10]], shine if i % 2 == 0 else shade.lightened(0.2))
 		star.append(star[0])
 		draw_polyline(star, shade, 0.7, true)
-		_sparkle(center + Vector2(-13, -14), 3.1, Color(shine, 0.9))
 		if _reveal < 1.0:
 			for i in 8:
 				var angle := i * TAU / 8 + 0.2

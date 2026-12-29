@@ -2,6 +2,7 @@
 
 [ext_resource type="PackedScene" path="res://scenes/components/collection_page.tscn" id="1"]
 [ext_resource type="Script" path="res://scripts/ui/leaderboard_screen.gd" id="2"]
+[ext_resource type="Texture2D" path="res://assets/icons/trophy.svg" id="3"]
 
 [node name="LeaderboardScreen" instance=ExtResource("1")]
 script = ExtResource("2")
@@ -9,40 +10,88 @@ script = ExtResource("2")
 [node name="MarginContainer" parent="." index="1"]
 max_width = 680
 
-[node name="ModeDropdown" type="OptionButton" parent="MarginContainer/Stack" index="1"]
+[node name="ModePicker" type="HBoxContainer" parent="MarginContainer/Stack" index="1"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="ModeDropdown" type="OptionButton" parent="MarginContainer/Stack/ModePicker"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
+size_flags_horizontal = 3
 accessibility_name = "Leaderboard mode"
+theme_override_constants/modulate_arrow = 1
+theme_override_constants/arrow_margin = 14
+theme_override_font_sizes/font_size = 15
 fit_to_longest_item = false
 clip_text = true
-alignment = 1
+alignment = 0
 
 [node name="Standings" type="VBoxContainer" parent="MarginContainer/Stack/Scroll/Body/Columns"]
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_vertical = 0
 theme_override_constants/separation = 10
 
-[node name="StatusLabel" type="Label" parent="MarginContainer/Stack/Scroll/Body/Columns/Standings"]
+[node name="Heading" type="HBoxContainer" parent="MarginContainer/Stack/Scroll/Body/Columns/Standings"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 100)
+visible = false
+custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
+theme_override_constants/separation = 7
+
+[node name="Trophy" type="TextureRect" parent="MarginContainer/Stack/Scroll/Body/Columns/Standings/Heading"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(19, 19)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("3")
+expand_mode = 1
+
+[node name="Board" type="PanelContainer" parent="MarginContainer/Stack/Scroll/Body/Columns/Standings"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 1
+
+[node name="Status" type="VBoxContainer" parent="MarginContainer/Stack/Scroll/Body/Columns/Standings/Board"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 150)
+layout_mode = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="StatusIcon" type="TextureRect" parent="MarginContainer/Stack/Scroll/Body/Columns/Standings/Board/Status"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(60, 60)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="StatusLabel" type="Label" parent="MarginContainer/Stack/Scroll/Body/Columns/Standings/Board/Status"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
 text = "Loading…"
 horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 2
 
-[node name="EntryList" type="VBoxContainer" parent="MarginContainer/Stack/Scroll/Body/Columns/Standings"]
+[node name="EntryList" type="VBoxContainer" parent="MarginContainer/Stack/Scroll/Body/Columns/Standings/Board"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
-theme_override_constants/separation = 7
+theme_override_constants/separation = 0
 
 [node name="PlayerRow" type="MarginContainer" parent="MarginContainer/Stack"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
-theme_override_constants/margin_right = 6
+theme_override_constants/margin_left = 4
+theme_override_constants/margin_right = 10
 theme_override_constants/margin_bottom = 12
 
 [node name="HTTPRequest" type="HTTPRequest" parent="."]
