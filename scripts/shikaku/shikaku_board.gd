@@ -614,6 +614,10 @@ func _draw() -> void:
 		_draw_block(bounds.grow(-side * 0.085 * (1.0 - BoardMotion.settle(seat))), side, rect_colors[i], wrong, 1.0 - seat)
 		if gleam > 0:
 			_draw_join(bounds, side, seat, gleam, wrong)
+		var lock := _finish_wave(float(i) / maxi(1, placed_rects.size() - 1))
+		if lock > 0.0:
+			var seam := Color(AppTheme.custom_color("text_secondary", Color("fff3bd")), lock)
+			draw_rect(bounds.grow(-side * 0.07), seam, false, side * 0.06, true)
 	if placed_rects.size() > 1:
 		_draw_locked_seams(origin, side)
 	if _dragging and _drag_preview.size.x > 0 and _drag_preview.size.y > 0:
@@ -959,28 +963,3 @@ func _draw_shape(shape: int, center: Vector2, side: float, ink: Color) -> void:
 			var wing := tip.orthogonal() * 0.48
 			var base := center + tip * 0.46
 			draw_polyline(PackedVector2Array([base - wing, center + tip, base + wing]), ink, stroke, true)
-
-
-## Flash all cells for win celebration
-func flash_all(color: Color, duration: float) -> void:
-	if PlatformSettings.reduce_motion:
-		return
-	var original_modulate := modulate
-	modulate = Color(1.16, 1.10, 0.92) if not AppTheme.uses_glow() else Color(1.06, 1.04, 0.96)
-
-	if AppTheme.uses_glow():
-		var cell_size := _get_cell_size()
-		var origin := _get_grid_origin()
-		for i in range(placed_rects.size()):
-			var rect := placed_rects[i]
-			var center := origin + Vector2(
-				(rect.position.x + rect.size.x / 2.0) * cell_size,
-				(rect.position.y + rect.size.y / 2.0) * cell_size
-			)
-			var rc: Color = rect_colors[i] if i < rect_colors.size() else Color(0.0, 1.5, 1.5)
-			EffectFactory.neon_burst(self, center, rc, 12, 1.2)
-		AppTheme.screen_shake(8.0, 0.25)
-
-	var t := create_tween()
-	t.tween_interval(duration)
-	t.tween_callback(func() -> void: modulate = original_modulate)

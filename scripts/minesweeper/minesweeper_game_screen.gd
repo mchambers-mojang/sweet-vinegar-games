@@ -391,8 +391,7 @@ func _handle_win() -> void:
 		"elapsed_time": elapsed_time,
 		"hints_used": logic.hints_used,
 	})
-	var grid := board.grid_rect()
-	play_board_win_celebration(board, grid.get_center(), best, MinesweeperBoard.WIN_ACCENT, grid.size.x * 0.65)
+	play_board_win_celebration(board.play_solution, best)
 	_warm_next_puzzle()
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
 
@@ -435,7 +434,7 @@ func _handle_loss() -> void:
 		_stats.set_counter("minesweeper", "current_streak", 0)
 		_stats.set_counter("general", "current_win_streak", 0)
 		_stats.increment_counter("minesweeper", "losses")
-		_achievements.check_stats()
+		_achievements.check_stats(_collect_result_award)
 	_log_game_over({
 		"game": "minesweeper",
 		"won": false,
@@ -462,6 +461,7 @@ func _show_loss_dialog() -> void:
 	dialog.set_result("You hit a mine on %d×%d after %s.\nSafe squares revealed: %d / %d" % [
 		n, n, TimeFormat.format_time(elapsed_time, true), logic.revealed_count, logic.safe_total,
 	])
+	dialog.add_rewards(false, _result_awards)
 	PuzzleCodeDialog.add_copy_action(dialog, puzzle_code())
 	if not _practice_code:
 		dialog.add_action("Retry Board", &"retry")

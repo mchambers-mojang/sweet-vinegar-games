@@ -524,8 +524,8 @@ func _draw_cell(index: int, rect: Rect2) -> void:
 		return
 
 	var progress := float(_rise_progress.get(index, 1.0))
-	var exposure := 0.0
-	if _view_clue >= 0:
+	var exposure := _finish_wave(float(height - 1) / maxi(1, _city.n - 1))
+	if _view_clue >= 0 and _finish_motion.progress() >= 1.0:
 		var offset := _city.lines[_view_clue].find(index)
 		if offset >= 0 and _view_states[offset] != SkyscrapersLogic.Visibility.UNKNOWN:
 			var light := smoothstep(0.0, 1.0, _sweep.progress() * _city.n - offset)

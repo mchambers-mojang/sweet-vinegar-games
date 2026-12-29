@@ -34,12 +34,16 @@ func _exit_tree() -> void:
 	_expiring = false
 
 
-func present_unlock(definition: Dictionary) -> void:
+func present_unlock(definition: Dictionary, on_result := Callable()) -> void:
 	if definition.is_empty():
 		return
 	var payload: Dictionary = definition.get("platform_payload", {})
 	if not payload.is_empty():
 		platform_unlock_requested.emit(payload)
+	if on_result.is_valid():
+		if AchievementCatalog.is_available(definition.id):
+			on_result.call(definition)
+		return
 	_toast_queue.append(definition)
 	if not _toast_showing:
 		_show_next_toast()

@@ -498,8 +498,6 @@ func _end_drag(screen_pos: Vector2) -> void:
 					var combo_amp := minf(0.5 + place_result.combo * 0.3, 2.0)
 					EffectFactory.neon_ring(board, combo_center, Color(2.0, 0.3, 1.8), cell_size * (4.0 + place_result.combo), 0.4, combo_amp)
 			_stats.increment_counter("blockudoku", "total_clears", place_result.lines_cleared + place_result.boxes_cleared)
-			_achievements.track("blockudoku.clear_count", place_result.lines_cleared + place_result.boxes_cleared)
-			_achievements.track("blockudoku.combo_count", place_result.combo)
 			_analytics.log_event("line_cleared", {
 				"game": "blockudoku",
 				"cleared": place_result.total_cells_cleared,
@@ -527,6 +525,10 @@ func _end_drag(screen_pos: Vector2) -> void:
 			_refresh_tray()
 
 		# Game-over is fully determined by logic (set by try_place or deal_blocks).
+		if clears_tiles:
+			var route := _collect_result_award if logic.is_game_over else Callable()
+			_achievements.track("blockudoku.clear_count", place_result.lines_cleared + place_result.boxes_cleared, route)
+			_achievements.track("blockudoku.combo_count", place_result.combo, route)
 		if logic.is_game_over:
 			if board.is_clear_animating:
 				# Wait for clear animation to finish before showing game over
@@ -586,7 +588,7 @@ func _handle_game_over() -> void:
 	_record_blockudoku_game_over(logic.score, logic.turns)
 	_stats.increment_counter("blockudoku", "games_completed")
 	_stats.set_counter("general", "current_win_streak", 0)
-	_achievements.check_stats()
+	_achievements.check_stats(_collect_result_award)
 	_analytics.log_event("game_over", {
 		"game": "blockudoku",
 		"won": false,
@@ -714,11 +716,6 @@ func _check_for_new_best() -> void:
 	if logic.score <= high:
 		return
 	_new_best_shown = true
-
-	var cell_size := board._get_cell_size()
-	var origin := board._get_grid_origin()
-	var center := origin + Vector2(cell_size * 4.5, cell_size * 4.5)
-	ComboLabel.new_best(board, center)
 	_haptic.vibrate_medium()
 
 
@@ -813,6 +810,7 @@ func _record_blockudoku_game_over(final_score: int, final_turns: int) -> void:
 	_stats.increment_counter("blockudoku", "total_turns", final_turns)
 	var high: int = _stats.get_counter("blockudoku", "high_score")
 	if final_score > high:
+		_result_best = true
 		_stats.set_counter("blockudoku", "high_score", final_score)
 	var best_turns: int = _stats.get_counter("blockudoku", "best_turns")
 	if final_turns > best_turns:

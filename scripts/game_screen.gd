@@ -81,6 +81,8 @@ var _suppress_auto_resume: bool = false
 var _last_displayed_second: int = -1
 var _timer_started: bool = false
 var _interrupting := false
+var _result_best := false
+var _result_awards: Array[Dictionary] = []
 
 @onready var timer_label: Label = get_node_or_null("%TimerLabel") as Label
 
@@ -562,6 +564,8 @@ func _update_timer_display(force: bool = false) -> void:
 ## begin_session(), pass that seed as preset_seed so random_seed and the replay
 ## header record it directly instead of creating a throwaway seed.
 func begin_session(saved_data: Dictionary = {}, preset_seed: int = 0) -> void:
+	_result_best = false
+	_result_awards.clear()
 	var is_resuming := not saved_data.is_empty()
 	var game_id := _get_game_id()
 
@@ -632,6 +636,10 @@ func complete_session(
 	clear_save()
 
 
+func _collect_result_award(definition: Dictionary) -> void:
+	_result_awards.append(definition)
+
+
 ## Build, attach, and display the standard completion AcceptDialog with
 ## Play Again (ok_text), Menu, and Save Replay actions. Omit menu_text
 ## with an empty string when the primary action already returns to the menu.
@@ -649,6 +657,7 @@ func show_completion_dialog(
 		menu_text = "Back" if _practice_position.is_empty() else "Back to replay"
 	dialog.setup(self, _get_game_id(), title, ok_text)
 	dialog.set_result(body_text)
+	dialog.add_rewards(_result_best, _result_awards)
 	PuzzleCodeDialog.add_copy_action(dialog, puzzle_code())
 	if not menu_text.is_empty():
 		dialog.add_action(menu_text, &"menu")
@@ -733,36 +742,19 @@ func record_timed_win(
 	_stats.increment_counter(game_id, "games_won")
 	for counter in extra_counters:
 		_stats.increment_counter(game_id, counter)
-	_achievements.check_stats()
+	_achievements.check_stats(_collect_result_award)
 	return is_new_best
 
 
-## Play the shared board-win celebration: win sound, success haptic, optional
-## "NEW BEST!" floating label, neon shockwave/screen-shake, and board flash.
-func play_board_win_celebration(
-	board_control: Control,
-	center: Vector2,
-	is_new_best: bool,
-	ring_color: Color,
-	ring_radius: float,
-	vibrate_new_best: bool = true
-) -> void:
+## Keep the solved board clear until the result card shows the rewards.
+func play_board_win_celebration(play_solution: Callable, is_new_best: bool, vibrate_new_best := true) -> void:
 	if _sound.has_method("play_win"):
 		_sound.play_win()
 	_haptic.vibrate_success()
-	if is_new_best:
-		if board_control != null:
-			ComboLabel.new_best(board_control, center)
-		if vibrate_new_best:
-			_haptic.vibrate_medium()
-	if board_control != null:
-		if board_control.has_method("play_solution"):
-			board_control.play_solution()
-		elif AppTheme.is_neon:
-			EffectFactory.neon_ring(board_control, center, ring_color, ring_radius, 0.5, 1.2)
-			AppTheme.screen_shake(6.0, 0.2)
-		if board_control.has_method("flash_all"):
-			board_control.flash_all(Color(1.2, 1.1, 0.8), 0.4)
+	_result_best = is_new_best
+	if is_new_best and vibrate_new_best:
+		_haptic.vibrate_medium()
+	play_solution.call()
 
 
 # --- Save / Resume ---

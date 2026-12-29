@@ -4,7 +4,6 @@ extends GlassBoard
 signal tile_tapped(index: int, lock_action: bool)
 
 const CIRCUIT_SHADER := preload("res://scripts/pipes/pipes_circuit.gdshader")
-const WIN_ACCENT := Color("4df0ff")
 const MAX_CELLS := 64
 const SHIMMER_DURATION := 0.45
 
@@ -169,12 +168,23 @@ func _stop_current() -> void:
 	_wave_depth = 0
 
 
-func _route_current() -> void:
-	# Flood only the new branch, starting at its junctions with live wires.
+func play_solution() -> void:
+	if PlatformSettings.reduce_motion or not is_visible_in_tree() or mouse_filter == MOUSE_FILTER_IGNORE:
+		return
+	_stop_current()
+	_route_current(true)
+	_play_current(SHIMMER_DURATION)
+
+
+func _route_current(whole_network := false) -> void:
+	# Start at the supplies for a solve, or the junctions with live wires for a turn.
 	var queue: Array[int] = []
 	for i in logic.powered.size():
-		if logic.powered[i] != 0 and _prev_powered[i] != 0:
+		var source := i == logic.puzzle.source_index or i == logic.puzzle.source_b_index
+		if logic.powered[i] != 0 and (source if whole_network else _prev_powered[i] != 0):
 			queue.append(i)
+			if whole_network:
+				_shimmer_tiles[i] = 0
 	var cursor := 0
 	while cursor < queue.size():
 		var cell := queue[cursor]
@@ -183,7 +193,7 @@ func _route_current() -> void:
 			if not (logic.masks[cell] & d):
 				continue
 			var nb := PipesPuzzle.neighbor_index(cell, d, logic.puzzle.size, logic.puzzle.is_torus())
-			if nb < 0 or _prev_powered[nb] or _shimmer_tiles.has(nb) \
+			if nb < 0 or (not whole_network and _prev_powered[nb]) or _shimmer_tiles.has(nb) \
 					or not (logic.masks[nb] & PipesPuzzle.opposite(d)):
 				continue
 			_wave_depth = int(_shimmer_tiles.get(cell, 0)) + 1
@@ -259,10 +269,14 @@ func animate_tile(index: int, steps: int = 0, animate := true) -> void:
 		_pulse_tween = null
 	)
 
+	_play_current(minf(SHIMMER_DURATION, 0.16 + 0.045 * _wave_depth))
+	queue_redraw()
+
+
+func _play_current(duration: float) -> void:
 	if not _shimmer_tiles.is_empty():
 		_shimmer_progress = 1.0
 		_shimmer_tween = create_tween()
-		var duration := minf(SHIMMER_DURATION, 0.16 + 0.045 * _wave_depth)
 		_shimmer_tween.tween_method(func(v: float) -> void:
 			_shimmer_progress = v
 			queue_redraw()
@@ -274,7 +288,6 @@ func animate_tile(index: int, steps: int = 0, animate := true) -> void:
 			_shimmer_tween = null
 			queue_redraw()
 		)
-	queue_redraw()
 
 
 func cell_rect(index: int) -> Rect2:

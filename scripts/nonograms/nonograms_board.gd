@@ -123,6 +123,10 @@ func is_picture_revealed() -> bool:
 	return _reveal_progress >= 0.99
 
 
+func play_solution() -> void:
+	start_picture_reveal(true)
+
+
 func start_picture_reveal(animate := true) -> void:
 	if logic == null or not logic.is_completed:
 		return
@@ -216,21 +220,6 @@ func cancel_drag() -> void:
 	# Interruption keeps the visible edits, just like lifting the pointer.
 	stroke_ended.emit()
 	queue_redraw()
-
-
-func flash_all(color: Color, duration: float) -> void:
-	if not is_inside_tree():
-		return
-	var original_modulate := modulate
-	modulate = color
-	var t := create_tween()
-	t.tween_interval(duration)
-	t.tween_callback(func() -> void:
-		modulate = original_modulate
-	)
-	if AppTheme.is_neon:
-		var grid := grid_rect()
-		EffectFactory.neon_burst(self, grid.get_center(), Color(0.3, 1.4, 1.3), 16, 1.3)
 
 
 func _apply_glass_theme() -> void:

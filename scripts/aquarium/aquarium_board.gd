@@ -27,6 +27,8 @@ var _surface := ShaderMaterial.new()
 var _levels := PackedFloat32Array()
 var _laps := PackedFloat32Array()
 var _impacts := PackedVector4Array()
+var _tap_rows := PackedFloat32Array()
+var _finish_motion := BoardMotion.new(self)
 var _tweens: Array[Tween] = []
 
 
@@ -75,6 +77,7 @@ func _settle_water() -> void:
 
 func setup(model: AquariumLogic) -> void:
 	_settle_water()
+	_finish_motion.clear()
 	logic = model
 	highlight_tank = -1
 	_tweens.clear()
@@ -88,6 +91,9 @@ func setup(model: AquariumLogic) -> void:
 	_laps.fill(0.0)
 	_impacts.resize(TINTS.size())
 	_impacts.fill(Vector4.ZERO)
+	_tap_rows.resize(TINTS.size())
+	_tap_rows.fill(-1.0)
+	_surface.set_shader_parameter("tap_rows", _tap_rows)
 	_surface.set_shader_parameter("impacts", _impacts)
 	_surface.set_shader_parameter("laps", _laps)
 	_surface.set_shader_parameter("side", logic.size)
@@ -143,6 +149,8 @@ func update_level(tank: int, animate: bool = true, tapped_cell := -1) -> void:
 	if animate and is_visible_in_tree() and not PlatformSettings.reduce_motion and not is_zero_approx(travel):
 		_impacts[tank] = _splash_origin(tank, tapped_cell, travel)
 		_surface.set_shader_parameter("impacts", _impacts)
+		_tap_rows[tank] = tapped_cell / logic.size + 0.5 if tapped_cell >= 0 else -1.0
+		_surface.set_shader_parameter("tap_rows", _tap_rows)
 		var duration := minf(0.45, 0.2 + 0.08 * absf(travel))
 		var tween := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		tween.tween_method(_set_surface.bind(tank), _levels[tank], target, duration)
@@ -213,9 +221,14 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 
+func play_solution() -> void:
+	_finish_motion.play(0.46)
+
+
 func _draw() -> void:
 	if not logic or _get_cell_size() <= 0:
 		return
+	_surface.set_shader_parameter("finish", _finish_motion.progress())
 	var cs := _get_cell_size()
 	var grid := grid_rect()
 	var n := logic.size
@@ -247,9 +260,14 @@ func _draw_count(center: Vector2, cs: float, current: int, target: int) -> void:
 			ink = MenuStyle.on_accent(badge.bg_color)
 	elif current >= target:
 		badge.bg_color = Color("65e6bd") if current == target else Color("ff9b86")
-		if AppTheme.is_neon:
-			badge.bg_color = badge.bg_color.darkened(0.24)
 		ink = WALL
+	if current >= target and AppTheme.uses_glow():
+		# Bloom from a solid bright face fills the counters of the small digits.
+		var accent := badge.bg_color
+		badge.bg_color = WALL.lerp(accent, 0.09)
+		badge.border_color = accent
+		badge.set_border_width_all(maxi(1, roundi(cs * 0.045)))
+		ink = accent.lerp(Color.WHITE, 0.65)
 	badge.set_corner_radius_all(roundi(cs * 0.18))
 	var extent := Vector2(cs * 0.86, cs * 0.65)
 	draw_style_box(badge, Rect2(center - extent * 0.5, extent))

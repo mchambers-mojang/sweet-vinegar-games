@@ -7,7 +7,7 @@ func _init() -> void:
 	progress_unit = "islands"
 
 
-func _get_place_cue() -> StringName:
+func _get_place_cue(_index: int) -> StringName:
 	return &"wood"
 
 

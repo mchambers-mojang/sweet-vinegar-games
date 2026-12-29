@@ -6,6 +6,7 @@ extends Control
 var _surface := ShaderMaterial.new()
 var _tray := Panel.new()
 var _dimensions := Vector2.ONE
+var _finish_motion := BoardMotion.new(self)
 
 
 func _init(shader: Shader = preload("res://shaders/tile_grid.gdshader")) -> void:
@@ -58,11 +59,25 @@ func grid_rect() -> Rect2:
 
 
 func _setup_tiles(columns: int, rows: int, tint: Color) -> void:
+	_finish_motion.clear()
 	_dimensions = Vector2(columns, rows)
 	_surface.set_shader_parameter("dimensions", _dimensions)
 	_surface.set_shader_parameter("tint", tint)
 	_layout_glass()
 	_tray.show()
+
+
+func play_solution() -> void:
+	_finish_motion.play(0.46)
+
+
+## Delay each highlight by its position along the solved route, not by board size.
+func _finish_wave(order: float) -> float:
+	var t := _finish_motion.progress()
+	if t >= 1.0:
+		return 0.0
+	var phase := (t - 0.60 * order) / 0.40
+	return sin(PI * phase) if phase > 0.0 and phase < 1.0 else 0.0
 
 
 func _layout_glass() -> void:

@@ -4,6 +4,7 @@ extends AcceptDialog
 ## Keep the native modal's focus and keyboard handling, with the same artwork,
 ## scroll behavior and action styles as the game menus.
 const MenuScroll := preload("res://scripts/menu/menu_scroll.gd")
+const Medal := preload("res://scripts/achievements/achievement_medal.gd")
 const INSET := 18
 const PRIMARY_HEIGHT := 48
 const BUTTON_GAP := 12
@@ -83,6 +84,35 @@ func set_result(text: String) -> void:
 		_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	else:
 		_message.text = text
+
+
+func add_rewards(new_best: bool, awards: Array[Dictionary]) -> void:
+	if new_best:
+		var badge := _label(_content, "New best", 15, MenuStyle.on_accent(_accent), true)
+		badge.name = "NewBest"
+		badge.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		badge.autowrap_mode = TextServer.AUTOWRAP_OFF
+		var pill := MenuStyle.panel(_accent, 14)
+		pill.set_content_margin_all(5)
+		pill.content_margin_left = 16
+		pill.content_margin_right = 16
+		badge.add_theme_stylebox_override("normal", pill)
+	if awards.is_empty():
+		return
+	_label(_content, "ACHIEVEMENTS UNLOCKED" if awards.size() > 1 else "ACHIEVEMENT UNLOCKED", 12, _accent, true)
+	for award in awards:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		_content.add_child(row)
+		var medal := Medal.new({"tier": award.tier, "unlocked": true, "is_visible": true})
+		row.add_child(medal)
+		var copy := VBoxContainer.new()
+		copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		copy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(copy)
+		_label(copy, award.title, 16, MenuStyle.ink(), true)
+		_label(copy, "%s / %s" % [award.category, award.tier], 13, MenuStyle.muted())
+		medal.celebrate()
 
 
 func add_custom_content(control: Control, at_top := false) -> void:

@@ -467,6 +467,9 @@ func _draw() -> void:
 			elif logic.sea_disconnect_conflicts[i] != 0:
 				_draw_disconnect_warning(tile, side, pal["err"])
 		elif clue > 0:
+			var tide := _finish_wave(float(col + row) / (2 * n - 2))
+			if tide > 0.0:
+				draw_arc(center, side * (0.36 + 0.19 * tide), 0, TAU, 32, Color(pal["ok"], tide), side * 0.06, true)
 			_draw_clue_medallion(tile, center, side, clue, i, pal, font_size, baseline)
 		elif state == IslandsLogic.LAND:
 			_draw_land_beacon(center, side, pal["dot_core"], pal["dot_ring"])

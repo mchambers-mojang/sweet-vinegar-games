@@ -23,7 +23,7 @@ func _refresh() -> void:
 		%Layout.set_status(view, "text_secondary")
 
 
-func _get_place_cue() -> StringName:
+func _get_place_cue(_index: int) -> StringName:
 	return &"stone"
 
 

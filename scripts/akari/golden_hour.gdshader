@@ -9,6 +9,7 @@ uniform vec2 previous_rays[169];
 uniform float retract;
 uniform vec2 source;
 uniform float pulse;
+uniform float sunset = 1.0;
 uniform bool neon;
 uniform bool custom_palette;
 uniform vec4 paper : source_color;
@@ -78,6 +79,12 @@ void fragment() {
 				(delta.x == 0.0 && delta.y == rays_here.y))) {
 			float wave = abs(length(p - source - 0.5) - (1.0 - pulse) * float(side));
 			color += vec3(0.32, 0.26, 0.19) * (1.0 - smoothstep(0.0, 0.7, wave));
+		}
+		if (sunset < 1.0) {
+			float arrival = 0.09 * min(3.0, nearest);
+			float warmth = sin(PI * clamp((sunset - arrival) / (1.0 - arrival), 0.0, 1.0));
+			color = mix(color, vec3(1.25, 0.88, 0.32), warmth * 0.54);
+			color += vec3(0.46, 0.31, 0.09) * warmth * (1.0 - smoothstep(0.1, 0.63, length(local)));
 		}
 	}
 	if (neon && !(custom_palette && nearest < 0.0)) {

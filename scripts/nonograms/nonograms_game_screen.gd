@@ -457,9 +457,7 @@ func _handle_win() -> void:
 		"elapsed_time": elapsed_time,
 		"hints_used": logic.hints_used,
 	})
-	var grid := board.grid_rect()
-	play_board_win_celebration(board, grid.get_center(), best, NonogramsBoard.FILL_NEON, grid.size.x * 0.65)
-	board.start_picture_reveal(true)
+	play_board_win_celebration(board.play_solution, best)
 	continue_button.grab_focus()
 	if _gallery_scroll >= 0:
 		MenuStyle.bind_back_shortcut(%BackButton)

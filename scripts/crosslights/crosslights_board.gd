@@ -121,6 +121,13 @@ func _cache_rays(changed: int) -> void:
 		_exits[i] = exit
 
 
+func play_solution() -> void:
+	for i in _rays.size():
+		_pulse_from[i] = 0.0
+		_new_links[i] = 1
+		_motion.play(0.46, -1 - i)
+
+
 func _describe() -> void:
 	if not logic:
 		return

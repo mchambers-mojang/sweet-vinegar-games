@@ -11,7 +11,7 @@ var _original_presenter: UnlockPresenter
 
 
 class SilentPresenter extends UnlockPresenter:
-	func present_unlock(_definition: Dictionary) -> void:
+	func present_unlock(_definition: Dictionary, _on_result := Callable()) -> void:
 		pass
 
 

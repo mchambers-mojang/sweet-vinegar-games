@@ -384,6 +384,10 @@ func _draw() -> void:
 			_draw_sun_medallion(center, cs, pal)
 		elif cells[i] == MINUS:
 			_draw_moon_medallion(center, cs, pal)
+		var orbit := _finish_wave(float(col) / maxi(1, grid_size - 1))
+		if orbit > 0.0:
+			var angle := TAU * _finish_motion.progress() + (PI if cells[i] == MINUS else 0.0)
+			draw_arc(center, cs * 0.37, angle - orbit, angle + orbit, 24, Color(Color.WHITE, orbit), cs * 0.055, true)
 
 	_draw_relations(origin, cs, pal)
 
@@ -708,20 +712,3 @@ func _draw_relation_symbol(center: Vector2, radius: float, rel: int, color: Colo
 			slash_thick,
 			true
 		)
-
-
-## Flash all cells for the win celebration.
-func flash_all(_color: Color, duration: float) -> void:
-	if PlatformSettings.reduce_motion or mouse_filter == MOUSE_FILTER_IGNORE:
-		return
-	var original := modulate
-	modulate = Color(1.16, 1.08, 0.88)
-	if AppTheme.uses_glow():
-		var cs := _get_cell_size()
-		var orig := _get_grid_origin()
-		EffectFactory.neon_burst(self, orig + Vector2(cs * grid_size * 0.5, cs * grid_size * 0.5),
-				Color(0.0, 1.5, 1.5), 16, 1.4)
-		AppTheme.screen_shake(8.0, 0.25)
-	var t := create_tween()
-	t.tween_interval(duration)
-	t.tween_callback(func() -> void: modulate = original)

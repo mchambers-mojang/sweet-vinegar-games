@@ -27,19 +27,19 @@ func _ready() -> void:
 	_ensure_presenter()
 
 
-func track(event_key: String, value: int = 1) -> void:
+func track(event_key: String, value: int = 1, on_result := Callable()) -> void:
 	var did_change := false
 	if event_key.begins_with("general.game_started."):
 		var mode: String = event_key.trim_prefix("general.game_started.")
 		if mode != "" and not _session_modes.has(mode):
 			_session_modes[mode] = true
-			did_change = _evaluate_event_triggers("general.session_modes", _session_modes.size()) or did_change
-	did_change = _evaluate_event_triggers(event_key, value) or did_change
+			did_change = _evaluate_event_triggers("general.session_modes", _session_modes.size(), on_result) or did_change
+	did_change = _evaluate_event_triggers(event_key, value, on_result) or did_change
 	if did_change:
 		_save_progress()
 
 
-func check_stats() -> void:
+func check_stats(on_result := Callable()) -> void:
 	var did_change := false
 	var keep_checking := true
 	while keep_checking:
@@ -51,7 +51,7 @@ func check_stats() -> void:
 				continue
 			if not _can_evaluate(id, definition):
 				continue
-			if _apply_stat_progress(id, definition):
+			if _apply_stat_progress(id, definition, on_result):
 				did_change = true
 				keep_checking = true
 	if did_change:
@@ -151,7 +151,7 @@ func _on_presenter_platform_unlock_requested(payload: Dictionary) -> void:
 	platform_unlock_requested.emit(payload)
 
 
-func _evaluate_event_triggers(event_key: String, value: int) -> bool:
+func _evaluate_event_triggers(event_key: String, value: int, on_result: Callable) -> bool:
 	var matches: Array[Dictionary] = []
 	for id in ACHIEVEMENT_DEFINITIONS.keys():
 		var definition: Dictionary = ACHIEVEMENT_DEFINITIONS[id]
@@ -177,11 +177,11 @@ func _evaluate_event_triggers(event_key: String, value: int) -> bool:
 		var threshold: int = int(match.get("threshold", 1))
 		if value < threshold:
 			continue
-		changed = _set_progress_max(id, 1) or changed
+		changed = _set_progress(id, 1, false, on_result) or changed
 	return changed
 
 
-func _apply_stat_progress(achievement_id: String, definition: Dictionary) -> bool:
+func _apply_stat_progress(achievement_id: String, definition: Dictionary, on_result: Callable) -> bool:
 	var trigger: Dictionary = definition.get("trigger", {})
 	var stat_value: int = _get_stat_value(str(trigger.get("key", "")))
 	var threshold: int = int(trigger.get("threshold", 0))
@@ -189,9 +189,7 @@ func _apply_stat_progress(achievement_id: String, definition: Dictionary) -> boo
 	if threshold > target:
 		stat_value = target if stat_value >= threshold else 0
 	var progress_mode: String = str(definition.get("progress_mode", "max"))
-	if progress_mode == "exact":
-		return _set_progress_exact(achievement_id, clampi(stat_value, 0, target))
-	return _set_progress_max(achievement_id, clampi(stat_value, 0, target))
+	return _set_progress(achievement_id, stat_value, progress_mode == "exact", on_result)
 
 
 func _get_stat_value(stat_key: String) -> int:
@@ -212,7 +210,7 @@ func _can_evaluate(achievement_id: String, definition: Dictionary) -> bool:
 	return bool(_progress.get(prereq, {}).get("unlocked", false))
 
 
-func _set_progress_max(achievement_id: String, value: int) -> bool:
+func _set_progress(achievement_id: String, value: int, exact: bool, on_result: Callable) -> bool:
 	if not _progress.has(achievement_id):
 		return false
 	var entry: Dictionary = _progress[achievement_id]
@@ -220,36 +218,18 @@ func _set_progress_max(achievement_id: String, value: int) -> bool:
 		return false
 	var target: int = int(entry.get("target_value", 1))
 	var current_value: int = int(entry.get("current_value", 0))
-	var next_value: int = clampi(maxi(current_value, value), 0, target)
+	var next_value := clampi(value if exact else maxi(current_value, value), 0, target)
 	if next_value == current_value:
 		return false
 	entry["current_value"] = next_value
 	if next_value >= target:
-		_unlock_achievement(achievement_id, entry)
+		_unlock_achievement(achievement_id, entry, on_result)
 		return true
 	_progress[achievement_id] = entry
 	return true
 
 
-func _set_progress_exact(achievement_id: String, value: int) -> bool:
-	if not _progress.has(achievement_id):
-		return false
-	var entry: Dictionary = _progress[achievement_id]
-	if bool(entry.get("unlocked", false)):
-		return false
-	var target: int = int(entry.get("target_value", 1))
-	var next_value: int = clampi(value, 0, target)
-	if next_value == int(entry.get("current_value", 0)):
-		return false
-	entry["current_value"] = next_value
-	if next_value >= target:
-		_unlock_achievement(achievement_id, entry)
-		return true
-	_progress[achievement_id] = entry
-	return true
-
-
-func _unlock_achievement(achievement_id: String, entry: Dictionary) -> void:
+func _unlock_achievement(achievement_id: String, entry: Dictionary, on_result: Callable) -> void:
 	entry["unlocked"] = true
 	entry["unlocked_at"] = Time.get_unix_time_from_system()
 	_progress[achievement_id] = entry
@@ -265,7 +245,7 @@ func _unlock_achievement(achievement_id: String, entry: Dictionary) -> void:
 		"unlocked_at": int(entry.get("unlocked_at", 0)),
 	}
 	_ensure_presenter()
-	_presenter.present_unlock(definition)
+	_presenter.present_unlock(definition, on_result)
 
 
 func _is_visible(achievement_id: String) -> bool:

@@ -7,6 +7,8 @@ uniform vec4 tints[20] : source_color;
 uniform float levels[20];
 uniform float laps[20];
 uniform vec4 impacts[20]; // Tap, signed strength (+ fill, - drain), left and right walls.
+uniform float tap_rows[20];
+uniform float finish = 1.0;
 uniform bool still;
 uniform bool neon;
 uniform bool particles;
@@ -145,6 +147,10 @@ void fragment() {
 		float line = 0.018 + churn * 0.025;
 		float foam = 1.0 - smoothstep(line, line + pixel, abs(depth));
 		liquid = mix(liquid, vec3(0.79, 1.0, 1.0), foam);
+		if (finish < 1.0) {
+			float glint = 1.0 - smoothstep(0.0, 0.17, abs(UV.x - (finish * 1.34 - 0.17)));
+			liquid += vec3(0.68, 0.56, 0.42) * glint * exp(-5.0 * max(depth, 0.0));
+		}
 		liquid += vec3(0.09, 0.19, 0.24) * churn * (1.0 - smoothstep(0.0, 0.29, depth));
 		fill = mix(fill, liquid, smoothstep(-pixel, pixel, depth));
 	}

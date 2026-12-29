@@ -194,7 +194,7 @@ func _handle_shortcut_key(_event: InputEvent) -> bool:
 	return false
 
 
-func _get_place_cue() -> StringName:
+func _get_place_cue(_index: int) -> StringName:
 	return &"place"
 
 
@@ -267,7 +267,10 @@ func _revert_to_checkpoint() -> void:
 
 
 func _act(event: String, payload: Dictionary = {}, hint_reason := "") -> void:
-	if not _should_tick_timer() or not logic.apply_action(event, payload):
+	if not _should_tick_timer():
+		return
+	var place_cue := _get_place_cue(payload.get("index", -1))
+	if not logic.apply_action(event, payload):
 		return
 	payload.merge({"event_type": event, "elapsed_time": elapsed_time})
 	_emit_move(payload)
@@ -292,7 +295,7 @@ func _act(event: String, payload: Dictionary = {}, hint_reason := "") -> void:
 		_sound.play_pencil()
 		_haptic.vibrate_light()
 	else:
-		_sound.play_cue(_get_place_cue())
+		_sound.play_cue(place_cue)
 		_haptic.vibrate_light()
 	_save_current_state()
 
@@ -375,8 +378,7 @@ func _handle_win() -> void:
 			result.merged({"type": "completion", "time": elapsed_time}))
 	_log_game_over({"game": config.game_id, "won": true, "tier": tier,
 			"elapsed_time": elapsed_time, "hints_used": logic.hints_used})
-	var grid := board.grid_rect()
-	play_board_win_celebration(board, grid.get_center(), best, %Layout.accent, grid.size.x)
+	play_board_win_celebration(board.play_solution, best)
 	_warm_next_puzzle(config.next_playable_tier(tier))
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
 

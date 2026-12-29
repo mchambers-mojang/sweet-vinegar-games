@@ -89,7 +89,8 @@ func test_quiet_sounds_skip_ui_and_routine_moves_without_affecting_haptics_or_co
 	await get_tree().process_frame
 	button.pressed.emit()
 	await get_tree().process_frame
-	for cue in [&"pencil", &"erase", &"water", &"electric", &"wood", &"pop", &"stone"]:
+	for cue in [&"pencil", &"erase", &"water", &"electric", &"wood", &"pop", &"stone",
+			&"pour", &"drain", &"mirror_place", &"mirror_turn"]:
 		_fb.play_cue(cue)
 	assert_null(_fb._players[0].stream)
 	_fb.vibrate_light()
@@ -156,6 +157,7 @@ func test_rapid_puzzle_strokes_vary_without_building_up_loud_tails() -> void:
 	var rate := AudioServer.get_mix_rate()
 	for cue: StringName in [
 		&"select", &"place", &"pencil", &"erase", &"stone", &"wood", &"pop", &"water", &"electric",
+		&"pour", &"drain", &"mirror_place", &"mirror_turn",
 	]:
 		var interval := int(FeedbackManagerScript.PROFILES[cue][2])
 		var last_stream: AudioStream
