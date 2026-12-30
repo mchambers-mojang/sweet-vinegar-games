@@ -398,6 +398,7 @@ const REPLAYS_INDEX_PATH := "user://replays_index.json"
 const LEGACY_REPLAYS_PATH := "user://replays.json"
 const FORMAT_VERSION := 1
 const MAX_AUTO_REPLAYS := 20
+const MinesweeperCode := preload("res://scripts/minesweeper/minesweeper_replay_code.gd")
 
 var replays_dir: String = REPLAYS_DIR
 var index_path: String = REPLAYS_INDEX_PATH
@@ -494,6 +495,11 @@ func get_recent_replays(limit: int = MAX_AUTO_REPLAYS) -> Array[Dictionary]:
 	return result
 
 
+## The local library includes older bookmarks but never a clipboard import.
+func get_local_metadata() -> Array[Dictionary]:
+	return _replay_index.duplicate()
+
+
 func get_replay_by_id(replay_id: String) -> Dictionary:
 	return _load_replay_file(replay_id)
 
@@ -502,9 +508,22 @@ func export_replay_code(replay_id: String) -> String:
 	var replay := get_replay_by_id(replay_id)
 	if replay.is_empty():
 		return ""
+	return share_code(replay)
+
+
+func share_code(replay: Dictionary, original := "") -> String:
+	if original.begins_with(MinesweeperCode.PREFIX):
+		return original
+	var encoded := _for_json(replay)
+	if replay.get("header", {}).get("game_mode") == "minesweeper":
+		var compact := MinesweeperCode.encode(encoded)
+		if not compact.is_empty() and (original.is_empty() or compact.length() < original.length()):
+			return compact
+	if not original.is_empty():
+		return original
 	var blob := {
 		"format_version": FORMAT_VERSION,
-		"replay": _for_json(replay),
+		"replay": encoded,
 	}
 	var json_str := JSON.stringify(blob)
 	var compressed := json_str.to_utf8_buffer().compress(FileAccess.COMPRESSION_GZIP)
@@ -520,6 +539,8 @@ func export_latest_replay_code() -> String:
 func import_replay_code(code: String) -> Dictionary:
 	if code.is_empty():
 		return {}
+	if code.begins_with(MinesweeperCode.PREFIX):
+		return _restore_seed(MinesweeperCode.decode(code))
 	var decoded: String = ""
 	if code.begins_with("SVG1_"):
 		# Compressed format (v1)

@@ -42,6 +42,7 @@ func _ready() -> void:
 	%Heading.add_child(_players_label)
 	%Heading.add_child(_metric_label)
 	_http.request_completed.connect(_on_request_completed)
+	LeaderboardManager.score_synced.connect(_on_score_synced)
 	back_button.pressed.connect(_on_back_pressed)
 	_mode_dropdown.item_selected.connect(_on_mode_selected)
 	scroll.resized.connect(_fit_popup)
@@ -101,6 +102,12 @@ func _fit_popup() -> void:
 
 func _on_back_pressed() -> void:
 	SceneTransition.navigate(_return_scene)
+
+
+func _on_score_synced(game_id: String, mode: String) -> void:
+	_cache.erase("%s:%s" % [game_id, mode])
+	if game_id == _game_id and mode == _current_mode and is_inside_tree():
+		_fetch()
 
 
 func _fetch() -> void:

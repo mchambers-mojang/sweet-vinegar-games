@@ -54,6 +54,7 @@ Each replay is stored as:
 - `delete_replay(replay_id)` — remove from index and disk
 - `bookmark_replay(replay_id, bookmarked = true)` / `bookmark_latest_replay()` — retain a recording. Passing `false` restores normal rolling retention; both screens confirm first if `unbookmark_would_delete(replay_id)` is true.
 - `get_recent_replays(limit)` — metadata list for the replays screen
+- `get_local_metadata()` — all locally indexed recordings including older bookmarks. The leaderboard recovery action uses only eligible finished results; imported codes never enter the index.
 - `get_replay_by_id(replay_id)` — full replay with frames
 - `export_replay_code(replay_id)` / `import_replay_code(code)` — compact base64 payloads
 - `set_pending_playback(replay)` / `get_pending_playback()` — pass a replay between screens
@@ -166,6 +167,12 @@ func get_visual_event_types() -> Array[String]
 
 - The initial chart stores size, row then column targets, locked water and bow pairs (cell index, signed step). Playback verifies the unique solution from those clues and restores the command list and undo cursor, including progress before Resume.
 - `harbor_mark` toggles a row-major cell `index` using `tool` (1 ship, 2 water). `harbor_fill` marks the remaining blanks of a satisfied `line` (rows first, then columns) as water. Each is one action for `undo_applied` and `redo_applied`. Hint previews and tool selection do not change the board.
+
+### Minesweeper
+
+`SVM1_` is a compact sharing format only. The gzip/base64 payload contains a zero-terminated JSON metadata array, one byte per starting cell (mine bit and cell state), then ordered moves with millisecond tick deltas, event/action IDs, origin and a count of changed cells. Each change stores an offset from the origin and the before/after pair. Playback restores exact changes without rerunning generation or hints. The event and action tables in `scripts/minesweeper/minesweeper_replay_code.gd` are wire IDs; never reorder them.
+
+Disk recordings, replay IDs and starting puzzle codes are unchanged. Import still accepts `SVG1_` and legacy uncompressed recordings. Compatible older Minesweeper recordings are compacted on share; unsupported records retain the previous format. Clients predating `SVM1_` cannot open the new format.
 
 ### Parcel Post
 

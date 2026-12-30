@@ -406,6 +406,64 @@ func test_save_validation_rejects_malformed_failed_and_completed_boards() -> voi
 	assert_false(adapter.can_resume())
 
 
+func test_share_code_keeps_a_large_board_and_every_move_compact() -> void:
+	var screen = _screen()
+	screen.start_new_game(12, 42)
+	await wait_until(screen._is_initialized, 5.0)
+	var puzzle: MinesweeperPuzzle = screen.logic.puzzle
+	var mine := puzzle.mines.find(1)
+	screen._on_cell_tapped(mine, true)
+	screen._on_undo()
+	screen._on_redo()
+	screen._on_hint()
+	for i in puzzle.cell_count():
+		if puzzle.mines[i] == 0 and screen.logic.cells[i] == MinesweeperLogic.HIDDEN:
+			screen.elapsed_time += 0.752
+			screen._on_cell_tapped(i, false)
+	assert_true(screen.logic.is_completed)
+	var original: Dictionary = _replay.get_replay_by_id(screen.replay_id)
+	var code: String = _replay.export_replay_code(screen.replay_id)
+	var shared: Dictionary = _replay.import_replay_code(code)
+	var old_bytes := JSON.stringify({"format_version": 1, "replay": original}).to_utf8_buffer()
+	var legacy := "SVG1_" + Marshalls.raw_to_base64(old_bytes.compress(FileAccess.COMPRESSION_GZIP))
+	assert_eq(_replay.share_code(_replay.import_replay_code(legacy), legacy), code)
+	assert_lt(code.length() * 3, legacy.length())
+	assert_lt(code.length(), 650)
+	assert_eq_deep(JSON.parse_string(JSON.stringify(shared.frames)), original.frames)
+	assert_eq_deep(JSON.parse_string(JSON.stringify(shared.header)), original.header)
+	assert_eq(PuzzleCode.from_replay(shared).text(), screen.puzzle_code().text())
+	assert_eq_deep(shared.footer, original.footer)
+	var bytes := Marshalls.base64_to_raw(code.substr(5)).decompress_dynamic(1024 * 1024, FileAccess.COMPRESSION_GZIP)
+	bytes.resize(bytes.size() - 1)
+	var truncated := "SVM1_" + Marshalls.raw_to_base64(bytes.compress(FileAccess.COMPRESSION_GZIP))
+	assert_true(_replay.import_replay_code(truncated).is_empty())
+
+
+func test_compact_code_preserves_resumed_cells_large_seed_and_long_gaps() -> void:
+	var model := MinesweeperLogic.new(MinesweeperGenerator.generate(6, 42))
+	model.reveal(model.puzzle.start_index)
+	var state := model.board_state()
+	const SEED := 9223372036854775799
+	var id: String = _replay.start_session("minesweeper", SEED, state)
+	for action in ["undo", "redo"]:
+		var move := model.undo() if action == "undo" else model.redo()
+		_replay.record_input(300.75, action + "_applied", {
+				"action": action, "index": move.index, "changes": move.changes})
+	_replay.save_replay(_replay.finish_session("abandoned", 0, 305.0))
+	var code: String = _replay.export_replay_code(id)
+	assert_true(code.begins_with("SVM1_"))
+	var imported: Dictionary = _replay.import_replay_code(code)
+	assert_eq(imported.header.seed, SEED)
+	assert_eq(imported.frames[0].tick, 300750)
+	assert_eq(imported.frames[1].tick, 300750)
+	var replayed := MinesweeperLogic.from_board_state(imported.header.initial_state)
+	assert_eq(replayed.cells, model.cells)
+	replayed.apply_replay_changes(imported.frames[0].input_event.payload.changes)
+	assert_eq(replayed.revealed_count, 0)
+	replayed.apply_replay_changes(imported.frames[1].input_event.payload.changes)
+	assert_eq(replayed.cells, model.cells)
+
+
 func test_resume_win_leaderboard_stats_and_replay_seek() -> void:
 	var screen = _screen()
 	screen.start_new_game(6, 42)
@@ -439,7 +497,7 @@ func test_resume_win_leaderboard_stats_and_replay_seek() -> void:
 	assert_eq(GameStatsManager.get_counter("minesweeper", "best_s6"), 28500)
 
 	# Replay playback + backward seek verification.
-	var replay: Dictionary = _replay.get_replay_by_id(screen.replay_id)
+	var replay: Dictionary = _replay.import_replay_code(_replay.export_replay_code(screen.replay_id))
 	var player := MinesweeperReplayAdapter.new()
 	var initial := player.get_initial_state(replay)
 	var visual := player.setup_playback(initial) as MinesweeperBoard
@@ -462,6 +520,9 @@ func test_mine_hit_clears_save_resets_streak_and_shows_game_over_dialog() -> voi
 	var mine_idx: int = screen.logic.puzzle.mines.find(1)
 	screen._on_cell_tapped(mine_idx, false)
 	assert_true(screen.logic.is_failed)
+	var shared: Dictionary = _replay.import_replay_code(_replay.export_replay_code(screen.replay_id))
+	assert_eq(shared.footer.outcome, "failed")
+	assert_eq(int(shared.footer.final_state.exploded_index), mine_idx)
 	assert_false(MinesweeperSaveAdapter.new().has_save())
 	assert_eq(GameStatsManager.get_counter("minesweeper", "current_streak"), 0)
 	assert_eq(GameStatsManager.get_counter("general", "current_win_streak"), 0)

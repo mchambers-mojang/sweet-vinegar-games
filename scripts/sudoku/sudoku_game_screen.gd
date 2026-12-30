@@ -1164,24 +1164,7 @@ func _is_board_locked() -> bool:
 
 
 func _get_leaderboard_mode() -> String:
-	# Leaderboard: submit for easy/medium/hard/expert (all rule sets), Evil (standard only),
-	# and Mini 6×6. Modes that don't match any supported leaderboard category are skipped.
-	if rule_set == RULE_SET_MINI:
-		return "mini"
-	elif difficulty <= SudokuSolver.Difficulty.EXPERT:
-		var diff_mode: String = DIFFICULTY_NAMES[difficulty].to_lower()
-		if rule_set >= SudokuVariants.X:
-			return SudokuVariants.mode_prefix(rule_set) + "_" + diff_mode
-		if rule_set == RULE_SET_ANTI_KNIGHT:
-			return "antiknight_" + diff_mode
-		elif rule_set == RULE_SET_ANTI_KING:
-			return "antiking_" + diff_mode
-		elif rule_set == RULE_SET_KILLER:
-			return "killer_" + diff_mode
-		return diff_mode
-	elif rule_set == RULE_SET_STANDARD and difficulty == SudokuSolver.Difficulty.EVIL:
-		return DIFFICULTY_NAMES[difficulty].to_lower()
-	return ""
+	return SudokuVariants.leaderboard_mode(difficulty, rule_set)
 
 
 func _record_game_over_analytics_event(won: bool) -> void:

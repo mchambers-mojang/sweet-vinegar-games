@@ -3,10 +3,10 @@ extends GutTest
 ## Unit tests for LeaderboardManager — the platform autoload that auto-submits
 ## scores to the server on GameEvents.leaderboard_score_ready.
 ##
-## Tests verify:
-##   - Submission is skipped when profile is incomplete.
-##   - Handler is called without errors when profile is complete.
+## The manager runs its real durable queue against an in-memory transport.
 
+const QUEUE_PATH := "user://test_leaderboard_queue.json"
+const History := preload("res://scripts/menu/leaderboard_history.gd")
 const LeaderboardScreenScript := preload("res://scripts/ui/leaderboard_screen.gd")
 const BlockudokuScreenScript := preload("res://scripts/blockudoku/blockudoku_game_screen.gd")
 
@@ -26,16 +26,25 @@ class MockStats:
 
 class TestManager extends "res://scripts/autoload/leaderboard_manager.gd":
 	var submissions: Array[Dictionary] = []
+	var next_error := OK
 
-	func _submit(score: Dictionary) -> void:
-		submissions.append(score)
+	func _init() -> void:
+		queue_path = QUEUE_PATH
+
+	func _post(_http: HTTPRequest, score: Dictionary) -> Error:
+		submissions.append(score.duplicate())
+		return next_error
+
+	func respond(status := 200, result := HTTPRequest.RESULT_SUCCESS) -> void:
+		var response := '{"accepted":false,"personal_best":20}' if status == 200 else ""
+		_active.request_completed.emit(result, status, PackedStringArray(), response.to_utf8_buffer())
 
 
 # ============================================================
 # Setup / teardown
 # ============================================================
 
-var manager: Node
+var manager: TestManager
 
 # Saved PlayerIdentity state, restored after each test.
 var _saved_setup_complete: bool
@@ -51,9 +60,10 @@ func before_each() -> void:
 	_saved_data_enabled = PlayerIdentity.leaderboard_data_enabled
 	PlayerIdentity.leaderboard_data_enabled = true
 
+	if FileAccess.file_exists(QUEUE_PATH):
+		DirAccess.remove_absolute(QUEUE_PATH)
 	manager = TestManager.new()
 	add_child_autofree(manager)
-	manager._pending = [] as Array[HTTPRequest]
 
 
 func after_each() -> void:
@@ -61,6 +71,8 @@ func after_each() -> void:
 	PlayerIdentity.display_name = _saved_display_name
 	PlayerIdentity.device_id = _saved_device_id
 	PlayerIdentity.leaderboard_data_enabled = _saved_data_enabled
+	if FileAccess.file_exists(QUEUE_PATH):
+		DirAccess.remove_absolute(QUEUE_PATH)
 
 
 # ============================================================
@@ -102,6 +114,8 @@ func test_submission_includes_only_the_starting_code_when_available() -> void:
 
 	manager._on_leaderboard_score_ready("sudoku", "medium", 200.0, "SUDOKU-1C-0")
 	manager._on_leaderboard_score_ready("blockudoku", "standard", 1500.0, "")
+	manager.respond()
+	await wait_process_frames(2)
 	assert_eq(manager.submissions, [{
 		"device_id": PlayerIdentity.device_id,
 		"game": "sudoku",
@@ -127,17 +141,173 @@ func test_no_submit_when_data_disabled() -> void:
 	assert_eq(manager.submissions.size(), 0)
 
 
-# ============================================================
-# Cleanup helper
-# ============================================================
+func _enable_scores() -> void:
+	PlayerIdentity.is_setup_complete = true
+	PlayerIdentity.display_name = "TestPlayer"
+	PlayerIdentity.device_id = "00000000-0000-0000-0000-000000000001"
 
-func test_cleanup_removes_from_pending() -> void:
-	var http := HTTPRequest.new()
-	manager.add_child(http)
-	manager._pending.append(http)
 
-	manager._cleanup(http)
-	assert_eq(manager._pending.size(), 0)
+func test_offline_score_is_retried_after_relaunch() -> void:
+	_enable_scores()
+	manager._on_leaderboard_score_ready("pipes", "torus_6", 45.25, "PIPES-6W-42")
+	assert_eq(manager.submissions.size(), 1)
+	manager.respond(0, HTTPRequest.RESULT_CANT_CONNECT)
+	assert_false(manager._retry.is_stopped())
+	var original := manager.submissions
+	manager.free()
+	var restarted := TestManager.new()
+	add_child_autofree(restarted)
+	await wait_process_frames(2)
+	assert_eq(restarted.submissions, original, "Retry the exact offline score after relaunch")
+	restarted.respond()
+	assert_false(restarted.has_pending_scores(), "A confirmed tie or existing better time is terminal")
+	assert_false(FileAccess.file_exists(QUEUE_PATH))
+
+
+func test_timer_retries_a_rate_limited_score_and_does_not_accept_a_captive_portal() -> void:
+	_enable_scores()
+	manager._on_leaderboard_score_ready("minesweeper", "6", 13.5, "MINESWEEPER-6C-42")
+	manager.respond(429)
+	assert_eq(manager._retry.wait_time, 5.0)
+	manager._retry.start(0.01)
+	await wait_until(func() -> bool: return manager.submissions.size() == 2, 1.0)
+	assert_eq(manager.submissions.back(), manager.submissions.front())
+	manager._active.request_completed.emit(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), "<html/>".to_utf8_buffer())
+	assert_eq(manager._retry.wait_time, 10.0)
+	assert_true(manager.has_pending_scores())
+	manager.retry_now()
+	manager.respond()
+	assert_false(manager.has_pending_scores())
+
+
+func test_retry_keeps_a_better_finish_and_rejection_does_not_starve_valid_scores() -> void:
+	_enable_scores()
+	manager.next_error = ERR_CANT_CONNECT
+	manager._on_leaderboard_score_ready("pipes", "4", 21.0, "PIPES-4C-1")
+	manager._on_leaderboard_score_ready("pipes", "4", 15.0, "PIPES-4C-2")
+	manager._on_leaderboard_score_ready("pipes", "4", 0.5, "PIPES-4C-3")
+	assert_eq(manager.submissions.size(), 1)
+	manager.next_error = OK
+	manager.retry_now()
+	assert_eq(manager.submissions.back().value, 0.5)
+	manager.respond(400)
+	await wait_process_frames(2)
+	assert_eq(manager.submissions.back().puzzle_code, "PIPES-4C-2")
+	manager.respond(503)
+	manager.retry_now()
+	assert_eq(manager.submissions.back().value, 15.0)
+	manager.respond()
+	assert_false(manager.has_pending_scores())
+	assert_string_contains(manager.status_text(), "1 rejected")
+
+
+func test_later_higher_score_survives_an_inflight_ack_and_opt_out_clears_retries() -> void:
+	_enable_scores()
+	manager._on_leaderboard_score_ready("blockudoku", "standard", 800, "")
+	manager._on_leaderboard_score_ready("blockudoku", "standard", 1500, "")
+	manager.respond()
+	await wait_process_frames(2)
+	assert_eq(manager.submissions.back().value, 1500.0)
+	PlayerIdentity.leaderboard_data_enabled = false
+	assert_null(manager._active)
+	assert_false(manager.has_pending_scores())
+	assert_false(FileAccess.file_exists(QUEUE_PATH))
+	PlayerIdentity.leaderboard_data_enabled = true
+	manager.retry_now()
+	assert_eq(manager.submissions.size(), 2)
+
+
+func test_deleting_scores_stops_pending_uploads_and_clean_slate_does_not_resurrect_them() -> void:
+	_enable_scores()
+	manager._on_leaderboard_score_ready("sudoku", "hard", 123, "")
+	manager._on_deletion_started()
+	manager.retry_now()
+	assert_null(manager._active)
+	manager._on_deletion_finished(false)
+	assert_eq(manager.submissions.size(), 2)
+	manager._on_deletion_started()
+	manager._on_deletion_finished(true)
+	manager.retry_now()
+	assert_eq(manager.submissions.size(), 2)
+	assert_false(FileAccess.file_exists(QUEUE_PATH))
+
+
+func test_manual_recovery_uses_only_local_results_and_prefers_the_replay_code() -> void:
+	_enable_scores()
+	var library := ReplaySystem._replay_index
+	var history := GameStatsManager._history_cache
+	var local := {"id": "local", "header": {"game_mode": "pipes", "seed": 42, "initial_state": {"size": 6}},
+			"frame_count": 3, "footer": {"outcome": "win", "duration": 15.25, "final_state": {"size": 6}}}
+	ReplaySystem._replay_index = [local] as Array[Dictionary]
+	GameStatsManager._history_cache = {
+		"pipes": [{"type": "completion", "size": 6, "time": 15.25}, {"type": "completion", "size": 6, "time": 32.0}],
+		"blockudoku": [{"type": "game_over", "score": 1000}, {"type": "game_over", "score": 1400}],
+		"sudoku": [{"type": "completion", "difficulty": 1, "time": 50, "won": false}],
+	}
+	manager.resubmit_replay("imported")
+	assert_true(manager.submissions.is_empty())
+	manager.resubmit_replay("local")
+	manager.recover_local_scores()
+	ReplaySystem._replay_index = library
+	GameStatsManager._history_cache = history
+	assert_eq(manager.submissions.size(), 1)
+	assert_eq(manager.submissions.front().puzzle_code, "PIPES-6C-42")
+	manager.respond()
+	await wait_process_frames(2)
+	assert_eq(manager.submissions.size(), 2)
+	assert_eq(manager.submissions.back().value, 1400.0)
+	manager.respond()
+	assert_false(manager.has_pending_scores())
+
+
+func test_profile_sync_precedes_upload_and_pending_scores_are_device_scoped() -> void:
+	_enable_scores()
+	var previous := PlayerIdentity._pending_sync
+	PlayerIdentity._pending_sync = true
+	manager._on_leaderboard_score_ready("pipes", "4", 21.0, "PIPES-4C-42")
+	assert_true(manager.submissions.is_empty())
+	PlayerIdentity._pending_sync = false
+	PlayerIdentity.profile_synced.emit()
+	PlayerIdentity._pending_sync = previous
+	assert_eq(manager.submissions.size(), 1)
+	manager.free()
+	PlayerIdentity.device_id = "00000000-0000-0000-0000-000000000002"
+	var other := TestManager.new()
+	add_child_autofree(other)
+	assert_false(other.has_pending_scores())
+	assert_true(other.submissions.is_empty())
+
+
+func test_historical_scores_use_the_ranked_variant_not_the_last_menu_or_generation_difficulty() -> void:
+	for sample in [
+		["pipes", {"size": 6, "rule_set": 1}, "torus_6"],
+		["sudoku", {"difficulty": 1, "generation_difficulty": 2, "rule_set": 3, "won": true}, "killer_medium"],
+		["sudoku", {"difficulty": 2, "rule_set": 25, "won": true}, "antiknight_x_thermo_hard"],
+		["sudoku", {"difficulty": 2, "won": false}, ""],
+		["shikaku", {"grid_size": 5, "mode": 2}, "perimeter_5"],
+		["crosslights", {"tier": 3}, "detours"],
+		["crosslights", {"tier": 3, "rule_set": 0}, "classic_hard"],
+		["parcel_post", {"tier": 1}, "tricky"],
+		["crown_grid", {"tier": 2, "rule_set": 1}, "double_hard"],
+		["minesweeper", {"size": 12}, "12"],
+		["nonograms", {"size": 7}, ""],
+	]:
+		var config := GameRegistry.get_entry(sample[0]).menu_config
+		var entry: Dictionary = sample[1].merged({"type": "completion", "time": 123.25})
+		assert_eq(History.from_history(config, entry).get("mode", ""), sample[2], sample[0])
+
+
+func test_replay_recovery_only_accepts_ranked_outcomes_and_sends_no_moves() -> void:
+	var metadata := {"header": {"game_mode": "pipes", "seed": 42.0, "initial_state": {"size": 6.0, "rule_set": 2.0}},
+			"frame_count": 15.0, "footer": {"outcome": "win", "duration": 42.25, "final_score": 36.0,
+			"final_state": {"size": 6.0, "rule_set": 2.0}}}
+	assert_eq(History.from_replay(metadata), {"game": "pipes", "mode": "split_6", "value": 42.25, "puzzle_code": "PIPES-6S-42"})
+	for outcome in ["abandoned", "failed", "game_over", "completed_after_failure"]:
+		metadata.footer.outcome = outcome
+		assert_true(History.from_replay(metadata).is_empty())
+	metadata.header.game_mode = "blockudoku"
+	metadata.footer.outcome = "game_over"
+	assert_eq(History.from_replay(metadata), {"game": "blockudoku", "mode": "standard", "value": 36.0})
 
 
 func test_blockudoku_leaderboard_score_restores_local_personal_best() -> void:
