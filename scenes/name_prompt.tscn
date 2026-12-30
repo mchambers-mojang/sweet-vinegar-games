@@ -105,14 +105,14 @@ theme_override_constants/separation = 0
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
-text = "Submit scores to server"
+text = "Submit scores and puzzle codes"
 autowrap_mode = 3
 
 [node name="DataNote" type="Label" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Privacy/Card/Inset/Options"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 14
-text = "Send scores and times for ranked games."
+text = "Send ranked scores, times and available starting puzzle codes, never your moves."
 autowrap_mode = 3
 
 [node name="Divider" type="HSeparator" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Privacy/Card/Inset/Options"]
@@ -131,7 +131,7 @@ autowrap_mode = 3
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 14
-text = "Let others see your name and scores."
+text = "Let others see your name, scores and puzzle codes."
 autowrap_mode = 3
 
 [node name="ProfileNote" type="Label" parent="MarginContainer/Stack/Scroll/Body/Columns/Form/Privacy"]

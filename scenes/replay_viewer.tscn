@@ -76,6 +76,7 @@ unique_name_in_owner = true
 visible = false
 layout_mode = 2
 accessibility_name = "Share replay code"
+tooltip_text = "Share replay code"
 icon = ExtResource("4")
 
 [node name="Stage" type="Control" parent="MarginContainer/Stack"]

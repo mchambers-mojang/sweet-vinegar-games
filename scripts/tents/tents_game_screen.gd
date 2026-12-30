@@ -141,7 +141,9 @@ func _on_rule_changed(game_id: String, key: String) -> void:
 
 
 func _get_initial_state() -> Dictionary:
-	return logic.board_state()
+	var state := logic.board_state()
+	state["fallback_seed"] = logic.puzzle.fallback_seed
+	return state
 
 
 func _get_settings_snapshot() -> Dictionary:

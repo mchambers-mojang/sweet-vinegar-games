@@ -142,7 +142,7 @@ func test_legacy_active_snapshot_continues_its_sequence_and_clock_after_a_switch
 	recorder.free()
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string(JSON.stringify({
-		"id": "old-id", "header": {"game_mode": "sudoku", "seed": SEED, "initial_state": {}},
+		"id": "old-id", "header": {"game_mode": "sudoku", "seed": SEED, "initial_state": {"difficulty": 1}},
 		"frames": [{"seq": 12, "tick": 3400, "input_event": {"type": "number_input", "payload": {}}}],
 		"footer": {},
 	}))
@@ -150,11 +150,12 @@ func test_legacy_active_snapshot_continues_its_sequence_and_clock_after_a_switch
 	_open_recorder()
 	assert_true(recorder.is_recording("old-id"))
 	recorder.start_session("harbor", 5, {})
-	assert_true(recorder.resume_session("sudoku", {"replay_id": "old-id", "random_seed": SEED}))
+	assert_true(recorder.resume_session("sudoku", {"replay_id": "old-id", "random_seed": SEED, "generation_difficulty": 2}))
 	GameEvents.move_made.emit("harbor", {"elapsed_time": 4.0, "event_type": "harbor_mark"})
 	recorder.record_input(3.0, "number_input", {})
 	var replay: Dictionary = recorder.finish_session("win", 2, 4.0)
 	assert_eq(int(replay.header.seed), SEED)
+	assert_eq(PuzzleCode.from_replay(replay).text(), "SUDOKU-2C-9007199254740993")
 	assert_eq(replay.frames.map(func(f): return int(f.seq)), [12, 13])
 	assert_eq(replay.frames.map(func(f): return int(f.tick)), [3400, 3400])
 

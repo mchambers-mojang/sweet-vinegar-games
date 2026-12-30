@@ -234,6 +234,7 @@ func _show_options(replay: Dictionary) -> void:
 	_add_option(dialog, "Remove bookmark" if saved else "Bookmark", &"bookmark",
 			ReplayUI.BOOKMARKED if saved else ReplayUI.BOOKMARK)
 	_add_option(dialog, "Share replay code", &"share", SHARE)
+	PuzzleCodeDialog.add_copy_action(dialog, PuzzleCode.from_replay(replay))
 	_add_option(dialog, "Delete replay", &"delete", null)
 	dialog.add_action("Cancel", &"cancel")
 	dialog.confirmed.connect(func() -> void:

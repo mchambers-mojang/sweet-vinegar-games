@@ -293,7 +293,7 @@ func test_saved_preview_resume_timed_win_and_replay_scrubbing() -> void:
 	assert_true(screen.logic.is_completed)
 	assert_false(adapter.has_save())
 	assert_eq(GameSaveManager.get_last_played(), "")
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["charge_grid", "hard", 65.5])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["charge_grid", "hard", 65.5, "CHARGEGRID-2C-0"])
 	assert_eq(GameStatsManager.get_counter("charge_grid", "started_t2"), 1)
 	assert_eq(GameStatsManager.get_counter("charge_grid", "completed_t2"), 1)
 	assert_eq(GameStatsManager.get_counter("charge_grid", "best_t2"), 65500)

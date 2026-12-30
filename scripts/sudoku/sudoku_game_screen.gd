@@ -297,6 +297,7 @@ func _get_resume_crash_params(saved_data: Dictionary) -> Dictionary:
 func _get_initial_state() -> Dictionary:
 	var state := {
 		"difficulty": logic.difficulty,
+		"generation_difficulty": _generation_difficulty,
 		"puzzle": logic.puzzle.duplicate(),
 		"rule_set": rule_set,
 		"grid_spec_id": logic.spec.id,
@@ -341,7 +342,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 		_killer_constraint = KillerConstraint.new(logic.killer_cages)
 		logic.constraints.append(_killer_constraint)
 		difficulty = logic.difficulty
-		if random_seed == 0:
+		if not saved_data.has("random_seed"):
 			random_seed = _derive_seed_from_puzzle(logic.puzzle)
 		board.configure_for_spec(logic.spec)
 		_load_board_from_logic()
@@ -378,7 +379,7 @@ func _setup_game(saved_data: Dictionary) -> void:
 			logic.init_from_save(saved_data)
 			difficulty = logic.difficulty
 			# Legacy fallback: old saves had no random_seed field.
-			if random_seed == 0:
+			if not saved_data.has("random_seed"):
 				random_seed = _derive_seed_from_puzzle(logic.puzzle)
 			board.configure_for_spec(logic.spec)
 			_load_board_from_logic()
@@ -1198,9 +1199,7 @@ func _record_game_over_analytics_event(won: bool) -> void:
 func _log_game_over_analytics(won: bool) -> void:
 	GameEvents.game_ended.emit("sudoku", "win" if won else "game_over", elapsed_time)
 	if won:
-		var mode := _get_leaderboard_mode()
-		if mode != "":
-			GameEvents.leaderboard_score_ready.emit("sudoku", mode, elapsed_time)
+		_emit_leaderboard_score(_get_leaderboard_mode(), elapsed_time)
 	_record_game_over_analytics_event(won)
 
 

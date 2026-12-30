@@ -299,6 +299,12 @@ func _saved_recording(data: Dictionary, game_mode := "") -> Dictionary:
 	var recorded_seed: Variant = replay.header.get("seed")
 	if saved_seed is int and recorded_seed is float and float(saved_seed) == recorded_seed:
 		replay.header.seed = saved_seed
+	# In-progress recordings from older builds may have these only in the save.
+	var initial: Variant = replay.header.get("initial_state")
+	if initial is Dictionary:
+		for key in ["generation_difficulty", "fallback_seed"]:
+			if data.has(key) and not initial.has(key):
+				initial[key] = data[key]
 	return replay
 
 
@@ -340,7 +346,9 @@ func _for_json(replay: Dictionary) -> Dictionary:
 func _restore_seed(replay: Dictionary) -> Dictionary:
 	var header: Variant = replay.get("header")
 	if header is Dictionary and header.get("seed") is String and header.seed.is_valid_int():
-		header.seed = int(header.seed)
+		var value := int(header.seed)
+		if str(value) == header.seed:
+			header.seed = value
 	return replay
 
 

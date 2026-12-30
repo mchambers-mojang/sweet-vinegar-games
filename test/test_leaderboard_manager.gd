@@ -27,12 +27,8 @@ class MockStats:
 class TestManager extends "res://scripts/autoload/leaderboard_manager.gd":
 	var submissions: Array[Dictionary] = []
 
-	func _submit(game_id: String, mode: String, value: float) -> void:
-		submissions.append({
-			"game_id": game_id,
-			"mode": mode,
-			"value": value,
-		})
+	func _submit(score: Dictionary) -> void:
+		submissions.append(score)
 
 
 # ============================================================
@@ -76,7 +72,7 @@ func test_no_submit_when_setup_incomplete() -> void:
 	PlayerIdentity.display_name = "TestPlayer"
 	PlayerIdentity.device_id = "00000000-0000-0000-0000-000000000001"
 
-	manager._on_leaderboard_score_ready("sudoku", "easy", 120.0)
+	manager._on_leaderboard_score_ready("sudoku", "easy", 120.0, "SUDOKU-0C-1")
 	assert_eq(manager.submissions.size(), 0)
 
 
@@ -85,7 +81,7 @@ func test_no_submit_when_display_name_empty() -> void:
 	PlayerIdentity.display_name = ""
 	PlayerIdentity.device_id = "00000000-0000-0000-0000-000000000001"
 
-	manager._on_leaderboard_score_ready("shikaku", "10", 60.0)
+	manager._on_leaderboard_score_ready("shikaku", "10", 60.0, "SHIKAKU-10C-42")
 	assert_eq(manager.submissions.size(), 0)
 
 
@@ -94,21 +90,29 @@ func test_no_submit_when_device_id_empty() -> void:
 	PlayerIdentity.display_name = "TestPlayer"
 	PlayerIdentity.device_id = ""
 
-	manager._on_leaderboard_score_ready("blockudoku", "standard", 1500.0)
+	manager._on_leaderboard_score_ready("blockudoku", "standard", 1500.0, "")
 	assert_eq(manager.submissions.size(), 0)
 
 
-func test_submit_creates_http_request_when_profile_complete() -> void:
+func test_submission_includes_only_the_starting_code_when_available() -> void:
 	PlayerIdentity.is_setup_complete = true
 	PlayerIdentity.display_name = "TestPlayer"
 	PlayerIdentity.device_id = "00000000-0000-0000-0000-000000000001"
 	PlayerIdentity.leaderboard_data_enabled = true
 
-	manager._on_leaderboard_score_ready("sudoku", "medium", 200.0)
+	manager._on_leaderboard_score_ready("sudoku", "medium", 200.0, "SUDOKU-1C-0")
+	manager._on_leaderboard_score_ready("blockudoku", "standard", 1500.0, "")
 	assert_eq(manager.submissions, [{
-		"game_id": "sudoku",
+		"device_id": PlayerIdentity.device_id,
+		"game": "sudoku",
 		"mode": "medium",
 		"value": 200.0,
+		"puzzle_code": "SUDOKU-1C-0",
+	}, {
+		"device_id": PlayerIdentity.device_id,
+		"game": "blockudoku",
+		"mode": "standard",
+		"value": 1500.0,
 	}])
 
 
@@ -118,7 +122,7 @@ func test_no_submit_when_data_disabled() -> void:
 	PlayerIdentity.device_id = "00000000-0000-0000-0000-000000000001"
 	PlayerIdentity.leaderboard_data_enabled = false
 
-	manager._on_leaderboard_score_ready("sudoku", "easy", 120.0)
+	manager._on_leaderboard_score_ready("sudoku", "easy", 120.0, "SUDOKU-0C-1")
 	# Kill switch must prevent any network request
 	assert_eq(manager.submissions.size(), 0)
 
@@ -173,6 +177,7 @@ func test_blockudoku_leaderboard_score_never_lowers_local_personal_best() -> voi
 func test_phone_leaderboard_pins_own_rank_until_player_is_in_top_ten() -> void:
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(390, 844)
+	viewport.gui_embed_subwindows = true
 	add_child_autofree(viewport)
 	var screen := load(Scenes.LEADERBOARD).instantiate() as LeaderboardScreen
 	PlayerIdentity.device_id = "local"
@@ -180,7 +185,12 @@ func test_phone_leaderboard_pins_own_rank_until_player_is_in_top_ten() -> void:
 	for i in range(1, 11):
 		top.append({"rank": i, "device_id": str(i), "display_name": "A long player name ".repeat(3), "value": 60 + i})
 	var now := Time.get_unix_time_from_system()
-	screen._cache["sudoku:hard"] = {"time": now, "data": {"top": top, "player_rank": 42, "player_score": 125}}
+	top[0]["puzzle_code"] = "SUDOKU-2C-5"
+	top[1]["puzzle_code"] = "PIPES-4C-42"
+	top[2]["puzzle_code"] = "not a code"
+	top[3]["puzzle_code"] = null
+	screen._cache["sudoku:hard"] = {"time": now, "data": {"top": top, "player_rank": 42,
+			"player_score": 125, "player_puzzle_code": "SUDOKU-2C-27"}}
 	screen._cache["sudoku:easy"] = {"time": now, "data": {"top": [
 		{"rank": 1, "device_id": "other", "display_name": "Sam", "value": 15},
 		{"rank": 1, "device_id": "local", "display_name": "Alex", "value": 15}
@@ -199,6 +209,14 @@ func test_phone_leaderboard_pins_own_rank_until_player_is_in_top_ten() -> void:
 	assert_true(viewport.get_visible_rect().encloses(pinned))
 	assert_has(_row_text(screen._player_row), "#42")
 	assert_has(_row_text(screen._player_row), "02:05")
+	var buttons := screen._entry_list.find_children("PuzzleCodeButton", "Button", true, false)
+	assert_eq(buttons.size(), 1)
+	assert_string_contains(buttons[0].accessibility_name, "SUDOKU-2C-5")
+	screen._player_row.find_child("PuzzleCodeButton", true, false).pressed.emit()
+	var dialog := screen.find_children("*", "AcceptDialog", true, false)[0] as GameDialog
+	assert_string_contains(dialog.find_child("CopyPuzzleCode", true, false).text, "SUDOKU-2C-27")
+	dialog.confirmed.emit()
+	await wait_process_frames(2)
 	var first := screen._entry_list.get_child(0) as Control
 	var motion := GutInputFactory.mouse_motion(first.get_global_rect().get_center())
 	viewport.push_input(motion, true)
@@ -216,6 +234,7 @@ func test_phone_leaderboard_pins_own_rank_until_player_is_in_top_ten() -> void:
 	screen._mode_dropdown.item_selected.emit(0)
 	await wait_process_frames(2)
 	assert_false(screen._player_row.visible)
+	assert_null(screen.find_child("PuzzleCodeButton", true, false))
 	assert_eq(_row_text(screen._entry_list).count("#1"), 2, "Tied players share the same medal rank")
 	assert_has(_row_text(screen._entry_list), "You · Alex")
 	assert_has(_row_text(screen._entry_list), "00:15")

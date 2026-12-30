@@ -740,7 +740,7 @@ func test_platform_and_local_only_submission_switches_persist() -> void:
 	var original_timer := PlatformSettings.show_timer
 	var screen := _open_settings(Scenes.GAME_PICKER)
 	var timer := _find_row_control(screen, "Show timer") as CheckButton
-	var submission := _find_row_control(screen, "Submit scores to server") as CheckButton
+	var submission := _find_row_control(screen, "Submit scores and puzzle codes") as CheckButton
 	timer.button_pressed = not timer.button_pressed
 	submission.button_pressed = not submission.button_pressed
 	assert_eq(_read_persisted_value("display", "show_timer"), not original_timer)
@@ -906,7 +906,7 @@ func test_touch_ripples_switch_clears_the_overlay_and_preserves_particles() -> v
 func test_stop_tracking_result_refreshes_the_switch_without_another_write() -> void:
 	PlayerIdentity.leaderboard_data_enabled = true
 	var screen := _open_settings(Scenes.GAME_PICKER)
-	var submission := _find_row_control(screen, "Submit scores to server") as CheckButton
+	var submission := _find_row_control(screen, "Submit scores and puzzle codes") as CheckButton
 	watch_signals(submission)
 	# PlayerIdentity has already saved the opt-out before the success callback.
 	PlayerIdentity.leaderboard_data_enabled = false

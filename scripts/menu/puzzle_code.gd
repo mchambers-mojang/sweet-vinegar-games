@@ -63,6 +63,31 @@ static func from_state(game_id: String, data: Dictionary) -> PuzzleCode:
 	return _make(game, choice, mode, value, use_fallback, version)
 
 
+## Both the library index and a shared replay carry the original header.
+static func from_replay(replay: Dictionary) -> PuzzleCode:
+	var header: Variant = replay.get("header")
+	if not header is Dictionary or not header.get("initial_state") is Dictionary:
+		return null
+	var game_id := str(header.get("game_mode", ""))
+	var data: Dictionary = header.initial_state.duplicate()
+	data["random_seed"] = header.get("seed")
+	# JSON numbers are floats. ReplaySystem restores larger string-encoded seeds as ints.
+	for key in data:
+		var value: Variant = data[key]
+		if value is float and absf(value) <= ReplaySystem.MAX_JSON_INT and value == floorf(value):
+			data[key] = int(value)
+	# Older recordings don't distinguish rated difficulty or fallback layouts
+	# from the original generation request. Don't share a different puzzle.
+	if game_id == "sudoku" and not data.has("generation_difficulty"):
+		return null
+	if game_id in ["islands", "tents", "calcudoku"]:
+		if not data.get("fallback_seed") is int:
+			return null
+		if data.fallback_seed == -1:
+			data.erase("fallback_seed")
+	return from_state(game_id, data)
+
+
 static func parse(text: String) -> PuzzleCode:
 	var normalized := text.strip_edges().to_upper().replace("‑", "-").replace("–", "-").replace("—", "-")
 	var parts := normalized.split("-")

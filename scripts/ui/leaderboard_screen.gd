@@ -202,13 +202,14 @@ func _render_rows() -> void:
 		var rank: int = entry.get("rank", 0)
 		var display_name: String = entry.get("display_name", "???")
 		var value: float = entry.get("value", 0.0)
-		var row := _create_entry_row(rank, display_name, value, is_player, i < count - 1)
+		var row := _create_entry_row(rank, display_name, value, is_player, entry.get("puzzle_code"), i < count - 1)
 		_entry_list.add_child(row)
 
 	# Pinned player row (shown only if not in top 10)
 	if player_rank != null and not player_in_top and player_score != null:
 		_player_row.visible = true
-		_player_row.add_child(_create_entry_row(int(player_rank), PlayerIdentity.display_name, float(player_score), true))
+		_player_row.add_child(_create_entry_row(int(player_rank), PlayerIdentity.display_name,
+				float(player_score), true, _standings.get("player_puzzle_code")))
 	else:
 		_player_row.visible = false
 
@@ -223,7 +224,7 @@ func _sync_personal_best(player_score: Variant) -> void:
 
 
 func _create_entry_row(rank: int, display_name: String, value: float, is_player: bool,
-		divider := false) -> PanelContainer:
+		puzzle_code: Variant, divider := false) -> PanelContainer:
 	var podium := rank >= 1 and rank <= PODIUM.size()
 	var card := PanelContainer.new()
 	card.mouse_filter = MOUSE_FILTER_PASS
@@ -256,6 +257,11 @@ func _create_entry_row(rank: int, display_name: String, value: float, is_player:
 	if podium or is_player:
 		name_label.add_theme_font_override("font", MenuStyle.bold())
 	row.add_child(name_label)
+
+	if puzzle_code is String:
+		var code := PuzzleCode.parse(puzzle_code)
+		if code and code.entry.id == _game_id:
+			row.add_child(PuzzleCodeDialog.details_button(self, code))
 
 	var value_label := Label.new()
 	value_label.text = _format_value(value)

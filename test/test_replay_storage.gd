@@ -120,6 +120,52 @@ func test_library_features_latest_bookmark_once_and_keeps_other_rows_newest_firs
 	assert_true(recent[2].accessibility_name.begins_with("Play Shikaku"))
 
 
+func test_library_and_imported_viewer_offer_the_same_starting_code_without_requiring_play_from_here() -> void:
+	const SEED := 9223372036854775799
+	const CODE := "PIPES-4W-9223372036854775799"
+	var replay := _make_replay("torus", "pipes")
+	replay.header.seed = SEED
+	replay.header.initial_state = PipesLogic.new(PipesGenerator.generate(4, SEED, Callable(), PipesPuzzle.RULE_TORUS)).board_state()
+	replay.frames = [{"tick": 500, "input_event": {"type": "lock_toggled", "payload": {"index": 0, "locked": 1}}}]
+	storage.save_replay(replay)
+	storage._load_index()
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(320, 568)
+	viewport.gui_embed_subwindows = true
+	add_child_autofree(viewport)
+	var library := (load(Scenes.REPLAYS) as PackedScene).instantiate()
+	viewport.add_child(library)
+	library._show_options(storage.get_recent_replays()[0])
+	await wait_process_frames(3)
+	var dialog := library.find_children("*", "AcceptDialog", true, false).front() as GameDialog
+	assert_true(dialog.find_children("*", "Button", true, false).any(
+			func(button: Button) -> bool: return button.text == "Share replay code"))
+	assert_string_contains(dialog.find_child("CopyPuzzleCode", true, false).text, CODE)
+	assert_true(viewport.get_visible_rect().encloses(Rect2(dialog.position, dialog.size)))
+	dialog.custom_action.emit(&"cancel")
+	await wait_process_frames(2)
+	library._show_options(_make_replay("blocks", "blockudoku"))
+	dialog = library.find_children("*", "AcceptDialog", true, false).front() as GameDialog
+	assert_null(dialog.find_child("CopyPuzzleCode", true, false))
+	assert_true(dialog.find_children("*", "Button", true, false).any(
+			func(button: Button) -> bool: return button.text == "Share replay code"))
+	dialog.custom_action.emit(&"cancel")
+
+	var shared: String = storage.export_replay_code("torus")
+	var viewer := (load(Scenes.REPLAY_VIEWER) as PackedScene).instantiate()
+	viewport.add_child(viewer)
+	viewer._load_replay(storage.import_replay_code(shared))
+	viewer.setup_actions({}, shared)
+	assert_false(viewer.bookmark_button.visible)
+	assert_false(viewer.practice_button.visible)
+	assert_true(viewer.get_node("%ShareButton").visible)
+	viewer.play_button.pressed.emit()
+	viewer.get_node("%TopBar/PuzzleCodeButton").pressed.emit()
+	assert_false(viewer._playing)
+	assert_string_contains(viewer.find_child("CopyPuzzleCode", true, false).text, CODE)
+	assert_eq(viewer._imported_code, shared)
+
+
 func test_replay_options_follow_the_selected_recording_and_keep_delete_separate() -> void:
 	var library := (load(Scenes.REPLAYS) as PackedScene).instantiate()
 	add_child_autofree(library)
@@ -233,6 +279,15 @@ func test_export_import_roundtrip() -> void:
 	assert_false(imported.is_empty())
 	assert_eq(imported["id"], "export1")
 	assert_eq(imported["header"]["game_mode"], "blockudoku")
+
+
+func test_import_does_not_turn_an_overflowing_seed_into_another_puzzle() -> void:
+	var replay := _make_replay("overflow", "pipes")
+	replay.header.seed = "9223372036854775808"
+	replay.header.initial_state = {"size": 4}
+	var imported: Dictionary = storage.import_replay_code(Marshalls.utf8_to_base64(JSON.stringify({"replay": replay})))
+	assert_eq(imported.id, "overflow")
+	assert_null(PuzzleCode.from_replay(imported))
 
 
 func test_rolling_buffer_limit() -> void:
