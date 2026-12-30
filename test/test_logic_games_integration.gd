@@ -284,7 +284,7 @@ func test_hub_resumes_only_a_valid_unfinished_board() -> void:
 	assert_null(_portrait_hub("aquarium", {"size": 5}).resume_button)
 
 
-func test_menu_preview_tracks_the_timer_and_dragging_it_reveals_the_last_action() -> void:
+func test_dragging_the_preview_reveals_the_last_action_but_keeps_menu_links_fixed() -> void:
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(320, 568)
 	add_child_autofree(viewport)
@@ -312,7 +312,11 @@ func test_menu_preview_tracks_the_timer_and_dragging_it_reveals_the_last_action(
 
 	await wait_process_frames(4)
 	var scroll := menu.get_node("%MenuScroll") as ScrollContainer
-	var last := menu.get_node("%LeaderboardButton") as Button
+	var last := menu.get_node("%NewGameButton") as Button
+	var links := menu.get_node("%Links") as Control
+	var footer := links.get_global_rect()
+	assert_lte(footer.end.y, float(viewport.size.y))
+	assert_lte(scroll.get_global_rect().end.y, footer.position.y)
 	assert_false(scroll.get_global_rect().encloses(last.get_global_rect()))
 	watch_signals(resume)
 	var motion := GutInputFactory.mouse_motion(board.get_global_rect().get_center())
@@ -325,6 +329,7 @@ func test_menu_preview_tracks_the_timer_and_dragging_it_reveals_the_last_action(
 	viewport.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
 	assert_signal_not_emitted(resume, "pressed")
 	assert_true(scroll.get_global_rect().encloses(last.get_global_rect()))
+	assert_eq(links.get_global_rect(), footer)
 	assert_eq(scroll.scroll_horizontal, 0)
 
 

@@ -120,6 +120,47 @@ func test_library_features_latest_bookmark_once_and_keeps_other_rows_newest_firs
 	assert_true(recent[2].accessibility_name.begins_with("Play Shikaku"))
 
 
+func test_replay_options_follow_the_selected_recording_and_keep_delete_separate() -> void:
+	var library := (load(Scenes.REPLAYS) as PackedScene).instantiate()
+	add_child_autofree(library)
+	storage.save_replay(_make_replay("empty", "akari"))
+	var saved := _make_replay("saved", "sudoku")
+	saved.frames = [{"tick": 1000}]
+	storage.save_replay(saved)
+	storage.bookmark_replay("saved")
+	library._build_ui(storage.get_recent_replays())
+	library.get_node("%FeatureMore").pressed.emit()
+	await wait_process_frames(2)
+	var dialog := library.find_children("*", "AcceptDialog", true, false).front() as GameDialog
+	assert_not_null(dialog)
+	if not dialog:
+		return
+	assert_eq(dialog.title, "Sudoku")
+	assert_false(dialog.get_ok_button().disabled)
+	assert_true(dialog.find_children("*", "Button", true, false).any(
+			func(button: Button) -> bool: return button.text == "Remove bookmark"))
+	library.get_viewport().push_input(GutInputFactory.mouse_left_button_down(Vector2(2, 2)), true)
+	library.get_viewport().push_input(GutInputFactory.mouse_left_button_up(Vector2(2, 2)), true)
+	await wait_process_frames(2)
+	assert_false(is_instance_valid(dialog))
+
+	var more := library._recent.find_children("*", "Button", true, false).back() as Button
+	more.pressed.emit()
+	await wait_process_frames(2)
+	dialog = library.find_children("*", "AcceptDialog", true, false).front() as GameDialog
+	assert_eq(dialog.title, "Akari")
+	assert_true(dialog.get_ok_button().disabled)
+	for button: Button in dialog.find_children("*", "Button", true, false):
+		if button.text == "Delete replay":
+			button.pressed.emit()
+			break
+	await wait_process_frames(2)
+	assert_false(is_instance_valid(dialog))
+	var confirm := library.find_children("*", "ConfirmationDialog", true, false).front() as ConfirmationDialog
+	assert_true(confirm.dialog_text.contains("Akari"))
+	confirm.canceled.emit()
+
+
 func test_library_drag_over_cover_and_play_row_scrolls_without_opening_a_recording() -> void:
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(390, 844)

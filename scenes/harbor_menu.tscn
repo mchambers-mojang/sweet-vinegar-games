@@ -16,10 +16,10 @@ script = ExtResource("2")
 motif = SubResource("Motif")
 night = Color(0.035, 0.098, 0.19, 1)
 
-[node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
+[node name="Description" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Hero" index=2]
 text = "Follow the bows and count ship squares to find the fleet. Leave water between ships, even at corners."
 
-[node name="SizeButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
+[node name="SizeButton" type="GridContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("4")

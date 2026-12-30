@@ -13,22 +13,22 @@ script = ExtResource("2")
 motif = ExtResource("3")
 night = Color(0.031, 0.051, 0.141, 1)
 
-[node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
+[node name="Description" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Hero" index=2]
 text = "Ricochet shots to score a goal."
 
-[node name="Section" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options/Divider" index=1]
+[node name="Section" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options/Divider" index=1]
 text = "SOLO DIFFICULTY"
 
-[node name="DifficultyButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
+[node name="DifficultyButton" type="GridContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("5")
 labels = PackedStringArray("Easy", "Medium", "Hard", "Brutal")
 
-[node name="NewGameButton" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Actions" index=0]
+[node name="NewGameButton" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Actions" index=0]
 text = "Play solo   →"
 
-[node name="OnlineButton" type="Button" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Actions"]
+[node name="OnlineButton" type="Button" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Actions"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 56)
 layout_mode = 2
