@@ -40,23 +40,25 @@ func present_unlock(definition: Dictionary, on_result := Callable()) -> void:
 	var payload: Dictionary = definition.get("platform_payload", {})
 	if not payload.is_empty():
 		platform_unlock_requested.emit(payload)
-	if on_result.is_valid():
-		if AchievementCatalog.is_available(definition.id):
-			on_result.call(definition)
+	if not AchievementCatalog.is_available(definition.id):
 		return
-	_toast_queue.append(definition)
+	var is_result := on_result.is_valid()
+	if is_result:
+		on_result.call(definition)
+	# Completion already has its own sound. Keep the toast without stacking chimes.
+	_toast_queue.append({"definition": definition, "play_chime": not is_result})
 	if not _toast_showing:
 		_show_next_toast()
 
 
 func _show_next_toast() -> void:
-	while not _toast_queue.is_empty() and not AchievementCatalog.is_available(_toast_queue.front().id):
+	while not _toast_queue.is_empty() and not AchievementCatalog.is_available(_toast_queue.front().definition.id):
 		_toast_queue.pop_front()
 	if _toast_queue.is_empty():
 		_toast_showing = false
 		return
 	_toast_showing = true
-	var definition: Dictionary = _toast_queue.pop_front()
+	var notification: Dictionary = _toast_queue.pop_front()
 	var root: Window = get_tree().root
 	if root == null:
 		_toast_showing = false
@@ -67,7 +69,7 @@ func _show_next_toast() -> void:
 		_toast_layer.name = "AchievementToastLayer"
 		root.add_child(_toast_layer)
 
-	_active_toast = Toast.new(definition)
+	_active_toast = Toast.new(notification.definition)
 	_toast_layer.add_child(_active_toast)
 	_active_toast.dismissed.connect(_dismiss_toast)
 	_layout_toast()
@@ -76,7 +78,8 @@ func _show_next_toast() -> void:
 		if is_instance_valid(_active_toast):
 			_active_toast.pivot_offset = _active_toast.size * 0.5
 	)
-	FeedbackManager.play_unit_complete()
+	if notification.play_chime:
+		FeedbackManager.play_unit_complete()
 
 	if not PlatformSettings.reduce_motion:
 		_active_toast.scale = Vector2.ONE * 0.94

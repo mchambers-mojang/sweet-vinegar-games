@@ -109,12 +109,14 @@ func _window_pointer(point: Vector2, touch: bool, pressed: bool) -> void:
 
 func test_close_works_while_the_win_dialog_owns_input(touch = use_parameters([false, true])) -> void:
 	PlatformSettings.reduce_motion = true
-	presenter.present_unlock(_award())
+	var awards: Array[Dictionary] = []
+	presenter.present_unlock(_award("sudoku_no_errors"), func(award: Dictionary) -> void: awards.append(award))
 	presenter.present_unlock(_award("sudoku_10_wins"))
 	var first := presenter._active_toast
 	var dialog := GameDialog.new()
-	dialog.setup(self, "aquarium", "Puzzle solved!", "Play Again")
-	dialog.set_result("Quick puzzle solved")
+	dialog.setup(self, "sudoku", "Puzzle solved!", "Play Again")
+	dialog.set_result("Sudoku solved")
+	dialog.add_rewards(false, awards)
 	dialog.present()
 	await wait_process_frames(4)
 	assert_same(get_tree().root.get_last_exclusive_window(), dialog)
@@ -126,6 +128,8 @@ func test_close_works_while_the_win_dialog_owns_input(touch = use_parameters([fa
 	_window_pointer(point, touch, false)
 	await wait_process_frames(2)
 	assert_true(dialog.visible)
+	assert_true(dialog.find_children("*", "Label", true, false).any(
+			func(label: Label) -> bool: return label.text == AchievementCatalog.DEFINITIONS.sudoku_no_errors.title))
 	assert_eq(presenter._active_toast._definition.id, "sudoku_10_wins")
 	dialog.position = Vector2i(dialog.position.x, 0)
 	point = presenter._active_toast.get_global_rect().get_center()
