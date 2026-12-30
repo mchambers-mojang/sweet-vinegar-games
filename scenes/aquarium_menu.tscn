@@ -14,10 +14,10 @@ scenery = ExtResource("3")
 motif = ExtResource("4")
 night = Color(0.016, 0.09, 0.176, 1)
 
-[node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
+[node name="Description" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Hero" index=2]
 text = "Fill the tanks to match the clues."
 
-[node name="SizeButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
+[node name="SizeButton" type="GridContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("5")

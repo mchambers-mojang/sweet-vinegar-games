@@ -49,6 +49,12 @@ func _measure(target: String, check: bool) -> void:
 	if hub.name != "GamePicker" or not _usable(transition):
 		_fail("Expected a usable Hub; use an isolated profile with setup_complete=true")
 		return
+	if check:
+		for card in hub._game_buttons.values():
+			var config = card.entry.menu_config
+			if config and not config.game_scene_path.is_empty() and ResourceLoader.has_cached(config.game_scene_path):
+				_fail("Game scene loaded before selection: " + config.game_scene_path)
+				return
 	var button: Button
 	var destination: String = DESTINATIONS.get(target, "")
 	if target == "settings":

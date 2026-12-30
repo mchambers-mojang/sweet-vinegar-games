@@ -17,7 +17,7 @@ func _on_menu_ready() -> void:
 
 
 func open_gallery(n := -1, picture_id := -1, scroll_y := 0) -> void:
-	%MenuScroll.hide()
+	%MenuStack.hide()
 	$Illustration.hide()
 	var index := _choices.selected if n == -1 else NonogramsLogic.SIZES.find(n)
 	%Gallery.open(index, _save_adapter.restore_if_resumable(), picture_id, scroll_y)
@@ -26,7 +26,7 @@ func open_gallery(n := -1, picture_id := -1, scroll_y := 0) -> void:
 func _close_gallery() -> void:
 	%Gallery.hide()
 	$Illustration.show()
-	%MenuScroll.show()
+	%MenuStack.show()
 	%GalleryButton.grab_focus()
 
 

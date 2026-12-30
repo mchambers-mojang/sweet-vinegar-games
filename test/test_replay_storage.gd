@@ -137,15 +137,19 @@ func test_library_and_imported_viewer_offer_the_same_starting_code_without_requi
 	viewport.add_child(library)
 	library._show_options(storage.get_recent_replays()[0])
 	await wait_process_frames(3)
-	var actions := library.get_node("%Actions")
-	assert_true(actions.get_node("Share").is_visible_in_tree())
-	assert_string_contains(actions.get_node("CopyPuzzleCode").text, CODE)
-	assert_true(viewport.get_visible_rect().encloses(Rect2(library._options.position, library._options.size)))
-	library._options.hide()
+	var dialog := library.find_children("*", "AcceptDialog", true, false).front() as GameDialog
+	assert_true(dialog.find_children("*", "Button", true, false).any(
+			func(button: Button) -> bool: return button.text == "Share replay code"))
+	assert_string_contains(dialog.find_child("CopyPuzzleCode", true, false).text, CODE)
+	assert_true(viewport.get_visible_rect().encloses(Rect2(dialog.position, dialog.size)))
+	dialog.custom_action.emit(&"cancel")
+	await wait_process_frames(2)
 	library._show_options(_make_replay("blocks", "blockudoku"))
-	assert_false(actions.has_node("CopyPuzzleCode"))
-	assert_true(actions.get_node("Share").visible)
-	library._options.hide()
+	dialog = library.find_children("*", "AcceptDialog", true, false).front() as GameDialog
+	assert_null(dialog.find_child("CopyPuzzleCode", true, false))
+	assert_true(dialog.find_children("*", "Button", true, false).any(
+			func(button: Button) -> bool: return button.text == "Share replay code"))
+	dialog.custom_action.emit(&"cancel")
 
 	var shared: String = storage.export_replay_code("torus")
 	var viewer := (load(Scenes.REPLAY_VIEWER) as PackedScene).instantiate()
@@ -160,6 +164,47 @@ func test_library_and_imported_viewer_offer_the_same_starting_code_without_requi
 	assert_false(viewer._playing)
 	assert_string_contains(viewer.find_child("CopyPuzzleCode", true, false).text, CODE)
 	assert_eq(viewer._imported_code, shared)
+
+
+func test_replay_options_follow_the_selected_recording_and_keep_delete_separate() -> void:
+	var library := (load(Scenes.REPLAYS) as PackedScene).instantiate()
+	add_child_autofree(library)
+	storage.save_replay(_make_replay("empty", "akari"))
+	var saved := _make_replay("saved", "sudoku")
+	saved.frames = [{"tick": 1000}]
+	storage.save_replay(saved)
+	storage.bookmark_replay("saved")
+	library._build_ui(storage.get_recent_replays())
+	library.get_node("%FeatureMore").pressed.emit()
+	await wait_process_frames(2)
+	var dialog := library.find_children("*", "AcceptDialog", true, false).front() as GameDialog
+	assert_not_null(dialog)
+	if not dialog:
+		return
+	assert_eq(dialog.title, "Sudoku")
+	assert_false(dialog.get_ok_button().disabled)
+	assert_true(dialog.find_children("*", "Button", true, false).any(
+			func(button: Button) -> bool: return button.text == "Remove bookmark"))
+	library.get_viewport().push_input(GutInputFactory.mouse_left_button_down(Vector2(2, 2)), true)
+	library.get_viewport().push_input(GutInputFactory.mouse_left_button_up(Vector2(2, 2)), true)
+	await wait_process_frames(2)
+	assert_false(is_instance_valid(dialog))
+
+	var more := library._recent.find_children("*", "Button", true, false).back() as Button
+	more.pressed.emit()
+	await wait_process_frames(2)
+	dialog = library.find_children("*", "AcceptDialog", true, false).front() as GameDialog
+	assert_eq(dialog.title, "Akari")
+	assert_true(dialog.get_ok_button().disabled)
+	for button: Button in dialog.find_children("*", "Button", true, false):
+		if button.text == "Delete replay":
+			button.pressed.emit()
+			break
+	await wait_process_frames(2)
+	assert_false(is_instance_valid(dialog))
+	var confirm := library.find_children("*", "ConfirmationDialog", true, false).front() as ConfirmationDialog
+	assert_true(confirm.dialog_text.contains("Akari"))
+	confirm.canceled.emit()
 
 
 func test_library_drag_over_cover_and_play_row_scrolls_without_opening_a_recording() -> void:

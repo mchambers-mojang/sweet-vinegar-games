@@ -60,7 +60,7 @@ func _build(current: PuzzleCode, example: String) -> void:
 	add_custom_content(_preview)
 	if current:
 		_suggestion.add_child(MenuStyle.section("Current game · " + current.entry.title))
-		_suggestion.add_child(copy_button(current))
+		_suggestion.add_child(_copy_button(current))
 	elif not example.is_empty():
 		var sample := Button.new()
 		sample.text = "Try " + example
@@ -148,7 +148,7 @@ static func details_button(host: Control, code: PuzzleCode) -> Button:
 	return button
 
 
-static func copy_button(code: PuzzleCode) -> Button:
+static func _copy_button(code: PuzzleCode) -> Button:
 	var button := Button.new()
 	button.name = "CopyPuzzleCode"
 	button.icon = COPY_ICON
@@ -176,7 +176,7 @@ static func copy_button(code: PuzzleCode) -> Button:
 static func add_copy_action(dialog: GameDialog, code: PuzzleCode) -> void:
 	if code:
 		_limit_button_glow(dialog)
-		dialog.add_custom_content(copy_button(code))
+		dialog.add_custom_content(_copy_button(code))
 
 
 static func _limit_button_glow(dialog: GameDialog) -> void:
@@ -204,7 +204,7 @@ static func show_paused_code(paused: Label, code: PuzzleCode, restart_action: Ca
 	actions.anchor_bottom = 0.5
 	actions.offset_top = 22
 	actions.add_theme_constant_override("separation", 10)
-	actions.add_child(copy_button(code))
+	actions.add_child(_copy_button(code))
 	if restart_action.is_valid():
 		var restart := Button.new()
 		restart.text = "Retry from here" if from_replay else "Restart puzzle"
