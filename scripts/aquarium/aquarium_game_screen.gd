@@ -164,7 +164,7 @@ func _increment_stats() -> void:
 func _on_cell_tapped(index: int) -> void:
 	if _can_play() and index >= 0 and index < logic.tanks.size():
 		var prev_level := logic.levels[logic.tanks[index]]
-		_after_move(logic.tap(index), prev_level)
+		_after_move(logic.tap(index), prev_level, index)
 
 
 func _on_undo() -> void:
@@ -197,13 +197,13 @@ func _on_hint() -> void:
 		_save_current_state()
 
 
-func _after_move(tank: int, prev_level := -1) -> void:
+func _after_move(tank: int, prev_level := -1, tapped_cell := -1) -> void:
 	if tank < 0:
 		return
 	start_timer()
 	board.highlight_tank = -1
 	_record_input("level_changed", {"tank": tank, "level": logic.levels[tank]})
-	board.update_level(tank)
+	board.update_level(tank, true, tapped_cell)
 	_refresh()
 	if logic.is_completed:
 		_handle_win()
@@ -213,7 +213,12 @@ func _after_move(tank: int, prev_level := -1) -> void:
 		_save_current_state()
 	else:
 		_haptic.vibrate_light()
-		_sound.play_cue(&"water")
+		if prev_level < 0:
+			_sound.play_cue(&"water")
+		elif logic.levels[tank] < prev_level:
+			_sound.play_cue(&"pour")
+		else:
+			_sound.play_cue(&"drain")
 		_save_current_state()
 
 
@@ -284,8 +289,7 @@ func _handle_win() -> void:
 			{"type": "completion", "size": _size, "time": elapsed_time})
 	_log_game_over({"game": _get_game_id(), "won": true,
 			"size": _size, "elapsed_time": elapsed_time})
-	var grid := board.grid_rect()
-	play_board_win_celebration(board, grid.get_center(), best, Color(0.0, 1.5, 2.0), grid.size.x)
+	play_board_win_celebration(board.play_solution, best)
 	_warm_next_puzzle()
 	get_tree().create_timer(0.5).timeout.connect(_show_win_dialog)
 

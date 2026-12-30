@@ -520,8 +520,7 @@ func _handle_win() -> void:
 		"hints_used": logic.hints_used,
 	})
 
-	var grid := board.grid_rect()
-	play_board_win_celebration(board, grid.get_center(), is_new_best, Color(1.5, 1.2, 0.0), board._get_cell_size() * 7.0)
+	play_board_win_celebration(board.play_solution, is_new_best)
 	_warm_next_puzzle()
 	var t := get_tree().create_timer(0.5)
 	t.timeout.connect(_show_win_dialog)

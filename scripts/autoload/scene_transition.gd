@@ -16,6 +16,8 @@ var _overlay: ColorRect
 var _tween: Tween
 var _preview: Control
 var _return_preview: Callable
+var _outgoing_menu: Control
+var _opening: Label
 const FADE_DURATION := 0.15
 const REDUCED_MOTION_FADE_DURATION := 0.0
 var _transitioning := false
@@ -69,7 +71,13 @@ func _exit_tree() -> void:
 ## The optional setup Callable receives the new scene after its _ready() runs.
 ## Clears the navigation stack, freeing any stacked scenes.
 func navigate(target_path: String, setup: Callable = Callable(), preview: Control = null) -> void:
-	_do_navigate(func() -> Node: return load(target_path).instantiate(), setup, true, preview)
+	if _transitioning:
+		return
+	if preview and preview.is_visible_in_tree() and preview.size.x > 0 and get_fade_duration() > 0.0:
+		_begin_transition()
+		_prepare_resume(target_path, setup, preview)
+		return
+	_do_navigate(func() -> Node: return load(target_path).instantiate(), setup, true)
 
 
 ## Push the current scene onto the navigation stack and navigate to target_path.
@@ -93,14 +101,8 @@ func pop() -> void:
 		return
 	if _transitioning:
 		return
-	AppTheme.clear_screen_shake()
-	_transitioning = true
+	_begin_transition()
 	var expected_gen: int = _transition_gen
-	FeedbackManager.stop()
-	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	_overlay.color = _get_fade_color(0.0)
-	if _tween and _tween.is_valid():
-		_tween.kill()
 	var duration := get_fade_duration()
 	if duration <= 0.0:
 		get_tree().process_frame.connect(func() -> void:
@@ -128,9 +130,6 @@ func _swap_to_previous_scene() -> void:
 
 
 func _queue_fade_in(expected_gen: int) -> void:
-	if _preview:
-		# Give the incoming containers both layout frames with their final insets.
-		SafeAreaManager.apply_to_scene_root(get_tree().current_scene)
 	# Wait two frames so the incoming/restored scene fully renders behind the overlay.
 	# The generation check ensures a cancel_transition() between here and the
 	# callback does not start a stale fade-in over a newer transition.
@@ -151,7 +150,8 @@ func _initial_fade_in() -> void:
 
 
 func _fade_in() -> void:
-	_auto_apply_safe_area()
+	if not _preview:
+		_auto_apply_safe_area()
 	if _tween and _tween.is_valid():
 		_tween.kill()
 	var duration := get_fade_duration()
@@ -164,12 +164,7 @@ func _fade_in() -> void:
 		return
 	_tween = create_tween()
 	if _preview:
-		# Reveal the destination only as the two boards line up.
-		_tween.tween_property(_overlay, "color:a", 0.0, duration * 0.45).set_delay(duration * 0.55)
-		var board := get_tree().current_scene.get("board") as Control
-		if board and board.is_visible_in_tree() and _preview.get_child_count():
-			_land_preview(board, duration * 0.75)
-		_tween.parallel().tween_property(_preview, "modulate:a", 0.0, duration * 0.25).set_delay(duration * 0.75)
+		_animate_resume(duration * 2.0)
 	else:
 		_tween.tween_property(_overlay, "color:a", 0.0, duration)
 	_tween.tween_callback(func() -> void:
@@ -197,9 +192,39 @@ func cancel_transition() -> void:
 		_overlay.color = _get_fade_color(0.0)
 
 
-# Carry the disabled miniature above the fade instead of loading the save twice
-# or reading a screenshot back from the GPU. Both legs share the fade clock.
-func _lift_preview(preview: Control, duration: float) -> void:
+# Only load the chosen game after the tap. Keep the menu on screen until
+# the live board has its safe-area layout, so loading never splits the zoom.
+func _prepare_resume(path: String, setup: Callable, preview: Control) -> void:
+	var expected_gen := _transition_gen
+	_lift_preview(preview)
+	var err := ResourceLoader.load_threaded_request(path, "PackedScene")
+	if err != OK:
+		push_error("Could not load %s: %s" % [path, error_string(err)])
+		cancel_transition()
+		return
+	await get_tree().process_frame
+	while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await get_tree().process_frame
+	# Collect the request even if the user cancelled during the load.
+	var scene := ResourceLoader.load_threaded_get(path) as PackedScene
+	if _transition_gen != expected_gen:
+		return
+	if scene == null:
+		push_error("Could not load resume scene: " + path)
+		cancel_transition()
+		return
+	_outgoing_menu = get_tree().current_scene as Control
+	var game := scene.instantiate()
+	_attach_scene(game, setup)
+	SafeAreaManager.apply_to_scene_root(game)
+	if _outgoing_menu:
+		get_tree().root.move_child(game, _outgoing_menu.get_index())
+		_outgoing_menu.process_mode = Node.PROCESS_MODE_DISABLED
+	_clear_stack()
+	_queue_fade_in(expected_gen)
+
+
+func _lift_preview(preview: Control) -> void:
 	var parent := preview.get_parent()
 	var pos := preview.position
 	var pivot := preview.pivot_offset
@@ -223,51 +248,84 @@ func _lift_preview(preview: Control, duration: float) -> void:
 	preview.position = center - preview.pivot_offset
 	preview.rotation = transform.get_rotation()
 	preview.scale = transform.get_scale()
-	var view := _overlay.size
-	_fly_to(center.lerp(view * 0.5, 0.54), minf(view.x, view.y) * 0.52, duration)
-	_tween.parallel().tween_property(preview, "rotation", 0.0, duration)
+	_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_tween.tween_property(_overlay, "color:a", 0.32, 0.25)
+	_tween.tween_property(preview, "scale", preview.scale * 1.08, 0.25)
+	_tween.tween_property(preview, "rotation", preview.rotation * 0.6, 0.25)
+	_tween.chain().tween_callback(_show_opening).set_delay(0.15)
 
 
-func _land_preview(board: Control, duration: float) -> void:
-	var miniature := _preview.get_child(0) as Control
-	if not miniature or not miniature.has_method("grid_rect") or not board.has_method("grid_rect"):
+func _show_opening() -> void:
+	_opening = Label.new()
+	_opening.text = "Opening puzzle…"
+	_opening.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pill := MenuStyle.panel(MenuStyle.background(), 18, Color(MenuStyle.accent(), 0.5))
+	pill.set_content_margin_all(9)
+	pill.content_margin_left = 18
+	pill.content_margin_right = 18
+	_opening.add_theme_stylebox_override("normal", pill)
+	_opening.add_theme_color_override("font_color", MenuStyle.ink())
+	_overlay.add_child(_opening)
+	_opening.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE)
+	_opening.position.y -= SafeAreaManager.get_insets().bottom + 92
+	_opening.modulate.a = 0.0
+	_opening.create_tween().tween_property(_opening, "modulate:a", 1.0, 0.12)
+
+
+func _animate_resume(duration: float) -> void:
+	if _opening:
+		_tween.tween_property(_opening, "self_modulate:a", 0.0, duration * 0.35)
+		_tween.parallel()
+	var board := get_tree().current_scene.get("board") as Control
+	var miniature := _preview.get_child(0) as Control if _preview.get_child_count() else null
+	var grid: Rect2 = miniature.grid_rect() if miniature and miniature.has_method("grid_rect") else Rect2()
+	var target: Rect2 = board.grid_rect() if board and board.has_method("grid_rect") else Rect2()
+	if not grid.has_area() or not target.has_area() or not board.is_visible_in_tree():
+		_tween.tween_property(_overlay, "color:a", 1.0, duration * 0.5)
+		_tween.parallel().tween_property(_preview, "modulate:a", 0.0, duration * 0.5)
+		_tween.tween_callback(_hide_menu)
+		_tween.tween_property(_overlay, "color:a", 0.0, duration * 0.5)
 		return
-	var start_size := miniature.size
-	var start: Rect2 = miniature.get_global_transform_with_canvas() * miniature.grid_rect()
-	if not start.has_area():
-		return
-	# A tray may reflow as the miniature grows. A keypad may only exist in play.
-	# Match the grid itself, not the frame or the surrounding controls.
-	_tween.parallel().tween_method(func(t: float) -> void:
-		var target: Rect2 = board.get_global_transform_with_canvas() * board.grid_rect()
-		if not target.has_area():
-			return
-		miniature.size = start_size.lerp(board.size, t)
-		var grid: Rect2 = miniature.grid_rect()
-		var center := start.get_center().lerp(target.get_center(), t)
-		_preview.size = miniature.size + miniature.position * 2.0
-		_preview.pivot_offset = _preview.size * 0.5
-		_preview.scale = start.size.lerp(target.size, t) / grid.size
-		_preview.position = center - _preview.pivot_offset \
-				- (grid.get_center() - miniature.size * 0.5) * _preview.scale
-		_preview.self_modulate.a = 1.0 - t
-	, 0.0, 1.0, duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	# Scale about the actual grid, not the preview frame, tray or keypad.
+	# Resizing the miniature every frame reflows its cells and rounds font sizes.
+	var start := miniature.get_global_transform_with_canvas() * grid.get_center()
+	_preview.pivot_offset = miniature.get_transform() * grid.get_center()
+	_preview.position = start - _preview.pivot_offset
+	var scale := _preview.scale
+	var angle := _preview.rotation
+	var dim := _overlay.color.a
+	_tween.tween_method(func(t: float) -> void:
+		var end: Rect2 = board.get_global_transform_with_canvas() * board.grid_rect()
+		var travel := smoothstep(0.0, 0.87, t)
+		_preview.position = start.lerp(end.get_center(), travel) - _preview.pivot_offset
+		_preview.scale = scale.lerp(end.size / grid.size, travel)
+		_preview.rotation = angle * (1.0 - smoothstep(0.0, 0.72, t))
+		_preview.self_modulate.a = 1.0 - smoothstep(0.12, 0.82, t)
+		_preview.modulate.a = 1.0 - smoothstep(0.85, 1.0, t)
+		_overlay.color.a = lerpf(dim, 1.0, smoothstep(0.0, 0.4, t)) * (1.0 - smoothstep(0.73, 1.0, t))
+		if t >= 0.45:
+			_hide_menu()
+	, 0.0, 1.0, duration)
 
 
-func _fly_to(center: Vector2, side: float, duration: float) -> void:
-	_tween.parallel().tween_property(_preview, "position", center - _preview.pivot_offset, duration) \
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_tween.parallel().tween_property(_preview, "scale", Vector2.ONE * side / _preview.size.x, duration) \
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+func _hide_menu() -> void:
+	if _outgoing_menu and _outgoing_menu.visible:
+		_outgoing_menu.hide()
 
 
 func _finish_preview(cancelled := false) -> void:
 	if not _preview:
 		return
-	if cancelled:
+	if _opening:
+		_opening.queue_free()
+		_opening = null
+	if cancelled and not _outgoing_menu:
 		_return_preview.call()
 	else:
 		_preview.queue_free()
+	if _outgoing_menu:
+		_outgoing_menu.queue_free()
+		_outgoing_menu = null
 	_preview = null
 	_return_preview = Callable()
 
@@ -291,21 +349,22 @@ func _update_overlay_color() -> void:
 	_overlay.color = _get_fade_color(a)
 
 
-## Internal: fade out, swap scenes, fade in.
-## factory creates the new scene Node; setup (optional) runs after _ready(); free_old
-## controls whether the old scene is freed (navigate) or pushed onto the
-## navigation stack (push).
-func _do_navigate(factory: Callable, setup: Callable, free_old: bool, preview: Control = null) -> void:
-	if _transitioning:
-		return
+func _begin_transition() -> void:
 	AppTheme.clear_screen_shake()
 	_transitioning = true
-	var expected_gen: int = _transition_gen
 	FeedbackManager.stop()
 	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	_overlay.color = _get_fade_color(0.0)
 	if _tween and _tween.is_valid():
 		_tween.kill()
+
+
+## Internal: fade out, swap scenes, fade in.
+func _do_navigate(factory: Callable, setup: Callable, free_old: bool) -> void:
+	if _transitioning:
+		return
+	_begin_transition()
+	var expected_gen := _transition_gen
 	var duration := get_fade_duration()
 	if duration <= 0.0:
 		get_tree().process_frame.connect(func() -> void:
@@ -317,12 +376,16 @@ func _do_navigate(factory: Callable, setup: Callable, free_old: bool, preview: C
 		return
 	_tween = create_tween()
 	_tween.tween_property(_overlay, "color:a", 1.0, duration)
-	if preview and preview.is_visible_in_tree() and preview.size.x > 0:
-		_lift_preview(preview, duration)
 	_tween.tween_callback(func() -> void:
 		_swap_to_new_scene(factory, setup, free_old)
 		_queue_fade_in(expected_gen)
 	)
+
+
+func _clear_stack() -> void:
+	for stacked in _nav_stack:
+		stacked.queue_free()
+	_nav_stack.clear()
 
 
 func _swap_to_new_scene(factory: Callable, setup: Callable, free_old: bool) -> void:
@@ -330,9 +393,7 @@ func _swap_to_new_scene(factory: Callable, setup: Callable, free_old: bool) -> v
 	var new_scene: Node = factory.call()
 	_attach_scene(new_scene, setup)
 	if free_old:
-		for stacked in _nav_stack:
-			stacked.queue_free()
-		_nav_stack.clear()
+		_clear_stack()
 		if old_scene:
 			old_scene.queue_free()
 	else:

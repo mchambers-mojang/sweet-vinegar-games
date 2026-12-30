@@ -56,6 +56,7 @@ func _ready() -> void:
 	_close.size_flags_vertical = SIZE_SHRINK_CENTER
 	_close.pressed.connect(func() -> void: dismissed.emit())
 	row.add_child(_close)
+	get_window().window_input.connect(_on_window_input)
 	AppTheme.bind_theme_changed(self, _apply_theme)
 	_medal.celebrate()
 
@@ -79,11 +80,31 @@ func _apply_theme() -> void:
 	MenuStyle.button(_close, MenuStyle.ink(), Color(MenuStyle.ink(), 0.06), Color.TRANSPARENT, 14)
 
 
+func _is_dismiss_press(event: InputEvent) -> bool:
+	return (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed) \
+			or (event is InputEventScreenTouch and event.pressed and not event.canceled)
+
+
 func _gui_input(event: InputEvent) -> void:
-	if (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed) \
-			or (event is InputEventScreenTouch and event.pressed):
+	if _is_dismiss_press(event):
 		accept_event()
 		dismissed.emit()
+
+
+func _on_window_input(event: InputEvent) -> void:
+	# An exclusive win dialog blocks GUI input even on the visible toast outside it.
+	if not _is_dismiss_press(event) or not is_visible_in_tree():
+		return
+	var window := get_window()
+	if window.get_last_exclusive_window() == window:
+		return
+	var point: Vector2 = window.get_final_transform().affine_inverse() * event.position
+	if not get_global_rect().has_point(point):
+		return
+	for popup in window.get_embedded_subwindows():
+		if Rect2(popup.position, popup.size).has_point(point):
+			return
+	dismissed.emit()
 
 
 func _label(text: String, font_size: int) -> Label:

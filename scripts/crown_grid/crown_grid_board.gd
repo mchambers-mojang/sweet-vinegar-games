@@ -63,6 +63,7 @@ func _notification(what: int) -> void:
 func setup(p_size: int, p_regions: PackedInt32Array,
 		p_rule_set := CrownGridLogic.RULE_CLASSIC, p_auto_mark := false) -> void:
 	_motion.clear()
+	_finish_motion.clear()
 	_cancel_drag()
 	_tray.hide()
 	inspected_region = -1
@@ -246,6 +247,13 @@ func _draw() -> void:
 				crown = rect.grow(-cs * lift * 0.07)
 				crown.position.y -= cs * lift * 0.22
 			draw_texture_rect(CROWN, crown, false, Color.WHITE * 0.25 if dim else Color.WHITE)
+			var glint := _finish_wave(float(cell.y) / maxi(1, grid_size - 1))
+			if glint > 0.0:
+				var jewel := crown.get_center() + Vector2(0.0, -0.23) * cs
+				draw_circle(jewel, cs * 0.20 * glint, Color("ffd96166"), true, -1, true)
+				for ray in [Vector2.UP, Vector2.RIGHT]:
+					var reach: Vector2 = ray * cs * 0.18 * glint
+					draw_line(jewel - reach, jewel + reach, Color.WHITE, cs * 0.04, true)
 			if not dim and violation_cells.has(cell):
 				_draw_conflict(rect)
 	if previewing and _drag_cells.size() == 1:
@@ -311,22 +319,6 @@ func _draw_conflict(rect: Rect2) -> void:
 	draw_line(badge - Vector2.DOWN * side * 0.09, badge + Vector2.DOWN * side * 0.025,
 			ink, side * 0.05, true)
 	draw_circle(badge + Vector2.DOWN * side * 0.08, side * 0.028, ink, true, -1, true)
-
-
-## Flash all cells for win celebration
-func flash_all(color: Color, duration: float) -> void:
-	var original_modulate := modulate
-	modulate = color
-	var t := create_tween()
-	t.tween_interval(duration)
-	t.tween_callback(func() -> void: modulate = original_modulate)
-
-	if AppTheme.is_neon:
-		var cs := _get_cell_size()
-		var origin := _get_grid_origin()
-		var center := origin + Vector2(cs * grid_size * 0.5, cs * grid_size * 0.5)
-		EffectFactory.neon_burst(self, center, Color(1.5, 1.2, 0.0), 16, 1.5)
-		AppTheme.screen_shake(8.0, 0.25)
 
 
 # ---------------------------------------------------------------------------

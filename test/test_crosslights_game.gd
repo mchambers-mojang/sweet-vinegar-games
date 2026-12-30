@@ -16,8 +16,9 @@ var _submission: bool
 
 
 class SilentPresenter extends UnlockPresenter:
-	func present_unlock(_definition: Dictionary) -> void:
-		pass
+	func present_unlock(definition: Dictionary, on_result := Callable()) -> void:
+		if on_result.is_valid():
+			super(definition, on_result)
 
 
 func before_each() -> void:
@@ -545,9 +546,10 @@ func test_reverse_cycle_cap_keyboard_and_restart_keep_a_single_history() -> void
 	var board := screen.board as CrosslightsBoard
 	_click(board, 7, true)
 	assert_eq(board.logic.values[7], CrosslightsLogic.BACKSLASH)
-	assert_eq(screen._sound.calls.back(), "play_cue:electric")
+	assert_eq(screen._sound.calls.back(), "play_cue:mirror_place")
 	_click(board, 7, true)
 	assert_eq(board.logic.values[7], CrosslightsLogic.SLASH)
+	assert_eq(screen._sound.calls.back(), "play_cue:mirror_turn")
 	_click(board, 7, true)
 	assert_eq(board.logic.values[7], CrosslightsLogic.EMPTY)
 	assert_eq(screen._sound.calls.back(), "play_erase")
@@ -645,6 +647,12 @@ func test_saved_preview_redo_win_achievements_and_replay_seek() -> void:
 	assert_eq(GameStatsManager.get_counter("crosslights", "best_t2"), 24750)
 	for suffix in ["first_win", "unassisted", "challenge_win", "streak_5"]:
 		assert_true(_achievements._progress["crosslights_" + suffix].unlocked)
+		assert_true(resumed._result_awards.any(func(award: Dictionary): return award.id == "crosslights_" + suffix))
+	var finished := resumed.board as CrosslightsBoard
+	for beam in finished.logic.beam_count:
+		assert_eq(finished._pulse_from[beam], 0.0, "Every solved beam starts at its emitter")
+		if not PlatformSettings.reduce_motion:
+			assert_lt(finished._motion.progress(-1 - beam), 1.0)
 	var replay := _replays.get_replay_by_id(resumed.replay_id)
 	var player := CrosslightsReplayAdapter.new()
 	var initial := player.get_initial_state(replay)

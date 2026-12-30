@@ -330,12 +330,17 @@ func _back() -> void:
 	elif not _category.is_empty():
 		_category = ""
 		_build_ui()
-		# The overview's scroll range is only available after the new stacks lay out.
-		await scroll.sort_children
-		if _category.is_empty():
-			scroll.scroll_vertical = _overview_scroll
+		# Changing the bar during sort_children updates its value but cannot queue
+		# the second layout that moves the content to that value.
+		if not scroll.sort_children.is_connected(_restore_overview_scroll):
+			scroll.sort_children.connect(_restore_overview_scroll, CONNECT_DEFERRED | CONNECT_ONE_SHOT)
 	else:
 		SceneTransition.navigate(Scenes.GAME_PICKER)
+
+
+func _restore_overview_scroll() -> void:
+	if _category.is_empty():
+		scroll.scroll_vertical = _overview_scroll
 
 
 func _thumbnail(category: String, side := 41) -> Control:

@@ -137,6 +137,8 @@ func test_current_forks_and_crosses_a_wrap_port_in_route_order_then_stops_on_und
 	model.rotate(1)
 	board.animate_tile(1, 1)
 	assert_eq(board._shimmer_tiles, {1: 1, 2: 2, 5: 2, 14: 3, 6: 3})
+	board.play_solution()
+	assert_eq(board._shimmer_tiles, {0: 0, 1: 1, 2: 2, 5: 2, 14: 3, 6: 3})
 	model.undo()
 	board.animate_tile(1, -1)
 	assert_true(board._shimmer_tiles.is_empty())

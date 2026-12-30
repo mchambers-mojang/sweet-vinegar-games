@@ -725,6 +725,12 @@ func _draw() -> void:
 					active and vertical, active, false, _lift_progress if active else 0.0, false, slot)
 		elif not active or preview_pair == Logic.IN_TRAY:
 			_draw_placed(pair, tile, active, _lift_progress if active else 0.0, slot)
+			var shine := _finish_wave(float(slot) / maxi(1, logic.pieces.size() - 1))
+			if shine > 0.0:
+				var face := _pair_rect(pair).grow(-dock.size.y * 0.055)
+				var rim_light := MenuStyle.panel(Color.TRANSPARENT, 8, Color(highlight, shine))
+				rim_light.set_border_width_all(3)
+				draw_style_box(rim_light, face)
 	var side := cell_rect(0).size.x
 	if preview_pair != Logic.IN_TRAY:
 		var preview_rect := _pair_rect(preview_pair).grow(-1)

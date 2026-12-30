@@ -73,7 +73,7 @@ class MockAchievements:
 	func track(_event_key: String, _value: int = 1) -> void:
 		pass
 
-	func check_stats() -> void:
+	func check_stats(_on_result := Callable()) -> void:
 		pass
 
 

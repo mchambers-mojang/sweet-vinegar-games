@@ -354,10 +354,7 @@ func _handle_win() -> void:
 		"elapsed_time": elapsed_time,
 		"hints_used": logic.hints_used,
 	})
-	var cs := board._get_cell_size()
-	var orig := board._get_grid_origin()
-	var center := orig + Vector2(cs * grid_size * 0.5, cs * grid_size * 0.5)
-	play_board_win_celebration(board, center, is_new_best, Color(0.0, 2.0, 1.5), cs * 6.0, false)
+	play_board_win_celebration(board.play_solution, is_new_best, false)
 	_warm_next_puzzle()
 	var t := get_tree().create_timer(0.5)
 	t.timeout.connect(_show_win_dialog)

@@ -179,19 +179,18 @@ func test_coin_retargets_mid_flip_without_delaying_cell_text_or_erase() -> void:
 	assert_true(board._motion._tweens.is_empty())
 
 
-func test_reduce_motion_skips_win_flash_and_keeps_zero_idle_redraws() -> void:
+func test_reduce_motion_skips_medallion_sweep_and_keeps_zero_idle_redraws() -> void:
 	var board := _make_board()
 	assert_false(board.is_processing())
 
 	PlatformSettings.reduce_motion = true
-	var before_mod := board.modulate
-	board.flash_all(Color.GOLD, 0.25)
-	assert_eq(board.modulate, before_mod, "reduce_motion must skip win flash modulation")
+	board.play_solution()
+	assert_eq(board._finish_motion.progress(), 1.0)
 	assert_false(board.is_processing())
 
 	PlatformSettings.reduce_motion = false
-	board.flash_all(Color.GOLD, 0.05)
-	assert_ne(board.modulate, before_mod, "Win flash modulates board when motion is enabled")
+	board.play_solution()
+	assert_lt(board._finish_motion.progress(), 1.0)
 	assert_false(board.is_processing())
 
 
@@ -225,9 +224,8 @@ func test_replay_preview_disables_input_mounts_shader_and_renders_cleanly() -> v
 	preview._gui_input(GutInputFactory.mouse_left_button_down(cell_center))
 	assert_true(tapped.is_empty(), "Replay preview must ignore pointer input")
 
-	var mod_before := preview.modulate
-	preview.flash_all(Color.GOLD, 0.1)
-	assert_eq(preview.modulate, mod_before, "Replay preview must ignore flash_all modulation")
+	preview.play_solution()
+	assert_eq(preview._finish_motion.progress(), 1.0, "Replay preview must skip the sweep")
 
 	adapter.apply_frame({"input_event": {"type": "glyph_changed", "payload": {"index": 1, "new_value": EclipseGridBoard.MINUS}}}, preview)
 	assert_eq(preview.cells[1], EclipseGridBoard.MINUS)

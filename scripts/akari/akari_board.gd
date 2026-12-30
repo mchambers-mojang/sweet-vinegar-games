@@ -5,7 +5,6 @@ signal cell_tapped(index: int, mark: bool)
 
 const BULB := preload("res://assets/icons/golden_bulb.svg")
 const INK := Color("28213b")
-const SUN := Color("ffbd33")
 const MAX_SIDE: int = AkariPuzzle.SIZES[-1]
 const UNLIT := float(MAX_SIDE)
 
@@ -45,6 +44,7 @@ func _stop_light() -> void:
 
 
 func setup(model: AkariLogic) -> void:
+	_finish_motion.clear()
 	logic = model
 	_tray.visible = logic != null
 	if logic:
@@ -125,6 +125,7 @@ func _gui_input(event: InputEvent) -> void:
 func _draw() -> void:
 	if logic == null:
 		return
+	_surface.set_shader_parameter("sunset", _finish_motion.progress())
 	var grid := grid_rect()
 	var n := logic.puzzle.size
 	var side := grid.size.x / n

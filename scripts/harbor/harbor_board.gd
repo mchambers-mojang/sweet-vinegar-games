@@ -331,6 +331,18 @@ func _draw_hull(i: int, center: Vector2, side: float, color: Color) -> void:
 	draw_polyline(hull, color.darkened(0.68), side * 0.062, true)
 	draw_polyline(hull, color.lightened(0.62), side * 0.022, true)
 	var detail := MenuStyle.on_accent(color) if AppTheme.palette.is_custom() else Color("422838")
+	if head and _finish_motion.progress() < 1.0:
+		var length := 1
+		while _joined(i + (length - 1) * step, step):
+			length += 1
+		var t := _finish_motion.progress()
+		var foam := Color(SEA.lightened(0.62), sin(PI * t))
+		for flank in [-1.0, 1.0]:
+			var wake := PackedVector2Array()
+			for point in [Vector2(-0.42, 0.12), Vector2(-0.19, 0.36),
+					Vector2(length - 0.65, 0.36), Vector2(length - 0.52, 0.46)]:
+				wake.append(point * Vector2(1.0, flank) * side)
+			BoardMotion.trace_line(self, wake, t * 1.35 - 0.35, t * 1.35, foam, side * 0.046)
 	if bow:
 		draw_line(Vector2(-0.18, 0) * side, Vector2(0.22, 0) * side, detail, side * 0.085, true)
 		draw_polyline([Vector2(0.065, -0.15) * side, Vector2(0.22, 0) * side,

@@ -16,10 +16,10 @@ script = ExtResource("2")
 motif = SubResource("Motif")
 night = Color(0.031, 0.098, 0.106, 1)
 
-[node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
+[node name="Description" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Hero" index=2]
 text = "Pitch one tent beside each tree without any tents touching."
 
-[node name="SizeButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
+[node name="SizeButton" type="GridContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("4")

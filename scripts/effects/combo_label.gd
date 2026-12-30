@@ -4,11 +4,6 @@ extends Label
 ## Floating combo text with randomized arc animation and high readability.
 ## Usage: ComboLabel.create(parent, position, text)
 
-static func new_best(parent: Control, pos: Vector2) -> void:
-	var color := Color(0.0, 2.0, 1.5) if AppTheme.is_neon else Color(0.2, 0.75, 1.0)
-	create(parent, pos, "NEW BEST!", AppTheme.custom_color("text_primary", color))
-
-
 static func create(parent: Control, pos: Vector2, text: String, color: Color = Color.WHITE) -> void:
 	var label := ComboLabel.new()
 	label.text = text

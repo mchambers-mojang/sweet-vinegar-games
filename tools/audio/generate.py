@@ -2,7 +2,7 @@
 
 Run from any directory: python tools/audio/generate.py
 Use --check to verify committed PCM, source loudness, headroom and click-free ends.
-The CC0 shatter recordings are bundled locally. See docs/audio-design.md.
+The CC0 recordings are bundled locally. See docs/audio-design.md.
 """
 
 import argparse
@@ -23,12 +23,14 @@ DURATIONS = {
     "error": 0.23, "unit_complete": 0.36, "hint": 0.44, "win": 1.05,
     "shot": 0.14, "impact": 0.18, "wall": 0.10, "reload": 0.24,
     "goal": 0.85, "loss": 0.68, "water": 0.18,
-    "electric": 0.14, "wood": 0.125, "pop": 0.10, "stone": 0.12, "shatter": 0.64,
+    "electric": 0.14, "wood": 0.15, "pop": 0.10, "stone": 0.12, "shatter": 0.64,
+    "pour": 0.25, "drain": 0.24, "mirror_place": 0.18, "mirror_turn": 0.125,
 }
 VARIED = {
     "select", "place", "pencil", "erase", "shot", "impact", "wall", "water",
-    "electric", "wood", "pop", "stone", "shatter",
+    "electric", "wood", "pop", "stone", "shatter", "pour", "drain", "mirror_place", "mirror_turn",
 }
+FOLEY = {"wood": "wood", "pour": "pour", "drain": "drain", "mirror_place": "glass", "mirror_turn": "glass"}
 
 # Onset (seconds), frequency, decay rate, weight. Keep overlapping milestones
 # on the same pentatonic scale.
@@ -84,8 +86,6 @@ def puzzle_sample(name, t, variant, grain):
         return brush + 0.52 * mode(t, (390 - 580 * t) * color, 22, 0.009)
     if name == "stone":
         return detent(t, 390 * color, gap, grain) + 0.85 * mode(t, 196 * color, 37)
-    if name == "wood":
-        return mode(t, 261.63 * color, 34) + 0.42 * detent(t, 715 * color, gap, grain)
     if name == "pop":
         return mode(t, (485 - 1900 * t) * color, 45) + 0.45 * detent(t, 320 * color, gap, grain)
     if name == "water":
@@ -143,6 +143,8 @@ def render(name, variant):
     if name == "shatter":
         ice = recording("ice", variant, count)
         window = recording("window", variant, count)
+    elif name in FOLEY:
+        take = recording(FOLEY[name], variant, count)
     samples = []
     low_noise = 0.0
     felt = rumble = 0.0
@@ -171,6 +173,22 @@ def render(name, variant):
         elif name == "shatter":
             # The ice cracks first; taper the longer cascade of falling glass.
             value = (0.65 * ice[i] + window[i] * (1.0 - i / count) ** 1.4) / 32768
+        elif name in FOLEY:
+            value = take[i] / 32768
+            if name == "pour":
+                value *= 0.9 - 0.55 * i / count
+                value += 0.09 * mode(t, (350 + 900 * t) * color, 8, 0.016)
+            elif name == "drain":
+                value += 0.11 * mode(t, (315 - 360 * t) * color, 10, 0.012)
+            elif name == "mirror_turn":
+                # Two damped detents rather than the long ring of setting down glass.
+                gap = round(0.043 * RATE)
+                value *= 0.58 * math.exp(-t * 60)
+                if i >= gap:
+                    value += take[i - gap] / 32768 * math.exp(-(i - gap) * 32 / RATE)
+                value += 0.08 * mode(t, 312 * color, 34)
+            elif name == "wood":
+                value += 0.08 * mode(t, 219 * color, 42)
         else:
             # Filter the contact noise twice, then subtract the low rumble.
             felt += 0.16 * (low_noise - felt)

@@ -222,6 +222,12 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	for road: Array in logic.roads:
 		_draw_street(int(road[0]), int(road[1]), side)
+	if _finish_motion.progress() < 1.0:
+		var route := PackedVector2Array()
+		for stop in logic.path:
+			route.append(cell_rect(stop).get_center())
+		var head := _finish_motion.progress() * 1.16
+		BoardMotion.trace_line(self, route, head - 0.16, head, GOLD, side * 0.09)
 	for j in range(1, logic.path.size()):
 		var a := cell_rect(logic.path[j - 1]).get_center()
 		var b := cell_rect(logic.path[j]).get_center()
