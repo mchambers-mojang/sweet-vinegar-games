@@ -767,6 +767,43 @@ describe('Score Endpoints', () => {
     expect(body.personal_best).toBe(5000);
   });
 
+  test('only the accepted best supplies the puzzle code for the top and personal rows', async () => {
+    const score = { device_id: TEST_UUID, game: 'crown_grid', mode: 'double_easy' };
+    const submit = (value: number, puzzle_code?: string) => httpRequest({
+      method: 'POST', port, path: '/scores', body: { ...score, value, puzzle_code },
+    });
+    const standings = async () => (await httpRequest({
+      method: 'GET', port, path: `/leaderboard?game=crown_grid&mode=double_easy&device_id=${TEST_UUID}`,
+    })).body;
+
+    const first = 'CROWNGRID-0D2-9223372036854775807';
+    await submit(100, first);
+    await submit(100, 'CROWNGRID-0D2-5');
+    await submit(110, 'CROWNGRID-0D2-6');
+    expect(await standings()).toMatchObject({
+      top: [{ value: 100, puzzle_code: first }], player_score: 100, player_puzzle_code: first,
+    });
+    await submit(90, 'CROWNGRID-0D-0');
+    expect(await standings()).toMatchObject({
+      top: [{ value: 90, puzzle_code: 'CROWNGRID-0D-0' }], player_puzzle_code: 'CROWNGRID-0D-0',
+    });
+    // An older client beats the record. Its time must not inherit the previous puzzle.
+    await submit(80);
+    expect(await standings()).toMatchObject({
+      top: [{ value: 80, puzzle_code: null }], player_score: 80, player_puzzle_code: null,
+    });
+  });
+
+  test.each([123, 'SVG1_abc', 'PIPES-4C-0', 'SUDOKU-0C-9223372036854775808', 'SUDOKU-0C-42 extra'])(
+    'POST /scores rejects an invalid or unrelated puzzle code %p', async (puzzle_code) => {
+      const result = await httpRequest({
+        method: 'POST', port, path: '/scores',
+        body: { device_id: TEST_UUID, game: 'sudoku', mode: 'easy', value: 120, puzzle_code },
+      });
+      expect(result.status).toBe(400);
+    }
+  );
+
   test('POST /scores upserts only when new value is better (asc: lower is better)', async () => {
     await httpRequest({
       method: 'POST', port, path: '/scores',
@@ -1415,6 +1452,33 @@ function captureMountPointWarnings(fn: () => void): string[] {
     stderrSpy.mockRestore();
   }
 }
+
+test('existing score databases keep their records without inventing a puzzle code', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'svtest-'));
+  const dbPath = path.join(tmp, 'scores.db');
+  try {
+    const legacy = new Database(dbPath);
+    legacy.exec(`
+      CREATE TABLE scores (device_id TEXT, game TEXT, mode TEXT, value REAL, submitted_at TEXT,
+        PRIMARY KEY (device_id, game, mode));
+      INSERT INTO scores VALUES ('player', 'pipes', '4', 50, datetime('now'));
+    `);
+    legacy.close();
+    captureMountPointWarnings(() => {
+      const db = openDb(dbPath);
+      try {
+        dbModule.upsertPlayer(db, 'player', 'Alice', 1);
+        expect(dbModule.getLeaderboard(db, 'pipes', '4', 'player').top).toMatchObject([{ value: 50, puzzle_code: null }]);
+        dbModule.upsertScore(db, 'player', 'pipes', '4', 45, 'PIPES-4C-42');
+        expect(dbModule.getLeaderboard(db, 'pipes', '4', 'player').player_puzzle_code).toBe('PIPES-4C-42');
+      } finally {
+        db.close();
+      }
+    });
+  } finally {
+    fs.rmSync(tmp, { recursive: true });
+  }
+});
 
 describe('openDb — mount point validation', () => {
   test('isMountPoint returns false for a regular subdirectory', () => {

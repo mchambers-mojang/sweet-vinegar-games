@@ -10,6 +10,13 @@ const SCORES_PATH_RE = /^\/scores(\?.*)?$/;
 const SCORES_DEVICE_PATH_RE = /^\/scores\/([^/?]+)(\?.*)?$/;
 const LEADERBOARD_PATH_RE = /^\/leaderboard(\?.*)?$/;
 
+// Keep seeds as decimal strings: they can exceed JavaScript's safe integer range.
+function validPuzzleCode(game: string, code: unknown): code is string {
+  if (typeof code !== 'string' || code.length > 64 || game === 'blockudoku') return false;
+  const match = /^([A-Z]+)-(?:0|[1-9]\d?)(?:C[23]?|D2?|[WSFP]|V[1-9]\d?)-(0|[1-9]\d{0,18})$/.exec(code);
+  return match !== null && match[1] === game.replace(/_/g, '').toUpperCase() && BigInt(match[2]) <= 9223372036854775807n;
+}
+
 function parseJsonBody(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -146,7 +153,7 @@ export function handleLeaderboardRequest(
   // POST /scores
   if (req.method === 'POST' && SCORES_PATH_RE.test(url)) {
     parseJsonBody(req, res, (payload) => {
-      const { device_id, game, mode, value } = payload;
+      const { device_id, game, mode, value, puzzle_code } = payload;
 
       if (typeof device_id !== 'string' || !UUID_RE.test(device_id)) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -181,6 +188,12 @@ export function handleLeaderboardRequest(
         return;
       }
 
+      if (puzzle_code !== undefined && !validPuzzleCode(game, puzzle_code)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Invalid puzzle code for this game' }));
+        return;
+      }
+
       const player = getPlayer(db, device_id);
       if (!player) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
@@ -188,7 +201,7 @@ export function handleLeaderboardRequest(
         return;
       }
 
-      const result = upsertScore(db, device_id, game, mode, value);
+      const result = upsertScore(db, device_id, game, mode, value, puzzle_code);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(result));
     });

@@ -297,7 +297,7 @@ func test_resume_win_leaderboard_stats_and_replay_seek() -> void:
 		guard += 1
 	assert_true(screen.logic.is_completed)
 	assert_false(PipesSaveAdapter.new().has_save())
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["pipes", "4", 19.25])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["pipes", "4", 19.25, "PIPES-4C-42"])
 	assert_eq(GameStatsManager.get_counter("pipes", "completed_s4"), 1)
 	assert_eq(GameStatsManager.get_counter("pipes", "best_s4"), 19250)
 
@@ -418,7 +418,7 @@ func test_torus_launch_prefetch_bypass_on_seed_resume_win_stats_and_replay() -> 
 		screen._on_hint()
 		guard += 1
 	assert_true(screen.logic.is_completed)
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["pipes", "torus_4", 23.75])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["pipes", "torus_4", 23.75, "PIPES-4W-9001"])
 	assert_eq(GameStatsManager.get_counter("pipes", "completed_torus_s4"), 1)
 	assert_eq(GameStatsManager.get_counter("pipes", "best_torus_s4"), 23750)
 	assert_eq(GameStatsManager.get_counter("pipes", "completed_s4"), 0)
@@ -521,7 +521,7 @@ func test_split_launch_input_resume_win_replay_and_practice() -> void:
 		screen._on_hint()
 	assert_true(screen.logic.is_completed)
 	assert_false(PipesSaveAdapter.new().has_save())
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["pipes", "split_6", 41.25])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["pipes", "split_6", 41.25, code.text()])
 	assert_eq(GameStatsManager.get_counter("pipes", "started_split_s6"), 1)
 	assert_eq(GameStatsManager.get_counter("pipes", "completed_split_s6"), 1)
 	assert_eq(GameStatsManager.get_counter("pipes", "best_split_s6"), 41250)

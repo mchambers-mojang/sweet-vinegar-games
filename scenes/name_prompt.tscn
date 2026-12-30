@@ -37,7 +37,7 @@ autowrap_mode = 3
 
 [node name="BodyLabel" type="Label" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
-text = "Choose a name for the leaderboards. Your scores will be shared with other players so they can see how you compare."
+text = "Choose a leaderboard name. Scores include the starting puzzle code when available, never your moves."
 theme_override_font_sizes/font_size = 16
 horizontal_alignment = 1
 autowrap_mode = 3

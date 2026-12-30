@@ -54,6 +54,12 @@ docker run -p 3000:3000 -e PORT=3000 carom-signaling
 docker run -p 8080:8080 -v signaling-data:/data carom-signaling
 ```
 
+## Leaderboard puzzle codes
+
+`POST /scores` accepts an optional `puzzle_code` string such as `PIPES-6W-42`. Keep the seed inside the string to preserve 64-bit integers. Only an accepted personal best replaces the stored code. A better score without a code clears it; a tied or worse score leaves it alone. No replay or moves are submitted.
+
+`GET /leaderboard` returns `puzzle_code` for each visible top entry and `player_puzzle_code` for the requester's score. Both are nullable. On startup, `openDb` adds the nullable column to existing databases without changing old scores.
+
 ## Database Persistence (Azure App Service)
 
 The server stores leaderboard data in a SQLite database. On Azure App Service the

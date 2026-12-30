@@ -384,7 +384,7 @@ func test_detours_walls_resume_completion_and_large_replay_edits() -> void:
 	for index in [0, 4, 5, 18, 21]:
 		_click(resumed.board, index, index >= 18)
 	assert_true(resumed.logic.solved())
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["crosslights", "detours", 55.25])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["crosslights", "detours", 55.25, "CROSSLIGHTS-3C-3"])
 	assert_eq(GameStatsManager.get_counter("crosslights", "completed_t3"), 1)
 	assert_eq(GameStatsManager.get_counter("crosslights", "best_t3"), 55250)
 	assert_true(_achievements._progress.crosslights_detours_win.unlocked)
@@ -483,7 +483,7 @@ func test_six_beam_phone_touch_resume_practice_and_replay(tier = use_parameters(
 	assert_true(resumed.logic.solved())
 	assert_eq(GameStatsManager.get_counter("crosslights", "completed_t%d" % tier), 1)
 	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready",
-			["crosslights", "expert" if tier == 4 else "master", 60.0])
+			["crosslights", "expert" if tier == 4 else "master", 60.0, code.text()])
 	var replay: Dictionary = JSON.parse_string(JSON.stringify(_replays.get_replay_by_id(resumed.replay_id)))
 	var player := CrosslightsReplayAdapter.new()
 	var initial := player.get_initial_state(replay)
@@ -523,7 +523,8 @@ func test_new_modes_keep_their_identity_on_resume_completion_and_replay(sample =
 		if resumed.logic.solution[i] != resumed.logic.values[i]:
 			resumed.board.move_requested.emit(i, resumed.logic.solution[i])
 	assert_true(resumed.logic.solved())
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["crosslights", sample[4], 70.0])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready",
+			["crosslights", sample[4], 70.0, "CROSSLIGHTS-%s-42" % sample[2]])
 	assert_eq(GameStatsManager.get_counter("crosslights", "completed_" + sample[5]), 1)
 	assert_eq(GameStatsManager.get_counter("crosslights", "best_" + sample[5]), 70000)
 	var replay: Dictionary = JSON.parse_string(JSON.stringify(_replays.get_replay_by_id(resumed.replay_id)))
@@ -640,7 +641,7 @@ func test_saved_preview_redo_win_achievements_and_replay_seek() -> void:
 	assert_true(resumed.logic.is_completed)
 	assert_false(saves.has_save())
 	assert_eq(resumed._sound.calls.back(), "play_win")
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["crosslights", "challenge", 24.75])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["crosslights", "challenge", 24.75, "CROSSLIGHTS-2C-0"])
 	assert_signal_emit_count(GameEvents, "game_ended", 1)
 	assert_eq(GameStatsManager.get_counter("crosslights", "started_t2"), 1)
 	assert_eq(GameStatsManager.get_counter("crosslights", "completed_t2"), 1)

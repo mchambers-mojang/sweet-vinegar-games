@@ -466,7 +466,7 @@ func test_resume_win_and_replay_with_undo_redo_and_hints() -> void:
 	assert_true(screen.logic.is_completed)
 	assert_false(adapter.has_save())
 	assert_eq(GameSaveManager.get_last_played(), "")
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["domino_weave", "12", 65.5])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["domino_weave", "12", 65.5, "DOMINOWEAVE-12C2-0"])
 	assert_eq(GameStatsManager.get_counter("domino_weave", "started_s12"), 1)
 	assert_eq(GameStatsManager.get_counter("domino_weave", "completed_s12"), 1)
 	assert_eq(GameStatsManager.get_counter("domino_weave", "best_s12"), 65500)

@@ -85,16 +85,18 @@ func test_score_changed_signal_emits_correct_params() -> void:
 func test_leaderboard_score_ready_signal_emits_correct_params() -> void:
 	var events := _make_events()
 	var received := {}
-	var conn := func(game_id: String, mode: String, value: float) -> void:
+	var conn := func(game_id: String, mode: String, value: float, code: String) -> void:
 		received["game_id"] = game_id
 		received["mode"] = mode
 		received["value"] = value
+		received["puzzle_code"] = code
 	events.leaderboard_score_ready.connect(conn)
-	events.leaderboard_score_ready.emit("sudoku", "hard", 95.5)
+	events.leaderboard_score_ready.emit("sudoku", "hard", 95.5, "SUDOKU-2C-42")
 	events.leaderboard_score_ready.disconnect(conn)
 	assert_eq(received.get("game_id"), "sudoku")
 	assert_eq(received.get("mode"), "hard")
 	assert_almost_eq(received.get("value") as float, 95.5, 0.001)
+	assert_eq(received.get("puzzle_code"), "SUDOKU-2C-42")
 
 
 # ============================================================

@@ -287,7 +287,7 @@ func test_save_resume_completion_leaderboard_and_replay_scrub() -> void:
 	assert_true(screen.logic.is_completed)
 	assert_false(adapter.has_save())
 	assert_eq(GameSaveManager.get_last_played(), "")
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["islands", "5", 27.5])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["islands", "5", 27.5, "ISLANDS-5C-42"])
 	assert_eq(GameStatsManager.get_counter("islands", "completed_s5"), 1)
 	assert_eq(GameStatsManager.get_counter("islands", "best_s5"), 27500)
 	assert_eq(GameStatsManager.get_counter("islands", "unassisted_wins"), 0)

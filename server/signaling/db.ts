@@ -182,6 +182,7 @@ export interface ScoreEntry {
   device_id: string;
   display_name: string;
   value: number;
+  puzzle_code: string | null;
   rank: number;
 }
 
@@ -216,11 +217,15 @@ export function openDb(dbPath: string): Database.Database {
       game TEXT NOT NULL,
       mode TEXT NOT NULL,
       value REAL NOT NULL,
+      puzzle_code TEXT,
       submitted_at TEXT NOT NULL DEFAULT (datetime('now')),
       PRIMARY KEY (device_id, game, mode),
       FOREIGN KEY (device_id) REFERENCES players(device_id)
     )
   `);
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('scores') WHERE name = 'puzzle_code'").get()) {
+    db.exec('ALTER TABLE scores ADD COLUMN puzzle_code TEXT');
+  }
 
   return db;
 }
@@ -254,7 +259,8 @@ export function upsertScore(
   device_id: string,
   game: string,
   mode: string,
-  value: number
+  value: number,
+  puzzleCode: string | null = null
 ): { accepted: boolean; personal_best: number } {
   const config = BOARD_CONFIG[`${game}:${mode}`];
   const existing = db
@@ -265,16 +271,16 @@ export function upsertScore(
     const isBetter = config.sort === 'asc' ? value < existing.value : value > existing.value;
     if (isBetter) {
       db.prepare(
-        "UPDATE scores SET value = ?, submitted_at = datetime('now') WHERE device_id = ? AND game = ? AND mode = ?"
-      ).run(value, device_id, game, mode);
+        "UPDATE scores SET value = ?, puzzle_code = ?, submitted_at = datetime('now') WHERE device_id = ? AND game = ? AND mode = ?"
+      ).run(value, puzzleCode, device_id, game, mode);
       return { accepted: true, personal_best: value };
     }
     return { accepted: false, personal_best: existing.value };
   }
 
   db.prepare(
-    'INSERT INTO scores (device_id, game, mode, value) VALUES (?, ?, ?, ?)'
-  ).run(device_id, game, mode, value);
+    'INSERT INTO scores (device_id, game, mode, value, puzzle_code) VALUES (?, ?, ?, ?, ?)'
+  ).run(device_id, game, mode, value, puzzleCode);
   return { accepted: true, personal_best: value };
 }
 
@@ -305,13 +311,13 @@ export function getLeaderboard(
   game: string,
   mode: string,
   device_id: string
-): { top: ScoreEntry[]; player_rank: number | null; player_score: number | null } {
+): { top: ScoreEntry[]; player_rank: number | null; player_score: number | null; player_puzzle_code: string | null } {
   const config = BOARD_CONFIG[`${game}:${mode}`];
   // config.sort is typed 'asc'|'desc'; map to SQL literals for use in the template string
   const sqlOrder: 'ASC' | 'DESC' = config.sort === 'asc' ? 'ASC' : 'DESC';
 
   const top = db.prepare(`
-    SELECT s.device_id, p.display_name, s.value,
+    SELECT s.device_id, p.display_name, s.value, s.puzzle_code,
       DENSE_RANK() OVER (ORDER BY s.value ${sqlOrder}) AS rank
     FROM scores s
     JOIN players p ON s.device_id = p.device_id
@@ -322,17 +328,18 @@ export function getLeaderboard(
 
   const playerRow = db.prepare(`
     WITH all_ranked AS (
-      SELECT device_id, value,
+      SELECT device_id, value, puzzle_code,
         DENSE_RANK() OVER (ORDER BY value ${sqlOrder}) AS rank
       FROM scores
       WHERE game = ? AND mode = ?
     )
-    SELECT rank, value FROM all_ranked WHERE device_id = ?
-  `).get(game, mode, device_id) as { rank: number; value: number } | undefined;
+    SELECT rank, value, puzzle_code FROM all_ranked WHERE device_id = ?
+  `).get(game, mode, device_id) as Pick<ScoreEntry, 'rank' | 'value' | 'puzzle_code'> | undefined;
 
   return {
     top,
     player_rank: playerRow?.rank ?? null,
     player_score: playerRow?.value ?? null,
+    player_puzzle_code: playerRow?.puzzle_code ?? null,
   };
 }

@@ -146,7 +146,7 @@ func test_resume_with_redo_timed_win_and_scrub(game = use_parameters(GAMES)) -> 
 	assert_true(resumed.logic.is_completed)
 	assert_false(adapter.has_save())
 	assert_eq(_saves.get_last_played(), "")
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", [game, "challenge", 65.5])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", [game, "challenge", 65.5, resumed.puzzle_code().text()])
 	assert_eq(_stats.get_counter(game, "started_t1"), 1)
 	assert_eq(_stats.get_counter(game, "completed_t1"), 1)
 	assert_eq(_stats.get_counter(game, "best_t1"), 65500)
@@ -354,7 +354,7 @@ func test_largest_tier_save_resume_replay_and_leaderboard(game = use_parameters(
 		if resumed.logic.values[i] != resumed.logic.solution[i]:
 			resumed.board.move_requested.emit(i, resumed.logic.solution[i])
 	assert_true(resumed.logic.is_completed)
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", [game, mode_key, 123.25])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", [game, mode_key, 123.25, resumed.puzzle_code().text()])
 	assert_eq(_stats.get_counter(game, "started_t%d" % max_tier), 1)
 	assert_eq(_stats.get_counter(game, "completed_t%d" % max_tier), 1)
 	assert_eq(_stats.get_counter(game, "best_t%d" % max_tier), 123250)

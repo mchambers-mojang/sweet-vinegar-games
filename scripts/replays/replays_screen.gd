@@ -243,6 +243,13 @@ func _show_options(replay: Dictionary) -> void:
 	%Actions/Title.text = ReplayUI.title(replay)
 	%Actions/Details.text = "\n".join([ReplayUI.details(replay), ReplayUI.summary(replay)]).strip_edges()
 	%Actions/Bookmark.text = "Remove bookmark" if replay.get("bookmarked", false) else "Bookmark"
+	var previous := %Actions.get_node_or_null("CopyPuzzleCode")
+	if previous:
+		%Actions.remove_child(previous)
+		previous.queue_free()
+	var code := PuzzleCode.from_replay(replay)
+	if code:
+		%Actions/Share.add_sibling(PuzzleCodeDialog.copy_button(code))
 	_configure_play(%Actions/Watch, replay)
 	%Actions/Watch.text = %Actions/Watch.tooltip_text if %Actions/Watch.disabled else "Watch replay"
 	_options.reset_size()

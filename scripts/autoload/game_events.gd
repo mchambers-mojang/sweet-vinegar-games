@@ -23,8 +23,9 @@ signal game_ended(game_id: String, outcome: String, duration: float)
 ## game_id matches the server's game key (e.g., "sudoku", "shikaku", "blockudoku").
 ## mode matches the server's mode key (e.g., "easy", "5", "standard").
 ## value is seconds for time-based boards, raw score for score-based boards.
+## puzzle_code identifies the starting board, or is empty when unavailable.
 @warning_ignore("unused_signal")
-signal leaderboard_score_ready(game_id: String, mode: String, value: float)
+signal leaderboard_score_ready(game_id: String, mode: String, value: float, puzzle_code: String)
 
 ## Emitted when a game's score changes.
 @warning_ignore("unused_signal")

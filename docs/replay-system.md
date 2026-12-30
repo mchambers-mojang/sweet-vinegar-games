@@ -8,6 +8,8 @@ Back keeps the puzzle's recording open. Continue appends to the same replay, eve
 
 Puzzle codes are not replay codes. A puzzle code recreates the starting board without sharing any moves. Opening one starts an unranked practice game: it neither replaces nor appends to the active replay, and its results do not offer Save Replay.
 
+The library's **…** menu and the viewer's **#** button use `PuzzleCode.from_replay()` on the same header, including for imported recordings. The **Share replay code** action still copies the complete recording. Code availability is independent of **Play from here**. Missing or imprecise generation data hides the puzzle action without disabling playback. Sudoku records `generation_difficulty` separately from its rating. Islands, Tents and Calcudoku record `fallback_seed` (−1 for normal generation, 0–7 for a fallback symmetry). Older recordings without these fields cannot reliably reproduce those games.
+
 Nonograms stores a size-specific `picture_id` alongside the clues in new saves and replay initial states. The board reveals the named, colored picture only on completion; seeking backward hides it again. States without an ID retain their original clues and monochrome reveal. `NONOGRAMS-7P-0` selects picture 0 at size 7, whereas `NONOGRAMS-7C-0` uses the original beta generator with seed 0.
 
 Each replay is stored as:

@@ -307,7 +307,7 @@ func test_resume_history_win_stats_leaderboard_and_replay_scrub() -> void:
 	assert_true(screen.logic.is_completed)
 	assert_false(adapter.has_save())
 	assert_eq(GameSaveManager.get_last_played(), "")
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["calcudoku", "4", 24.5])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["calcudoku", "4", 24.5, "CALCUDOKU-4C-0"])
 	assert_eq(GameStatsManager.get_counter("calcudoku", "completed_s4"), 1)
 	assert_eq(GameStatsManager.get_counter("calcudoku", "best_s4"), 24500)
 	assert_eq(GameStatsManager.get_counter("calcudoku", "unassisted_wins"), 1)

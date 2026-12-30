@@ -263,7 +263,7 @@ func test_master_save_replay_code_and_win_keep_the_classic_tier() -> void:
 		resumed._on_cell_tapped(cell)
 	PlayerIdentity.leaderboard_data_enabled = enabled
 	assert_true(resumed.logic.is_completed)
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["crown_grid", "master", 91.5])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["crown_grid", "master", 91.5, code.text()])
 	assert_eq(resumed._stats.get_counter("crown_grid", "completed_t4"), 1)
 	assert_eq(resumed._stats.get_counter("crown_grid", "best_t4"), 91500)
 	assert_eq(resumed._stats.records[0].entry.tier, 4)
@@ -317,7 +317,8 @@ func test_double_menu_launch_and_win_use_separate_difficulty_and_stats() -> void
 	screen.elapsed_time = 42.5
 	screen._on_cell_tapped(Vector2i(solution.back(), 9), true)
 	PlayerIdentity.leaderboard_data_enabled = enabled
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["crown_grid", "double_hard", 42.5])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready",
+			["crown_grid", "double_hard", 42.5, "CROWNGRID-2D2-%d" % screen.random_seed])
 	assert_true(screen.logic.is_completed)
 	assert_eq(screen._stats.get_counter("crown_grid", "completed_double_t2"), 1)
 	assert_eq(screen._stats.get_counter("crown_grid", "best_double_t2"), 42500)
