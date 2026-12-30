@@ -15,6 +15,8 @@ const TINTS: Array[Color] = [
 	Color("fff699"), Color("ef91ac"),
 ]
 const WALL := Color("08192d")
+const REEF_SPECIES_COUNT := 6
+const SCHOOL_SPECIES := 6
 
 var logic: AquariumLogic
 var highlight_tank := -1:
@@ -106,28 +108,109 @@ func setup(model: AquariumLogic) -> void:
 
 
 func _setup_swim_lanes() -> void:
-	var reef := PackedVector3Array()
-	var schools := PackedVector3Array()
-	reef.resize(TINTS.size())
-	schools.resize(TINTS.size())
+	var lanes_a := PackedVector4Array()
+	var lanes_b := PackedVector4Array()
+	lanes_a.resize(TINTS.size())
+	lanes_b.resize(TINTS.size())
+	var tank_count := logic.levels.size()
+	var by_tank: Array[Dictionary] = []
+	by_tank.resize(tank_count)
+	for t in tank_count:
+		by_tank[t] = {}
 	var n := logic.size
-	# Scan bottom up. A shelf can split one row into separate swimming lanes.
-	for y in range(n - 1, -1, -1):
+	# Split each row into contiguous pockets so lanes never cross glass shelves.
+	for y in n:
 		var x := 0
 		while x < n:
 			var tank := logic.tanks[y * n + x]
 			var left := x
 			while x < n and logic.tanks[y * n + x] == tank:
 				x += 1
-			var width := x - left
-			if reef[tank].z == 0 or reef[tank].y == y:
-				if width > reef[tank].z:
-					reef[tank] = Vector3(left, y, width)
-			elif width > schools[tank].z and (width >= 3 or (width == 2 and y == logic.tanks.find(tank) / n)):
-				# Reserve narrow inner shelves for the reef fish. Pairs fit along the top.
-				schools[tank] = Vector3(left, y, width)
-	_surface.set_shader_parameter("reef_lanes", reef)
-	_surface.set_shader_parameter("school_lanes", schools)
+			var row_lanes: Array = by_tank[tank].get(y, [])
+			row_lanes.append(Vector3(left, y, x - left))
+			by_tank[tank][y] = row_lanes
+
+	var rng := _fish_rng()
+	var species_bag: Array[int] = []
+	for tank in tank_count:
+		var rows: Array = by_tank[tank].keys()
+		if rows.is_empty():
+			continue
+		rows.sort()
+		var low_pocket := _pick_row_pocket(by_tank[tank][rows[-1]], rng)
+		var upper_candidates: Array[Vector3] = []
+		for i in rows.size() - 1:
+			var pocket := _pick_row_pocket(by_tank[tank][rows[i]], rng)
+			# Avoid stacking two 1-cell lanes where the lower fish bobs into the cell above.
+			if low_pocket.z == 1.0 and pocket.z == 1.0 and pocket.y == low_pocket.y - 1.0:
+				continue
+			upper_candidates.append(pocket)
+
+		if upper_candidates.is_empty():
+			var species := SCHOOL_SPECIES if low_pocket.z >= 2.0 and rng.randi_range(0, 1) == 1 \
+					else _draw_reef_species(species_bag, rng)
+			lanes_a[tank] = Vector4(low_pocket.x, low_pocket.y, low_pocket.z, species)
+			continue
+
+		var high_pocket := upper_candidates[rng.randi_range(0, upper_candidates.size() - 1)]
+		var combos: Array[Vector2i] = [Vector2i(0, 0)]
+		if high_pocket.z >= 2.0:
+			combos.append(Vector2i(0, 1))
+		if low_pocket.z >= 2.0:
+			combos.append(Vector2i(1, 0))
+		var choice := combos[rng.randi_range(0, combos.size() - 1)]
+		var low_species: int
+		var high_species: int
+		if choice.x == 1:
+			low_species = SCHOOL_SPECIES
+			high_species = _draw_reef_species(species_bag, rng)
+		elif choice.y == 1:
+			low_species = _draw_reef_species(species_bag, rng)
+			high_species = SCHOOL_SPECIES
+		else:
+			low_species = _draw_reef_species(species_bag, rng)
+			high_species = (low_species + rng.randi_range(1, REEF_SPECIES_COUNT - 1)) % REEF_SPECIES_COUNT
+		lanes_a[tank] = Vector4(low_pocket.x, low_pocket.y, low_pocket.z, low_species)
+		lanes_b[tank] = Vector4(high_pocket.x, high_pocket.y, high_pocket.z, high_species)
+
+	_surface.set_shader_parameter("swim_lanes_a", lanes_a)
+	_surface.set_shader_parameter("swim_lanes_b", lanes_b)
+
+
+func _fish_rng() -> RandomNumberGenerator:
+	var h: int = logic.size * 2654435761
+	for v in logic.tanks:
+		h = int((h * 31 + v + 1) & 0x7fffffff)
+	for v in logic.row_targets:
+		h = int((h * 31 + v + 1) & 0x7fffffff)
+	for v in logic.column_targets:
+		h = int((h * 31 + v + 1) & 0x7fffffff)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = h
+	return rng
+
+
+static func _pick_row_pocket(pockets: Array, rng: RandomNumberGenerator) -> Vector3:
+	var best_w := 0.0
+	for lane: Vector3 in pockets:
+		best_w = maxf(best_w, lane.z)
+	var tied: Array[Vector3] = []
+	for lane: Vector3 in pockets:
+		if lane.z == best_w:
+			tied.append(lane)
+	return tied[rng.randi_range(0, tied.size() - 1)]
+
+
+static func _draw_reef_species(bag: Array[int], rng: RandomNumberGenerator) -> int:
+	if bag.is_empty():
+		for i in REEF_SPECIES_COUNT:
+			bag.append(i)
+		for i in range(bag.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp := bag[i]
+			bag[i] = bag[j]
+			bag[j] = tmp
+	return int(bag.pop_back())
 
 
 func _layout_grid() -> void:
