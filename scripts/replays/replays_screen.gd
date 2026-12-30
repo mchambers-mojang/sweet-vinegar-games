@@ -2,12 +2,11 @@ extends CollectionPage
 
 const MORE := preload("res://assets/icons/replays/more.svg")
 const PLAY := preload("res://assets/icons/play.svg")
+const SHARE := preload("res://assets/icons/replays/share.svg")
 const HISTORY := preload("res://assets/icons/replay_history.svg")
 
 @onready var _feature: TextureRect = %Feature
-@onready var _options: PopupPanel = %Options
 var _featured: Dictionary
-var _selected: Dictionary
 var _recent: VBoxContainer
 
 
@@ -18,20 +17,6 @@ func _ready() -> void:
 	%ImportButton.pressed.connect(_import_from_clipboard)
 	%WatchButton.pressed.connect(func() -> void: _play_replay(_featured))
 	%FeatureMore.pressed.connect(func() -> void: _show_options(_featured))
-	%Actions/Watch.pressed.connect(func() -> void:
-		_options.hide()
-		_play_replay(_selected)
-	)
-	%Actions/Bookmark.pressed.connect(func() -> void:
-		_options.hide()
-		ReplayUI.toggle_bookmark(self, _selected, func(_deleted: bool) -> void: _build_ui())
-	)
-	%Actions/Share.pressed.connect(func() -> void:
-		_options.hide()
-		ReplayUI.share(self, ReplaySystem.export_replay_code(_selected.id))
-	)
-	%Actions/Delete.pressed.connect(_confirm_delete)
-	%Actions/Cancel.pressed.connect(_options.hide)
 	_feature.resized.connect(_size_feature)
 	_feature.draw.connect(_draw_film_strip)
 	AppTheme.bind_theme_changed(self, _apply_theme)
@@ -48,16 +33,6 @@ func _apply_theme() -> void:
 	%Empty/Title.add_theme_color_override("font_color", MenuStyle.ink())
 	%Empty/Message.add_theme_color_override("font_color", MenuStyle.muted())
 	MenuStyle.primary(%ChooseButton, MenuStyle.accent())
-	var panel := MenuStyle.panel(MenuStyle.background().lerp(MenuStyle.ink(), 0.06), 0, Color(MenuStyle.ink(), 0.2))
-	panel.set_content_margin_all(18)
-	_options.add_theme_stylebox_override("panel", panel)
-	%Actions/Title.add_theme_color_override("font_color", MenuStyle.ink())
-	%Actions/Details.add_theme_color_override("font_color", MenuStyle.muted())
-	MenuStyle.primary(%Actions/Watch, MenuStyle.accent())
-	for button in [%Actions/Bookmark, %Actions/Share]:
-		MenuStyle.button(button, MenuStyle.ink(), Color(MenuStyle.ink(), 0.07))
-	MenuStyle.button(%Actions/Delete, MenuStyle.warning())
-	MenuStyle.button(%Actions/Cancel, MenuStyle.muted())
 	_build_ui()
 
 
@@ -239,20 +214,65 @@ func _configure_play(button: Button, replay: Dictionary) -> void:
 
 
 func _show_options(replay: Dictionary) -> void:
-	_selected = replay
-	%Actions/Title.text = ReplayUI.title(replay)
-	%Actions/Details.text = "\n".join([ReplayUI.details(replay), ReplayUI.summary(replay)]).strip_edges()
-	%Actions/Bookmark.text = "Remove bookmark" if replay.get("bookmarked", false) else "Bookmark"
-	_configure_play(%Actions/Watch, replay)
-	%Actions/Watch.text = %Actions/Watch.tooltip_text if %Actions/Watch.disabled else "Watch replay"
-	_options.reset_size()
-	_options.popup_centered()
+	var dialog := GameDialog.new()
+	dialog.popup_window = true
+	dialog.exclusive = false
+	var game_id := str(replay.get("header", {}).get("game_mode", ""))
+	dialog.setup(self, game_id, ReplayUI.title(replay), "Watch replay", "Replay options")
+	dialog.set_result("\n".join([ReplayUI.details(replay), ReplayUI.summary(replay)]).strip_edges())
+	var watch := dialog.get_ok_button()
+	_configure_play(watch, replay)
+	if watch.disabled:
+		dialog.ok_button_text = "Unavailable"
+		dialog.add_section("", watch.tooltip_text)
+	else:
+		watch.icon = PLAY
+		watch.expand_icon = true
+		watch.add_theme_constant_override("icon_max_width", 21)
+		MenuStyle.pad_button(watch, 16)
+	var saved := bool(replay.get("bookmarked", false))
+	_add_option(dialog, "Remove bookmark" if saved else "Bookmark", &"bookmark",
+			ReplayUI.BOOKMARKED if saved else ReplayUI.BOOKMARK)
+	_add_option(dialog, "Share replay code", &"share", SHARE)
+	_add_option(dialog, "Delete replay", &"delete", null)
+	dialog.add_action("Cancel", &"cancel")
+	dialog.confirmed.connect(func() -> void:
+		dialog.queue_free()
+		if not watch.disabled:
+			_play_replay(replay)
+	)
+	dialog.custom_action.connect(func(action: StringName) -> void:
+		dialog.hide()
+		dialog.queue_free()
+		match action:
+			&"bookmark":
+				ReplayUI.toggle_bookmark(self, replay, func(_deleted: bool) -> void: _build_ui())
+			&"share":
+				ReplayUI.share(self, ReplaySystem.export_replay_code(replay.id))
+			&"delete":
+				_confirm_delete(replay)
+	)
+	dialog.present()
 
 
-func _confirm_delete() -> void:
-	_options.hide()
-	var id := str(_selected.id)
-	ReplayUI.confirm_delete(self, "Delete this %s replay?\nThis can't be undone." % ReplayUI.title(_selected), func() -> void:
+func _add_option(dialog: GameDialog, caption: String, action: StringName, icon: Texture2D) -> void:
+	var button := Button.new()
+	button.text = caption
+	button.icon = icon
+	button.expand_icon = true
+	button.add_theme_constant_override("icon_max_width", 21)
+	button.add_theme_constant_override("h_separation", 9)
+	button.custom_minimum_size.y = 46
+	var ink := MenuStyle.warning() if action == &"delete" else MenuStyle.ink()
+	MenuStyle.button(button, ink, Color(ink, 0.06), Color(ink, 0.21))
+	MenuStyle.pad_button(button, 14)
+	button.pressed.connect(func() -> void: dialog.custom_action.emit(action))
+	dialog.add_custom_content(button)
+
+
+func _confirm_delete(replay: Dictionary) -> void:
+	var id := str(replay.id)
+	ReplayUI.confirm_delete(self, "Delete this %s replay?\nThis can't be undone." % ReplayUI.title(replay), func() -> void:
 		if ReplaySystem.delete_replay(id):
 			_build_ui()
 		else:

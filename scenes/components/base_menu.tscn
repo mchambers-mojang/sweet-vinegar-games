@@ -34,29 +34,35 @@ theme_override_constants/margin_top = 16
 theme_override_constants/margin_right = 16
 theme_override_constants/margin_bottom = 0
 
-[node name="MenuScroll" type="ScrollContainer" parent="MarginContainer"]
+[node name="MenuStack" type="VBoxContainer" parent="MarginContainer"]
 unique_name_in_owner = true
 layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="MenuScroll" type="ScrollContainer" parent="MarginContainer/MenuStack"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
 horizontal_scroll_mode = 0
 script = ExtResource("2")
 
-[node name="Page" type="VBoxContainer" parent="MarginContainer/MenuScroll"]
+[node name="Page" type="VBoxContainer" parent="MarginContainer/MenuStack/MenuScroll"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 theme_override_constants/separation = 12
 
-[node name="TopBar" type="HBoxContainer" parent="MarginContainer/MenuScroll/Page"]
+[node name="TopBar" type="HBoxContainer" parent="MarginContainer/MenuStack/MenuScroll/Page"]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="BackButton" type="Button" parent="MarginContainer/MenuScroll/Page/TopBar"]
+[node name="BackButton" type="Button" parent="MarginContainer/MenuStack/MenuScroll/Page/TopBar"]
 unique_name_in_owner = true
 layout_mode = 2
 accessibility_name = "Back to games"
 icon = ExtResource("4")
 
-[node name="Games" type="Label" parent="MarginContainer/MenuScroll/Page/TopBar"]
+[node name="Games" type="Label" parent="MarginContainer/MenuStack/MenuScroll/Page/TopBar"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -64,7 +70,7 @@ theme_override_fonts/font = SubResource("Bold")
 theme_override_font_sizes/font_size = 15
 text = "Games"
 
-[node name="PuzzleCodeButton" type="Button" parent="MarginContainer/MenuScroll/Page/TopBar"]
+[node name="PuzzleCodeButton" type="Button" parent="MarginContainer/MenuStack/MenuScroll/Page/TopBar"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
@@ -73,77 +79,77 @@ tooltip_text = "Enter puzzle code"
 theme_override_font_sizes/font_size = 22
 text = "#"
 
-[node name="SettingsButton" type="Button" parent="MarginContainer/MenuScroll/Page/TopBar"]
+[node name="SettingsButton" type="Button" parent="MarginContainer/MenuStack/MenuScroll/Page/TopBar"]
 unique_name_in_owner = true
 layout_mode = 2
 accessibility_name = "Settings"
 icon = ExtResource("5")
 
-[node name="Spread" type="BoxContainer" parent="MarginContainer/MenuScroll/Page"]
+[node name="Spread" type="BoxContainer" parent="MarginContainer/MenuStack/MenuScroll/Page"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/separation = 20
 vertical = true
 
-[node name="Hero" type="VBoxContainer" parent="MarginContainer/MenuScroll/Page/Spread"]
+[node name="Hero" type="VBoxContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 theme_override_constants/separation = 2
 
-[node name="ArtworkSpace" type="Control" parent="MarginContainer/MenuScroll/Page/Spread/Hero"]
+[node name="ArtworkSpace" type="Control" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Hero"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 145)
 layout_mode = 2
 size_flags_vertical = 3
 mouse_filter = 2
 
-[node name="TitleLabel" type="Label" parent="MarginContainer/MenuScroll/Page/Spread/Hero"]
+[node name="TitleLabel" type="Label" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Hero"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_fonts/font = SubResource("Bold")
 theme_override_font_sizes/font_size = 38
 horizontal_alignment = 1
 
-[node name="Description" type="Label" parent="MarginContainer/MenuScroll/Page/Spread/Hero"]
+[node name="Description" type="Label" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Hero"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
 horizontal_alignment = 1
 autowrap_mode = 3
 
-[node name="UnderTitle" type="Control" parent="MarginContainer/MenuScroll/Page/Spread/Hero"]
+[node name="UnderTitle" type="Control" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Hero"]
 unique_name_in_owner = true
 layout_mode = 2
 mouse_filter = 2
 
-[node name="Inset" type="MarginContainer" parent="MarginContainer/MenuScroll/Page/Spread"]
+[node name="Inset" type="MarginContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/margin_bottom = 20
 
-[node name="Controls" type="VBoxContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset"]
+[node name="Controls" type="VBoxContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 theme_override_constants/separation = 18
 
-[node name="SavedGameRow" type="HBoxContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls"]
+[node name="SavedGameRow" type="HBoxContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 0
 
-[node name="ContinueButton" type="Button" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow"]
+[node name="ContinueButton" type="Button" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 86)
 layout_mode = 2
 size_flags_horizontal = 3
 accessibility_name = "Continue"
 
-[node name="Content" type="HBoxContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow/ContinueButton"]
+[node name="Content" type="HBoxContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow/ContinueButton"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -153,38 +159,38 @@ offset_right = -4.0
 mouse_behavior_recursive = 1
 theme_override_constants/separation = 10
 
-[node name="Preview" type="Control" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow/ContinueButton/Content"]
+[node name="Preview" type="Control" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow/ContinueButton/Content"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(58, 58)
 layout_mode = 2
 size_flags_vertical = 4
 
-[node name="Info" type="VBoxContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow/ContinueButton/Content"]
+[node name="Info" type="VBoxContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow/ContinueButton/Content"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
 theme_override_constants/separation = 1
 
-[node name="ContinueLabel" type="Label" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow/ContinueButton/Content/Info"]
+[node name="ContinueLabel" type="Label" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow/ContinueButton/Content/Info"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_fonts/font = SubResource("Bold")
 theme_override_font_sizes/font_size = 19
 text = "Continue"
 
-[node name="Details" type="Label" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow/ContinueButton/Content/Info"]
+[node name="Details" type="Label" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow/ContinueButton/Content/Info"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 13
 autowrap_mode = 3
 
-[node name="Play" type="PanelContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow/ContinueButton/Content"]
+[node name="Play" type="PanelContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow/ContinueButton/Content"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(38, 38)
 layout_mode = 2
 size_flags_vertical = 4
 
-[node name="Icon" type="TextureRect" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow/ContinueButton/Content/Play"]
+[node name="Icon" type="TextureRect" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow/ContinueButton/Content/Play"]
 custom_minimum_size = Vector2(22, 22)
 layout_mode = 2
 size_flags_horizontal = 4
@@ -192,7 +198,7 @@ size_flags_vertical = 4
 texture = ExtResource("10")
 expand_mode = 1
 
-[node name="QuitButton" type="Button" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow"]
+[node name="QuitButton" type="Button" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/SavedGameRow"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(44, 44)
 layout_mode = 2
@@ -201,43 +207,43 @@ tooltip_text = "Quit saved game"
 theme_override_font_sizes/font_size = 22
 text = "···"
 
-[node name="Options" type="VBoxContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls"]
+[node name="Options" type="VBoxContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="Divider" type="HBoxContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
+[node name="Divider" type="HBoxContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="Left" type="ColorRect" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options/Divider"]
+[node name="Left" type="ColorRect" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options/Divider"]
 custom_minimum_size = Vector2(0, 1)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
 mouse_filter = 2
 
-[node name="Section" type="Label" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options/Divider"]
+[node name="Section" type="Label" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options/Divider"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_fonts/font = SubResource("Bold")
 theme_override_font_sizes/font_size = 12
 text = "NEW GAME"
 
-[node name="Right" type="ColorRect" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options/Divider"]
+[node name="Right" type="ColorRect" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options/Divider"]
 custom_minimum_size = Vector2(0, 1)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
 mouse_filter = 2
 
-[node name="Actions" type="VBoxContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls"]
+[node name="Actions" type="VBoxContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 16
 
-[node name="NewGameButton" type="Button" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Actions"]
+[node name="NewGameButton" type="Button" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Actions"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 56)
 layout_mode = 2
@@ -245,23 +251,27 @@ theme_override_fonts/font = SubResource("Bold")
 theme_override_font_sizes/font_size = 19
 text = "Start new game   →"
 
-[node name="Links" type="HBoxContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls"]
+[node name="MenuFooter" type="PanelContainer" parent="MarginContainer/MenuStack"]
 unique_name_in_owner = true
 layout_mode = 2
 
-[node name="HelpButton" type="Button" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Links"]
+[node name="Links" type="HBoxContainer" parent="MarginContainer/MenuStack/MenuFooter"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="HelpButton" type="Button" parent="MarginContainer/MenuStack/MenuFooter/Links"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "How to Play"
 icon = ExtResource("7")
 
-[node name="StatsButton" type="Button" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Links"]
+[node name="StatsButton" type="Button" parent="MarginContainer/MenuStack/MenuFooter/Links"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Statistics"
 icon = ExtResource("8")
 
-[node name="LeaderboardButton" type="Button" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Links"]
+[node name="LeaderboardButton" type="Button" parent="MarginContainer/MenuStack/MenuFooter/Links"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Leaderboard"

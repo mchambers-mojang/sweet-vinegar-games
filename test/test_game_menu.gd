@@ -592,6 +592,28 @@ func test_sudoku_rule_keeps_its_selected_border_under_the_mouse() -> void:
 			assert_gt(style.border_color.a, 0.0, state)
 
 
+func test_sudoku_links_stay_at_the_bottom_while_options_scroll() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(320, 568)
+	add_child_autofree(viewport)
+	var menu := (load(Scenes.SUDOKU_MENU) as PackedScene).instantiate()
+	viewport.add_child(menu)
+	await wait_process_frames(5)
+	var scroll := menu.get_node("%MenuScroll") as ScrollContainer
+	var footer := menu.get_node("%Links") as HBoxContainer
+	var initial := footer.get_global_rect()
+	assert_lte(initial.end.y, 568.0)
+	assert_lte(scroll.get_global_rect().end.y, initial.position.y)
+	scroll.scroll_vertical = 2000
+	await wait_process_frames(3)
+	assert_gt(scroll.scroll_vertical, 0)
+	assert_eq(footer.get_global_rect(), initial)
+	for link: Button in footer.get_children():
+		assert_true(link.is_visible_in_tree())
+		assert_true(initial.encloses(link.get_global_rect()))
+	assert_true(scroll.get_global_rect().encloses(menu.get_node("%NewGameButton").get_global_rect()))
+
+
 func test_sudoku_game_screen_script_loads() -> void:
 	var game_script := load("res://scripts/sudoku/sudoku_game_screen.gd")
 	assert_not_null(game_script, "Sudoku Game Screen script must parse and load")
