@@ -269,15 +269,19 @@ func test_cancelled_resume_returns_the_same_miniature_to_the_hub() -> void:
 	SceneTransition.cancel_transition()
 	var preview: Control = hub.resume_button._preview
 	var initial := preview.get_transform()
+	var overlay_children := SceneTransition._overlay.get_child_count()
 	hub.resume_button.pressed.emit()
 	assert_same(SceneTransition._preview, preview)
 	SceneTransition._tween.custom_step(0.075)
 	assert_lt(preview.rotation, initial.get_rotation())
 	assert_gt(preview.scale.x, initial.get_scale().x)
+	SceneTransition._tween.custom_step(0.5)
 	SceneTransition.cancel_transition()
 	assert_same(preview.get_parent(), hub.resume_button)
 	assert_true(preview.get_transform().is_equal_approx(initial))
 	assert_false(SceneTransition.is_transitioning)
+	await wait_process_frames(3)
+	assert_eq(SceneTransition._overlay.get_child_count(), overlay_children, "Cancel also removes the slow-load notice")
 	PlatformSettings.reduce_motion = true
 	hub.resume_button.pressed.emit()
 	assert_null(SceneTransition._preview)
@@ -300,6 +304,9 @@ func test_continue_lands_on_the_playable_grid_not_the_tray_or_keypad(id = use_pa
 	get_tree().root.add_child(menu)
 	await wait_process_frames(3)
 	var miniature = menu.get_node("%Preview").get_child(0).get_child(0)
+	var original_size: Vector2 = miniature.size
+	var sizes: Array[Vector2] = []
+	miniature.resized.connect(func() -> void: sizes.append(miniature.size))
 	var previous := get_tree().current_scene
 	var stack := SceneTransition._nav_stack.duplicate()
 	var reduced := PlatformSettings.reduce_motion
@@ -316,6 +323,7 @@ func test_continue_lands_on_the_playable_grid_not_the_tray_or_keypad(id = use_pa
 	await wait_process_frames(2)
 	var live: Rect2 = game.board.get_global_transform_with_canvas() * game.board.grid_rect()
 	assert_true(landed.is_equal_approx(live), "%s: %s vs %s" % [id, landed, live])
+	assert_true(sizes.is_empty(), "Scale the %s preview from %s without reflowing every frame: %s" % [id, original_size, sizes])
 	assert_false(is_instance_valid(miniature))
 	get_tree().current_scene = previous
 	game.queue_free()

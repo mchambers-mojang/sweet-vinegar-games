@@ -315,7 +315,7 @@ func test_preview_resume_undo_and_replay_seek_preserve_whole_line_moves() -> voi
 	assert_eq(screen._sound.calls.back(), "play_win")
 	assert_false(adapter.has_save())
 	assert_eq(GameSaveManager.get_last_played(), "")
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["harbor", "5", 24.75])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["harbor", "5", 24.75, screen.puzzle_code().text()])
 	assert_signal_emit_count(GameEvents, "game_ended", 1)
 	assert_eq(GameStatsManager.get_counter("harbor", "started_s5"), 1)
 	assert_eq(GameStatsManager.get_counter("harbor", "completed_s5"), 1)
@@ -477,6 +477,6 @@ func test_code_zero_hinted_win_and_return_from_settings(n = use_parameters([7, 9
 	screen.elapsed_time = 60.0
 	watch_signals(GameEvents)
 	_solve(screen)
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["harbor", str(n), 60.0])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["harbor", str(n), 60.0, "HARBOR-%dC-0" % n])
 	assert_eq(GameStatsManager.get_counter("harbor", "completed_s%d" % n), 1)
 	assert_eq(GameStatsManager.get_counter("harbor", "unassisted_wins"), 0)

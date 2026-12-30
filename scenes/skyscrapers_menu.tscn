@@ -16,10 +16,10 @@ script = ExtResource("2")
 motif = SubResource("Motif")
 night = Color(0.10, 0.06, 0.18, 1)
 
-[node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
+[node name="Description" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Hero" index=2]
 text = "Build a skyline that matches the view from every clue."
 
-[node name="TierButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
+[node name="TierButton" type="GridContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("4")

@@ -14,13 +14,13 @@ scenery = ExtResource("3")
 motif = ExtResource("4")
 night = Color(0.039, 0.078, 0.184, 1)
 
-[node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
+[node name="Description" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Hero" index=2]
 text = "Clear lines and boxes to keep playing."
 
-[node name="Divider" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options" index=0]
+[node name="Divider" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options" index=0]
 visible = false
 
-[node name="ShapesButton" type="Button" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
+[node name="ShapesButton" type="Button" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 56)
 layout_mode = 2

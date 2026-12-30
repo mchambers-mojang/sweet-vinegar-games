@@ -47,6 +47,38 @@ func test_codes_round_trip_game_settings_without_using_the_current_menu() -> voi
 			assert_false(decoded.description().is_empty())
 
 
+func test_replay_codes_use_recorded_generation_settings_without_changing_the_header() -> void:
+	for sample in [
+		["sudoku", {"difficulty": 1, "generation_difficulty": 2, "rule_set": 3}, "SUDOKU-2V3-0"],
+		["crown_grid", {"tier": 2, "rule_set": 1, "generator_version": 2}, "CROWNGRID-2D2-0"],
+		["shikaku", {"width": 5, "height": 5, "mode": 2}, "SHIKAKU-5P-0"],
+		["nonograms", {"size": 7, "picture_id": 5}, "NONOGRAMS-7P-5"],
+		["tents", {"size": 5, "fallback_seed": -1}, "TENTS-5C-0"],
+		["islands", {"size": 5, "fallback_seed": 2}, "ISLANDS-5F-2"],
+	]:
+		var header := {"game_mode": sample[0], "initial_state": sample[1], "seed": 0}
+		var replay: Dictionary = JSON.parse_string(JSON.stringify({"header": header}))
+		var before := replay.duplicate(true)
+		var code := PuzzleCode.from_replay(replay)
+		assert_not_null(code, sample[0])
+		if code:
+			assert_eq(code.text(), sample[2])
+		assert_eq(replay, before)
+
+
+func test_replay_codes_do_not_guess_missing_or_imprecise_generation_data() -> void:
+	for header in [
+		{"game_mode": "pipes", "initial_state": {"size": 4}},
+		{"game_mode": "pipes", "initial_state": {"size": 4}, "seed": 1.5},
+		{"game_mode": "pipes", "initial_state": {"size": 4}, "seed": 9007199254740992.0},
+		{"game_mode": "akari", "initial_state": {"size": 5, "generator_version": 1.5}, "seed": 42},
+		{"game_mode": "sudoku", "initial_state": {"difficulty": 1}, "seed": 17},
+		{"game_mode": "tents", "initial_state": {"size": 5}, "seed": 42},
+		{"game_mode": "blockudoku", "initial_state": {}, "seed": 42},
+	]:
+		assert_null(PuzzleCode.from_replay({"header": header}), str(header))
+
+
 func test_reject_incomplete_codes_unsupported_combinations_and_hidden_games() -> void:
 	for text in ["", "42", "PIPES-42", "PIPES-4-42", "PIPES-4C-", "PIPES-4C--1",
 			"CROWNGRID-2D3-73", "CROWNGRID-3D2-73", "CROWNGRID-4C4-42", "PARCELPOST-2C3-42", "PIPES-4C2-42",
@@ -88,6 +120,8 @@ func test_fallback_codes_open_the_exact_saved_layout_not_the_primary_generator()
 				assert_eq(data.cages, CalcudokuGenerator.fallback_puzzle(4, 7).cages)
 		data.random_seed = 12345
 		assert_eq(PuzzleCode.from_state(code.entry.id, data).text(), text)
+		var header := {"game_mode": code.entry.id, "seed": 12345, "initial_state": screen._get_initial_state()}
+		assert_eq(PuzzleCode.from_replay({"header": header}).text(), text)
 
 
 func test_nonogram_codes_keep_legacy_seeds_separate_from_picture_ids() -> void:

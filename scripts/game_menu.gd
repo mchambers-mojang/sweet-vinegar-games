@@ -277,6 +277,7 @@ func _ready() -> void:
 		%LeaderboardButton.pressed.connect(_open_leaderboard)
 		%HelpButton.visible = not _get_help_topic().is_empty()
 		%HelpButton.pressed.connect(_show_help)
+		%MenuFooter.visible = %HelpButton.visible or %StatsButton.visible or %LeaderboardButton.visible
 		%MenuScroll.resized.connect(_fit_menu)
 		_fit_menu()
 	AppTheme.bind_theme_changed(self, _apply_theme_internal)
@@ -460,6 +461,12 @@ func _style_controls() -> void:
 			primary.shadow_color = Color(_accent, 0.12)
 		else:
 			_style_secondary(btn, _accent)
+	var footer := MenuStyle.panel(Color.TRANSPARENT, 0)
+	footer.border_width_top = 1
+	footer.border_color = Color(ink, 0.16)
+	footer.content_margin_top = 5
+	footer.content_margin_bottom = 5
+	%MenuFooter.add_theme_stylebox_override("panel", footer)
 	for btn: Button in %Links.get_children():
 		btn.size_flags_horizontal = SIZE_EXPAND_FILL
 		btn.custom_minimum_size.y = 56

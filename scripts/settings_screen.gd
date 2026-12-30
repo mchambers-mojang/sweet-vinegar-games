@@ -284,7 +284,7 @@ func _build_leaderboards(stack: VBoxContainer) -> void:
 	)
 
 	# Data transmission kill switch — local-only, never synced to server
-	_submission = _add_toggle(card, "Submit scores to server", Icon.SEND, PlayerIdentity.leaderboard_data_enabled,
+	_submission = _add_toggle(card, "Submit scores and puzzle codes", Icon.SEND, PlayerIdentity.leaderboard_data_enabled,
 		func(value: bool) -> void:
 			PlayerIdentity.leaderboard_data_enabled = value
 			PlayerIdentity.save_local()

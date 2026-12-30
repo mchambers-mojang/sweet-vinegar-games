@@ -15,13 +15,21 @@ func _ready() -> void:
 
 
 ## Checks profile eligibility and posts the score to the server.
-func _on_leaderboard_score_ready(game_id: String, mode: String, value: float) -> void:
+func _on_leaderboard_score_ready(game_id: String, mode: String, value: float, puzzle_code: String) -> void:
 	if not PlayerIdentity.can_submit_scores():
 		return
-	_submit(game_id, mode, value)
+	var score := {
+		"device_id": PlayerIdentity.device_id,
+		"game": game_id,
+		"mode": mode,
+		"value": value,
+	}
+	if not puzzle_code.is_empty():
+		score["puzzle_code"] = puzzle_code
+	_submit(score)
 
 
-func _submit(game_id: String, mode: String, value: float) -> void:
+func _submit(score: Dictionary) -> void:
 	var http := HTTPRequest.new()
 	add_child(http)
 	_pending.append(http)
@@ -29,12 +37,7 @@ func _submit(game_id: String, mode: String, value: float) -> void:
 
 	# The server resolves display_name from the stored profile via device_id;
 	# it does not need display_name in the score POST body.
-	var body := JSON.stringify({
-		"device_id": PlayerIdentity.device_id,
-		"game": game_id,
-		"mode": mode,
-		"value": value,
-	})
+	var body := JSON.stringify(score)
 	var headers := PackedStringArray(["Content-Type: application/json"])
 	var err := http.request(PlayerIdentity.REST_BASE_URL + "/scores", headers, HTTPClient.METHOD_POST, body)
 	if err != OK:

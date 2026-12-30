@@ -319,7 +319,7 @@ func test_resume_history_win_stats_leaderboard_and_replay_scrub(n = use_paramete
 	assert_true(screen.logic.is_completed)
 	assert_false(adapter.has_save())
 	assert_eq(GameSaveManager.get_last_played(), "")
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["akari", str(n), 32.5])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["akari", str(n), 32.5, "AKARI-%dC2-0" % n])
 	assert_eq(GameStatsManager.get_counter("akari", "completed_s%d" % n), 1)
 	assert_eq(GameStatsManager.get_counter("akari", "best_s%d" % n), 32500)
 	assert_eq(GameStatsManager.get_counter("akari", "unassisted_wins"), 0)

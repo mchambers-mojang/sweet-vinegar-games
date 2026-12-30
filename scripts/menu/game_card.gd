@@ -71,6 +71,8 @@ static func add_preview(parent: Control, game: GameEntry, data: Dictionary) -> P
 
 
 func _place_preview() -> void:
+	if _preview.get_parent() != self:
+		return
 	var side := minf(size.y * 0.74, size.x * 0.36)
 	_preview.scale = Vector2.ONE * (side / PREVIEW_SIZE)
 	var x := maxf(size.x * 0.73, size.x - size.y * 0.96)

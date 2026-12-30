@@ -65,7 +65,7 @@ func test_nonograms_unlock_is_saved_and_shows_a_toast_on_a_fresh_visit() -> void
 	assert_not_null(presenter._toast_layer)
 
 
-func test_result_medals_keep_platform_unlocks_and_do_not_consume_other_toasts() -> void:
+func test_result_medals_also_queue_one_toast_each_without_replacing_an_active_unlock() -> void:
 	var medals: Array[String] = []
 	var collect := func(award: Dictionary) -> void: medals.append(award.id)
 	watch_signals(achievements)
@@ -77,12 +77,18 @@ func test_result_medals_keep_platform_unlocks_and_do_not_consume_other_toasts() 
 	GameStatsManager.increment_counter("charge_grid", "games_won")
 	achievements.check_stats(collect)
 	achievements.check_stats(collect)
-	assert_eq(medals, ["charge_grid_first_win"])
-	assert_signal_emit_count(achievements, "platform_unlock_requested", 2)
+	achievements.track("blockudoku.clear_count", 3, collect)
+	assert_eq(medals, ["charge_grid_first_win", "blockudoku_clear_three"])
+	assert_signal_emit_count(achievements, "platform_unlock_requested", 3)
 	assert_same(presenter._active_toast, first)
+	for id in medals:
+		presenter._active_toast.dismissed.emit()
+		await wait_process_frames(2)
+		assert_not_null(presenter._active_toast)
+		if not presenter._active_toast:
+			return
+		assert_eq(presenter._active_toast._definition.id, id)
 	assert_true(presenter._toast_queue.is_empty())
-	achievements.track("blockudoku.clear_count", 3)
-	assert_eq(presenter._toast_queue.size(), 1)
 
 
 func test_sudoku_win_tracking_unlocks_difficulty_and_time_achievements() -> void:

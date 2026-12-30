@@ -434,7 +434,7 @@ func test_resume_win_leaderboard_stats_and_replay_seek() -> void:
 			break
 	assert_true(screen.logic.is_completed)
 	assert_false(MinesweeperSaveAdapter.new().has_save())
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["minesweeper", "6", 28.5])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["minesweeper", "6", 28.5, "MINESWEEPER-6C-42"])
 	assert_eq(GameStatsManager.get_counter("minesweeper", "completed_s6"), 1)
 	assert_eq(GameStatsManager.get_counter("minesweeper", "best_s6"), 28500)
 

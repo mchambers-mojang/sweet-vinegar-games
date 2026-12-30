@@ -629,11 +629,17 @@ func complete_session(
 		return
 	var game_id := _get_game_id()
 	GameEvents.game_ended.emit(game_id, outcome, elapsed_time)
-	if not leaderboard_mode.is_empty():
-		GameEvents.leaderboard_score_ready.emit(game_id, leaderboard_mode, leaderboard_value)
+	_emit_leaderboard_score(leaderboard_mode, leaderboard_value)
 	var completed: Dictionary = _recorder.finish_session(outcome, final_score, elapsed_time, final_state)
 	_storage.save_replay(completed)
 	clear_save()
+
+
+func _emit_leaderboard_score(mode: String, value: float) -> void:
+	if _practice_code or mode.is_empty():
+		return
+	var code := puzzle_code()
+	GameEvents.leaderboard_score_ready.emit(_get_game_id(), mode, value, code.text() if code else "")
 
 
 func _collect_result_award(definition: Dictionary) -> void:

@@ -217,9 +217,50 @@ func test_hidden_detail_reveals_after_prerequisite_and_tracks_live_unlocks() -> 
 	screen.back_button.pressed.emit()
 	await wait_process_frames(3)
 	assert_eq(screen.scroll.scroll_vertical, previous_position)
+	assert_eq(screen.scroll.get_child(0).position.y, -float(previous_position),
+			"The visible overview must already match the restored scrollbar before another drag")
 	var banner := screen.find_child("TrophyBanner", true, false) as Control
 	assert_eq(banner.accessibility_name, "3 of %d unlocked, 1 Gold, 1 Silver, 1 Bronze" % AchievementCatalog.DEFINITIONS.size())
 	assert_eq(_button(screen.columns, "Aquarium,").accessibility_name, "Aquarium, 3 of 3 unlocked")
+
+
+func test_back_from_a_short_category_keeps_the_visible_row_on_the_first_drag() -> void:
+	var screen := _instantiate_screen()
+	await wait_process_frames(4)
+	var row := _button(screen.columns, "Aquarium,")
+	screen.scroll.ensure_control_visible(row)
+	await wait_process_frames(3)
+	var y := row.global_position.y
+	row.pressed.emit()
+	await wait_process_frames(4)
+	screen.back_button.pressed.emit()
+	await wait_process_frames(4)
+	row = _button(screen.columns, "Aquarium,")
+	assert_almost_eq(row.global_position.y, y, 1.0)
+	var vp := screen.get_viewport()
+	var motion := GutInputFactory.mouse_motion(screen.scroll.get_global_rect().get_center())
+	vp.push_input(motion, true)
+	vp.push_input(GutInputFactory.mouse_left_button_down(motion.position), true)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	motion = GutInputFactory.mouse_relative_motion(Vector2(0, -20), motion)
+	vp.push_input(motion, true)
+	vp.push_input(GutInputFactory.mouse_left_button_up(motion.position), true)
+	await wait_process_frames(2)
+	assert_almost_eq(row.global_position.y, y - 20.0, 1.0)
+
+
+func test_back_from_a_scrolled_category_restores_the_top_of_the_overview() -> void:
+	var screen := _instantiate_screen()
+	await wait_process_frames(3)
+	_button(screen.columns, "General,").pressed.emit()
+	await wait_process_frames(3)
+	screen.scroll.scroll_vertical = 120
+	await wait_process_frames(2)
+	assert_gt(screen.scroll.scroll_vertical, 0)
+	screen.back_button.pressed.emit()
+	await wait_process_frames(3)
+	assert_eq(screen.scroll.scroll_vertical, 0)
+	assert_eq(screen.scroll.get_child(0).position.y, 0.0)
 
 
 func test_ordered_categories_includes_unlisted_fallback_category() -> void:

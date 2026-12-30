@@ -819,7 +819,8 @@ func test_perimeters_launch_resume_and_win_keep_the_mode_in_history_scores_and_r
 		screen._on_rectangle_placed(rect)
 	assert_true(screen.logic.is_completed)
 	assert_false(save.has_save())
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["shikaku", "perimeter_%d" % n, 32.5])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready",
+			["shikaku", "perimeter_%d" % n, 32.5, "SHIKAKU-%dP-%d" % [n, screen.random_seed]])
 	assert_eq(GameStatsManager.get_counter("shikaku", "completed_perimeter_s%d" % n), 1)
 	assert_eq(GameStatsManager.get_counter("shikaku", "best_perimeter_s%d" % n), 32500)
 	assert_eq(GameStatsManager.get_counter("shikaku", "completed_s%d" % n), 0)

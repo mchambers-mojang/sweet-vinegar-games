@@ -292,7 +292,7 @@ func test_larger_seed_zero_resume_practice_and_replay(tier = use_parameters([3, 
 	for i: int in route.slice(3):
 		screen._on_drive(i)
 	var mode := "hard" if tier == 3 else "expert"
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["parcel_post", mode, 34.5])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["parcel_post", mode, 34.5, text])
 	assert_eq(GameStatsManager.get_counter("parcel_post", "completed_t%d" % tier), 1)
 	assert_eq(GameStatsManager.get_counter("parcel_post", "best_t%d" % tier), 34500)
 	assert_false(adapter.has_save())
@@ -369,7 +369,7 @@ func test_resume_preview_history_completion_rank_and_replay_seek() -> void:
 	assert_eq(screen._sound.calls.back(), "play_win")
 	assert_false(adapter.has_save())
 	assert_eq(GameSaveManager.get_last_played(), "")
-	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["parcel_post", "tricky", 22.125])
+	assert_signal_emitted_with_parameters(GameEvents, "leaderboard_score_ready", ["parcel_post", "tricky", 22.125, "PARCELPOST-1C-0"])
 	assert_signal_emit_count(GameEvents, "game_ended", 1)
 	assert_eq(GameStatsManager.get_counter("parcel_post", "started_t1"), 1)
 	assert_eq(GameStatsManager.get_counter("parcel_post", "completed_t1"), 1)

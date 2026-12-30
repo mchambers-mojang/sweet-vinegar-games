@@ -469,8 +469,8 @@ func test_complete_session_emits_events_saves_replay_and_clears_save() -> void:
 	var lb_events: Array = []
 	var on_ended := func(gid: String, outcome: String, duration: float) -> void:
 		ended_events.append([gid, outcome, duration])
-	var on_lb := func(gid: String, mode: String, val: float) -> void:
-		lb_events.append([gid, mode, val])
+	var on_lb := func(gid: String, mode: String, val: float, code: String) -> void:
+		lb_events.append([gid, mode, val, code])
 	GameEvents.game_ended.connect(on_ended)
 	GameEvents.leaderboard_score_ready.connect(on_lb)
 
@@ -481,7 +481,7 @@ func test_complete_session_emits_events_saves_replay_and_clears_save() -> void:
 
 	assert_eq(ended_events, [["test_game", "win", 42.5]],
 			"complete_session must emit GameEvents.game_ended")
-	assert_eq(lb_events, [["test_game", "hard", 42.5]],
+	assert_eq(lb_events, [["test_game", "hard", 42.5, ""]],
 			"complete_session must emit leaderboard_score_ready when mode is non-empty")
 	assert_true(recorder.finished, "complete_session must finish the active replay")
 	assert_eq(recorder.last_outcome, "win")
@@ -501,8 +501,8 @@ func test_complete_session_omits_leaderboard_when_mode_empty() -> void:
 	var lb_events: Array = []
 	var on_ended := func(gid: String, outcome: String, duration: float) -> void:
 		ended_events.append([gid, outcome, duration])
-	var on_lb := func(gid: String, mode: String, val: float) -> void:
-		lb_events.append([gid, mode, val])
+	var on_lb := func(gid: String, mode: String, val: float, code: String) -> void:
+		lb_events.append([gid, mode, val, code])
 	GameEvents.game_ended.connect(on_ended)
 	GameEvents.leaderboard_score_ready.connect(on_lb)
 
@@ -671,7 +671,8 @@ func test_killer_resume_restores_progress_and_pencil_marks_to_board() -> void:
 		"is_killer": true,
 		"killer_cages": [{"cells": [0, 1, 2], "sum": 10}],
 		"elapsed_time": 923.0,
-		"random_seed": 12345,
+		"random_seed": 0,
+		"generation_difficulty": 1,
 		"replay_id": "existing",
 		"rule_set": 3,
 	}
@@ -691,6 +692,9 @@ func test_killer_resume_restores_progress_and_pencil_marks_to_board() -> void:
 
 	sudoku.resume_game(saved_data)
 
+	var header := {"game_mode": "sudoku", "seed": sudoku.random_seed, "initial_state": sudoku._get_initial_state()}
+	assert_eq(PuzzleCode.from_replay({"header": header}).text(), "SUDOKU-1V3-0")
+	assert_eq(sudoku.puzzle_code().text(), "SUDOKU-1V3-0")
 	assert_eq(sudoku.logic.current_grid, current_grid,
 			"resume must preserve the saved Killer grid")
 	assert_eq(sudoku.board.cells[2].value, 3,
@@ -711,14 +715,14 @@ func test_evil_sudoku_win_submits_leaderboard_score() -> void:
 	sudoku.rule_set = sudoku.RULE_SET_STANDARD
 	sudoku.elapsed_time = 600.0
 	var submissions: Array = []
-	var capture := func(game_id: String, mode: String, value: float) -> void:
-		submissions.append([game_id, mode, value])
+	var capture := func(game_id: String, mode: String, value: float, code: String) -> void:
+		submissions.append([game_id, mode, value, code])
 	GameEvents.leaderboard_score_ready.connect(capture)
 
 	sudoku._log_game_over_analytics(true)
 
 	GameEvents.leaderboard_score_ready.disconnect(capture)
-	assert_eq(submissions, [["sudoku", "evil", 600.0]],
+	assert_eq(submissions, [["sudoku", "evil", 600.0, ""]],
 			"winning Evil Sudoku must submit to the Evil leaderboard")
 	sudoku.free()
 

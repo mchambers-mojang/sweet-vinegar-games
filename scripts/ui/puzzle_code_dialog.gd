@@ -129,6 +129,25 @@ func _play() -> void:
 	code.play(_origin)
 
 
+static func details_button(host: Control, code: PuzzleCode) -> Button:
+	var button := Button.new()
+	button.name = "PuzzleCodeButton"
+	button.text = "#"
+	button.add_theme_font_size_override("font_size", 22)
+	button.accessibility_name = "Show puzzle code " + code.text()
+	button.tooltip_text = "Show puzzle code"
+	AppTheme.bind_theme_changed(button, func() -> void: MenuStyle.circle(button))
+	button.pressed.connect(func() -> void:
+		var dialog := GameDialog.new()
+		dialog.setup(host, code.entry.id, "Starting puzzle", "Done")
+		dialog.add_section("", "Tap the code to copy it. Paste it under # on the Hub to play from the start.")
+		add_copy_action(dialog, code)
+		dialog.confirmed.connect(dialog.queue_free)
+		dialog.present()
+	)
+	return button
+
+
 static func _copy_button(code: PuzzleCode) -> Button:
 	var button := Button.new()
 	button.name = "CopyPuzzleCode"

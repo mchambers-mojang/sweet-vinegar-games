@@ -130,7 +130,9 @@ func _setup_game(saved_data: Dictionary) -> void:
 
 
 func _get_initial_state() -> Dictionary:
-	return logic.board_state()
+	var state := logic.board_state()
+	state["fallback_seed"] = _fallback_seed
+	return state
 
 
 func _get_settings_snapshot() -> Dictionary:

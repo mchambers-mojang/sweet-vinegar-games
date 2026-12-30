@@ -14,21 +14,21 @@ scenery = ExtResource("3")
 motif = ExtResource("4")
 night = Color(0.071, 0.059, 0.165, 1)
 
-[node name="Description" parent="MarginContainer/MenuScroll/Page/Spread/Hero" index=2]
+[node name="Description" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Hero" index=2]
 text = "One of each digit in every row, column and box."
 
-[node name="Controls" parent="MarginContainer/MenuScroll/Page/Spread/Inset" index=0]
+[node name="Controls" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset" index=0]
 theme_override_constants/separation = 12
 
-[node name="Options" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls" index=1]
+[node name="Options" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls" index=1]
 theme_override_constants/separation = 7
 
-[node name="RuleMatrix" type="VBoxContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options" index=0]
+[node name="RuleMatrix" type="VBoxContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options" index=0]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="RuleHint" type="Label" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options" index=1]
+[node name="RuleHint" type="Label" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options" index=1]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 57)
 layout_mode = 2
@@ -36,22 +36,22 @@ theme_override_font_sizes/font_size = 13
 vertical_alignment = 1
 autowrap_mode = 3
 
-[node name="Left" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options/Divider" index=0]
+[node name="Left" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options/Divider" index=0]
 visible = false
 
-[node name="Section" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options/Divider" index=1]
+[node name="Section" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options/Divider" index=1]
 text = "DIFFICULTY"
 
-[node name="Right" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options/Divider" index=2]
+[node name="Right" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options/Divider" index=2]
 visible = false
 
-[node name="DifficultyButton" type="GridContainer" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
+[node name="DifficultyButton" type="GridContainer" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("5")
 labels = PackedStringArray("Easy", "Medium", "Hard", "Expert", "Evil")
 
-[node name="MiniDifficulty" type="Label" parent="MarginContainer/MenuScroll/Page/Spread/Inset/Controls/Options"]
+[node name="MiniDifficulty" type="Label" parent="MarginContainer/MenuStack/MenuScroll/Page/Spread/Inset/Controls/Options"]
 unique_name_in_owner = true
 visible = false
 custom_minimum_size = Vector2(0, 46)
