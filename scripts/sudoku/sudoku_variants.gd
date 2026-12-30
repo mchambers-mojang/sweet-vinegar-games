@@ -80,6 +80,20 @@ static func mode_prefix(rules: int) -> String:
 	return label(rules).to_lower().replace("-", "").replace(" + ", "_")
 
 
+static func leaderboard_mode(difficulty: int, rules: int) -> String:
+	if not supported(rules):
+		return ""
+	if rules == MINI:
+		return "mini"
+	var modes := GameRegistry.get_entry("sudoku").menu_config.leaderboard_modes
+	if difficulty < 0 or difficulty >= modes.size() or (difficulty == SudokuSolver.Difficulty.EVIL and rules != STANDARD):
+		return ""
+	if rules == STANDARD:
+		return modes[difficulty]
+	var prefix := "killer" if rules == KILLER else mode_prefix(rules)
+	return prefix + "_" + modes[difficulty]
+
+
 static func constraints(rules: int, clues: Dictionary) -> Array[SudokuConstraint]:
 	var result: Array[SudokuConstraint] = []
 	match rules & BASE_MASK:

@@ -75,7 +75,7 @@ func setup_actions(metadata: Dictionary, imported_code: String) -> void:
 
 
 func _share() -> void:
-	var code := _imported_code if _metadata.is_empty() else ReplaySystem.export_replay_code(_metadata.id)
+	var code := ReplaySystem.share_code(_replay, _imported_code) if _metadata.is_empty() else ReplaySystem.export_replay_code(_metadata.id)
 	ReplayUI.share(self, code)
 
 

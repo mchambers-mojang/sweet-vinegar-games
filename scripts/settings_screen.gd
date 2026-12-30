@@ -14,6 +14,8 @@ enum Icon { PALETTE, TIMER, SOUND, HAPTIC, SHAKE, PULSE, PARTICLES, PERSON, EYE,
 static var return_scene: String = Scenes.SUDOKU_MENU
 
 var _submission: CheckButton
+var _recover_scores: Button
+var _score_status: Label
 var _game_section: VBoxContainer
 var _game_id: String
 var _volume_slider: HSlider
@@ -289,9 +291,46 @@ func _build_leaderboards(stack: VBoxContainer) -> void:
 			PlayerIdentity.leaderboard_data_enabled = value
 			PlayerIdentity.save_local()
 	)
+	_recover_scores = Button.new()
+	_add_action(card, _recover_scores, "Resubmit local scores", Icon.SEND)
+	_recover_scores.pressed.connect(_confirm_score_recovery)
+	_score_status = Label.new()
+	_score_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_score_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_score_status.accessibility_live = DisplayServer.LIVE_POLITE
+	_score_status.add_theme_font_size_override("font_size", 14)
+	card.add_child(_score_status)
+	LeaderboardManager.queue_changed.connect(_refresh_score_status)
+	_refresh_score_status()
 	var delete := Button.new()
 	_add_action(card, delete, "Delete leaderboard data", Icon.DELETE)
 	delete.pressed.connect(_show_delete_confirm_dialog)
+
+
+func _refresh_score_status() -> void:
+	_recover_scores.disabled = not PlayerIdentity.can_submit_scores()
+	_score_status.visible = not _recover_scores.disabled
+	_score_status.text = LeaderboardManager.status_text()
+
+
+func _confirm_score_recovery() -> void:
+	var dialog := GameDialog.new()
+	dialog.setup(self, "", "Resubmit local scores?", "Resubmit local scores")
+	dialog.add_section("", "Send ranked results from recent stats and saved replays, including games played with uploads off. This can restore scores you deleted from the leaderboard.")
+	dialog.add_section("", "Scores include available puzzle codes, never your moves. The server keeps your best valid result per mode.")
+	if LeaderboardManager.has_pending_scores():
+		dialog.add_action("Retry pending", &"retry")
+	dialog.add_action("Cancel", &"cancel")
+	dialog.confirmed.connect(func() -> void:
+		dialog.queue_free()
+		LeaderboardManager.recover_local_scores()
+	)
+	dialog.custom_action.connect(func(action: StringName) -> void:
+		dialog.queue_free()
+		if action == &"retry":
+			LeaderboardManager.retry_now()
+	)
+	dialog.present()
 
 
 func _save_display_name(value: String) -> void:
@@ -438,7 +477,7 @@ func _add_field(card: VBoxContainer, label_text: String, field: Control) -> void
 func _show_delete_confirm_dialog() -> void:
 	var dialog := ConfirmationDialog.new()
 	dialog.title = "Delete Leaderboard Data"
-	dialog.dialog_text = "Permanently delete all your scores\nfrom the server?\n\nThis cannot be undone."
+	dialog.dialog_text = "Delete your leaderboard scores\nand pending uploads?\n\nLocal stats and replays will stay."
 	dialog.ok_button_text = "Delete"
 	dialog.cancel_button_text = "Cancel"
 	dialog.min_size = Vector2i(280, 0)

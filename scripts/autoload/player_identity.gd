@@ -1,5 +1,10 @@
 extends Node
 
+signal score_submission_changed(enabled: bool)
+signal score_deletion_started
+signal score_deletion_finished(success: bool)
+signal profile_synced
+
 ## Player identity manager — device UUID, display name, leaderboard visibility,
 ## and score data transmission preference.
 ## Persists identity to user://player_identity.cfg and device UUID to user://device_id.txt.
@@ -37,7 +42,11 @@ var leaderboard_visible: bool = true
 
 ## Kill switch: when false, LeaderboardManager will not POST any score data.
 ## Persisted locally only — never sent to the server.
-var leaderboard_data_enabled: bool = true
+var leaderboard_data_enabled: bool = true:
+	set(value):
+		if leaderboard_data_enabled != value:
+			leaderboard_data_enabled = value
+			score_submission_changed.emit(value)
 
 ## True once the player has completed the first-boot name prompt.
 var is_setup_complete: bool = false
@@ -61,6 +70,7 @@ var _sent_version: int = 0
 
 func _ready() -> void:
 	_http = HTTPRequest.new()
+	_http.timeout = 15.0
 	add_child(_http)
 	_http.request_completed.connect(_on_sync_completed)
 	_retry_timer = Timer.new()
@@ -90,6 +100,15 @@ func can_submit_scores() -> bool:
 		and not device_id.is_empty()
 		and not display_name.is_empty()
 	)
+
+
+func is_profile_pending() -> bool:
+	return _pending_sync
+
+
+func retry_pending_profile() -> void:
+	if _pending_sync and not _sync_in_flight:
+		sync_profile()
 
 
 ## Sync the current profile to the server.
@@ -148,6 +167,7 @@ func _on_sync_completed(result: int, response_code: int, _headers: PackedStringA
 			_pending_sync = false
 			_retry_attempt = 0
 			_save()
+			profile_synced.emit()
 	elif _pending_sync:
 		_schedule_retry()
 
@@ -212,6 +232,8 @@ func delete_all_scores(stop_tracking: bool, callback: Callable) -> void:
 	var purge_query := "?purge_profile=true" if stop_tracking else ""
 	var url := REST_BASE_URL + "/scores/" + device_id + purge_query
 	var http := HTTPRequest.new()
+	http.timeout = 15.0
+	score_deletion_started.emit()
 	add_child(http)
 	http.request_completed.connect(func(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
 		http.queue_free()
@@ -219,11 +241,14 @@ func delete_all_scores(stop_tracking: bool, callback: Callable) -> void:
 		if success and stop_tracking:
 			leaderboard_data_enabled = false
 			_save()
-		callback.call(success)
+		score_deletion_finished.emit(success)
+		if callback.is_valid():
+			callback.call(success)
 	)
 	var err := http.request(url, PackedStringArray(), HTTPClient.METHOD_DELETE)
 	if err != OK:
 		http.queue_free()
+		score_deletion_finished.emit(false)
 		callback.call(false)
 
 

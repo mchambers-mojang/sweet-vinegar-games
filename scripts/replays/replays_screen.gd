@@ -235,6 +235,8 @@ func _show_options(replay: Dictionary) -> void:
 			ReplayUI.BOOKMARKED if saved else ReplayUI.BOOKMARK)
 	_add_option(dialog, "Share replay code", &"share", SHARE)
 	PuzzleCodeDialog.add_copy_action(dialog, PuzzleCode.from_replay(replay))
+	if PlayerIdentity.can_submit_scores() and not LeaderboardManager.History.from_replay(replay).is_empty():
+		_add_option(dialog, "Resubmit score", &"resubmit", null)
 	_add_option(dialog, "Delete replay", &"delete", null)
 	dialog.add_action("Cancel", &"cancel")
 	dialog.confirmed.connect(func() -> void:
@@ -250,6 +252,8 @@ func _show_options(replay: Dictionary) -> void:
 				ReplayUI.toggle_bookmark(self, replay, func(_deleted: bool) -> void: _build_ui())
 			&"share":
 				ReplayUI.share(self, ReplaySystem.export_replay_code(replay.id))
+			&"resubmit":
+				ReplayUI.toast(self, LeaderboardManager.resubmit_replay(replay.id))
 			&"delete":
 				_confirm_delete(replay)
 	)
