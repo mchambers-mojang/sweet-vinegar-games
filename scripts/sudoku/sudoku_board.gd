@@ -234,7 +234,9 @@ func set_cages(cage_dicts: Array) -> void:
 				if anchor < 0 or ci < anchor:
 					anchor = ci
 		for c in cage_cells:
-			cage_ids[c] = i
+			var ci := int(c)
+			if ci >= 0 and ci < cage_ids.size():
+				cage_ids[ci] = i
 		if anchor >= 0 and anchor < cells.size():
 			cells[anchor].cage_anchor_sum = cage_sum
 	# Inset each boundary on the face of its cell, above selections and paint.

@@ -269,16 +269,20 @@ func serialize() -> Dictionary:
 		result["variant_clues"] = variant_clues.duplicate(true)
 	if is_killer:
 		result["is_killer"] = true
-		var cages_serialized: Array = []
-		for cage in killer_cages:
-			var d: Dictionary = cage as Dictionary
-			cages_serialized.append({
-				"cells": (d["cells"] as Array).duplicate(),
-				"sum": int(d["sum"]),
-			})
-		result["killer_cages"] = cages_serialized
+		result["killer_cages"] = serialize_killer_cages()
 
 	return result
+
+
+func serialize_killer_cages() -> Array:
+	var cages_serialized: Array = []
+	for cage in killer_cages:
+		var d: Dictionary = cage as Dictionary
+		cages_serialized.append({
+			"cells": (d["cells"] as Array).duplicate(),
+			"sum": int(d["sum"]),
+		})
+	return cages_serialized
 
 
 # ---------------------------------------------------------------------------
