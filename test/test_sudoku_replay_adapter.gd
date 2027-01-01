@@ -271,3 +271,199 @@ func test_get_visual_event_types_exact_and_consistent() -> void:
 			_adapter.should_include_frame(_make_frame(event_type, sample_payloads[event_type])),
 			"Every visual event type must pass should_include_frame(): %s" % event_type
 		)
+
+
+# ---------------------------------------------------------------------------
+# Mode markers — Killer, X, Thermo, Kropki, combined variants, and cleanup
+# ---------------------------------------------------------------------------
+
+func test_killer_replay_applies_cages_after_json_roundtrip_and_scrub() -> void:
+	var raw_state := _make_initial_state("standard_9x9", {0: 5})
+	raw_state["rule_set"] = SudokuVariants.KILLER
+	raw_state["is_killer"] = true
+	raw_state["killer_cages"] = [
+		{"cells": [1, 0, 9], "sum": 12},
+		{"cells": [2, 11], "sum": 9},
+	]
+	# Round-trip through JSON so numeric indices/sums become floats, matching disk replays.
+	var json_state: Dictionary = JSON.parse_string(JSON.stringify(raw_state))
+	var board := _create_board(json_state)
+
+	assert_eq(board.cells[0].cage_anchor_sum, 12)
+	assert_eq(board.cells[2].cage_anchor_sum, 9)
+	assert_false(board.cells[0].cage_edges[SIDE_BOTTOM])
+	assert_false(board.cells[0].cage_edges[SIDE_RIGHT])
+	assert_true(board.cells[1].cage_edges[SIDE_RIGHT])
+	assert_true(board.cells[2].cage_edges[SIDE_LEFT])
+
+	# Scrubbing backward must preserve Killer cages while clearing player placements.
+	_adapter.apply_frame(_make_frame("number_input", {"index": 1, "number": 4}), board, false)
+	assert_eq(board.cells[1].value, 4)
+	_adapter.reset_to_state(json_state, board)
+	assert_eq(board.cells[1].value, 0)
+	assert_eq(board.cells[0].cage_anchor_sum, 12)
+	assert_true(board.cells[1].cage_edges[SIDE_RIGHT])
+
+
+func test_legacy_killer_replay_recovers_cages_from_seed_and_rejects_mismatch() -> void:
+	var gen_seed := 424242
+	var generated: Dictionary = KillerSudokuGenerator.new().generate(0, gen_seed)
+	assert_false(generated.is_empty(), "Expected deterministic Killer puzzle for test seed")
+
+	var legacy_replay: Dictionary = JSON.parse_string(JSON.stringify({
+		"header": {
+			"seed": gen_seed,
+			"initial_state": {
+				"difficulty": generated["difficulty"],
+				"generation_difficulty": 0,
+				"puzzle": generated["puzzle"],
+				"rule_set": SudokuVariants.KILLER,
+				"grid_spec_id": "standard_9x9",
+			},
+		},
+	}))
+
+	var extracted := _adapter.get_initial_state(legacy_replay)
+	assert_true(extracted.get("is_killer", false), "Legacy Killer replay should recover is_killer")
+	var cages: Array = extracted.get("killer_cages", [])
+	assert_eq(cages.size(), (generated["cages"] as Array).size(), "Recovered cage count must match generated cages")
+
+	var board := _create_board(extracted)
+	var sum_count := 0
+	for cell in board.cells:
+		if cell.cage_anchor_sum > 0:
+			sum_count += 1
+	assert_eq(sum_count, cages.size(), "Every recovered Killer cage must render a sum badge")
+
+	# Mismatched puzzle must not attach cages from another seed.
+	var mismatched_puzzle: Array = (generated["puzzle"] as Array).duplicate()
+	mismatched_puzzle[0] = 1 if int(mismatched_puzzle[0]) != 1 else 2
+	legacy_replay["header"]["initial_state"]["puzzle"] = mismatched_puzzle
+	var bad_extracted := _adapter.get_initial_state(legacy_replay)
+	assert_false(bad_extracted.has("killer_cages"), "Mismatched puzzle must not recover wrong Killer cages")
+
+
+func test_variant_replay_applies_x_thermo_and_kropki_markers_after_json_roundtrip() -> void:
+	var rules := SudokuVariants.X | SudokuVariants.THERMO | SudokuVariants.KROPKI
+	var raw_state := _make_initial_state("standard_9x9")
+	raw_state["rule_set"] = rules
+	raw_state["variant_clues"] = {
+		"thermos": [[0, 1, 10]],
+		"dots": [[3, 4, KropkiConstraint.WHITE], [12, 21, KropkiConstraint.BLACK]],
+	}
+	var json_state: Dictionary = JSON.parse_string(JSON.stringify(raw_state))
+	var board := _create_board(json_state)
+
+	assert_true(board.cells[0].show_diagonals, "X mode must enable diagonal markers")
+	assert_eq(board.cells[0].thermo_in, Vector2.ZERO, "Thermo bulb has no incoming edge")
+	assert_eq(board.cells[0].thermo_out, Vector2(1, 0), "Thermo bulb points right to cell 1")
+	assert_eq(board.cells[1].thermo_in, Vector2(-1, 0))
+	assert_eq(board.cells[1].thermo_out, Vector2(0, 1))
+	assert_eq(board.cells[10].thermo_in, Vector2(0, -1))
+	assert_eq(board.cells[10].thermo_out, Vector2.ZERO)
+	assert_eq(board.cells[3].dots[SIDE_RIGHT], KropkiConstraint.WHITE)
+	assert_eq(board.cells[4].dots[SIDE_LEFT], KropkiConstraint.WHITE)
+	assert_eq(board.cells[12].dots[SIDE_BOTTOM], KropkiConstraint.BLACK)
+	assert_eq(board.cells[21].dots[SIDE_TOP], KropkiConstraint.BLACK)
+
+
+func test_reset_to_state_clears_stale_mode_markers_when_switching_modes() -> void:
+	var killer_state := _make_initial_state("standard_9x9")
+	killer_state["rule_set"] = SudokuVariants.KILLER
+	killer_state["is_killer"] = true
+	killer_state["killer_cages"] = [{"cells": [0, 1], "sum": 7}]
+
+	var variant_state := _make_initial_state("standard_9x9")
+	variant_state["rule_set"] = SudokuVariants.X | SudokuVariants.THERMO | SudokuVariants.KROPKI
+	variant_state["variant_clues"] = {
+		"thermos": [[0, 1]],
+		"dots": [[2, 3, KropkiConstraint.WHITE]],
+	}
+
+	var standard_state := _make_initial_state("standard_9x9")
+	standard_state["rule_set"] = SudokuVariants.STANDARD
+
+	# Start in Killer -> switch to X+Thermo+Kropki -> cages must clear and variant clues apply.
+	var board := _create_board(killer_state)
+	assert_eq(board.cells[0].cage_anchor_sum, 7)
+	assert_true(board.cells[0].cage_edges.has(true))
+
+	_adapter.reset_to_state(variant_state, board)
+	assert_eq(board.cells[0].cage_anchor_sum, 0, "Switching out of Killer must clear cage sums")
+	assert_false(board.cells[0].cage_edges.has(true), "Switching out of Killer must clear cage edges")
+	assert_true(board.cells[0].show_diagonals)
+	assert_eq(board.cells[0].thermo_out, Vector2(1, 0))
+	assert_eq(board.cells[2].dots[SIDE_RIGHT], KropkiConstraint.WHITE)
+
+	# Switch to Standard -> variant clues must clear.
+	_adapter.reset_to_state(standard_state, board)
+	assert_false(board.cells[0].show_diagonals, "Switching to Standard must clear X diagonals")
+	assert_eq(board.cells[0].thermo_out, Vector2.ZERO, "Switching to Standard must clear thermos")
+	assert_eq(board.cells[2].dots[SIDE_RIGHT], 0, "Switching to Standard must clear Kropki dots")
+
+
+func test_sudoku_logic_serialize_killer_cages_returns_independent_copy() -> void:
+	var logic := SudokuLogic.new()
+	logic.is_killer = true
+	logic.killer_cages = [{"cells": [0, 1], "sum": 9}]
+	var serialized := logic.serialize_killer_cages()
+	assert_eq(serialized.size(), 1)
+	assert_eq(serialized[0]["sum"], 9)
+	(serialized[0]["cells"] as Array).append(2)
+	assert_eq((logic.killer_cages[0]["cells"] as Array).size(), 2, "Mutating serialized cages must not mutate logic")
+
+
+func test_invalid_killer_cages_clear_stale_cages_without_crashing() -> void:
+	var valid_killer := _make_initial_state("standard_9x9")
+	valid_killer["rule_set"] = SudokuVariants.KILLER
+	valid_killer["is_killer"] = true
+	valid_killer["killer_cages"] = [{"cells": [0, 1], "sum": 7}]
+	var board := _create_board(valid_killer)
+	assert_eq(board.cells[0].cage_anchor_sum, 7)
+
+	var invalid_killer := _make_initial_state("standard_9x9")
+	invalid_killer["rule_set"] = SudokuVariants.KILLER
+	invalid_killer["is_killer"] = true
+	invalid_killer["killer_cages"] = [{"cells": [0, 81], "sum": 7}]
+	_adapter.reset_to_state(invalid_killer, board)
+	assert_eq(board.cells[0].cage_anchor_sum, 0, "Invalid cages must not leave stale Killer sums behind")
+	assert_false(board.cells[0].cage_edges.has(true), "Invalid cages must not leave stale Killer edges behind")
+
+
+func test_replay_system_backfills_killer_cages_for_legacy_in_progress_save() -> void:
+	var replay_script := preload("res://scripts/autoload/replay_system.gd")
+	var tmp_dir := "user://test_sudoku_killer_backfill_%d/" % Time.get_ticks_usec()
+	var recorder: Node = replay_script.new()
+	recorder.active_replay_path = tmp_dir + "active_replay.json"
+	recorder.replays_dir = tmp_dir + "replays"
+	recorder.index_path = tmp_dir + "replays_index.json"
+	recorder.legacy_replays_path = tmp_dir + "replays.json"
+	add_child_autofree(recorder)
+
+	var replay_id: String = recorder.start_session("sudoku", 1234, {
+		"difficulty": 0,
+		"generation_difficulty": 0,
+		"puzzle": _make_puzzle(81),
+		"rule_set": SudokuVariants.KILLER,
+		"grid_spec_id": "standard_9x9",
+	}, {})
+	recorder.flush_active_replay()
+
+	var cages := [{"cells": [0, 1], "sum": 11}]
+	var save_data := {
+		"replay_id": replay_id,
+		"random_seed": 1234,
+		"is_killer": true,
+		"killer_cages": cages,
+	}
+	assert_true(recorder.resume_session("sudoku", save_data))
+	var completed: Dictionary = recorder.finish_session("win", 0, 10.0)
+	var init_state: Dictionary = completed["header"]["initial_state"]
+	assert_true(init_state.get("is_killer", false), "Legacy in-progress Killer save should backfill is_killer")
+	assert_eq((init_state.get("killer_cages", []) as Array).size(), 1, "Legacy in-progress Killer save should backfill killer_cages")
+
+	var dir := DirAccess.open(tmp_dir)
+	if dir != null:
+		for fname in dir.get_files():
+			DirAccess.remove_absolute(tmp_dir + fname)
+		DirAccess.remove_absolute(tmp_dir)

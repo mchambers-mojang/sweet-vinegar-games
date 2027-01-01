@@ -302,9 +302,10 @@ func _saved_recording(data: Dictionary, game_mode := "") -> Dictionary:
 	# In-progress recordings from older builds may have these only in the save.
 	var initial: Variant = replay.header.get("initial_state")
 	if initial is Dictionary:
-		for key in ["generation_difficulty", "fallback_seed"]:
+		for key in ["generation_difficulty", "fallback_seed", "is_killer", "killer_cages"]:
 			if data.has(key) and not initial.has(key):
-				initial[key] = data[key]
+				var value: Variant = data[key]
+				initial[key] = value.duplicate(true) if value is Array or value is Dictionary else value
 	return replay
 
 

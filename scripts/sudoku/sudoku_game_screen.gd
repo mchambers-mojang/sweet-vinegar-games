@@ -302,6 +302,9 @@ func _get_initial_state() -> Dictionary:
 		"rule_set": rule_set,
 		"grid_spec_id": logic.spec.id,
 	}
+	if logic.is_killer:
+		state["is_killer"] = true
+		state["killer_cages"] = logic.serialize_killer_cages()
 	if rule_set >= SudokuVariants.X:
 		state["variant_clues"] = logic.variant_clues.duplicate(true)
 	return state
